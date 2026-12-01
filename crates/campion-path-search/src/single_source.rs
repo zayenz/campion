@@ -13,7 +13,7 @@
 //!
 //! // The arc into node 2 is negative, so the way through node 1 is shorter.
 //! let graph = Digraph::from_edges(3, &[0, 0, 1], &[2, 1, 2])?;
-//! let weights = [1, 4, -5];
+//! let weights = [1_i64, 4, -5];
 //! let instance = Instance::directed(&graph, &weights, NodeId::new(0))?;
 //!
 //! let ShortestPathsOutcome::Optimal(paths) = shortest_paths(&instance)? else {

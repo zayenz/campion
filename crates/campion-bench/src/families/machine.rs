@@ -335,7 +335,7 @@ mod tests {
             assert_eq!(proof, Ok(()), "{}", entry.name);
 
             let solution = record.solution.unwrap();
-            assert_eq!(solution.cost, CostValue::Integer(result.value), "{}", entry.name);
+            assert_eq!(solution.cost, CostValue::Integer(result.value.into()), "{}", entry.name);
             assert_eq!(solution.certificate, placements(&result.schedule), "{}", entry.name);
             let witness = record.witness.unwrap();
             assert_eq!(witness.jobs, certificate.row_potentials, "{}", entry.name);
@@ -353,7 +353,7 @@ mod tests {
             let proof = instance.check_maximum_selection(&selection.intervals, &selection.points);
             assert_eq!(proof, Ok(()));
             let solution = record.solution.as_ref().unwrap();
-            assert_eq!(solution.cost, CostValue::Integer(selection.intervals.len() as i64));
+            assert_eq!(solution.cost, CostValue::Integer(selection.intervals.len() as i128));
             assert_eq!(solution.certificate, indices(&selection.intervals));
             assert_eq!(record.witness.as_ref(), Some(&selection.points));
         });
@@ -368,7 +368,7 @@ mod tests {
             let checked = Solution::new(selection.intervals.clone(), selection.value).unwrap();
             assert_eq!(instance.check(&checked), Ok(()));
             let solution = record.solution.as_ref().unwrap();
-            assert_eq!(solution.cost, CostValue::Integer(selection.value));
+            assert_eq!(solution.cost, CostValue::Integer(selection.value.into()));
             assert_eq!(solution.certificate, indices(&selection.intervals));
         });
     }
@@ -385,7 +385,7 @@ mod tests {
                 let proof = instance.check_minimum_partition(&partition.machines, partition.point);
                 assert_eq!(proof, Ok(partition.machine_count));
                 let solution = record.solution.as_ref().unwrap();
-                assert_eq!(solution.cost, CostValue::Integer(partition.machine_count as i64));
+                assert_eq!(solution.cost, CostValue::Integer(partition.machine_count as i128));
                 let machines: Vec<usize> = partition.machines.iter().map(|machine| machine.index()).collect();
                 assert_eq!(solution.certificate, machines);
                 assert_eq!(record.witness.as_ref(), Some(&partition.point));
@@ -459,7 +459,7 @@ mod tests {
             let (schedule, value) = solve(&instance);
             let checked = Solution::new(schedule.clone(), value).unwrap();
             assert_eq!(instance.check(&checked), Ok(()), "{}", entry.name);
-            assert_eq!(solution.cost, CostValue::Integer(value), "{}", entry.name);
+            assert_eq!(solution.cost, CostValue::Integer(value.into()), "{}", entry.name);
             assert_eq!(solution.certificate, certificate(&schedule), "{}", entry.name);
         }
         fs::remove_dir_all(directory).unwrap();
@@ -513,7 +513,12 @@ mod tests {
             let sequence = rule(&instance).unwrap();
             let checked = Solution::new(sequence.schedule.clone(), sequence.value).unwrap();
             assert_eq!(instance.check(&checked), Ok(()), "{}", entry.name);
-            assert_eq!(solution.cost, CostValue::Integer(sequence.value), "{}", entry.name);
+            assert_eq!(
+                solution.cost,
+                CostValue::Integer(sequence.value.into()),
+                "{}",
+                entry.name
+            );
             let starts: Vec<i64> = solution.certificate.iter().map(|placement| placement.start).collect();
             let expected: Vec<i64> = sequence.schedule.iter().map(|piece| piece.start).collect();
             assert_eq!(starts, expected, "{}", entry.name);

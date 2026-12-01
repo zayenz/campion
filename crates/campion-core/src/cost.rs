@@ -15,8 +15,9 @@ use std::fmt::Debug;
 /// assert!(f64::INFINITY.minus(1.0).is_infinite());
 /// ```
 ///
-/// `i64` is the exact cost type and represents infinity as `i64::MAX`. `f64`
-/// uses IEEE infinity.
+/// `i64` is the primary exact cost type and represents infinity as
+/// `i64::MAX`. `i128` is a second exact type, chosen explicitly for costs too
+/// large for `i64`, with infinity as `i128::MAX`. `f64` uses IEEE infinity.
 ///
 /// Callers compare costs with the ordinary operators. The order is total on
 /// [valid](Cost::is_valid) costs, because `plus` and `minus` never turn valid
@@ -65,7 +66,8 @@ pub trait Cost: Copy + PartialOrd + Debug {
     /// assert!(i64::INFINITY.minus_sum(1, -1).is_infinite());
     /// ```
     ///
-    /// On `i64` the result is exact wherever the whole is a finite `i64`. On
+    /// On `i64` and `i128` the result is exact wherever the whole is a finite
+    /// value of the type. On
     /// `f64` the partial results round: the provided method computes
     /// `(self − a) − b` when `a` and `b` have the same sign, so that
     /// `self − a` lies between `self` and the result, and `self − (a + b)`
@@ -76,8 +78,8 @@ pub trait Cost: Copy + PartialOrd + Debug {
     /// # Panics
     ///
     /// The provided method panics if `a` or `b` is infinity, as
-    /// [`minus`](Cost::minus) does. The `i64` implementation checks this only
-    /// in debug builds.
+    /// [`minus`](Cost::minus) does. The `i64` and `i128` implementations check
+    /// this only in debug builds.
     #[inline]
     fn minus_sum(self, a: Self, b: Self) -> Self {
         if (a < Self::ZERO) == (b < Self::ZERO) {
@@ -149,6 +151,70 @@ impl Cost for i64 {
 fn minus_sum_wide(cost: i64, a: i64, b: i64) -> i64 {
     let whole = i128::from(cost) - i128::from(a) - i128::from(b);
     i64::try_from(whole).unwrap_or(if whole < 0 { i64::MIN } else { i64::MAX })
+}
+
+impl Cost for i128 {
+    const ZERO: Self = 0;
+    const INFINITY: Self = i128::MAX;
+
+    #[inline]
+    fn is_infinite(self) -> bool {
+        self == Self::INFINITY
+    }
+
+    fn is_valid(self) -> bool {
+        true
+    }
+
+    #[inline]
+    fn plus(self, other: Self) -> Self {
+        if self == Self::INFINITY || other == Self::INFINITY {
+            return Self::INFINITY;
+        }
+        self.saturating_add(other)
+    }
+
+    #[inline]
+    fn minus(self, finite: Self) -> Self {
+        assert!(finite != Self::INFINITY, "cannot subtract infinity");
+        if self == Self::INFINITY {
+            return Self::INFINITY;
+        }
+        self.saturating_sub(finite)
+    }
+
+    /// Subtracts exactly with the same contract as the `i64` method. There is
+    /// no wider type to fall back on, so an overflowing partial result takes
+    /// the sign-ordered path of the provided method, which is exact in
+    /// integers: its partial result lies between `self` and the whole, or
+    /// between `a` and `b`, so it overflows only when the whole does.
+    ///
+    /// # Panics
+    ///
+    /// In debug builds, panics if `a` or `b` is infinity.
+    #[inline]
+    fn minus_sum(self, a: Self, b: Self) -> Self {
+        debug_assert!(a != Self::INFINITY && b != Self::INFINITY, "cannot subtract infinity");
+        if self == Self::INFINITY {
+            return Self::INFINITY;
+        }
+        match self.checked_sub(a).and_then(|partial| partial.checked_sub(b)) {
+            Some(whole) => whole,
+            None => minus_sum_sign_ordered(self, a, b),
+        }
+    }
+}
+
+/// Returns `cost − a − b` saturated to the `i128` range, for the rare sums
+/// whose partial result overflows. A partial result that saturates already
+/// lies beyond the whole's side of the range, so the whole saturates too.
+#[cold]
+fn minus_sum_sign_ordered(cost: i128, a: i128, b: i128) -> i128 {
+    if (a < 0) == (b < 0) {
+        cost.saturating_sub(a).saturating_sub(b)
+    } else {
+        cost.saturating_sub(a + b)
+    }
 }
 
 impl Cost for f64 {
@@ -255,6 +321,11 @@ mod tests {
     }
 
     #[test]
+    fn i128_follows_the_shared_rules() {
+        assert_shared_rules(&[i128::MIN, -1, 0, 1, i128::MAX - 1]);
+    }
+
+    #[test]
     fn f64_follows_the_shared_rules() {
         assert_shared_rules(&[f64::MIN, -0.5, 0.0, 0.5, f64::MAX]);
     }
@@ -293,6 +364,36 @@ mod tests {
     #[should_panic(expected = "cannot subtract infinity")]
     fn i64_minus_sum_refuses_to_subtract_infinity() {
         1_i64.minus_sum(0, i64::INFINITY);
+    }
+
+    #[test]
+    fn i128_minus_sum_is_exact_where_a_partial_result_overflows() {
+        assert_eq!(5_i128.minus_sum(i128::MIN + 10, i128::MAX - 20), 16);
+        assert_eq!(5_i128.minus_sum(i128::MAX - 20, i128::MIN + 10), 16);
+        // The first partial result overflows near each end of the range.
+        assert_eq!((i128::MAX - 1).minus_sum(-2, 3), i128::MAX - 2);
+        assert_eq!((i128::MIN + 1).minus_sum(2, -5), i128::MIN + 4);
+    }
+
+    #[test]
+    fn i128_minus_sum_keeps_infinity() {
+        assert!(i128::INFINITY.minus_sum(i128::MAX - 1, i128::MIN).is_infinite());
+    }
+
+    #[test]
+    fn i128_minus_sum_saturates_the_whole() {
+        assert!((i128::MAX - 1).minus_sum(-1, 0).is_infinite());
+        assert!((i128::MAX - 1).minus_sum(-1, -1).is_infinite());
+        assert!(0_i128.minus_sum(i128::MIN + 1, -5).is_infinite());
+        assert_eq!(i128::MIN.minus_sum(1, 1), i128::MIN);
+        assert_eq!((-5_i128).minus_sum(i128::MAX - 1, 3), i128::MIN);
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "cannot subtract infinity")]
+    fn i128_minus_sum_refuses_to_subtract_infinity() {
+        1_i128.minus_sum(0, i128::INFINITY);
     }
 
     #[test]

@@ -59,7 +59,7 @@ fn assert_diameter_manifest_holds(name: &str) -> usize {
         let witness: Vec<usize> = found.witness.iter().map(|node| node.index()).collect();
         assert_eq!(solution.certificate, witness, "{}", entry.name);
         let length = i64::try_from(found.length).unwrap();
-        assert_eq!(solution.cost, CostValue::Integer(length), "{}", entry.name);
+        assert_eq!(solution.cost, CostValue::Integer(length.into()), "{}", entry.name);
 
         if instance.node_count() <= 16 {
             let oracle = DistanceMatrix::of(&instance).diameter();
@@ -95,12 +95,7 @@ fn the_eccentricity_manifest_holds_checked_results() {
         assert_eq!(solution.certificate, found.as_slice(), "{}", entry.name);
         let length = diameter::solve(&instance).unwrap().length;
         assert_eq!(found.diameter(), Ok(length), "{}", entry.name);
-        assert_eq!(
-            solution.cost,
-            CostValue::Integer(i64::try_from(length).unwrap()),
-            "{}",
-            entry.name
-        );
+        assert_eq!(solution.cost, CostValue::Integer(i128::from(length)), "{}", entry.name);
 
         if instance.node_count() <= 16 {
             let oracle = DistanceMatrix::of(&instance).eccentricities();
@@ -134,7 +129,7 @@ fn the_closeness_manifest_holds_checked_results() {
         let instance = graph.instance().unwrap();
         let found = closeness::solve(&instance);
         let total = i64::try_from(found.distance_total()).unwrap();
-        assert_eq!(solution.cost, CostValue::Integer(total), "{}", entry.name);
+        assert_eq!(solution.cost, CostValue::Integer(total.into()), "{}", entry.name);
         match &solution.certificate {
             ClosenessCertificate::Closeness { exact, .. } => {
                 let expected: Vec<String> = found.as_slice().iter().map(ToString::to_string).collect();
@@ -184,7 +179,7 @@ fn the_betweenness_manifest_holds_checked_results() {
         let solution = record.solution.unwrap();
         let maximum = solution.certificate.nodes.iter().copied().fold(0.0, f64::max);
         let cost = (maximum * 1000.0).round() as i64;
-        assert_eq!(solution.cost, CostValue::Integer(cost), "{}", entry.name);
+        assert_eq!(solution.cost, CostValue::Integer(cost.into()), "{}", entry.name);
 
         // The oracle enumerates simple paths, which only the sparse 4 × 4 grid keeps few.
         if entry.name.starts_with("grid-digraph-4x4") {
@@ -229,6 +224,7 @@ fn the_pagerank_manifest_holds_checked_results() {
         let CostValue::Integer(iterations) = solution.cost else {
             panic!("{} has a non-integer cost", entry.name);
         };
+        let iterations = i64::try_from(iterations).expect("an i64 run records i64 costs");
         // The checksum ties this graph to the file, and it saves reading a large
         // file a second time, which takes seconds in a debug build.
         let graph = match &entry.source {
@@ -339,6 +335,7 @@ fn the_katz_manifest_holds_checked_results() {
         let CostValue::Integer(iterations) = solution.cost else {
             panic!("{} has a non-integer cost", entry.name);
         };
+        let iterations = i64::try_from(iterations).expect("an i64 run records i64 costs");
         // The checksum ties this graph to the file, and it saves reading a large
         // file a second time, which takes seconds in a debug build.
         let graph = match &entry.source {
@@ -390,6 +387,7 @@ fn the_hits_manifest_holds_checked_results() {
         let CostValue::Integer(iterations) = solution.cost else {
             panic!("{} has a non-integer cost", entry.name);
         };
+        let iterations = i64::try_from(iterations).expect("an i64 run records i64 costs");
         // The checksum ties this graph to the file, and it saves reading a large
         // file a second time, which takes seconds in a debug build.
         let graph = match &entry.source {

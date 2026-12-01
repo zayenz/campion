@@ -413,12 +413,12 @@ fn entry_refuses_invalid_input_in_order() {
     let source = NodeId::new(0);
     let edge = EdgeId::new(1);
 
-    let short = Instance::directed(&graph, &[-1], NodeId::new(3)).unwrap_err();
+    let short = Instance::directed(&graph, &[-1_i64], NodeId::new(3)).unwrap_err();
     assert_eq!(short, PathError::WeightCount { edges: 2, weights: 1 });
     let invalid = Instance::directed(&graph, &[-1.0, f64::NAN], NodeId::new(3)).unwrap_err();
     assert_eq!(invalid, PathError::InvalidWeight { edge });
     let unknown = NodeId::new(3);
-    let found = Instance::directed(&graph, &[1 << 62, 1], unknown).unwrap_err();
+    let found = Instance::directed(&graph, &[1_i64 << 62, 1], unknown).unwrap_err();
     assert_eq!(
         found,
         PathError::UnknownSource {
@@ -426,7 +426,7 @@ fn entry_refuses_invalid_input_in_order() {
             nodes: 3
         }
     );
-    let overflow = Instance::directed(&graph, &[1, -(1 << 59)], source).unwrap_err();
+    let overflow = Instance::directed(&graph, &[1_i64, -(1 << 59)], source).unwrap_err();
     assert_eq!(overflow, PathError::Overflow);
 }
 
@@ -436,7 +436,7 @@ fn dijkstra_refuses_the_first_negative_weight() {
     let edge = EdgeId::new(1);
     let mut workspace = DijkstraWorkspace::new();
 
-    let negative = Instance::directed(&graph, &[1, -1], NodeId::new(0)).unwrap();
+    let negative = Instance::directed(&graph, &[1_i64, -1], NodeId::new(0)).unwrap();
     assert_eq!(shortest_paths(&negative), Err(NegativeWeight { edge }));
     assert_eq!(workspace.solve(&negative), Err(NegativeWeight { edge }));
     let negative = Instance::directed(&graph, &[1.0, -0.5], NodeId::new(0)).unwrap();
@@ -470,7 +470,7 @@ fn the_range_on_i64_ends_below_a_sixteenth_of_its_infinity_with_three_nodes() {
     let instance = Instance::directed(&graph, &weights, NodeId::new(0)).unwrap();
     assert_eq!(shortest_paths(&instance).unwrap().distances, [0, largest, 2 * largest]);
 
-    let refused = Instance::directed(&graph, &[0, 1 << 59], NodeId::new(0)).unwrap_err();
+    let refused = Instance::directed(&graph, &[0_i64, 1 << 59], NodeId::new(0)).unwrap_err();
     assert_eq!(refused, PathError::Overflow);
 }
 
@@ -501,7 +501,7 @@ fn a_sum_of_distances_beyond_i64_is_caught_after_the_solve() {
     assert_eq!(distance_sum(&paths.distances), None);
     assert_eq!(instance.recompute_cost(&paths), Err(Violation::SumOverflow));
 
-    let heavier = vec![1 << 57; 15];
+    let heavier = vec![1_i64 << 57; 15];
     let refused = Instance::directed(&graph, &heavier, NodeId::new(0)).unwrap_err();
     assert_eq!(refused, PathError::Overflow);
 }

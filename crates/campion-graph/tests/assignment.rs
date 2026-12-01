@@ -439,7 +439,7 @@ fn every_kind_of_result_occurs() {
 
 #[test]
 fn a_square_matrix_gets_its_known_optimum() {
-    let found = optimal_dense(3, 3, &[4, 1, 3, 2, 0, 5, 3, 2, 2]);
+    let found = optimal_dense(3, 3, &[4_i64, 1, 3, 2, 0, 5, 3, 2, 2]);
 
     assert_eq!(found.columns, [Some(1), Some(0), Some(2)]);
     assert_eq!(found.cost, 5);
@@ -447,7 +447,7 @@ fn a_square_matrix_gets_its_known_optimum() {
 
 #[test]
 fn negative_costs_need_no_shift() {
-    let found = optimal_dense(2, 2, &[-1, -2, -3, -1]);
+    let found = optimal_dense(2, 2, &[-1_i64, -2, -3, -1]);
 
     assert_eq!(found.columns, [Some(1), Some(0)]);
     assert_eq!(found.cost, -5);
@@ -455,7 +455,7 @@ fn negative_costs_need_no_shift() {
 
 #[test]
 fn a_tall_matrix_leaves_rows_free() {
-    let found = optimal_dense(3, 2, &[1, 2, 3, 4, 0, 9]);
+    let found = optimal_dense(3, 2, &[1_i64, 2, 3, 4, 0, 9]);
 
     assert_eq!(found.columns, [Some(1), None, Some(0)]);
     assert_eq!(found.cost, 2);
@@ -465,7 +465,7 @@ fn a_tall_matrix_leaves_rows_free() {
 
 #[test]
 fn a_wide_matrix_leaves_columns_free_with_no_potential() {
-    let found = optimal_dense(2, 3, &[1, 2, 9, 3, 1, 9]);
+    let found = optimal_dense(2, 3, &[1_i64, 2, 9, 3, 1, 9]);
 
     assert_eq!(found.columns, [Some(0), Some(1)]);
     assert_eq!(found.column_potentials[2], 0);
@@ -473,7 +473,7 @@ fn a_wide_matrix_leaves_columns_free_with_no_potential() {
 
 #[test]
 fn all_equal_costs_are_solved() {
-    let found = optimal_dense(3, 3, &[7; 9]);
+    let found = optimal_dense(3, 3, &[7_i64; 9]);
 
     assert_eq!(found.cost, 21);
     assert_eq!(found.columns.iter().flatten().count(), 3);
@@ -481,7 +481,7 @@ fn all_equal_costs_are_solved() {
 
 #[test]
 fn a_graph_and_its_matrix_agree() {
-    let costs = [4, 1, 3, 2, 0, 5, 3, 2, 2];
+    let costs = [4_i64, 1, 3, 2, 0, 5, 3, 2, 2];
     let ends: Vec<(u32, u32)> = (0..3)
         .flat_map(|row| (0..3).map(move |column| (row, 3 + column)))
         .collect();
@@ -500,7 +500,7 @@ fn the_smaller_side_may_be_the_right_side_with_interleaved_ids() {
     // Left nodes 0, 2 and 3, and right nodes 1 and 4.
     let graph = graph(5, &[(0, 1), (2, 1), (3, 4), (2, 4)]);
     let sides = Sides::new(&graph, vec![false, true, false, false, true]).unwrap();
-    let costs = [5, 1, 2, 9];
+    let costs = [5_i64, 1, 2, 9];
 
     let found = optimal_sparse(&graph, &sides, &costs);
 
@@ -519,7 +519,7 @@ fn a_result_names_the_cheapest_parallel_edge_with_the_lowest_id() {
     let graph = graph(2, &[(0, 1), (1, 0), (0, 1), (0, 1)]);
     let sides = Sides::new(&graph, vec![false, true]).unwrap();
 
-    assert_eq!(optimal_sparse(&graph, &sides, &[3, 2, 2, 5]).edges, edges(&[1]));
+    assert_eq!(optimal_sparse(&graph, &sides, &[3_i64, 2, 2, 5]).edges, edges(&[1]));
     assert_eq!(optimal_sparse(&graph, &sides, &[3, FORBIDDEN, 2, 2]).edges, edges(&[2]));
 }
 
@@ -528,7 +528,7 @@ fn a_self_loop_is_inert() {
     let graph = graph(2, &[(0, 0), (0, 1), (1, 1)]);
     let sides = Sides::new(&graph, vec![false, true]).unwrap();
 
-    let found = optimal_sparse(&graph, &sides, &[-100, 4, -100]);
+    let found = optimal_sparse(&graph, &sides, &[-100_i64, 4, -100]);
 
     assert_eq!(found.edges, edges(&[1]));
     assert_eq!(found.cost, 4);
@@ -580,7 +580,7 @@ fn an_isolated_node_of_the_smaller_side_is_the_violator() {
     let sides = Sides::new(&graph, vec![false, false, true, true]).unwrap();
 
     assert_eq!(
-        minimum_assignment(&graph, &sides, &[1, 2]),
+        minimum_assignment(&graph, &sides, &[1_i64, 2]),
         Ok(AssignmentOutcome::Infeasible { violator: nodes(&[1]) })
     );
 }
@@ -591,7 +591,7 @@ fn only_self_loops_on_the_smaller_side_are_infeasible() {
     let sides = Sides::new(&graph, vec![false, true, true]).unwrap();
 
     assert_eq!(
-        minimum_assignment(&graph, &sides, &[1, 2]),
+        minimum_assignment(&graph, &sides, &[1_i64, 2]),
         Ok(AssignmentOutcome::Infeasible { violator: nodes(&[0]) })
     );
 }
@@ -599,7 +599,7 @@ fn only_self_loops_on_the_smaller_side_are_infeasible() {
 #[test]
 fn bad_input_is_refused() {
     assert_eq!(
-        dense_minimum_assignment(2, 2, &[1, 2, 3]),
+        dense_minimum_assignment(2, 2, &[1_i64, 2, 3]),
         Err(AssignmentError::CostCount { expected: 4, costs: 3 })
     );
     assert_eq!(
@@ -617,11 +617,11 @@ fn bad_input_is_refused() {
 
     let (square, sides) = square();
     assert_eq!(
-        minimum_assignment(&square, &sides, &[1]),
+        minimum_assignment(&square, &sides, &[1_i64]),
         Err(AssignmentError::CostCount { expected: 4, costs: 1 })
     );
     let (fork, _) = fork();
-    let refused = minimum_assignment(&fork, &sides, &[1, 2]);
+    let refused = minimum_assignment(&fork, &sides, &[1_i64, 2]);
     assert_eq!(
         refused,
         Err(AssignmentError::Sides(SidesError::NodeCount { nodes: 3, flags: 4 }))
@@ -721,29 +721,32 @@ fn the_closed_chain_needs_the_factor_of_r_in_the_range() {
 
 #[test]
 fn the_oracle_finds_known_values() {
-    assert_eq!(dense_assignment_cost(3, 3, &[4, 1, 3, 2, 0, 5, 3, 2, 2]), Ok(Some(5)));
-    assert_eq!(dense_assignment_cost(3, 2, &[1, 2, 3, 4, 0, 9]), Ok(Some(2)));
+    assert_eq!(
+        dense_assignment_cost(3, 3, &[4_i64, 1, 3, 2, 0, 5, 3, 2, 2]),
+        Ok(Some(5))
+    );
+    assert_eq!(dense_assignment_cost(3, 2, &[1_i64, 2, 3, 4, 0, 9]), Ok(Some(2)));
     assert_eq!(dense_assignment_cost(2, 2, &[FORBIDDEN, 1, FORBIDDEN, 2]), Ok(None));
     assert_eq!(dense_assignment_cost::<i64>(0, 3, &[]), Ok(Some(0)));
     assert_eq!(dense_assignment_cost(1, 2, &[0.5, 0.25]), Ok(Some(0.25)));
 
     let graph = graph(2, &[(0, 1), (1, 0), (0, 0)]);
     let sides = Sides::new(&graph, vec![false, true]).unwrap();
-    assert_eq!(assignment_cost(&graph, &sides, &[3, 2, -9]), Ok(Some(2)));
+    assert_eq!(assignment_cost(&graph, &sides, &[3_i64, 2, -9]), Ok(Some(2)));
 }
 
 #[test]
 fn the_oracle_refuses_what_it_cannot_search() {
     let columns = MAX_ASSIGNMENT_NODES + 1;
     assert_eq!(
-        dense_assignment_cost(1, columns, &vec![0; columns as usize]),
+        dense_assignment_cost(1, columns, &vec![0_i64; columns as usize]),
         Err(BruteForceError::TooManyNodes { nodes: columns })
     );
     assert_eq!(
         dense_assignment_cost::<i64>(u32::MAX - 1, 0, &[]),
         Err(BruteForceError::TooManyNodes { nodes: u32::MAX - 1 })
     );
-    assert!(dense_assignment_cost(MAX_ASSIGNMENT_NODES, 1, &vec![0; MAX_ASSIGNMENT_NODES as usize]).is_ok());
+    assert!(dense_assignment_cost(MAX_ASSIGNMENT_NODES, 1, &vec![0_i64; MAX_ASSIGNMENT_NODES as usize]).is_ok());
 
     let refused = dense_assignment_cost(1, 1, &[i64::MIN]);
     assert_eq!(
@@ -755,7 +758,7 @@ fn the_oracle_refuses_what_it_cannot_search() {
 
 #[test]
 fn certificates_built_by_hand_pass_with_no_solver() {
-    let costs = [1, 2, 2, 1];
+    let costs = [1_i64, 2, 2, 1];
     let instance = DenseInstance::new(2, 2, &costs).unwrap();
     let diagonal = [Some(0), Some(1)];
     assert_eq!(instance.check_potentials(&diagonal, &[1, 1], &[0, 0]), Ok(()));
@@ -764,18 +767,18 @@ fn certificates_built_by_hand_pass_with_no_solver() {
     assert_eq!(instance.check_potentials(&diagonal, &[11, 11], &[-10, -10]), Ok(()));
 
     let (graph, sides) = fork();
-    let costs = [5, 1];
+    let costs = [5_i64, 1];
     let instance = Instance::new(&graph, &sides, &costs).unwrap();
     assert_eq!(instance.check_potentials(&edges(&[1]), &[1, 0, 0]), Ok(()));
 
-    let costs = [5, 1];
+    let costs = [5_i64, 1];
     let instance = DenseInstance::new(2, 1, &costs).unwrap();
     assert_eq!(instance.check_potentials(&[None, Some(0)], &[0, 0], &[1]), Ok(()));
 }
 
 #[test]
 fn a_heavier_rectangular_claim_with_plausible_potentials_is_refused() {
-    let costs = [5, 1];
+    let costs = [5_i64, 1];
     let wide = DenseInstance::new(1, 2, &costs).unwrap();
     assert_eq!(
         wide.check_potentials(&[Some(0)], &[5], &[0, -4]),
@@ -802,7 +805,7 @@ fn a_heavier_rectangular_claim_with_plausible_potentials_is_refused() {
 
 #[test]
 fn a_heavier_square_claim_is_refused_by_its_slack() {
-    let costs = [1, 2, 2, 1];
+    let costs = [1_i64, 2, 2, 1];
     let instance = DenseInstance::new(2, 2, &costs).unwrap();
 
     assert_eq!(
@@ -817,7 +820,7 @@ fn a_heavier_square_claim_is_refused_by_its_slack() {
 fn a_dearer_parallel_edge_is_refused_by_the_cheaper_one() {
     let graph = graph(2, &[(0, 1), (0, 1)]);
     let sides = Sides::new(&graph, vec![false, true]).unwrap();
-    let costs = [9, 2];
+    let costs = [9_i64, 2];
     let instance = Instance::new(&graph, &sides, &costs).unwrap();
 
     assert_eq!(
@@ -830,7 +833,7 @@ fn a_dearer_parallel_edge_is_refused_by_the_cheaper_one() {
 
 #[test]
 fn slack_on_a_chosen_pair_is_refused() {
-    let costs = [5];
+    let costs = [5_i64];
     let instance = DenseInstance::new(1, 1, &costs).unwrap();
 
     assert_eq!(
@@ -884,7 +887,7 @@ fn a_certificate_of_a_graph_is_judged_like_one_of_a_matrix() {
 
 #[test]
 fn a_potential_of_the_wrong_count_is_refused() {
-    let costs = [1, 2];
+    let costs = [1_i64, 2];
     let dense = DenseInstance::new(1, 2, &costs).unwrap();
     assert_eq!(
         dense.check_potentials(&[Some(0)], &[1, 0], &[0, 0]),
@@ -956,7 +959,7 @@ fn a_claim_that_is_no_assignment_of_a_matrix_is_refused() {
     assert_eq!(violation(&[None, Some(1)]), Violation::Uncovered { node: node(0) });
     assert_eq!(instance.recompute_cost(&vec![Some(0), Some(1)]), Ok(6));
 
-    let tall_costs = [1, 2];
+    let tall_costs = [1_i64, 2];
     let tall = DenseInstance::new(2, 1, &tall_costs).unwrap();
     assert_eq!(tall.recompute_cost(&vec![None, Some(0)]), Ok(2));
     assert_eq!(
@@ -971,7 +974,7 @@ fn a_wrong_cost_is_refused() {
     let instance = DenseInstance::new(1, 2, &costs).unwrap();
 
     assert_eq!(
-        instance.check(&Solution::new(vec![Some(0)], 2).unwrap()),
+        instance.check(&Solution::new(vec![Some(0)], 2_i64).unwrap()),
         Err(CheckError::WrongCost {
             claimed: 2,
             recomputed: 1
@@ -984,7 +987,7 @@ fn a_checker_does_not_prove_optimality_on_its_own() {
     let costs = [5, 1];
     let instance = DenseInstance::new(1, 2, &costs).unwrap();
 
-    assert_eq!(instance.check(&Solution::new(vec![Some(0)], 5).unwrap()), Ok(()));
+    assert_eq!(instance.check(&Solution::new(vec![Some(0)], 5_i64).unwrap()), Ok(()));
 }
 
 #[test]
@@ -1345,7 +1348,7 @@ fn a_resolve_with_other_sides_or_shape_solves_from_scratch() {
 
 #[test]
 fn a_resolve_naming_an_unknown_node_is_refused_and_keeps_the_result() {
-    let costs = [4, 1, 3, 2, 0, 5, 3, 2, 2];
+    let costs = [4_i64, 1, 3, 2, 0, 5, 3, 2, 2];
     let instance = DenseInstance::new(3, 3, &costs).unwrap();
     let mut workspace = DenseAssignmentWorkspace::new();
     workspace.solve(&instance);

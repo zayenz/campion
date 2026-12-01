@@ -89,7 +89,7 @@ pub struct Forest<C> {
 /// // Two components, the first with a parallel edge of equal weight.
 /// let graph = Graph::from_edges(4, &[0, 0, 2], &[1, 1, 3])?;
 ///
-/// let forest = minimum_spanning_forest(&graph, &[5, 5, -1])?;
+/// let forest = minimum_spanning_forest(&graph, &[5_i64, 5, -1])?;
 ///
 /// assert_eq!(forest.edges, [EdgeId::new(0), EdgeId::new(2)]);
 /// assert_eq!(forest.weight, 4);

@@ -389,12 +389,12 @@ mod tests {
 
     #[test]
     fn direction_decides_which_cost_is_better() {
-        assert!(Direction::Minimise.is_better(3, 5));
-        assert!(!Direction::Minimise.is_better(5, 3));
-        assert!(Direction::Maximise.is_better(5, 3));
-        assert!(!Direction::Maximise.is_better(3, 5));
-        assert!(!Direction::Minimise.is_better(3, 3));
-        assert!(!Direction::Maximise.is_better(3, 3));
+        assert!(Direction::Minimise.is_better(3_i64, 5));
+        assert!(!Direction::Minimise.is_better(5_i64, 3));
+        assert!(Direction::Maximise.is_better(5_i64, 3));
+        assert!(!Direction::Maximise.is_better(3_i64, 5));
+        assert!(!Direction::Minimise.is_better(3_i64, 3));
+        assert!(!Direction::Maximise.is_better(3_i64, 3));
         assert!(Direction::Maximise.is_better(i64::INFINITY, 3));
     }
 

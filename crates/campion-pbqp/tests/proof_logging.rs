@@ -13,8 +13,9 @@ use campion_core::{Bound, Limits, Outcome, SolutionChecker};
 use campion_pbqp::exact::{self, Branching, Config, Decision, Inputs, SolveError, Solved};
 use campion_pbqp::generators::{Regalloc, Uniform, regalloc, uniform};
 use campion_pbqp::heuristic;
-use campion_pbqp::proof::{ProofError, solve_exact};
+use campion_pbqp::proof::{ProofError, solve_exact, solve_fusion, solve_lns};
 use campion_pbqp::{Assignment, Instance, NodeId};
+use campion_pbqp::{fusion, lns};
 use campion_testkit::property_config;
 use proptest::prelude::*;
 use std::collections::BTreeSet;
@@ -1001,6 +1002,32 @@ fn f64_costs_are_refused_before_writing() {
     let result = solve_exact(&instance, Config::DFS_BAB, &Inputs::default(), &mut opb, &mut proof);
 
     assert!(matches!(result, Err(ProofError::InexactCosts)), "{result:?}");
+    assert!(opb.is_empty() && proof.is_empty());
+}
+
+/// i128 costs have no certified proof logging yet, so every proof-logging
+/// solve refuses them before writing.
+#[test]
+fn i128_costs_are_refused_before_writing() {
+    let mut builder = Instance::<i128>::builder();
+    builder.add_node(vec![10_i128.pow(25), 1]).unwrap();
+    let instance = builder.build().unwrap();
+    let limits = Limits {
+        nodes: Some(100),
+        ..Limits::default()
+    };
+
+    let (mut opb, mut proof) = (Vec::new(), Vec::new());
+    let result = solve_exact(&instance, Config::DFS_BAB, &Inputs::default(), &mut opb, &mut proof);
+    assert!(matches!(result, Err(ProofError::UncertifiedCosts)), "{result:?}");
+    assert!(opb.is_empty() && proof.is_empty());
+
+    let result = solve_lns(&instance, lns::Config::default(), limits, &mut opb, &mut proof);
+    assert!(matches!(result, Err(ProofError::UncertifiedCosts)), "{result:?}");
+    assert!(opb.is_empty() && proof.is_empty());
+
+    let result = solve_fusion(&instance, fusion::Config::default(), limits, &mut opb, &mut proof);
+    assert!(matches!(result, Err(ProofError::UncertifiedCosts)), "{result:?}");
     assert!(opb.is_empty() && proof.is_empty());
 }
 

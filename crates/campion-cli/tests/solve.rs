@@ -159,6 +159,66 @@ fn record_certificate_applies_only_to_branch_and_bound() {
     assert!(text(&output.stderr).contains("--record-certificate applies only to the branch-and-bound algorithms"));
 }
 
+fn beyond_i64() -> PathBuf {
+    fixture("../campion-pbqp/tests/fixtures/beyond-i64.pbqp")
+}
+
+#[test]
+fn cost_type_i128_solves_costs_beyond_i64() {
+    let output = solve(&beyond_i64(), &["--cost-type", "i128", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let text = text(&output.stdout);
+    assert!(text.contains(r#""costs":{"type":"i128","digits":0}"#), "{text}");
+    assert!(
+        text.contains(r#""solution":{"cost":20000000000000000000,"certificate":[0,0]}"#),
+        "{text}"
+    );
+}
+
+#[test]
+fn an_i64_run_of_costs_beyond_i64_names_the_cost_type_option() {
+    let output = solve(&beyond_i64(), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(
+        error.contains("the costs do not fit i64; rerun with `--cost-type i128`"),
+        "{error}"
+    );
+}
+
+#[test]
+fn proofs_refuse_the_i128_cost_type_before_writing() {
+    let (opb, proof) = (output("i128.opb"), output("i128.pbp"));
+    let paths = [opb.to_str().unwrap(), proof.to_str().unwrap()];
+
+    let output = solve(
+        &tiny(),
+        &["--cost-type", "i128", "--opb", paths[0], "--proof", paths[1]],
+    );
+
+    assert_eq!(output.status.code(), Some(USAGE_EXIT));
+    assert!(
+        text(&output.stderr).contains("proofs need i64 costs"),
+        "{}",
+        text(&output.stderr)
+    );
+    assert!(!opb.exists() && !proof.exists());
+}
+
+#[test]
+fn help_documents_the_cost_type_option() {
+    let output = solve(Path::new("--help"), &[]);
+
+    assert!(
+        text(&output.stdout).contains("--cost-type <COST_TYPE>"),
+        "{}",
+        text(&output.stdout)
+    );
+    assert!(text(&output.stdout).contains("`i64` (default) or `i128`"));
+}
+
 #[test]
 fn infeasible_instance_has_its_own_exit_code() {
     let path = fixture("tests/fixtures/infeasible.pbqp");

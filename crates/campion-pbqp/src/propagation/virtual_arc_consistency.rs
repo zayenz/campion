@@ -43,12 +43,16 @@
 //! **Determinism.** Nodes go in id order, options ascending, the queue is
 //! FIFO and requests are kept in ordered maps (D18).
 //!
-//! VAC needs floor division and integer thresholds, so it runs on i64 only;
-//! the engine's classes stay generic over [`Cost`](campion_core::Cost).
+//! VAC needs floor division and integer thresholds, so it runs on the exact
+//! integer types, i64 and i128, through [`IntegerCost`]; the engine's classes
+//! stay generic over [`Cost`](campion_core::Cost).
 
 use std::collections::{BTreeMap, VecDeque};
+use std::ops::{Add, Div, Rem, Shl, Sub};
 
 use campion_core::Cost;
+
+use crate::propagation::PruningTop;
 
 use crate::bitset::Bitset;
 use crate::model::NodeId;
@@ -65,6 +69,55 @@ const ITERATIONS_PER_THRESHOLD: u32 = 1000;
 /// early, so the root needs several; the gap and mid-sized sets need at most
 /// 11 there, and the cap bounds the rest.
 pub(crate) const STAGES: u32 = 32;
+
+/// An exact integer cost type, which VAC and its scaling (D15) need: i64 and
+/// i128. Its methods are the inherent integer methods of the same name.
+pub(crate) trait IntegerCost:
+    PruningTop
+    + Ord
+    + From<u32>
+    + TryFrom<u64>
+    + Add<Output = Self>
+    + Div<Output = Self>
+    + Rem<Output = Self>
+    + Sub<Output = Self>
+    + Shl<u32, Output = Self>
+{
+    /// The width of the type in bits.
+    const BITS: u32;
+
+    fn checked_mul(self, other: Self) -> Option<Self>;
+    fn saturating_mul(self, other: Self) -> Self;
+    fn saturating_add(self, other: Self) -> Self;
+    fn leading_zeros(self) -> u32;
+}
+
+macro_rules! integer_cost {
+    ($type:ty) => {
+        impl IntegerCost for $type {
+            const BITS: u32 = <$type>::BITS;
+
+            fn checked_mul(self, other: Self) -> Option<Self> {
+                <$type>::checked_mul(self, other)
+            }
+
+            fn saturating_mul(self, other: Self) -> Self {
+                <$type>::saturating_mul(self, other)
+            }
+
+            fn saturating_add(self, other: Self) -> Self {
+                <$type>::saturating_add(self, other)
+            }
+
+            fn leading_zeros(self) -> u32 {
+                <$type>::leading_zeros(self)
+            }
+        }
+    };
+}
+
+integer_cost!(i64);
+integer_cost!(i128);
 
 /// What removed an option from Bool_θ(P).
 #[derive(Debug, Clone, Copy)]
@@ -88,17 +141,17 @@ struct Deletion {
 /// at the neighbour into the edge, then project it into `option` at the
 /// entry's node. Pass 2 sets `amount` once λ is known.
 #[derive(Debug, Clone)]
-struct Repair {
+struct Repair<C> {
     entry: Adjacent,
     option: usize,
     count: u64,
-    amount: i64,
+    amount: C,
     extended: Vec<usize>,
 }
 
 /// Runs one VAC stage on `graph` and returns whether it moved any cost. It
 /// stops early once c₀ reaches `top`, the pruning top in the graph's scale.
-pub(crate) fn enforce<Obs: Observer<i64>>(graph: &mut WorkingGraph<'_, i64, Obs>, top: i64) -> bool {
+pub(crate) fn enforce<C: IntegerCost, Obs: Observer<C>>(graph: &mut WorkingGraph<'_, C, Obs>, top: C) -> bool {
     let mut moved = false;
     for threshold in thresholds(graph, top) {
         let mut iterations = 0;
@@ -119,12 +172,12 @@ pub(crate) fn enforce<Obs: Observer<i64>>(graph: &mut WorkingGraph<'_, i64, Obs>
 }
 
 /// Returns the thresholds of a stage, highest first, ending with 1.
-fn thresholds<Obs: Observer<i64>>(graph: &WorkingGraph<'_, i64, Obs>, top: i64) -> Vec<i64> {
+fn thresholds<C: IntegerCost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>, top: C) -> Vec<C> {
     // Bit e is set when some cost lies in [2^e, 2^(e+1)).
-    let mut buckets = 0u64;
-    let mut add = |cost: i64| {
-        if cost > 0 && cost < top && !cost.is_infinite() {
-            buckets |= 1 << (63 - cost.leading_zeros());
+    let mut buckets = 0u128;
+    let mut add = |cost: C| {
+        if cost > C::ZERO && cost < top && !cost.is_infinite() {
+            buckets |= 1 << (C::BITS - 1 - cost.leading_zeros());
         }
     };
     for node in live_nodes(graph) {
@@ -140,17 +193,18 @@ fn thresholds<Obs: Observer<i64>>(graph: &WorkingGraph<'_, i64, Obs>, top: i64) 
             }
         }
     }
-    let mut thresholds: Vec<i64> = (1..63)
+    let one = C::from(1);
+    let mut thresholds: Vec<C> = (1..C::BITS - 1)
         .rev()
         .filter(|&exponent| buckets & (1 << exponent) != 0)
-        .map(|exponent| 1i64 << exponent)
+        .map(|exponent| one << exponent)
         .take(THRESHOLDS)
         .collect();
-    thresholds.push(1);
+    thresholds.push(one);
     thresholds
 }
 
-fn live_nodes<'g, Obs: Observer<i64>>(graph: &'g WorkingGraph<'_, i64, Obs>) -> impl Iterator<Item = NodeId> + 'g {
+fn live_nodes<'g, C: Cost, Obs: Observer<C>>(graph: &'g WorkingGraph<'_, C, Obs>) -> impl Iterator<Item = NodeId> + 'g {
     (0..graph.node_count())
         .map(NodeId::new)
         .filter(|&node| !graph.is_eliminated(node))
@@ -159,7 +213,7 @@ fn live_nodes<'g, Obs: Observer<i64>>(graph: &'g WorkingGraph<'_, i64, Obs>) -> 
 /// Runs the three passes at `threshold` once, and returns the gain λ if
 /// they raised c₀, or `None` if Bool_θ(P) is arc consistent or the
 /// traceback stalls.
-fn improve<Obs: Observer<i64>>(graph: &mut WorkingGraph<'_, i64, Obs>, threshold: i64) -> Option<i64> {
+fn improve<C: IntegerCost, Obs: Observer<C>>(graph: &mut WorkingGraph<'_, C, Obs>, threshold: C) -> Option<C> {
     let (deletions, wiped) = kill(graph, threshold)?;
     let (repairs, lambda) = trace_back(graph, threshold, &deletions, wiped)?;
     for repair in repairs.iter().rev() {
@@ -180,7 +234,10 @@ fn improve<Obs: Observer<i64>>(graph: &mut WorkingGraph<'_, i64, Obs>, threshold
 
 /// Pass 1: arc consistency on Bool_θ(P). Returns the removals in order and
 /// the node that wiped out, or `None` if none did.
-fn kill<Obs: Observer<i64>>(graph: &WorkingGraph<'_, i64, Obs>, threshold: i64) -> Option<(Vec<Deletion>, NodeId)> {
+fn kill<C: IntegerCost, Obs: Observer<C>>(
+    graph: &WorkingGraph<'_, C, Obs>,
+    threshold: C,
+) -> Option<(Vec<Deletion>, NodeId)> {
     let mut domains: Vec<Bitset> = (0..graph.node_count())
         .map(|node| graph.domain(NodeId::new(node)).clone())
         .collect();
@@ -248,12 +305,12 @@ fn kill<Obs: Observer<i64>>(graph: &WorkingGraph<'_, i64, Obs>, threshold: i64) 
 
 /// Pass 2: the traceback from `wiped`. Returns the edge repairs, latest
 /// removal first, and λ, or `None` if λ is zero or no request is finite.
-fn trace_back<Obs: Observer<i64>>(
-    graph: &WorkingGraph<'_, i64, Obs>,
-    threshold: i64,
+fn trace_back<C: IntegerCost, Obs: Observer<C>>(
+    graph: &WorkingGraph<'_, C, Obs>,
+    threshold: C,
     deletions: &[Deletion],
     wiped: NodeId,
-) -> Option<(Vec<Repair>, i64)> {
+) -> Option<(Vec<Repair<C>>, C)> {
     // Flat (node, option) indices, by domain capacity.
     let mut starts = Vec::with_capacity(graph.node_count() + 1);
     starts.push(0);
@@ -267,8 +324,8 @@ fn trace_back<Obs: Observer<i64>>(
     }
     // Requests on edge entries at or above θ, by edge and the options at its
     // first and second endpoint, with their cost.
-    let mut requests: BTreeMap<(usize, usize, usize), (i64, u64)> = BTreeMap::new();
-    let mut lambda = i64::INFINITY;
+    let mut requests: BTreeMap<(usize, usize, usize), (C, u64)> = BTreeMap::new();
+    let mut lambda = C::INFINITY;
     let mut repairs = Vec::new();
     for deletion in deletions.iter().rev() {
         let count = counts[index(deletion.node, deletion.option)];
@@ -291,7 +348,10 @@ fn trace_back<Obs: Observer<i64>>(
                         let request = requests.entry(key).or_insert((cost, 0));
                         request.1 = request.1.saturating_add(count);
                     } else {
-                        debug_assert!(cost >= 0, "reparametrised costs over live options are not negative");
+                        debug_assert!(
+                            cost >= C::ZERO,
+                            "reparametrised costs over live options are not negative"
+                        );
                         let slot = &mut counts[index(entry.neighbour, other)];
                         *slot = slot.saturating_add(count);
                         extended.push(other);
@@ -301,7 +361,7 @@ fn trace_back<Obs: Observer<i64>>(
                     entry,
                     option: deletion.option,
                     count,
-                    amount: 0,
+                    amount: C::ZERO,
                     extended,
                 });
             }
@@ -310,22 +370,22 @@ fn trace_back<Obs: Observer<i64>>(
     for &(cost, count) in requests.values() {
         lambda = lambda.min(share(cost, count));
     }
-    if lambda == 0 || lambda.is_infinite() {
+    if lambda == C::ZERO || lambda.is_infinite() {
         return None;
     }
     // Every positive count is at most that of some finite request, since
     // each live option has a finite support at the hard fixpoint, so k·λ is
     // at most that request's cost. A state off that fixpoint stalls instead.
     for repair in &mut repairs {
-        repair.amount = i64::try_from(i128::from(repair.count) * i128::from(lambda)).ok()?;
+        repair.amount = C::try_from(repair.count).ok()?.checked_mul(lambda)?;
     }
     Some((repairs, lambda))
 }
 
 /// Returns ⌊`cost`/`count`⌋, or ∞ for an ∞ cost.
-fn share(cost: i64, count: u64) -> i64 {
+fn share<C: IntegerCost>(cost: C, count: u64) -> C {
     if cost.is_infinite() {
-        return i64::INFINITY;
+        return C::INFINITY;
     }
-    i64::try_from(count).map_or(0, |count| cost / count)
+    C::try_from(count).map_or(C::ZERO, |count| cost / count)
 }

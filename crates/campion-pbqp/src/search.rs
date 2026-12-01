@@ -157,11 +157,12 @@ use bucket_elimination::{BucketLimits, Buckets};
 use clique_slot::{CliqueSlot, SlotValue};
 pub(crate) use control::Control;
 pub use decision::Decision;
-pub(crate) use incumbent::{AtomicCost, Incumbent, Solution};
+pub(crate) use incumbent::{Incumbent, SharedCost, Solution};
 use substitution::Substitution;
 
 use crate::exact::ExactCost;
 use crate::model::{Instance, NodeId};
+use crate::propagation::virtual_arc_consistency::IntegerCost;
 use crate::propagation::{
     Classes, DEFAULT_EPSILON, DacOrder, Engine, Propagated, PruningTop, Stop, virtual_arc_consistency,
 };
@@ -998,7 +999,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     }
 }
 
-impl<Obs: Observer<i64>> SearchState<'_, i64, Obs> {
+impl<C: IntegerCost, Obs: Observer<C>> SearchState<'_, C, Obs> {
     /// Runs up to [`STAGES`](virtual_arc_consistency::STAGES) stages of
     /// virtual arc consistency on the stable state, each followed by a run
     /// of the classes under `stop`, pruning with `upper_bound` as
@@ -1011,12 +1012,12 @@ impl<Obs: Observer<i64>> SearchState<'_, i64, Obs> {
     /// cutoff or the least adopted guard, leaving the state unchanged.
     pub(crate) fn enforce_virtual_arc_consistency(
         &mut self,
-        upper_bound: i64,
+        upper_bound: C,
         stop: Stop,
-    ) -> Result<Outcome, StateError<i64>> {
+    ) -> Result<Outcome, StateError<C>> {
         self.check_stable()?;
         self.check_upper_bound(upper_bound)?;
-        let top = i64::pruning_top(upper_bound, self.settings.epsilon);
+        let top = C::pruning_top(upper_bound, self.settings.epsilon);
         for _ in 0..virtual_arc_consistency::STAGES {
             if !virtual_arc_consistency::enforce(&mut self.graph, top) {
                 break;

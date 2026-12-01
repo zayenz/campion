@@ -16,7 +16,7 @@ use crate::{Graph, NodeId, Sides};
 /// let graph = Graph::from_edges(3, &[0, 0], &[1, 2])?;
 /// let sides = Sides::new(&graph, vec![false, true, true])?;
 ///
-/// assert_eq!(brute_force::assignment_cost(&graph, &sides, &[5, 1]), Ok(Some(1)));
+/// assert_eq!(brute_force::assignment_cost(&graph, &sides, &[5_i64, 1]), Ok(Some(1)));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///

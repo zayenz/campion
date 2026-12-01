@@ -235,6 +235,81 @@ fn an_unknown_option_stops_the_run_before_any_instance_is_generated() {
     assert!(!directory.join("cache").exists());
 }
 
+/// Runs the fixture whose costs exceed i64 as one exact entry with the cost
+/// type `cost_type`.
+fn bench_beyond_i64(directory: &Path, cost_type: &str) -> Output {
+    let source = copy_fixture("campion-pbqp/tests/fixtures/beyond-i64.pbqp", directory);
+    let digest = campion_runner::sha256_hex(&fs::read(&source).unwrap());
+    let entry = url_entry(
+        "beyond-i64.pbqp",
+        &digest,
+        &source,
+        "known = { optimum = \"20000000000000000000\" }",
+    );
+    let manifest = format!("solver = \"pbqp.dfs_bab_wdeg_edac\"\ntime_limit_seconds = 60\n{entry}");
+    bench_manifest(directory, &manifest)
+        .args(["--cost-type", cost_type])
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn the_i128_cost_type_runs_costs_beyond_i64() {
+    let directory = scratch("cost-type-i128");
+
+    let output = bench_beyond_i64(&directory, "i128");
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let records = lines(&output);
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0]["contradiction"], Value::Null);
+    assert_eq!(records[0]["run"]["status"], "optimal");
+    assert_eq!(records[0]["run"]["solution"]["certificate"], json!([0, 0]));
+    // JSON holds the cost exactly, though `Value` cannot.
+    assert!(
+        text(&output.stdout).contains("\"cost\":20000000000000000000"),
+        "{}",
+        text(&output.stdout)
+    );
+}
+
+#[test]
+fn an_i64_run_of_costs_beyond_i64_names_the_cost_type_option() {
+    let directory = scratch("cost-type-i64");
+
+    let output = bench_beyond_i64(&directory, "i64");
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.contains("cannot run beyond-i64.pbqp"), "{error}");
+    assert!(error.contains("rerun with `--cost-type i128`"), "{error}");
+}
+
+#[test]
+fn the_i128_cost_type_is_refused_for_a_solver_outside_pbqp() {
+    let directory = scratch("cost-type-graph");
+    let manifest = format!(
+        "solver = \"graph.kruskal\"\ntime_limit_seconds = 60\n\
+         [[instance]]\nname = \"generated.dimacs\"\nsha256 = \"{GENERATED_GRAPH_DIGEST}\"\n\
+         [instance.source.gnm]\nseed = 7\nweight_seed = 8\nnodes = 6\nedges = 8\n\
+         min_weight = -9\nmax_weight = 9\n"
+    );
+
+    let output = bench_manifest(&directory, &manifest)
+        .args(["--cost-type", "i128"])
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(
+        error.contains("`--cost-type` applies only to pbqp solvers, not 'graph.kruskal'"),
+        "{error}"
+    );
+    assert!(!directory.join("cache").exists());
+}
+
 #[test]
 fn a_manifest_without_a_solver_is_refused() {
     let directory = scratch("missing-solver");

@@ -37,7 +37,8 @@ at a different node on each run, and so with a different partial result.
 start. `exact::solve_observed` also reports each improving solution and each
 rise of the lower bound to an `exact::Observer`, which can stop the solve. An
 `f64` solve is optimal under floating-point arithmetic and is never certified;
-solve with `i64` when the result must be exact.
+solve with `i64` when the result must be exact, or with `i128` when the
+summed costs exceed `i64`, which is exact but not certified yet.
 
 ## When to use it
 
@@ -743,7 +744,7 @@ R(x) − R(p(x)). The reduced problem ḡ of the paper's Def 6.1 is zero on
 K × K, takes the least of g over the kept side on K × Y and Y × K, and the
 least of that sum and g on Y × Y; every entry is at most g's, so a bound on ḡ
 bounds g. ḡ becomes an instance of its own, and a separate search state runs
-the search's soft arc consistency on it, then on i64 VACε scaled by 1000.
+the search's soft arc consistency on it, then on integer VACε scaled by 1000.
 Starting from K = {y}, each round moves to K every option of Y that an
 assignment of zero reparametrised cost could use, the arc-consistent closure
 of the zero options and pairs (the paper's active options, Def 5.1). If Y has
@@ -757,9 +758,9 @@ the paper's method removes.
 
 **Infinite costs and rounding.** A finite pair whose image under p is ∞ would
 send a feasible assignment to an infeasible one, so before each round the
-pass moves both its substituted options to K. On i64 every difference of two
-non-negative costs is exact, a saturating sum Δ + Δ is capped by g, and the
-bound test forms no other sum. On f64 the pass runs with EDAC only and
+pass moves both its substituted options to K. On i64 and i128 every
+difference of two non-negative costs is exact, a saturating sum Δ + Δ is
+capped by g, and the bound test forms no other sum. On f64 the pass runs with EDAC only and
 without a certificate, and its comparisons round as dead-end elimination's
 do.
 
@@ -845,9 +846,9 @@ bucket and minimises out its own option; the message goes to the bucket of the
 earliest node of its scope, or to the scalar when the scope is empty. The
 scalar is the least cost of R. Recovery runs in the reverse order and takes, at
 each node, the option of least bucket cost given the later choices, the lowest
-on a tie (D18), adding the same terms in the same order. On i64 every live
-reparametrised cost is non-negative, so a saturating sum never turns ∞
-finite. The reported cost is the checker's price of the recovered solution.
+on a tie (D18), adding the same terms in the same order. On i64 and i128
+every live reparametrised cost is non-negative, so a saturating sum never
+turns ∞ finite. The reported cost is the checker's price of the recovered solution.
 On f64 sums and minima round, and the result is not certified.
 
 **What the search does.** A narrow root ends the search at once: an optimum

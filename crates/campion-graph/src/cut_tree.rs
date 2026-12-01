@@ -132,7 +132,7 @@ impl<C: Cost> CutTree<C> {
     /// use campion_graph::{Graph, NodeId};
     ///
     /// let path = Graph::from_edges(3, &[0, 1], &[1, 2])?;
-    /// let tree = minimum_cut_tree(&Instance::new(&path, &[4, 1])?);
+    /// let tree = minimum_cut_tree(&Instance::new(&path, &[4_i64, 1])?);
     ///
     /// assert_eq!(tree.minimum_cut(NodeId::new(0), NodeId::new(1)), Some(4));
     /// assert_eq!(tree.minimum_cut(NodeId::new(0), NodeId::new(2)), Some(1));
@@ -176,7 +176,7 @@ impl<C: Cost> CutTree<C> {
     /// use campion_graph::{Graph, NodeId};
     ///
     /// let path = Graph::from_edges(3, &[0, 1], &[1, 2])?;
-    /// let tree = minimum_cut_tree(&Instance::new(&path, &[4, 1])?);
+    /// let tree = minimum_cut_tree(&Instance::new(&path, &[4_i64, 1])?);
     ///
     /// assert_eq!(tree.side(NodeId::new(2)), Some(vec![false, false, true]));
     /// assert_eq!(tree.side(NodeId::new(0)), None);

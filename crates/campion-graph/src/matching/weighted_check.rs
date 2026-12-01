@@ -16,7 +16,7 @@ use crate::{EdgeId, Graph, Mask, NodeId, View};
 /// use campion_graph::{EdgeId, Graph, NodeId};
 ///
 /// let triangle = Graph::from_edges(3, &[0, 1, 2], &[1, 2, 0])?;
-/// let weights = [2, 2, 2];
+/// let weights = [2_i64, 2, 2];
 /// let instance = WeightedInstance::new(&triangle, &weights)?;
 ///
 /// // Every node dual is zero, so the blossom alone pays for each edge.

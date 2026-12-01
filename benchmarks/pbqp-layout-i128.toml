@@ -1,0 +1,64 @@
+# Generated compiler-layout PBQP instances in the full encoding, which run
+# with `campion-bench --cost-type i128`, for the default configuration,
+# pbqp.dfs_bab_wdeg_edac.
+#
+# The instances are those of pbqp-layout.toml, from the same generator,
+# seed and parameters, whose comment describes them. The full encoding folds
+# all six priorities into one cost. At 17,473 variables its worst total is
+# about 1.7e22, beyond i64, so only an i128 run reads it. The 3,153-variable
+# entry fits i64 too, and is the same file as in pbqp-layout.toml, so its
+# i128 run compares with its i64 run there. crates/campion-bench/src/manifest.rs
+# defines the format.
+#
+# Neither entry has a known optimum. toulbar2 refuses the bound of the
+# 3,153-variable entry as too large for its costs, and that of the
+# 17,473-variable entry is larger still.
+#
+# Each sha256 pins the generator's stream and the output of the .pbqp writer,
+# as in pbqp-generated.toml. A change to either must update this file in the
+# same commit.
+
+solver = "pbqp.dfs_bab_wdeg_edac"
+time_limit_seconds = 60
+
+[[instance]]
+name = "layout-3153-full.pbqp"
+sha256 = "478bab654a445557a1eb62babf70c791af29cfc286062d11f0b6695233bd8531"
+
+[instance.source.layout]
+seed = 3
+layers = 7
+block = 450
+skip_percent = 5
+singleton_percent = 10
+min_options = 2
+median_options = 8
+max_options = 64
+hubs = 3
+hub_degree = 64
+tables = 600
+violation_percent = 36
+priorities = [{ max = 1, percent = 6 }, { max = 31, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }]
+order = "listed"
+encoding = "full"
+
+[[instance]]
+name = "layout-17473-full.pbqp"
+sha256 = "4728c73cc19f3c6e977a8ee4d1fe70e864cc59aa8fe8ed5656fbf74450c68964"
+
+[instance.source.layout]
+seed = 3
+layers = 26
+block = 672
+skip_percent = 3
+singleton_percent = 10
+min_options = 2
+median_options = 8
+max_options = 64
+hubs = 1
+hub_degree = 1572
+tables = 843
+violation_percent = 36
+priorities = [{ max = 1, percent = 6 }, { max = 31, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }]
+order = "listed"
+encoding = "full"

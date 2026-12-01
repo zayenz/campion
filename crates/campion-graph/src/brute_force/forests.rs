@@ -145,7 +145,7 @@ pub fn minimum_one_tree_weight<C: Cost>(
 /// use campion_graph::{Digraph, NodeId, brute_force};
 ///
 /// let graph = Digraph::from_edges(3, &[0, 1, 2, 0], &[1, 2, 1, 2])?;
-/// let weights = [4, 1, 1, 9];
+/// let weights = [4_i64, 1, 1, 9];
 /// let instance = Instance::new(&graph, &weights, NodeId::new(0))?;
 ///
 /// assert_eq!(brute_force::minimum_arborescence_weight(&instance), Ok(Some(5)));

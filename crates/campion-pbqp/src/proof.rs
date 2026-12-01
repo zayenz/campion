@@ -335,13 +335,14 @@ impl Display for Variable {
 }
 
 /// A cost type that [`write_opb`] and [`solve_exact`] accept: `i64`, which
-/// they encode, and `f64`, which they refuse because the costs are not exact
-/// (D2).
+/// they encode; `f64`, which they refuse because the costs are not exact; and
+/// `i128`, which they refuse because its proofs have not landed yet (D2).
 ///
 /// The trait is sealed; other crates cannot implement it.
 pub trait ProofCost: exact::ExactCost + sealed::Sealed {}
 
 impl ProofCost for i64 {}
+impl ProofCost for i128 {}
 impl ProofCost for f64 {}
 
 mod sealed {
@@ -349,18 +350,17 @@ mod sealed {
 
     use campion_core::Limits;
 
-    use super::ProofError;
+    use super::{EncodeError, ProofError};
     use crate::exact::{Config, Inputs, Observer, Solved};
     use crate::model::Instance;
     use crate::{fusion, lns};
 
     pub trait Sealed: Sized {
-        /// Returns the instance with exact costs, or `None` if its costs are
-        /// not exact.
-        fn exact(instance: &Instance<Self>) -> Option<&Instance<i64>>;
+        /// Returns the instance with certified costs, or why it has none.
+        fn certified(instance: &Instance<Self>) -> Result<&Instance<i64>, EncodeError>;
 
-        /// Runs [`super::solve_exact_observed`] on exact costs, or refuses
-        /// inexact ones before writing anything.
+        /// Runs [`super::solve_exact_observed`] on certified costs, or
+        /// refuses other ones before writing anything.
         fn solve_exact(
             instance: &Instance<Self>,
             config: Config,
@@ -370,8 +370,8 @@ mod sealed {
             observer: &mut (impl Observer<Self> + ?Sized),
         ) -> Result<Solved<Self>, ProofError>;
 
-        /// Runs [`super::solve_lns`] on exact costs, or refuses inexact ones
-        /// before writing anything.
+        /// Runs [`super::solve_lns`] on certified costs, or refuses other
+        /// ones before writing anything.
         fn solve_lns(
             instance: &Instance<Self>,
             config: lns::Config,
@@ -380,7 +380,7 @@ mod sealed {
             proof: impl Write,
         ) -> Result<lns::Solved<Self>, ProofError>;
 
-        /// Runs [`super::solve_fusion`] on exact costs, or refuses inexact
+        /// Runs [`super::solve_fusion`] on certified costs, or refuses other
         /// ones before writing anything.
         fn solve_fusion(
             instance: &Instance<Self>,
@@ -392,8 +392,8 @@ mod sealed {
     }
 
     impl Sealed for i64 {
-        fn exact(instance: &Instance<Self>) -> Option<&Instance<i64>> {
-            Some(instance)
+        fn certified(instance: &Instance<Self>) -> Result<&Instance<i64>, EncodeError> {
+            Ok(instance)
         }
 
         fn solve_exact(
@@ -435,8 +435,8 @@ mod sealed {
     }
 
     impl Sealed for f64 {
-        fn exact(_instance: &Instance<Self>) -> Option<&Instance<i64>> {
-            None
+        fn certified(_instance: &Instance<Self>) -> Result<&Instance<i64>, EncodeError> {
+            Err(EncodeError::InexactCosts)
         }
 
         fn solve_exact(
@@ -470,6 +470,44 @@ mod sealed {
             Err(ProofError::InexactCosts)
         }
     }
+
+    /// i128 is exact, but its proofs have not landed yet (D2).
+    impl Sealed for i128 {
+        fn certified(_instance: &Instance<Self>) -> Result<&Instance<i64>, EncodeError> {
+            Err(EncodeError::UncertifiedCosts)
+        }
+
+        fn solve_exact(
+            _instance: &Instance<Self>,
+            _config: Config,
+            _inputs: &Inputs,
+            _opb: impl Write,
+            _proof: impl Write,
+            _observer: &mut (impl Observer<Self> + ?Sized),
+        ) -> Result<Solved<Self>, ProofError> {
+            Err(ProofError::UncertifiedCosts)
+        }
+
+        fn solve_lns(
+            _instance: &Instance<Self>,
+            _config: lns::Config,
+            _limits: Limits,
+            _opb: impl Write,
+            _proof: impl Write,
+        ) -> Result<lns::Solved<Self>, ProofError> {
+            Err(ProofError::UncertifiedCosts)
+        }
+
+        fn solve_fusion(
+            _instance: &Instance<Self>,
+            _config: fusion::Config,
+            _limits: Limits,
+            _opb: impl Write,
+            _proof: impl Write,
+        ) -> Result<fusion::Solved<Self>, ProofError> {
+            Err(ProofError::UncertifiedCosts)
+        }
+    }
 }
 
 /// Why [`write_opb`] wrote no model.
@@ -478,6 +516,9 @@ pub enum EncodeError {
     /// The instance has `f64` costs, which are not exact, so it has no proof
     /// encoding. Nothing was written.
     InexactCosts,
+    /// The instance's cost type is exact but not certified yet: `i128`,
+    /// until its proof logging lands. Nothing was written.
+    UncertifiedCosts,
     /// Writing failed.
     Io(io::Error),
 }
@@ -486,6 +527,7 @@ impl Display for EncodeError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::InexactCosts => write!(formatter, "{INEXACT_COSTS}"),
+            Self::UncertifiedCosts => write!(formatter, "{UNCERTIFIED_COSTS}"),
             Self::Io(error) => write!(formatter, "{error}"),
         }
     }
@@ -494,7 +536,7 @@ impl Display for EncodeError {
 impl Error for EncodeError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::InexactCosts => None,
+            Self::InexactCosts | Self::UncertifiedCosts => None,
             Self::Io(error) => Some(error),
         }
     }
@@ -507,16 +549,18 @@ impl From<io::Error> for EncodeError {
 }
 
 const INEXACT_COSTS: &str = "f64 costs are not exact, so they have no proof encoding";
+const UNCERTIFIED_COSTS: &str = "i128 costs are not certified until their proof logging lands";
 
 /// Writes `instance` to `out` as an OPB model in the local-polytope encoding
 /// that the [module documentation](self) describes.
 ///
 /// # Errors
 ///
-/// Returns [`EncodeError::InexactCosts`] for `f64` costs, before writing
+/// Returns [`EncodeError::InexactCosts`] for `f64` costs and
+/// [`EncodeError::UncertifiedCosts`] for `i128` costs, before writing
 /// anything, and [`EncodeError::Io`] if writing fails.
 pub fn write_opb<C: ProofCost>(instance: &Instance<C>, out: impl Write) -> Result<(), EncodeError> {
-    let instance = C::exact(instance).ok_or(EncodeError::InexactCosts)?;
+    let instance = C::certified(instance)?;
     Encoding::new(instance, &[]).write(out)?;
     Ok(())
 }
@@ -530,6 +574,9 @@ pub enum ProofError {
     /// The instance has `f64` costs, which are not exact. Nothing was
     /// written.
     InexactCosts,
+    /// The instance's cost type is exact but not certified yet: `i128`,
+    /// until its proof logging lands. Nothing was written.
+    UncertifiedCosts,
     /// The inputs allow more than one thread, while a proof logs the search
     /// of one. Nothing was written.
     Parallel { threads: NonZeroUsize },
@@ -573,6 +620,7 @@ impl Display for ProofError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::InexactCosts => write!(formatter, "{INEXACT_COSTS}"),
+            Self::UncertifiedCosts => write!(formatter, "{UNCERTIFIED_COSTS}"),
             Self::Parallel { threads } => write!(formatter, "a proof logs one thread, not {threads}"),
             Self::ParallelSearch => write!(formatter, "a proof logs a sequential search, not a parallel one"),
             Self::DeadEndElimination => write!(
@@ -597,6 +645,7 @@ impl Error for ProofError {
             Self::Solve(error) => Some(error),
             Self::Io(error) => Some(error),
             Self::InexactCosts
+            | Self::UncertifiedCosts
             | Self::Parallel { .. }
             | Self::ParallelSearch
             | Self::DeadEndElimination
@@ -624,6 +673,7 @@ impl From<io::Error> for ProofError {
 /// # Errors
 ///
 /// Returns [`ProofError::InexactCosts`] for `f64` costs,
+/// [`ProofError::UncertifiedCosts`] for `i128` costs,
 /// [`ProofError::Parallel`] when [`Inputs::threads`] is more than one,
 /// [`ProofError::ParallelSearch`] for a configuration that searches in
 /// parallel, [`ProofError::DeadEndElimination`] for one with dead-end
@@ -737,7 +787,8 @@ fn solve_with_proof(
 ///
 /// # Errors
 ///
-/// Returns [`ProofError::InexactCosts`] for `f64` costs, before writing
+/// Returns [`ProofError::InexactCosts`] for `f64` costs and
+/// [`ProofError::UncertifiedCosts`] for `i128` costs, before writing
 /// anything, and [`ProofError::Io`] if writing fails. After an error, discard
 /// what the writers hold.
 pub fn solve_lns<C: ProofCost>(
@@ -758,7 +809,8 @@ pub fn solve_lns<C: ProofCost>(
 ///
 /// # Errors
 ///
-/// Returns [`ProofError::InexactCosts`] for `f64` costs, before writing
+/// Returns [`ProofError::InexactCosts`] for `f64` costs and
+/// [`ProofError::UncertifiedCosts`] for `i128` costs, before writing
 /// anything, and [`ProofError::Io`] if writing fails. After an error, discard
 /// what the writers hold.
 pub fn solve_fusion<C: ProofCost>(

@@ -47,10 +47,12 @@ assignment: 1 1
 ```
 
 `campion pbqp solve` reads a `.pbqp` file, which may be compressed as `.gz`,
-`.xz` or `.zst`, and solves it with `i64` costs. `--json` prints the run record
-instead of the summary, and `--help` lists the exit codes. The command sets no
-time limit, so it runs until the search finishes. Without `--algorithm` it runs
-the default exact solver, [`pbqp.dfs_bab_wdeg_edac`](pbqp-dfs-bab-wdeg-edac.md).
+`.xz` or `.zst`, and solves it with `i64` costs, or with `i128` costs under
+`--cost-type i128` for an instance whose summed costs exceed `i64`. `--json`
+prints the run record instead of the summary, and `--help` lists the exit
+codes. The command sets no time limit, so it runs until the search finishes.
+Without `--algorithm` it runs the default exact solver,
+[`pbqp.dfs_bab_wdeg_edac`](pbqp-dfs-bab-wdeg-edac.md).
 
 ## Python
 

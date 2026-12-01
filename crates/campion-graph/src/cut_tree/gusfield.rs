@@ -14,7 +14,7 @@ use crate::spanning::checked_total;
 ///
 /// // Two triangles joined by one light edge.
 /// let graph = Graph::from_edges(6, &[0, 1, 2, 3, 4, 5, 2], &[1, 2, 0, 4, 5, 3, 3])?;
-/// let weights = [5, 5, 5, 5, 5, 5, 1];
+/// let weights = [5_i64, 5, 5, 5, 5, 5, 1];
 /// let instance = Instance::new(&graph, &weights)?;
 ///
 /// let tree = minimum_cut_tree(&instance);

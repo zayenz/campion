@@ -50,10 +50,10 @@ fn named_fixture(name: &str) -> PathBuf {
 fn solution<const N: usize>(distances: [Option<i64>; N], cost: i64) -> Option<RecordedSolution<Vec<CostValue>>> {
     let certificate = distances
         .into_iter()
-        .map(|distance| distance.map_or(CostValue::Infinite, CostValue::Integer))
+        .map(|distance| distance.map_or(CostValue::Infinite, |distance| CostValue::Integer(distance.into())))
         .collect();
     Some(RecordedSolution {
-        cost: CostValue::Integer(cost),
+        cost: CostValue::Integer(cost.into()),
         certificate,
     })
 }

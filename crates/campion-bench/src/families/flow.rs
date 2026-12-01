@@ -112,6 +112,7 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             // The checksum ties this network to the file, and it saves reading a large
             // file a second time, which takes seconds in a debug build.
             let Source::Netgen(generator) = &entry.source else {
@@ -161,6 +162,7 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             // The checksum ties this instance to the file.
             let instance = match &entry.source {
                 Source::RingOfCliques(generator) => {

@@ -774,7 +774,7 @@ fn costs_too_wide_for_exact_values_are_refused() {
 
 #[test]
 fn the_written_bound_is_above_every_total_and_every_single_cost() {
-    let instance = nodes_only(vec![vec![100, 3], vec![-200, -300]]);
+    let instance = nodes_only(vec![vec![100_i64, 3], vec![-200, -300]]);
 
     let file = written(&instance);
     let value: serde_json::Value = serde_json::from_slice(&file).unwrap();
@@ -821,6 +821,13 @@ fn the_highest_finite_costs_survive_a_round_trip() {
     assert_round_trip(&builder.build().unwrap());
 
     assert_round_trip(&nodes_only(vec![vec![INF - 1, INF], vec![0]]));
+}
+
+#[test]
+fn i128_costs_beyond_i64_survive_a_round_trip() {
+    let large = 10_i128.pow(25);
+    assert_round_trip(&nodes_only(vec![vec![large, -large, i128::MAX], vec![3, large + 1]]));
+    assert_round_trip(&nodes_only(vec![vec![i128::MAX - 1, i128::MAX], vec![0]]));
 }
 
 #[test]
@@ -923,7 +930,7 @@ fn a_failing_output_is_an_io_error() {
         }
     }
 
-    let error = write(&nodes_only(vec![vec![1]]), &mut Full).unwrap_err();
+    let error = write(&nodes_only(vec![vec![1_i64]]), &mut Full).unwrap_err();
     assert!(matches!(error, WriteError::Io(_)));
 }
 

@@ -1,7 +1,7 @@
 //! The generator sources of the PBQP family and the tests of its manifests.
 
 use campion_pbqp::Instance;
-use campion_pbqp::formats;
+use campion_pbqp::formats::{self, FileCost};
 use campion_pbqp::generators::{
     Encoding, Grid, Isel, Layout, Pairwise, Priority, PriorityOrder, Regalloc, Uniform, grid, isel, layout, regalloc,
     uniform,
@@ -194,9 +194,12 @@ enum LayoutEncoding {
 }
 
 impl GeneratedLayout {
-    /// Generates the `i64` instance and returns its `.pbqp` file, as
-    /// [`GeneratedUniform::generate`] does. An encoding that `i64` cannot hold
-    /// gives the builder's range error as the reason.
+    /// Generates the instance and returns its `.pbqp` file, as
+    /// [`GeneratedUniform::generate`] does. It generates with `i128` costs,
+    /// since the file is the instance and a run chooses its cost type when it
+    /// reads it; the file of an instance that `i64` holds is the same either
+    /// way. An encoding that `i128` cannot hold gives the builder's range
+    /// error as the reason.
     pub fn generate(&self) -> Result<Vec<u8>, String> {
         let parameters = Layout {
             layers: self.layers,
@@ -227,12 +230,12 @@ impl GeneratedLayout {
             LayoutEncoding::Full => Encoding::Full,
             LayoutEncoding::Feasible => Encoding::Feasible,
         };
-        let instance = layout::<i64>(&parameters, encoding, self.seed).map_err(|error| error.to_string())?;
+        let instance = layout::<i128>(&parameters, encoding, self.seed).map_err(|error| error.to_string())?;
         Ok(pbqp_file(&instance))
     }
 }
 
-fn pbqp_file(instance: &Instance<i64>) -> Vec<u8> {
+fn pbqp_file<C: FileCost>(instance: &Instance<C>) -> Vec<u8> {
     let mut file = Vec::new();
     formats::pbqp::write(instance, &mut file).expect("writing to a vector cannot fail");
     file
@@ -250,10 +253,6 @@ mod tests {
     use campion_pbqp::runner::BruteForce;
     use campion_runner::run;
 
-    use campion_pbqp::BuildError;
-    use serde::Deserialize;
-
-    use super::GeneratedLayout;
     use crate::cache::Cache;
     use crate::manifest::Manifest;
 
@@ -295,37 +294,14 @@ mod tests {
         fs::remove_dir_all(directory).unwrap();
     }
 
-    /// A refused entry of the layout manifest, as its comment gives it.
-    #[derive(Deserialize)]
-    struct Refusal {
-        layout: GeneratedLayout,
-    }
-
-    /// The manifest's comment lists the size and encoding combinations that
-    /// `i64` cannot hold, each as `# Refused: <name>` followed by its
-    /// commented `[layout]` source. Each must give the builder's range error.
     #[test]
-    fn the_layout_manifest_refuses_what_i64_cannot_hold() {
-        let text = fs::read_to_string(benchmarks().join("pbqp-layout.toml")).unwrap();
-        let mut lines = text.lines().peekable();
-        let mut refusals = 0;
-        while let Some(line) = lines.next() {
-            let Some(name) = line.strip_prefix("# Refused: ") else {
-                continue;
-            };
-            let mut source = String::new();
-            while let Some(line) = lines.next_if(|line| line.starts_with("# ")) {
-                source.push_str(&line[2..]);
-                source.push('\n');
-            }
-            let refusal: Refusal = toml::from_str(&source).unwrap();
-            assert_eq!(
-                refusal.layout.generate().unwrap_err(),
-                BuildError::CostRange.to_string(),
-                "{name}"
-            );
-            refusals += 1;
+    fn the_i128_layout_manifest_materialises_its_checksums() {
+        let manifest = Manifest::load(&benchmarks().join("pbqp-layout-i128.toml")).unwrap();
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-layout-i128-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        for entry in &manifest.instances {
+            cache.instance(entry).unwrap();
         }
-        assert!(refusals > 0);
+        fs::remove_dir_all(directory).unwrap();
     }
 }

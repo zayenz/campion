@@ -216,7 +216,7 @@ pub(crate) fn solve_shared<C: ExactCost, O: Observer<C> + ?Sized>(
 }
 
 /// The state of one fusion solve.
-struct Search<'a, 'o, C, O: ?Sized> {
+struct Search<'a, 'o, C: ExactCost, O: ?Sized> {
     instance: &'a Instance<C>,
     limits: Limits,
     /// The portfolio's incumbent and control, for a primal worker, which

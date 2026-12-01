@@ -14,7 +14,7 @@
 //! use campion_path_search::{bellman_ford, dag_paths, dijkstra};
 //!
 //! let graph = Digraph::from_edges(3, &[0, 1], &[1, 2])?;
-//! let instance = Instance::directed(&graph, &[2, 3], NodeId::new(0))?;
+//! let instance = Instance::directed(&graph, &[2_i64, 3], NodeId::new(0))?;
 //!
 //! let paths = dijkstra::shortest_paths(&instance)?;
 //! assert_eq!(paths.distances, [0, 2, 5]);

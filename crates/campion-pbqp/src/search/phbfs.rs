@@ -163,7 +163,7 @@ pub(super) struct Explored {
 ///
 /// Its steps are separate methods so that tests can drive them in any order
 /// a schedule of messages allows.
-pub(super) struct Master<'m, 'a, C, O> {
+pub(super) struct Master<'m, 'a, C: ExactCost, O> {
     pool: Pool<Decision, C>,
     view: &'m mut IncumbentView<'a, C>,
     observer: &'m mut O,
@@ -419,7 +419,7 @@ fn global_bound<C: ExactCost>(pool: &Pool<Decision, C>, view: &mut IncumbentView
 }
 
 /// What a worker needs besides its ordering and its leases.
-struct Worker<'w, 'a, C> {
+struct Worker<'w, 'a, C: ExactCost> {
     instance: &'a Instance<C>,
     setup: Setup,
     assumptions: &'w [Decision],

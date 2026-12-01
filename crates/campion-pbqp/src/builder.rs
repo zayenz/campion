@@ -7,8 +7,9 @@ use crate::intern::Interner;
 use crate::metadata::MatrixMetadata;
 use crate::model::{Edge, EdgeId, Instance, Matrix, MatrixId, Node, NodeId, VectorId};
 
-/// The largest decimal scale of an `i64` instance, because 10 to this power
-/// must fit in `i64`.
+/// The largest decimal scale of an integer instance, because 10 to this
+/// power must fit in `i64`. `i128` instances keep the same limit, so that
+/// every reader and the bench share one scale rule.
 const MAX_DIGITS: u32 = 18;
 
 impl<C: Cost> Instance<C> {
@@ -194,6 +195,20 @@ impl InstanceBuilder<i64> {
     /// Returns [`BuildError::Digits`] above 18, because 10 to the power of
     /// `digits` must fit in `i64`.
     pub fn set_digits(&mut self, digits: u32) -> Result<(), BuildError> {
+        self.set_integer_digits(digits)
+    }
+}
+
+impl InstanceBuilder<i128> {
+    /// Records the decimal scale of the costs, as the `i64` builder's
+    /// `set_digits` does, with the same limit of 18.
+    pub fn set_digits(&mut self, digits: u32) -> Result<(), BuildError> {
+        self.set_integer_digits(digits)
+    }
+}
+
+impl<C> InstanceBuilder<C> {
+    fn set_integer_digits(&mut self, digits: u32) -> Result<(), BuildError> {
         if digits > MAX_DIGITS {
             return Err(BuildError::Digits(digits));
         }
@@ -494,7 +509,7 @@ mod tests {
     #[test]
     fn identical_tables_are_stored_once() {
         let mut builder = Instance::builder();
-        let a = builder.add_node(vec![1, 2]).unwrap();
+        let a = builder.add_node(vec![1_i64, 2]).unwrap();
         let b = builder.add_node(vec![1, 2]).unwrap();
         let c = builder.add_node(vec![2, 1]).unwrap();
         let matrix = builder.add_matrix(2, 2, vec![0, 1, 2, 3]).unwrap();
@@ -669,6 +684,24 @@ mod tests {
     }
 
     #[test]
+    fn i128_range_check_stops_just_below_its_infinity() {
+        assert!(nodes_only(vec![vec![i128::MAX - 1], vec![0]]).is_ok());
+        assert_eq!(
+            nodes_only(vec![vec![i128::MAX - 1], vec![1]]).unwrap_err(),
+            BuildError::CostRange
+        );
+    }
+
+    #[test]
+    fn sums_beyond_i64_build_only_as_i128() {
+        let half = i64::MAX / 2 + 1;
+        let as_i64 = vec![vec![0, half], vec![half, 1]];
+        let as_i128 = vec![vec![0, i128::from(half)], vec![i128::from(half), 1]];
+        assert_eq!(nodes_only(as_i64).unwrap_err(), BuildError::CostRange);
+        assert!(nodes_only(as_i128).is_ok());
+    }
+
+    #[test]
     fn range_check_counts_the_offset() {
         let instance = nodes_only(vec![vec![-TOP], vec![0]]).unwrap();
         assert_eq!(instance.offset(), -TOP);
@@ -729,7 +762,7 @@ mod tests {
     #[test]
     fn parallel_edges_stay_separate() {
         let mut builder = Instance::builder();
-        let a = builder.add_node(vec![0, 0]).unwrap();
+        let a = builder.add_node(vec![0_i64, 0]).unwrap();
         let b = builder.add_node(vec![0, 0]).unwrap();
         let matrix = builder.add_matrix(2, 2, vec![1, 2, 3, 4]).unwrap();
         let first = builder.add_edge(a, b, matrix).unwrap();

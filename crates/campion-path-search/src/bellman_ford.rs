@@ -15,7 +15,7 @@
 //!
 //! // Node 1 is cheaper by way of node 2, through the negative arc back.
 //! let graph = Digraph::from_edges(3, &[0, 0, 2], &[1, 2, 1])?;
-//! let weights = [4, 1, -2];
+//! let weights = [4_i64, 1, -2];
 //! let instance = Instance::directed(&graph, &weights, NodeId::new(0))?;
 //! let ShortestPathsOutcome::Optimal(paths) = shortest_paths(&instance)? else {
 //!     panic!("the graph has no cycle");
@@ -25,7 +25,7 @@
 //!
 //! // An arc back from node 1 to node 2 closes a cycle of weight -1.
 //! let graph = Digraph::from_edges(3, &[0, 0, 2, 1], &[1, 2, 1, 2])?;
-//! let weights = [4, 1, -2, 1];
+//! let weights = [4_i64, 1, -2, 1];
 //! let instance = Instance::directed(&graph, &weights, NodeId::new(0))?;
 //! let ShortestPathsOutcome::Infeasible { cycle } = shortest_paths(&instance)? else {
 //!     panic!("the cycle through nodes 1 and 2 is negative");

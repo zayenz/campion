@@ -74,6 +74,7 @@ impl From<ProofError> for ffi::SolveError {
     fn from(error: ProofError) -> Self {
         match error {
             ProofError::InexactCosts => Self::InexactCosts,
+            ProofError::UncertifiedCosts => unreachable!("the C++ bridge offers i64 and f64 costs only"),
             ProofError::Parallel { .. } => unreachable!("the C++ bridge's proof inputs always allow one thread"),
             ProofError::ParallelSearch => {
                 unreachable!("the C++ bridge writes proofs of sequential configurations only")

@@ -110,7 +110,7 @@ fn the_medoid_optimum_of_a_hand_checked_instance() {
     // Objects at 0, 1, 2, 10 and 11 on a line: medoids 1 and 3, or 1 and 4, cost 1 + 1 + 1.
     #[rustfmt::skip]
     let entries = [
-        0, 1, 2, 10, 11,
+        0_i64, 1, 2, 10, 11,
         1, 0, 1, 9, 10,
         2, 1, 0, 8, 9,
         10, 9, 8, 0, 1,
@@ -177,7 +177,7 @@ fn the_centre_optimum_of_a_hand_checked_instance() {
     // Objects at 0, 1, 2, 10 and 11 on a line: centres 1 and 3, or 1 and 4, radius 1.
     #[rustfmt::skip]
     let entries = [
-        0, 1, 2, 10, 11,
+        0_i64, 1, 2, 10, 11,
         1, 0, 1, 9, 10,
         2, 1, 0, 8, 9,
         10, 9, 8, 0, 1,

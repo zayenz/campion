@@ -71,7 +71,7 @@ pub struct BestMatching<C> {
 ///
 /// let path = Graph::from_edges(4, &[0, 1, 2], &[1, 2, 3])?;
 ///
-/// let matching = brute_force::maximum_weight_matching(&path, &[1, 10, 1])?;
+/// let matching = brute_force::maximum_weight_matching(&path, &[1_i64, 10, 1])?;
 ///
 /// assert_eq!(matching.edges, [EdgeId::new(1)]);
 /// assert_eq!(matching.weight, 10);
@@ -97,7 +97,7 @@ pub fn maximum_weight_matching<C: Cost>(graph: &Graph, weights: &[C]) -> Result<
 ///
 /// let path = Graph::from_edges(4, &[0, 1, 2], &[1, 2, 3])?;
 ///
-/// let matching = brute_force::maximum_cardinality_matching(&path, &[1, 10, 1])?;
+/// let matching = brute_force::maximum_cardinality_matching(&path, &[1_i64, 10, 1])?;
 ///
 /// assert_eq!(matching.edges, [EdgeId::new(0), EdgeId::new(2)]);
 /// assert_eq!(matching.weight, 2);
@@ -118,7 +118,7 @@ pub fn maximum_cardinality_matching<C: Cost>(graph: &Graph, weights: &[C]) -> Re
 ///
 /// let cycle = Graph::from_edges(4, &[0, 1, 2, 3], &[1, 2, 3, 0])?;
 ///
-/// let matching = brute_force::minimum_perfect_matching(&cycle, &[1, 3, 8, 4])?.unwrap();
+/// let matching = brute_force::minimum_perfect_matching(&cycle, &[1_i64, 3, 8, 4])?.unwrap();
 ///
 /// assert_eq!(matching.edges, [EdgeId::new(1), EdgeId::new(3)]);
 /// assert_eq!(matching.weight, 7);

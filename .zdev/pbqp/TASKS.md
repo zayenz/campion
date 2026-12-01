@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 138
-- Ready: 11
-- Blocked: 15
-- Done: 112
+- Ready: 12
+- Blocked: 13
+- Done: 113
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -132,9 +132,9 @@
 | [pbqp-121](tasks/121-report-the-rn-heuristic-s-root-bound.md) | Report the RN heuristic's root bound | — | done | structure-023 (structure: done) |
 | [pbqp-122](tasks/122-compute-a-pbqp-root-bound-with-its-certificate-without-searc.md) | Compute a PBQP root bound with its Δ-certificate without searching | — | done | structure-023 (structure: done) |
 | [pbqp-123](tasks/123-add-a-seeded-compiler-layout-generator-and-manifest.md) | Add a seeded compiler-layout generator and manifest | corpus | done | — |
-| [pbqp-124](tasks/124-add-i128-as-a-second-exact-integer-cost-type.md) | Add i128 as a second exact integer cost type | — | ready | pbqp-123 |
-| [pbqp-125](tasks/125-log-veripb-proofs-for-i128-pbqp-solves.md) | Log VeriPB proofs for i128 PBQP solves | proofs | blocked | pbqp-124 |
-| [pbqp-126](tasks/126-add-a-fixed-width-lexicographic-priority-cost.md) | Add a fixed-width lexicographic priority cost | — | blocked | pbqp-124 |
+| [pbqp-124](tasks/124-add-i128-as-a-second-exact-integer-cost-type.md) | Add i128 as a second exact integer cost type | — | done | pbqp-123 |
+| [pbqp-125](tasks/125-log-veripb-proofs-for-i128-pbqp-solves.md) | Log VeriPB proofs for i128 PBQP solves | proofs | ready | pbqp-124 |
+| [pbqp-126](tasks/126-add-a-fixed-width-lexicographic-priority-cost.md) | Add a fixed-width lexicographic priority cost | — | ready | pbqp-124 |
 | [pbqp-127](tasks/127-log-veripb-proofs-for-lexicographic-pbqp-solves.md) | Log VeriPB proofs for lexicographic PBQP solves | proofs | blocked | pbqp-126, pbqp-125 |
 | [pbqp-128](tasks/128-relax-cost-from-copy-to-clone.md) | Relax `Cost` from `Copy` to `Clone` | — | blocked | pbqp-126 |
 | [pbqp-129](tasks/129-add-a-heap-allocated-lexicographic-cost.md) | Add a heap-allocated lexicographic cost | — | blocked | pbqp-128 |

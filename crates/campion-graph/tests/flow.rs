@@ -666,7 +666,7 @@ fn a_flow_finds_its_way_around_an_earlier_push() {
     // A shortest path through edge 2 would block both others, which only a reverse arc
     // can undo.
     let ends = [(0, 1), (0, 2), (1, 2), (1, 3), (2, 3)];
-    let network = Network::directed(4, &ends, &[3, 2, 1, 2, 3], 0, 3);
+    let network = Network::directed(4, &ends, &[3_i64, 2, 1, 2, 3], 0, 3);
 
     let found = network.optimal();
 
@@ -676,7 +676,7 @@ fn a_flow_finds_its_way_around_an_earlier_push() {
 
 #[test]
 fn no_path_gives_a_value_of_zero() {
-    let network = Network::directed(3, &[(1, 0), (2, 1)], &[4, 4], 0, 2);
+    let network = Network::directed(3, &[(1, 0), (2, 1)], &[4_i64, 4], 0, 2);
 
     let found = network.optimal();
 
@@ -697,7 +697,7 @@ fn parallel_edges_each_keep_their_own_flow_and_a_self_loop_carries_none() {
 
 #[test]
 fn a_zero_capacity_hides_an_edge() {
-    let found = Network::directed(2, &[(0, 1), (0, 1)], &[0, 3], 0, 1).optimal();
+    let found = Network::directed(2, &[(0, 1), (0, 1)], &[0_i64, 3], 0, 1).optimal();
 
     assert_eq!(found.value, 3);
     assert_eq!(found.flows, [0, 3]);
@@ -705,7 +705,7 @@ fn a_zero_capacity_hides_an_edge() {
 
 #[test]
 fn an_undirected_edge_carries_flow_against_its_stored_direction() {
-    let network = Network::undirected(3, &[(1, 0), (2, 1)], &[4, 2], 0, 2);
+    let network = Network::undirected(3, &[(1, 0), (2, 1)], &[4_i64, 2], 0, 2);
 
     let found = network.optimal();
 
@@ -716,7 +716,7 @@ fn an_undirected_edge_carries_flow_against_its_stored_direction() {
 
 #[test]
 fn flow_into_the_source_lowers_the_value() {
-    let network = Network::directed(3, &[(0, 1), (1, 0), (1, 2)], &[3, 1, 2], 0, 2);
+    let network = Network::directed(3, &[(0, 1), (1, 0), (1, 2)], &[3_i64, 1, 2], 0, 2);
     let instance = network.instance();
 
     let circling = vec![3, 1, 2];
@@ -789,8 +789,8 @@ fn a_reversed_cycle_is_refused_on_a_directed_graph_only() {
     let ends = [(0, 1), (1, 2), (2, 0)];
     let reversed = vec![-1, -1, -1];
 
-    let directed = Network::directed(4, &ends, &[1; 3], 0, 3);
-    let undirected = Network::undirected(4, &ends, &[1; 3], 0, 3);
+    let directed = Network::directed(4, &ends, &[1_i64; 3], 0, 3);
+    let undirected = Network::undirected(4, &ends, &[1_i64; 3], 0, 3);
 
     assert_eq!(
         directed.instance().recompute_cost(&reversed),
@@ -801,7 +801,7 @@ fn a_reversed_cycle_is_refused_on_a_directed_graph_only() {
 
 #[test]
 fn a_negative_flow_on_an_undirected_edge_is_held_to_the_capacity() {
-    let network = Network::undirected(3, &[(0, 1), (1, 0)], &[1, 3], 0, 2);
+    let network = Network::undirected(3, &[(0, 1), (1, 0)], &[1_i64, 3], 0, 2);
 
     assert_eq!(
         network.instance().recompute_cost(&vec![-2, 2]),
@@ -811,7 +811,7 @@ fn a_negative_flow_on_an_undirected_edge_is_held_to_the_capacity() {
 
 #[test]
 fn a_self_loop_may_not_carry_flow() {
-    let network = Network::directed(2, &[(0, 0), (0, 1)], &[5, 1], 0, 1);
+    let network = Network::directed(2, &[(0, 0), (0, 1)], &[5_i64, 1], 0, 1);
 
     assert_eq!(
         network.instance().recompute_cost(&vec![1, 1]),
@@ -921,7 +921,7 @@ fn a_single_narrowest_edge_gives_a_unique_cut() {
 
 #[test]
 fn an_isolated_node_makes_the_cut_not_unique() {
-    let network = Network::directed(3, &[(0, 1)], &[1], 0, 1);
+    let network = Network::directed(3, &[(0, 1)], &[1_i64], 0, 1);
 
     let found = network.optimal();
 
@@ -933,7 +933,7 @@ fn an_isolated_node_makes_the_cut_not_unique() {
 
 #[test]
 fn undirected_cuts_count_edges_in_both_directions() {
-    let network = Network::undirected(3, &[(1, 0), (2, 1)], &[2, 2], 0, 2);
+    let network = Network::undirected(3, &[(1, 0), (2, 1)], &[2_i64, 2], 0, 2);
 
     let found = network.optimal();
 
@@ -1104,14 +1104,14 @@ fn bad_input_gives_each_error() {
     let (source, sink) = (node(0), node(1));
 
     assert_eq!(
-        Instance::directed(&graph, &[1], source, sink).err(),
+        Instance::directed(&graph, &[1_i64], source, sink).err(),
         Some(FlowError::CapacityCount {
             expected: 2,
             capacities: 1
         })
     );
     assert_eq!(
-        Instance::directed(&graph, &[1, -1], source, sink).err(),
+        Instance::directed(&graph, &[1_i64, -1], source, sink).err(),
         Some(FlowError::InvalidCapacity { edge: edge(1) })
     );
     assert_eq!(
@@ -1123,11 +1123,11 @@ fn bad_input_gives_each_error() {
         Some(FlowError::InvalidCapacity { edge: edge(0) })
     );
     assert_eq!(
-        Instance::directed(&graph, &[1, 1], source, node(2)).err(),
+        Instance::directed(&graph, &[1_i64, 1], source, node(2)).err(),
         Some(FlowError::UnknownNode { node: node(2) })
     );
     assert_eq!(
-        Instance::directed(&graph, &[1, 1], source, source).err(),
+        Instance::directed(&graph, &[1_i64, 1], source, source).err(),
         Some(FlowError::SameTerminals { node: source })
     );
 
@@ -1153,7 +1153,7 @@ fn the_oracle_counts_the_minimum_cuts() {
     );
     assert_eq!(diamond().oracle().unwrap().value, 2);
     assert_eq!(
-        Network::undirected(2, &[(0, 1), (1, 0)], &[3, 4], 0, 1)
+        Network::undirected(2, &[(0, 1), (1, 0)], &[3_i64, 4], 0, 1)
             .oracle()
             .unwrap()
             .value,

@@ -19,7 +19,7 @@ const F64_RELATIVE_TOLERANCE: f64 = 1e-9;
 /// What a manifest knows about the cost of an instance. Both kinds hold a real
 /// cost, so the check divides a record's costs by the record's scale first.
 ///
-/// An `i64` cost is compared with the value exactly. An `f64` cost equals the
+/// An `i64` or `i128` cost is compared with the value exactly. An `f64` cost equals the
 /// value when they differ by at most 1e-9 relative to the larger magnitude, so
 /// that rounding in the solver's arithmetic is no contradiction. An `f64`
 /// known value is best written with at least ten significant digits, so that
@@ -153,20 +153,30 @@ fn real_cost(cost: CostValue, digits: u32) -> String {
 #[derive(Debug, Clone, Copy, Deserialize, Serialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Decimal {
-    mantissa: i64,
+    mantissa: i128,
     digits: u32,
 }
 
 impl Decimal {
-    /// Compares two values exactly. At the scale of the finer one, the largest
-    /// value is about 9.2e36, which fits an `i128`.
+    /// Compares two values exactly. Scaling a whole mantissa to the finer
+    /// scale could overflow, so it compares the whole parts first and then
+    /// the fractions, each below 10¹⁸ and so below 10³⁶ at the finer scale.
     fn compare(self, other: Self) -> Ordering {
         let digits = self.digits.max(other.digits);
-        self.scaled_to(digits).cmp(&other.scaled_to(digits))
+        self.whole()
+            .cmp(&other.whole())
+            .then_with(|| self.fraction_at(digits).cmp(&other.fraction_at(digits)))
     }
 
-    fn scaled_to(self, digits: u32) -> i128 {
-        i128::from(self.mantissa) * 10_i128.pow(digits - self.digits)
+    /// Returns the integer part, rounded down.
+    fn whole(self) -> i128 {
+        self.mantissa.div_euclid(10_i128.pow(self.digits))
+    }
+
+    /// Returns the non-negative fraction in units of 10 to the power of
+    /// `-digits`, which is at least this value's digits.
+    fn fraction_at(self, digits: u32) -> i128 {
+        self.mantissa.rem_euclid(10_i128.pow(self.digits)) * 10_i128.pow(digits - self.digits)
     }
 
     /// Returns the nearest `f64`, which parsing the decimal text gives.
@@ -237,8 +247,8 @@ mod tests {
         Decimal::try_from(text.to_owned()).unwrap()
     }
 
-    fn order(cost: i64, digits: u32, value: &str) -> Ordering {
-        compare(CostValue::Integer(cost), digits, decimal(value))
+    fn order(cost: impl Into<i128>, digits: u32, value: &str) -> Ordering {
+        compare(CostValue::Integer(cost.into()), digits, decimal(value))
     }
 
     #[test]
@@ -267,7 +277,7 @@ mod tests {
         ] {
             assert!(Decimal::try_from(text.to_owned()).is_err(), "{text}");
         }
-        assert!(Decimal::try_from("9.223372036854775808".to_owned()).is_err());
+        assert!(Decimal::try_from("170141183460469231731.687303715884105728".to_owned()).is_err());
     }
 
     #[test]
@@ -280,6 +290,20 @@ mod tests {
         assert_eq!(order(i64::MIN, 18, "-9.223372036854775808"), Ordering::Equal);
         assert_eq!(order(i64::MAX, 0, "0.000000000000000001"), Ordering::Greater);
         assert_eq!(order(i64::MIN, 0, "9.223372036854775807"), Ordering::Less);
+    }
+
+    #[test]
+    fn comparison_is_exact_for_i128_mantissas() {
+        let large = 10_i128.pow(25);
+        assert_eq!(order(large, 0, "10000000000000000000000000"), Ordering::Equal);
+        assert_eq!(order(large + 1, 0, "10000000000000000000000000.5"), Ordering::Greater);
+        assert_eq!(order(large, 6, "10000000000000000000.000000"), Ordering::Equal);
+        assert_eq!(order(-large, 6, "-10000000000000000000.000001"), Ordering::Greater);
+        assert_eq!(order(i128::MAX - 1, 0, "0.000000000000000001"), Ordering::Greater);
+        assert_eq!(
+            order(i128::MAX - 1, 18, "170141183460469231731.687303715884105726"),
+            Ordering::Equal
+        );
     }
 
     #[test]

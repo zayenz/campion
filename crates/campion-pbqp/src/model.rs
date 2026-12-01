@@ -260,8 +260,8 @@ impl<C: Cost> Instance<C> {
     ///
     /// For every complete assignment, the sum over the original tables equals
     /// `offset().plus(sum)`, where `sum` is the sum over the normalised tables.
-    /// This is exact for `i64`. An `f64` sum rounds differently in the two
-    /// scales, so recompute an `f64` cost from the original tables.
+    /// This is exact for `i64` and `i128`. An `f64` sum rounds differently in
+    /// the two scales, so recompute an `f64` cost from the original tables.
     pub fn offset(&self) -> C {
         self.offset
     }

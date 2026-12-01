@@ -25,7 +25,7 @@
 //! assert_eq!(rounded.dissimilarity(2, 0), 3);
 //! assert!(!rounded.is_metric());
 //!
-//! let caller = Dissimilarity::from_square(&[0, 2, 2, 0], 2)?;
+//! let caller = Dissimilarity::from_square(&[0_i64, 2, 2, 0], 2)?;
 //! assert!(!caller.is_metric());
 //! assert!(caller.declare_metric().is_metric());
 //! # Ok::<(), Box<dyn std::error::Error>>(())

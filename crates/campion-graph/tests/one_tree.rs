@@ -53,11 +53,11 @@ fn two_parallel_edges_make_a_one_tree_of_two_nodes() {
 fn a_graph_without_a_one_tree_is_an_error() {
     let star = graph(4, &[(0, 1), (0, 2), (0, 3)]);
     assert_eq!(
-        minimum_one_tree(&star, &[1, 1, 1], NodeId::new(1)),
+        minimum_one_tree(&star, &[1_i64, 1, 1], NodeId::new(1)),
         Err(OneTreeError::TooFewSpecialEdges)
     );
     assert_eq!(
-        minimum_one_tree(&star, &[1, 1, 1], SPECIAL),
+        minimum_one_tree(&star, &[1_i64, 1, 1], SPECIAL),
         Err(OneTreeError::Disconnected)
     );
 
@@ -67,7 +67,7 @@ fn a_graph_without_a_one_tree_is_an_error() {
         Err(OneTreeError::TooFewSpecialEdges)
     );
     assert_eq!(
-        minimum_one_tree(&graph(1, &[(0, 0)]), &[1], SPECIAL),
+        minimum_one_tree(&graph(1, &[(0, 0)]), &[1_i64], SPECIAL),
         Err(OneTreeError::TooFewSpecialEdges)
     );
 }
@@ -77,11 +77,11 @@ fn bad_input_is_refused() {
     let triangle = graph(3, &[(0, 1), (1, 2), (2, 0)]);
 
     assert_eq!(
-        minimum_one_tree(&triangle, &[1, 1, 1], NodeId::new(3)),
+        minimum_one_tree(&triangle, &[1_i64, 1, 1], NodeId::new(3)),
         Err(OneTreeError::UnknownNode { node: NodeId::new(3) })
     );
     assert_eq!(
-        minimum_one_tree(&triangle, &[1, 1], SPECIAL),
+        minimum_one_tree(&triangle, &[1_i64, 1], SPECIAL),
         Err(OneTreeError::Invalid(ForestError::WeightCount { edges: 3, weights: 2 }))
     );
     assert_eq!(

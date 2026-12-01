@@ -101,7 +101,7 @@ fn rounding_that_breaks_the_triangle_inequality_is_not_flagged() {
 
 #[test]
 fn a_caller_matrix_is_symmetric_and_metric_only_when_declared() {
-    let entries = [0, 3, 4, 3, 0, 5, 4, 5, 0];
+    let entries = [0_i64, 3, 4, 3, 0, 5, 4, 5, 0];
     let matrix = Dissimilarity::from_square(&entries, 3).unwrap();
     assert_eq!(matrix.object_count(), 3);
     for first in 0..3 {

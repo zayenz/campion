@@ -50,9 +50,11 @@ pub const SCHEMA_VERSION: u32 = 2;
 /// - `solver` has the solver's `id`, its `configuration` as a map from strings
 ///   to strings, and its `seed`. A `null` seed means the solver uses none.
 /// - `limits` are the limits the run was given, in seconds and search nodes.
-/// - `costs` says how to read every cost in the record. `type` is `i64` or
-///   `f64`, and a real cost is the recorded cost divided by 10 to the power of
-///   `digits`. An `f64` run always has zero digits.
+/// - `costs` says how to read every cost in the record. `type` is `i64`,
+///   `i128` or `f64`, and a real cost is the recorded cost divided by 10 to the
+///   power of `digits`. An `f64` run always has zero digits. An `i128` cost can
+///   exceed 2⁶³ in magnitude, so a reader that holds integers in 64 bits
+///   cannot parse every `i128` record; it cannot misread one either.
 /// - `direction` is `minimise` or `maximise`, the way the problem's objective
 ///   runs. A problem without an objective, whose cost is a summary such as a
 ///   count, records `minimise`.
@@ -97,7 +99,8 @@ pub const SCHEMA_VERSION: u32 = 2;
 /// `serde_json` writes a float infinity as `null`, which would mean missing.
 /// Only a bound can be infinite, because a solution has a finite cost. An
 /// infinite upper bound of a maximising problem is trivially valid.
-/// Finite costs are JSON numbers, and an `i64` cost is written exactly.
+/// Finite costs are JSON numbers, and an `i64` or `i128` cost is written
+/// exactly.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RunRecord<A, W = ()> {
     /// The version of this schema.
@@ -286,7 +289,7 @@ pub struct SolverInfo {
 /// How to read the costs of a record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct CostScale {
-    /// `i64` or `f64`.
+    /// `i64`, `i128` or `f64`.
     #[serde(rename = "type")]
     pub cost_type: &'static str,
     /// A real cost is the recorded cost divided by 10 to this power.
@@ -306,8 +309,8 @@ pub struct RecordedSolution<A> {
 /// A cost in a record, which serializes as the record's schema says.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum CostValue {
-    /// A finite `i64` cost.
-    Integer(i64),
+    /// A finite `i64` or `i128` cost.
+    Integer(i128),
     /// A finite `f64` cost.
     Float(f64),
     /// The infinite cost of either type.
@@ -336,7 +339,7 @@ impl Display for CostValue {
 impl Serialize for CostValue {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match *self {
-            Self::Integer(cost) => serializer.serialize_i64(cost),
+            Self::Integer(cost) => serializer.serialize_i128(cost),
             Self::Float(cost) => serializer.serialize_f64(cost),
             Self::Infinite => serializer.serialize_str("inf"),
         }
@@ -359,6 +362,18 @@ pub trait RecordedCost: Cost {
 
 impl RecordedCost for i64 {
     const TYPE: &'static str = "i64";
+
+    fn to_value(self) -> CostValue {
+        if Cost::is_infinite(self) {
+            CostValue::Infinite
+        } else {
+            CostValue::Integer(self.into())
+        }
+    }
+}
+
+impl RecordedCost for i128 {
+    const TYPE: &'static str = "i128";
 
     fn to_value(self) -> CostValue {
         if Cost::is_infinite(self) {

@@ -91,9 +91,12 @@ Core holds only what every family shares:
 
 - **Costs and values.** A `Cost` trait for ordered, additive costs with an
   explicit infinity and defined overflow behaviour (checked or saturating),
-  implemented for exact integers (`i64`, and later `i128` or arbitrary
+  implemented for exact integers (`i64` and `i128`, and later arbitrary
   precision) and for `f64`. Exact integers are the primary choice; proofs
-  require them. Families are generic over `Cost`. A `HalvableCost` sub-trait adds
+  require them, and so far only `i64` has certificates and proofs. `i128`
+  holds PBQP instances whose summed costs exceed `i64`: `campion pbqp solve`
+  and `campion-bench` select it with `--cost-type i128`, and an `i64` run of
+  such an instance names that option in its range error. Families are generic over `Cost`. A `HalvableCost` sub-trait adds
   the exact halving that blossom duals need.
 - **Solving vocabulary.** Solve status and outcome (optimal, feasible,
   infeasible, unknown), the objective's direction (minimise or maximise),
@@ -416,7 +419,9 @@ One changelog has a section per family.
   solver it runs in its required `solver` field, with the id that run records
   show, and `campion-bench` refuses a missing or unknown id. It sets one time
   limit and an optional node limit for its runs, and an entry gives the instance's source, its checksum
-  and its known optimum or best bound.
+  and its known optimum or best bound. `--cost-type i128` runs a PBQP
+  manifest with `i128` costs, as `benchmarks/pbqp-layout-i128.toml` needs;
+  other solvers refuse it.
 - **Sources** are a URL, one member of a `.tar.gz` archive, or a generator with
   its parameters and seed. `curl` fetches a URL. An archive source gives the
   archive's URL, its `sha256` and the member's path inside it, for sets such as
@@ -438,7 +443,7 @@ One changelog has a section per family.
   maximises, such as `clique.max_clique`, the known values and checks run the
   other way, with recorded costs still the objective's value. A result that
   contradicts a known value is reported, and the run exits with code 3. An
-  `i64` cost is compared with it exactly, and an `f64` cost matches it within
+  `i64` or `i128` cost is compared with it exactly, and an `f64` cost matches it within
   a relative tolerance of 1e-9, so that rounding is no contradiction.
 - **Options** are an entry's optional table of scalar settings, such as
   `options = { k = 15, seed = 1 }`, for settings that an instance file cannot

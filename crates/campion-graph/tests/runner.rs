@@ -117,11 +117,11 @@ fn assert_finds_the_known_optimum(record: &RunRecord<Vec<usize>>, solver: &str) 
     assert_eq!(record.instance.format, "dimacs");
     assert_eq!(record.costs.digits, 0);
     assert_eq!(record.status, Status::Optimal);
-    assert_eq!(record.bound, Some(CostValue::Integer(COST)));
+    assert_eq!(record.bound, Some(CostValue::Integer(COST.into())));
     assert_eq!(
         record.solution,
         Some(RecordedSolution {
-            cost: CostValue::Integer(COST),
+            cost: CostValue::Integer(COST.into()),
             certificate: vec![1, 3],
         })
     );
@@ -635,9 +635,9 @@ fn gusfield_records_the_tree_and_its_total() {
 
     assert_eq!(record.solver.id, "graph.cut_tree");
     assert_eq!(record.status, Status::Optimal);
-    assert_eq!(record.bound, Some(CostValue::Integer(CUT_TREE_TOTAL)));
+    assert_eq!(record.bound, Some(CostValue::Integer(CUT_TREE_TOTAL.into())));
     let solution = record.solution.unwrap();
-    assert_eq!(solution.cost, CostValue::Integer(CUT_TREE_TOTAL));
+    assert_eq!(solution.cost, CostValue::Integer(CUT_TREE_TOTAL.into()));
     assert_eq!(solution.certificate.len(), 2 * 7);
     assert_eq!(record.statistics.nodes, 0);
 }
@@ -848,7 +848,7 @@ fn hierholzer_records_a_trail_of_every_edge_of_a_graph_or_a_digraph() {
         assert_eq!(record.status, Status::Optimal);
         assert_eq!(record.statistics.nodes, 0);
         let solution = record.solution.unwrap();
-        assert_eq!(solution.cost, CostValue::Integer(arcs.len() as i64));
+        assert_eq!(solution.cost, CostValue::Integer(arcs.len() as i128));
         assert_eq!(solution.certificate, arcs, "{name}");
         let instance = Hierholzer.read("dimacs", &std::fs::read(&path).unwrap()).unwrap();
         let trail: Vec<ArcId> = arcs.iter().copied().map(ArcId::new).collect();

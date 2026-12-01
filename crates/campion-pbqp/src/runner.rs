@@ -35,11 +35,13 @@
 //! [`Certificate::check`] against the instance:
 //! `{ "root_bound": 1250000, "certificate": { "bound": 125, ... } }`. Its
 //! solver configuration then has `record_certificate = "true"`. The witness is
-//! `null` for f64 costs, for a run that stopped before its root propagated or
-//! whose root failed, for an infeasible result, and when RII or RM created an
-//! edge at the root. The other adapters record no witness.
+//! `null` for i128 and f64 costs, for a run that stopped before its root
+//! propagated or whose root failed, for an infeasible result, and when RII or
+//! RM created an edge at the root. The other adapters record no witness.
 
 use std::collections::BTreeMap;
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
 #[cfg(feature = "proof")]
 use std::fs::{self, File};
 #[cfg(feature = "proof")]
@@ -55,9 +57,9 @@ use campion_runner::{Adapter, CostValue, FamilyError, RecordedCost, SolverInfo, 
 use serde::Serialize;
 
 use crate::exact::{self, Certificate, ExactCost, Inputs};
-use crate::formats::{self, FileCost};
+use crate::formats::{self, FileCost, ReadError, ReadErrorKind};
 use crate::heuristic::{self, Config, beam};
-use crate::{Assignment, Instance, brute_force, fusion, lns, local_search};
+use crate::{Assignment, BuildError, Instance, brute_force, fusion, lns, local_search};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
@@ -966,17 +968,52 @@ impl<C: RecordedCost> exact::Observer<C> for Tracer<C> {
 }
 
 /// Reads an instance in any format the crate reads, each reader keeping its
-/// default digits.
-fn read<C: FileCost>(format: &str, bytes: &[u8]) -> Result<Instance<C>, FamilyError> {
-    match format {
-        "pbqp" => Ok(formats::pbqp::read(bytes)?),
-        "pbqpgraph" => Ok(formats::pbqpgraph::read(bytes)?),
-        "json" => Ok(formats::papa::read(bytes)?),
-        "wcsp" => Ok(formats::wcsp::read(bytes)?),
-        "cfn" => Ok(formats::cfn::read(bytes)?),
-        "uai" => Ok(formats::uai::read(bytes)?),
-        "dat" => Ok(formats::qaplib::read(bytes)?),
-        other => Err(format!("the PBQP adapter cannot read the format '{other}'").into()),
+/// default digits. Costs that do not fit `C` give a [`CostRangeError`].
+fn read<C: FileCost + RecordedCost>(format: &str, bytes: &[u8]) -> Result<Instance<C>, FamilyError> {
+    let read = match format {
+        "pbqp" => formats::pbqp::read(bytes),
+        "pbqpgraph" => formats::pbqpgraph::read(bytes),
+        "json" => formats::papa::read(bytes),
+        "wcsp" => formats::wcsp::read(bytes),
+        "cfn" => formats::cfn::read(bytes),
+        "uai" => formats::uai::read(bytes),
+        "dat" => formats::qaplib::read(bytes),
+        other => return Err(format!("the PBQP adapter cannot read the format '{other}'").into()),
+    };
+    read.map_err(|error| match error.kind {
+        ReadErrorKind::CostOutOfRange { .. } | ReadErrorKind::Build(BuildError::CostRange) => CostRangeError {
+            cost_type: C::TYPE,
+            source: error,
+        }
+        .into(),
+        _ => error.into(),
+    })
+}
+
+/// The costs of an instance do not fit the chosen cost type: a cost, or a sum
+/// of costs over an assignment, reaches the end of its range (D2). The
+/// message names the selector of a wider type, if there is one.
+#[derive(Debug)]
+pub struct CostRangeError {
+    /// The chosen cost type, as a run record names it.
+    pub cost_type: &'static str,
+    /// The reader's error.
+    pub source: ReadError,
+}
+
+impl Display for CostRangeError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}; the costs do not fit {}", self.source, self.cost_type)?;
+        if self.cost_type == i64::TYPE {
+            write!(formatter, "; rerun with `--cost-type i128`")?;
+        }
+        Ok(())
+    }
+}
+
+impl Error for CostRangeError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        Some(&self.source)
     }
 }
 

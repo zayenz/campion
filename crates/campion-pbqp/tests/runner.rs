@@ -34,12 +34,12 @@ fn plain_run_finds_the_known_optimum() {
     assert_eq!(record.costs.cost_type, "i64");
     assert_eq!(record.costs.digits, 6);
     assert_eq!(record.status, Status::Optimal);
-    assert_eq!(record.bound, Some(CostValue::Integer(COST)));
+    assert_eq!(record.bound, Some(CostValue::Integer(COST.into())));
     assert_eq!(record.statistics.nodes, 4);
     assert_eq!(
         record.solution,
         Some(RecordedSolution {
-            cost: CostValue::Integer(COST),
+            cost: CostValue::Integer(COST.into()),
             certificate: vec![1, 1],
         })
     );
@@ -174,6 +174,7 @@ fn every_format_solves_and_checks() {
         let CostValue::Integer(cost) = solution.cost else {
             panic!("{name}: {:?}", solution.cost);
         };
+        let cost = i64::try_from(cost).unwrap();
         let claimed = Solution::new(solution.certificate, cost).unwrap();
         assert_eq!(instance.check(&claimed), Ok(()), "{name}");
     }
@@ -193,8 +194,8 @@ fn assert_traced<W>(record: &RunRecord<Vec<usize>, W>) {
         CostValue::Integer(cost) => cost,
         other => panic!("{other:?}"),
     };
-    let solutions: Vec<i64> = trace.solutions.iter().map(cost).collect();
-    let bounds: Vec<i64> = trace.bounds.iter().map(cost).collect();
+    let solutions: Vec<i128> = trace.solutions.iter().map(cost).collect();
+    let bounds: Vec<i128> = trace.bounds.iter().map(cost).collect();
     assert!(solutions.is_sorted_by(|a, b| a > b), "{solutions:?}");
     assert!(bounds.is_sorted_by(|a, b| a < b), "{bounds:?}");
     for points in [&trace.solutions, &trace.bounds] {
@@ -319,7 +320,7 @@ fn an_exact_run_that_records_its_certificate_keeps_one_that_checks_against_the_i
         let certificate: Certificate = serde_json::from_value(stored_certificate(&record)).unwrap();
         assert_eq!(certificate.check(&instance), Ok(()), "{id}");
         assert_eq!(
-            CostValue::Integer(certificate.bound() + instance.offset()),
+            CostValue::Integer((certificate.bound() + instance.offset()).into()),
             root_bound,
             "{id}"
         );

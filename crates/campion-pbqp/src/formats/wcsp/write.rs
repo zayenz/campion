@@ -104,15 +104,19 @@ fn upper_bound<C: FileCost>(instance: &Instance<C>) -> Result<i64, WriteError> {
         .edges()
         .iter()
         .map(|edge| instance.matrix(edge.original_matrix()).costs());
+    // toulbar2 reads 64-bit costs, so the bound must fit i64 whatever the
+    // instance's cost type.
     let mut highest_sum = 0_i128;
     for table in vectors.chain(matrices) {
-        highest_sum += i128::from(highest_finite(table)?);
+        highest_sum = highest_sum
+            .checked_add(highest_finite(table)?)
+            .ok_or(WriteError::CostRange)?;
     }
     i64::try_from(highest_sum + 1).map_err(|_| WriteError::CostRange)
 }
 
 /// Returns the highest finite cost of `table`, or zero if it has none.
-fn highest_finite<C: FileCost>(table: &[C]) -> Result<i64, WriteError> {
+fn highest_finite<C: FileCost>(table: &[C]) -> Result<i128, WriteError> {
     let mut highest = 0;
     for cost in table.iter().filter(|cost| !cost.is_infinite()) {
         let cost = cost.to_integer().ok_or(WriteError::NotAnInteger)?;
@@ -157,5 +161,7 @@ fn file_cost<C: FileCost>(cost: C, upper_bound: i64) -> i64 {
     if cost.is_infinite() {
         return upper_bound;
     }
-    cost.to_integer().expect("upper_bound has checked every cost")
+    cost.to_integer()
+        .and_then(|cost| i64::try_from(cost).ok())
+        .expect("upper_bound has checked every cost")
 }

@@ -13,7 +13,7 @@
 //!
 //! // Node 0 reaches node 2 directly, or through node 1. Node 3 reaches nothing.
 //! let graph = Digraph::from_edges(4, &[1, 0, 0], &[2, 1, 2])?;
-//! let weights = [-4, 3, 1];
+//! let weights = [-4_i64, 3, 1];
 //! let instance = Instance::directed(&graph, &weights, NodeId::new(0))?;
 //!
 //! let shortest = shortest_paths(&instance)?;
@@ -26,7 +26,7 @@
 //!
 //! // An arc back from node 2 to node 0 closes a cycle.
 //! let graph = Digraph::from_edges(3, &[0, 1, 2], &[1, 2, 0])?;
-//! let instance = Instance::directed(&graph, &[1, 1, 1], NodeId::new(0))?;
+//! let instance = Instance::directed(&graph, &[1_i64, 1, 1], NodeId::new(0))?;
 //! let cycle = shortest_paths(&instance).unwrap_err();
 //! assert_eq!(cycle.edges.len(), 3);
 //! assert_eq!(instance.check_cycle(&cycle), Ok(()));

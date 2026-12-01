@@ -17,7 +17,7 @@ use crate::{ArcId, EdgeId, NodeId};
 ///
 /// // Strong arcs from node 0 round a cycle, and weak arcs back into node 0.
 /// let graph = Digraph::from_edges(3, &[0, 1, 2, 1], &[1, 2, 0, 0])?;
-/// let capacities = [5, 5, 1, 3];
+/// let capacities = [5_i64, 5, 1, 3];
 /// let network = Network::directed(&graph, &capacities)?;
 ///
 /// let CutOutcome::Optimal(found) = hao_orlin(&network) else {

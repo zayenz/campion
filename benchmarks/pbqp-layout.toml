@@ -24,29 +24,9 @@
 # as in pbqp-generated.toml. A change to either must update this file in the
 # same commit.
 #
-# Range refusals: the full encoding at 17,473 variables folds to a worst
-# total of about 1.7e22, beyond i64, so the generator returns the builder's
-# range error for it, and it waits for i128 (pbqp-124). A test in
-# crates/campion-bench/src/families/pbqp.rs reads each source below and
-# confirms that the generator refuses it.
-#
-# Refused: layout-17473-full.pbqp
-# [layout]
-# seed = 3
-# layers = 26
-# block = 672
-# skip_percent = 3
-# singleton_percent = 10
-# min_options = 2
-# median_options = 8
-# max_options = 64
-# hubs = 1
-# hub_degree = 1572
-# tables = 843
-# violation_percent = 36
-# priorities = [{ max = 1, percent = 6 }, { max = 31, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }]
-# order = "listed"
-# encoding = "full"
+# The full encoding at 17,473 variables folds to a worst total of about
+# 1.7e22, beyond i64, so it is not here. pbqp-layout-i128.toml holds it, for
+# `campion-bench --cost-type i128`, beside the full 3,153-variable entry.
 
 solver = "pbqp.dfs_bab_wdeg_edac"
 time_limit_seconds = 60

@@ -23,11 +23,11 @@ const UNREACHED: u32 = u32::MAX;
 /// let (source, sink) = (NodeId::new(0), NodeId::new(2));
 /// let mut workspace = FlowWorkspace::new();
 ///
-/// let status = workspace.maximum_flow(&Instance::directed(&graph, &[4, 2], source, sink)?);
+/// let status = workspace.maximum_flow(&Instance::directed(&graph, &[4_i64, 2], source, sink)?);
 /// assert_eq!(status, FlowStatus::Optimal);
 /// assert_eq!(workspace.value(), 2);
 ///
-/// let status = workspace.maximum_flow(&Instance::directed(&graph, &[4, 7], source, sink)?);
+/// let status = workspace.maximum_flow(&Instance::directed(&graph, &[4_i64, 7], source, sink)?);
 /// assert_eq!(status, FlowStatus::Optimal);
 /// assert_eq!(workspace.value(), 4);
 /// # Ok::<(), Box<dyn std::error::Error>>(())

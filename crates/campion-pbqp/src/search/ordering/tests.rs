@@ -81,7 +81,7 @@ fn dom_over_wdeg_prefers_fewer_options_per_weight_and_ranks_isolated_nodes_last(
     // Node 0 has three options, and nodes 1 and 2 two; the three form a
     // triangle. Node 3 has two options and no edge.
     let mut builder = Instance::builder();
-    let three = builder.add_node(vec![0, 0, 0]).unwrap();
+    let three = builder.add_node(vec![0_i64, 0, 0]).unwrap();
     let others: Vec<NodeId> = (0..3).map(|_| builder.add_node(vec![0, 0]).unwrap()).collect();
     let wide = builder.add_matrix(3, 2, vec![0; 6]).unwrap();
     let narrow = builder.add_matrix(2, 2, vec![0; 4]).unwrap();

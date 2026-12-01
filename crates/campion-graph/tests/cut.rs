@@ -338,7 +338,7 @@ fn a_graph_of_fewer_than_two_nodes_has_no_cut() {
 #[test]
 fn entry_refuses_a_wrong_number_of_weights() {
     assert_eq!(
-        Instance::new(&graph(2, &[(0, 1)]), &[1, 2]).unwrap_err(),
+        Instance::new(&graph(2, &[(0, 1)]), &[1_i64, 2]).unwrap_err(),
         CutError::WeightCount {
             expected: 1,
             weights: 2
@@ -351,7 +351,7 @@ fn entry_refuses_a_negative_weight_even_on_a_self_loop() {
     let graph = graph(2, &[(0, 1), (1, 1)]);
 
     assert_eq!(
-        Instance::new(&graph, &[1, -1]).unwrap_err(),
+        Instance::new(&graph, &[1_i64, -1]).unwrap_err(),
         CutError::InvalidWeight { edge: edge(1) }
     );
 }
@@ -413,7 +413,7 @@ fn the_largest_total_solves_without_saturating() {
 #[test]
 fn the_checker_recomputes_a_cut_from_the_input() {
     let graph = graph(3, &[(0, 1), (1, 2), (1, 2), (2, 2)]);
-    let weights = [4, 1, 2, 8];
+    let weights = [4_i64, 1, 2, 8];
     let instance = Instance::new(&graph, &weights).unwrap();
 
     assert_eq!(instance.recompute_cost(&vec![false, false, true]), Ok(3));
@@ -424,9 +424,9 @@ fn the_checker_recomputes_a_cut_from_the_input() {
 #[test]
 fn the_checker_refuses_a_wrong_value() {
     let graph = graph(2, &[(0, 1)]);
-    let instance = Instance::new(&graph, &[4]).unwrap();
+    let instance = Instance::new(&graph, &[4_i64]).unwrap();
 
-    let claimed = Solution::new(vec![false, true], 3).unwrap();
+    let claimed = Solution::new(vec![false, true], 3_i64).unwrap();
 
     assert_eq!(
         instance.check(&claimed),
@@ -489,7 +489,7 @@ fn the_infinite_edge_check_refuses_a_false_proof() {
 fn the_oracle_finds_the_lowest_cut_that_avoids_infinite_edges() {
     let graph = graph(3, &[(0, 1), (0, 2), (1, 2)]);
 
-    let finite = Instance::new(&graph, &[1, 2, 3]).unwrap();
+    let finite = Instance::new(&graph, &[1_i64, 2, 3]).unwrap();
     assert_eq!(brute_force::global_minimum_cut(&finite), Ok(Some(3)));
 
     let forced = [INFINITE, 2, 3];

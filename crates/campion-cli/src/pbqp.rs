@@ -8,10 +8,11 @@ use std::time::Duration;
 
 use campion_core::Limits;
 use campion_pbqp::Instance;
-use campion_pbqp::formats::{cfn, pbqp, wcsp};
-use campion_pbqp::proof::write_opb;
+use campion_pbqp::exact::ExactCost;
+use campion_pbqp::formats::{FileCost, cfn, pbqp, wcsp};
+use campion_pbqp::proof::{ProofCost, write_opb};
 use campion_pbqp::runner::{BruteForce, Exact, Fusion, Heuristic, ParallelExact, ProvedExact};
-use campion_runner::read;
+use campion_runner::{RecordedCost, read};
 use clap::error::ErrorKind;
 use clap::{Args, CommandFactory, Subcommand, ValueEnum};
 
@@ -30,7 +31,7 @@ pub(crate) enum Command {
 pub(crate) fn run(command: Command) -> ExitCode {
     match command {
         Command::Solve(args) => solve_pbqp(&args),
-        Command::Convert(args) => match convert(&args.instance, &args.output) {
+        Command::Convert(args) => match convert_with(args.cost_type, &args.instance, &args.output) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("error: {error}");
@@ -104,6 +105,12 @@ pub(crate) struct SolveArgs {
     #[arg(long)]
     record_certificate: bool,
 
+    /// Cost type: `i64` (default) or `i128`, which holds instances whose
+    /// summed costs exceed i64, up to about 1.7e38, exactly but more slowly,
+    /// with no certificate or proof yet
+    #[arg(long, value_enum, default_value_t = CostType::I64)]
+    cost_type: CostType,
+
     /// Print the JSON run record instead of a summary
     #[arg(long)]
     json: bool,
@@ -119,9 +126,24 @@ pub(crate) struct ConvertArgs {
     /// Nothing is written if the format cannot hold the instance: `.wcsp`
     /// holds only non-negative integer costs, with no decimal scale
     output: PathBuf,
+
+    /// Cost type to read the instance with: `i64` (default) or `i128`, which
+    /// holds instances whose summed costs exceed i64. `.opb` needs `i64`, and
+    /// `.wcsp` an upper bound that fits i64
+    #[arg(long, value_enum, default_value_t = CostType::I64)]
+    cost_type: CostType,
 }
 
-#[derive(Clone, Copy, ValueEnum)]
+/// The exact integer cost type of a run (D2).
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum CostType {
+    #[value(name = "i64")]
+    I64,
+    #[value(name = "i128")]
+    I128,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum PbqpAlgorithm {
     BruteForce,
     RnLlvm,
@@ -147,11 +169,6 @@ enum PbqpAlgorithm {
 }
 
 fn solve_pbqp(args: &SolveArgs) -> ExitCode {
-    let limits = Limits {
-        time: args.time_limit,
-        ..Limits::default()
-    };
-    let (instance, json) = (&args.instance, args.json);
     if args.seed.is_some() && !matches!(args.algorithm, PbqpAlgorithm::Fusion) {
         Cli::command()
             .error(ErrorKind::ArgumentConflict, "--seed applies only to fusion")
@@ -163,8 +180,8 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
             .error(ErrorKind::ArgumentConflict, "--threads applies only to phbfs-wdeg-edac")
             .exit();
     }
-    let sequential = sequential_exact(args.algorithm).map(|exact| exact.record_certificate(args.record_certificate));
-    if args.record_certificate && sequential.is_none() && !is_parallel {
+    let is_sequential = sequential_exact::<i64>(args.algorithm).is_some();
+    if args.record_certificate && !is_sequential && !is_parallel {
         Cli::command()
             .error(
                 ErrorKind::ArgumentConflict,
@@ -173,7 +190,7 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
             .exit();
     }
     if let (Some(opb), Some(proof)) = (&args.opb, &args.proof) {
-        let Some(exact) = sequential else {
+        let Some(exact) = sequential_exact::<i64>(args.algorithm) else {
             Cli::command()
                 .error(
                     ErrorKind::ArgumentConflict,
@@ -181,27 +198,58 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
                 )
                 .exit();
         };
-        return solve_with_limits(&ProvedExact::new(exact, opb, proof), instance, limits, json);
+        if args.cost_type != CostType::I64 {
+            Cli::command()
+                .error(
+                    ErrorKind::ArgumentConflict,
+                    "proofs need i64 costs; i128 costs are not certified until their proof logging lands",
+                )
+                .exit();
+        }
+        let adapter = ProvedExact::new(exact.record_certificate(args.record_certificate), opb, proof);
+        return solve_with_limits(&adapter, &args.instance, limits(args), args.json);
     }
+    if is_parallel && args.threads.is_none() {
+        Cli::command()
+            .error(ErrorKind::MissingRequiredArgument, "phbfs-wdeg-edac needs --threads")
+            .exit();
+    }
+    match args.cost_type {
+        CostType::I64 => solve_typed::<i64>(args),
+        CostType::I128 => solve_typed::<i128>(args),
+    }
+}
+
+fn limits(args: &SolveArgs) -> Limits {
+    Limits {
+        time: args.time_limit,
+        ..Limits::default()
+    }
+}
+
+/// Solves without a proof, with costs of type `C`, once the arguments are
+/// checked.
+fn solve_typed<C: FileCost + RecordedCost + ExactCost>(args: &SolveArgs) -> ExitCode {
+    let (instance, limits, json) = (&args.instance, limits(args), args.json);
+    let sequential =
+        sequential_exact::<C>(args.algorithm).map(|exact| exact.record_certificate(args.record_certificate));
     if let Some(exact) = sequential {
         return solve_with_limits(&exact, instance, limits, json);
     }
     match args.algorithm {
-        PbqpAlgorithm::BruteForce => solve_with_limits(&BruteForce::<i64>::default(), instance, limits, json),
-        PbqpAlgorithm::RnLlvm => solve_with_limits(&Heuristic::<i64>::RN_LLVM, instance, limits, json),
-        PbqpAlgorithm::RnEarlyLlvm => solve_with_limits(&Heuristic::<i64>::RN_EARLY_LLVM, instance, limits, json),
-        PbqpAlgorithm::RnEarlyRatio => solve_with_limits(&Heuristic::<i64>::RN_EARLY_RATIO, instance, limits, json),
+        PbqpAlgorithm::BruteForce => solve_with_limits(&BruteForce::<C>::default(), instance, limits, json),
+        PbqpAlgorithm::RnLlvm => solve_with_limits(&Heuristic::<C>::RN_LLVM, instance, limits, json),
+        PbqpAlgorithm::RnEarlyLlvm => solve_with_limits(&Heuristic::<C>::RN_EARLY_LLVM, instance, limits, json),
+        PbqpAlgorithm::RnEarlyRatio => solve_with_limits(&Heuristic::<C>::RN_EARLY_RATIO, instance, limits, json),
         PbqpAlgorithm::PhbfsWdegEdac => {
-            let Some(threads) = args.threads else {
-                Cli::command()
-                    .error(ErrorKind::MissingRequiredArgument, "phbfs-wdeg-edac needs --threads")
-                    .exit();
-            };
-            let adapter = ParallelExact::<i64>::phbfs_wdeg_edac(threads).record_certificate(args.record_certificate);
+            let threads = args
+                .threads
+                .expect("solve_pbqp checked that phbfs-wdeg-edac has --threads");
+            let adapter = ParallelExact::<C>::phbfs_wdeg_edac(threads).record_certificate(args.record_certificate);
             solve_with_limits(&adapter, instance, limits, json)
         }
         PbqpAlgorithm::Fusion => {
-            let fusion = Fusion::<i64>::new(args.seed.unwrap_or_default());
+            let fusion = Fusion::<C>::new(args.seed.unwrap_or_default());
             solve_with_limits(&fusion, instance, limits, json)
         }
         _ => unreachable!("every sequential branch-and-bound algorithm has an adapter"),
@@ -210,23 +258,23 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
 
 /// Returns the adapter of a sequential branch-and-bound `algorithm`, or
 /// `None` for the others.
-fn sequential_exact(algorithm: PbqpAlgorithm) -> Option<Exact<i64>> {
+fn sequential_exact<C>(algorithm: PbqpAlgorithm) -> Option<Exact<C>> {
     Some(match algorithm {
-        PbqpAlgorithm::DfsBab => Exact::<i64>::DFS_BAB,
-        PbqpAlgorithm::DfsBabWdegEdac => Exact::<i64>::DFS_BAB_WDEG_EDAC,
-        PbqpAlgorithm::DfsBabRii => Exact::<i64>::DFS_BAB_RII,
-        PbqpAlgorithm::DfsBabWdegEdacRii => Exact::<i64>::DFS_BAB_WDEG_EDAC_RII,
-        PbqpAlgorithm::HbfsWdegEdac => Exact::<i64>::HBFS_WDEG_EDAC,
-        PbqpAlgorithm::DfsBabWdegEdacLuby => Exact::<i64>::DFS_BAB_WDEG_EDAC_LUBY,
-        PbqpAlgorithm::DfsBabWdegEdacAlt => Exact::<i64>::DFS_BAB_WDEG_EDAC_ALT,
-        PbqpAlgorithm::DfsBabWdegEdacDee => Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE,
-        PbqpAlgorithm::DfsBabWdegEdacDeeSns => Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE_SNS,
-        PbqpAlgorithm::DfsBabWdegVacRoot => Exact::<i64>::DFS_BAB_WDEG_VAC_ROOT,
-        PbqpAlgorithm::DfsBabWdegVac => Exact::<i64>::DFS_BAB_WDEG_VAC,
-        PbqpAlgorithm::DfsBabWdegEdacLs => Exact::<i64>::DFS_BAB_WDEG_EDAC_LS,
-        PbqpAlgorithm::DfsBabWdegEdacLap => Exact::<i64>::DFS_BAB_WDEG_EDAC_LAP,
-        PbqpAlgorithm::DfsBabWdegEdacSubst => Exact::<i64>::DFS_BAB_WDEG_EDAC_SUBST,
-        PbqpAlgorithm::DfsBabWdegEdacBe => Exact::<i64>::DFS_BAB_WDEG_EDAC_BE,
+        PbqpAlgorithm::DfsBab => Exact::DFS_BAB,
+        PbqpAlgorithm::DfsBabWdegEdac => Exact::DFS_BAB_WDEG_EDAC,
+        PbqpAlgorithm::DfsBabRii => Exact::DFS_BAB_RII,
+        PbqpAlgorithm::DfsBabWdegEdacRii => Exact::DFS_BAB_WDEG_EDAC_RII,
+        PbqpAlgorithm::HbfsWdegEdac => Exact::HBFS_WDEG_EDAC,
+        PbqpAlgorithm::DfsBabWdegEdacLuby => Exact::DFS_BAB_WDEG_EDAC_LUBY,
+        PbqpAlgorithm::DfsBabWdegEdacAlt => Exact::DFS_BAB_WDEG_EDAC_ALT,
+        PbqpAlgorithm::DfsBabWdegEdacDee => Exact::DFS_BAB_WDEG_EDAC_DEE,
+        PbqpAlgorithm::DfsBabWdegEdacDeeSns => Exact::DFS_BAB_WDEG_EDAC_DEE_SNS,
+        PbqpAlgorithm::DfsBabWdegVacRoot => Exact::DFS_BAB_WDEG_VAC_ROOT,
+        PbqpAlgorithm::DfsBabWdegVac => Exact::DFS_BAB_WDEG_VAC,
+        PbqpAlgorithm::DfsBabWdegEdacLs => Exact::DFS_BAB_WDEG_EDAC_LS,
+        PbqpAlgorithm::DfsBabWdegEdacLap => Exact::DFS_BAB_WDEG_EDAC_LAP,
+        PbqpAlgorithm::DfsBabWdegEdacSubst => Exact::DFS_BAB_WDEG_EDAC_SUBST,
+        PbqpAlgorithm::DfsBabWdegEdacBe => Exact::DFS_BAB_WDEG_EDAC_BE,
         PbqpAlgorithm::BruteForce
         | PbqpAlgorithm::RnLlvm
         | PbqpAlgorithm::RnEarlyLlvm
@@ -236,11 +284,20 @@ fn sequential_exact(algorithm: PbqpAlgorithm) -> Option<Exact<i64>> {
     })
 }
 
-/// Reads `instance` with `i64` costs, as `solve` does, and writes it to
+/// Reads `instance` with costs of `cost_type` and writes it to `output` in
+/// the format of its extension.
+fn convert_with(cost_type: CostType, instance: &Path, output: &Path) -> Result<(), String> {
+    match cost_type {
+        CostType::I64 => convert::<i64>(instance, output),
+        CostType::I128 => convert::<i128>(instance, output),
+    }
+}
+
+/// Reads `instance` with `C` costs, as `solve` does, and writes it to
 /// `output` in the format of its extension.
-fn convert(instance: &Path, output: &Path) -> Result<(), String> {
+fn convert<C: FileCost + RecordedCost + ProofCost>(instance: &Path, output: &Path) -> Result<(), String> {
     // Every adapter of the family reads the same formats.
-    let instance: Instance<i64> = read(&BruteForce::<i64>::default(), instance).map_err(|error| error.to_string())?;
+    let instance: Instance<C> = read(&BruteForce::<C>::default(), instance).map_err(|error| error.to_string())?;
     let mut bytes = Vec::new();
     let written = match output.extension().and_then(|extension| extension.to_str()) {
         Some("cfn") => cfn::write(&instance, &mut bytes).map_err(|error| error.to_string()),

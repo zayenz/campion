@@ -18,10 +18,14 @@ const MAX_EXACT_DIGITS: usize = 38;
 /// 2^63. Every whole `f64` of smaller magnitude fits in `i64`.
 const I64_LIMIT: f64 = 9_223_372_036_854_775_808.0;
 
-/// A cost type that instance files can hold: `i64` or `f64`.
+/// 2^127. Every whole `f64` of smaller magnitude fits in `i128`.
+const I128_LIMIT: f64 = 170_141_183_460_469_231_731_687_303_715_884_105_728.0;
+
+/// A cost type that instance files can hold: `i64`, `i128` or `f64`.
 pub trait FileCost: Cost + Conversion {}
 
 impl FileCost for i64 {}
+impl FileCost for i128 {}
 impl FileCost for f64 {}
 
 /// How a file writes its costs. In a `.pbqp` file, `cost int` and `cost decimal 0`
@@ -73,8 +77,9 @@ pub trait Conversion: Cost {
     /// Writes a finite cost at the scale `digits`.
     fn write_finite(self, digits: u32, out: &mut impl io::Write) -> io::Result<()>;
 
-    /// Returns a finite cost as an integer, if it is an integer that fits `i64`.
-    fn to_integer(self) -> Option<i64>;
+    /// Returns a finite cost as an integer, if it is one. An `f64` must also
+    /// be below 2⁶³ in magnitude.
+    fn to_integer(self) -> Option<i128>;
 }
 
 /// Converts a cost token, which may be infinity, to `C` at the scale `digits`.
@@ -123,14 +128,11 @@ pub(super) fn write_scaled(value: i128, digits: u32, out: &mut impl io::Write) -
 
 impl Conversion for i64 {
     fn target_digits(format: CostFormat, requested: Option<u32>) -> u32 {
-        requested.unwrap_or(match format {
-            CostFormat::Int => 0,
-            CostFormat::Decimal { .. } | CostFormat::Float => DEFAULT_DIGITS,
-        })
+        integer_target_digits(format, requested)
     }
 
     fn builder(digits: u32) -> Result<InstanceBuilder<Self>, BuildError> {
-        let mut builder = Instance::builder();
+        let mut builder = Instance::<Self>::builder();
         builder.set_digits(digits)?;
         Ok(builder)
     }
@@ -147,22 +149,73 @@ impl Conversion for i64 {
     }
 
     fn from_float(value: f64, token: &str, digits: u32) -> Result<Self, ReadErrorKind> {
-        below_sentinel(rounded(value, token, digits)?, token)
+        below_sentinel(rounded(value, token, digits, I64_LIMIT)? as i64, token)
     }
 
     fn cost_line(digits: u32) -> String {
-        match digits {
-            0 => "cost int".into(),
-            digits => format!("cost decimal {digits}"),
-        }
+        integer_cost_line(digits)
     }
 
     fn write_finite(self, digits: u32, out: &mut impl io::Write) -> io::Result<()> {
         write_scaled(self.into(), digits, out)
     }
 
-    fn to_integer(self) -> Option<i64> {
+    fn to_integer(self) -> Option<i128> {
+        Some(self.into())
+    }
+}
+
+/// Mirrors `i64`, with the wider range and the same scale rules.
+impl Conversion for i128 {
+    fn target_digits(format: CostFormat, requested: Option<u32>) -> u32 {
+        integer_target_digits(format, requested)
+    }
+
+    fn builder(digits: u32) -> Result<InstanceBuilder<Self>, BuildError> {
+        let mut builder = Instance::<Self>::builder();
+        builder.set_digits(digits)?;
+        Ok(builder)
+    }
+
+    fn finite_sum(self, other: Self) -> Option<Self> {
+        self.checked_add(other).filter(|sum| !Cost::is_infinite(*sum))
+    }
+
+    fn parse_finite(token: &str, format: CostFormat, digits: u32) -> Result<Self, ReadErrorKind> {
+        match format.max_fraction() {
+            Some(max_fraction) => below_sentinel(ExactToken::parse(token, max_fraction)?.scaled(token, digits)?, token),
+            None => Self::from_float(parse_float(token)?, token, digits),
+        }
+    }
+
+    fn from_float(value: f64, token: &str, digits: u32) -> Result<Self, ReadErrorKind> {
+        below_sentinel(rounded(value, token, digits, I128_LIMIT)? as i128, token)
+    }
+
+    fn cost_line(digits: u32) -> String {
+        integer_cost_line(digits)
+    }
+
+    fn write_finite(self, digits: u32, out: &mut impl io::Write) -> io::Result<()> {
+        write_scaled(self, digits, out)
+    }
+
+    fn to_integer(self) -> Option<i128> {
         Some(self)
+    }
+}
+
+fn integer_target_digits(format: CostFormat, requested: Option<u32>) -> u32 {
+    requested.unwrap_or(match format {
+        CostFormat::Int => 0,
+        CostFormat::Decimal { .. } | CostFormat::Float => DEFAULT_DIGITS,
+    })
+}
+
+fn integer_cost_line(digits: u32) -> String {
+    match digits {
+        0 => "cost int".into(),
+        digits => format!("cost decimal {digits}"),
     }
 }
 
@@ -199,8 +252,8 @@ impl Conversion for f64 {
         write!(out, "{self}")
     }
 
-    fn to_integer(self) -> Option<i64> {
-        (self.fract() == 0.0 && self.abs() < I64_LIMIT).then_some(self as i64)
+    fn to_integer(self) -> Option<i128> {
+        (self.fract() == 0.0 && self.abs() < I64_LIMIT).then_some(self as i128)
     }
 }
 
@@ -263,17 +316,19 @@ pub(super) fn parse_float(token: &str) -> Result<f64, ReadErrorKind> {
     Ok(value)
 }
 
-/// Scales a float by 10 to the power of `digits` and rounds to the nearest integer.
-fn rounded(value: f64, token: &str, digits: u32) -> Result<i64, ReadErrorKind> {
+/// Scales a float by 10 to the power of `digits` and rounds to the nearest
+/// integer, which is whole and below `limit` in magnitude, so that it casts
+/// exactly to the integer type whose limit that is.
+fn rounded(value: f64, token: &str, digits: u32, limit: f64) -> Result<f64, ReadErrorKind> {
     let scaled = (value * 10_f64.powi(digits as i32)).round();
-    if scaled.abs() >= I64_LIMIT {
+    if scaled.abs() >= limit {
         return Err(out_of_range(token));
     }
-    Ok(scaled as i64)
+    Ok(scaled)
 }
 
 /// Refuses a finite cost that would turn into the infinity sentinel.
-fn below_sentinel(cost: i64, token: &str) -> Result<i64, ReadErrorKind> {
+fn below_sentinel<C: Cost>(cost: C, token: &str) -> Result<C, ReadErrorKind> {
     if cost.is_infinite() {
         return Err(out_of_range(token));
     }

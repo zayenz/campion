@@ -106,6 +106,7 @@ mod tests {
             let CostValue::Integer(cost) = record.solution.unwrap().cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             // The checksum ties this instance to the file.
             let Source::UniformTwoSided(generator) = &entry.source else {
                 panic!("{} is not generated", entry.name);
@@ -156,6 +157,7 @@ mod tests {
             let CostValue::Integer(cost) = record.solution.unwrap().cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             // The checksum ties this instance to the file.
             let Source::UniformRoommates(generator) = &entry.source else {
                 panic!("{} is not generated", entry.name);
@@ -198,6 +200,7 @@ mod tests {
             let CostValue::Integer(cost) = record.solution.unwrap().cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             // The checksum ties this instance to the file.
             let Source::UniformTwoSided(generator) = &entry.source else {
                 panic!("{} is not generated", entry.name);

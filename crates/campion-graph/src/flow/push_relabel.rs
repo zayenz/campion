@@ -31,7 +31,7 @@ pub enum Selection {
 /// use campion_graph::{Digraph, NodeId};
 ///
 /// let graph = Digraph::from_edges(4, &[0, 0, 1, 1, 2], &[1, 2, 2, 3, 3])?;
-/// let capacities = [3, 2, 1, 2, 3];
+/// let capacities = [3_i64, 2, 1, 2, 3];
 /// let instance = Instance::directed(&graph, &capacities, NodeId::new(0), NodeId::new(3))?;
 ///
 /// for selection in [Selection::HighestLabel, Selection::Fifo] {
@@ -65,11 +65,11 @@ pub fn push_relabel<C: Cost>(instance: &Instance<'_, C>, selection: Selection) -
 /// let (source, sink) = (NodeId::new(0), NodeId::new(2));
 /// let mut workspace = PushRelabelWorkspace::new();
 ///
-/// let instance = Instance::directed(&graph, &[4, 2], source, sink)?;
+/// let instance = Instance::directed(&graph, &[4_i64, 2], source, sink)?;
 /// assert_eq!(workspace.maximum_flow(&instance, Selection::HighestLabel), FlowStatus::Optimal);
 /// assert_eq!(workspace.value(), 2);
 ///
-/// let instance = Instance::directed(&graph, &[4, 7], source, sink)?;
+/// let instance = Instance::directed(&graph, &[4_i64, 7], source, sink)?;
 /// assert_eq!(workspace.maximum_flow(&instance, Selection::Fifo), FlowStatus::Optimal);
 /// assert_eq!(workspace.value(), 4);
 /// # Ok::<(), Box<dyn std::error::Error>>(())

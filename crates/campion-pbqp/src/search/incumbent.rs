@@ -4,7 +4,8 @@
 //! is only one. Solutions arrive through [`offer`](Incumbent::offer). Pruning
 //! reads [`cost`](Incumbent::cost), and a worker checks
 //! [`epoch`](Incumbent::epoch) at its safe points to see whether the
-//! incumbent changed; both reads take no lock. [`best`](Incumbent::best)
+//! incumbent changed. The epoch read takes no lock for any cost type; the cost
+//! read takes none for i64 and f64 (see **Cost cell**). [`best`](Incumbent::best)
 //! returns the accepted [`Solution`] itself, shared rather than copied, for
 //! solution-guided value ordering and as the source of LNS.
 //!
@@ -46,11 +47,24 @@
 //! always on: an equal-cost offer takes the lock, but a strategy rarely makes
 //! one, because it prunes against the incumbent.
 //!
+//! **Cost cell.** i64 and f64 costs sit in an atomic word, which D12
+//! describes. Rust has no stable 128-bit atomic, so an i128 cost sits in a
+//! `Mutex<i128>` instead. Search never reads the cost while pruning: it checks
+//! the epoch, which stays atomic, and adopts a changed incumbent through
+//! [`best`](Incumbent::best), which locks anyway. Only an offer's early
+//! rejection reads the cost, so the cell's lock is short and taken once per
+//! offer. A seqlock would save that lock at the price of a hand-proved
+//! ordering argument, and a torn read could reject a valid offer. The cell
+//! keeps the copy rules below: it is stored only by a writer holding `best`,
+//! after the swap, and readers lock only the cell, so the locks cannot
+//! deadlock.
+//!
 //! Costs are compared exactly; the f64 tolerance of open question 8 applies to
 //! bounds, not here.
 
+use std::fmt::Debug;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use campion_core::Cost;
 
@@ -59,13 +73,14 @@ const _: () = {
     const fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<Incumbent<i64, usize>>();
     assert_send_sync::<Incumbent<f64, usize>>();
+    assert_send_sync::<Incumbent<i128, usize>>();
 };
 
 /// The best known solution of a solve, shared between its workers.
 #[derive(Debug)]
-pub(crate) struct Incumbent<C, V> {
-    /// The bits of the stored solution's cost, or of ∞ without one.
-    cost: AtomicU64,
+pub(crate) struct Incumbent<C: SharedCost, V> {
+    /// A copy of the stored solution's cost, or ∞ without one.
+    cost: C::Cell,
     /// The stored solution's epoch, or without one that of the last reset,
     /// 0 if none.
     epoch: AtomicU64,
@@ -80,49 +95,84 @@ pub(crate) struct Solution<C, V> {
     pub(crate) epoch: u64,
 }
 
-/// A cost that fits in an atomic word.
-pub(crate) trait AtomicCost: Cost {
-    fn to_word(self) -> u64;
-    fn from_word(word: u64) -> Self;
+/// A cost that threads can share through a cell, the incumbent's copy of its
+/// stored cost (see **Cost cell**).
+pub(crate) trait SharedCost: Cost {
+    type Cell: Debug + Send + Sync;
+
+    fn cell(cost: Self) -> Self::Cell;
+    fn load(cell: &Self::Cell) -> Self;
+    fn store(cell: &Self::Cell, cost: Self);
 }
 
-impl AtomicCost for i64 {
-    fn to_word(self) -> u64 {
-        self.cast_unsigned()
+// Relaxed suffices for the atomic cells: they guard no data. A writer stores
+// them under the incumbent's lock, so a lock taken after a load follows that
+// writer's, and `best` then returns its solution or a newer one.
+
+impl SharedCost for i64 {
+    type Cell = AtomicU64;
+
+    fn cell(cost: Self) -> AtomicU64 {
+        AtomicU64::new(cost.cast_unsigned())
     }
 
-    fn from_word(word: u64) -> Self {
-        word.cast_signed()
+    fn load(cell: &AtomicU64) -> Self {
+        cell.load(Ordering::Relaxed).cast_signed()
+    }
+
+    fn store(cell: &AtomicU64, cost: Self) {
+        cell.store(cost.cast_unsigned(), Ordering::Relaxed);
     }
 }
 
-impl AtomicCost for f64 {
-    fn to_word(self) -> u64 {
-        self.to_bits()
+impl SharedCost for f64 {
+    type Cell = AtomicU64;
+
+    fn cell(cost: Self) -> AtomicU64 {
+        AtomicU64::new(cost.to_bits())
     }
 
-    fn from_word(word: u64) -> Self {
-        f64::from_bits(word)
+    fn load(cell: &AtomicU64) -> Self {
+        f64::from_bits(cell.load(Ordering::Relaxed))
+    }
+
+    fn store(cell: &AtomicU64, cost: Self) {
+        cell.store(cost.to_bits(), Ordering::Relaxed);
     }
 }
 
-impl<C: AtomicCost, V: Ord + Clone> Incumbent<C, V> {
+impl SharedCost for i128 {
+    type Cell = Mutex<i128>;
+
+    fn cell(cost: Self) -> Mutex<i128> {
+        Mutex::new(cost)
+    }
+
+    // A plain value carries no invariant that a panic could break, so a
+    // poisoned cell is still read and written.
+    fn load(cell: &Mutex<i128>) -> Self {
+        *cell.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn store(cell: &Mutex<i128>, cost: Self) {
+        *cell.lock().unwrap_or_else(PoisonError::into_inner) = cost;
+    }
+}
+
+impl<C: SharedCost, V: Ord + Clone> Incumbent<C, V> {
     /// An incumbent without a solution, whose cost is ∞ and epoch 0.
     pub(crate) fn new() -> Self {
         Self {
-            cost: AtomicU64::new(C::INFINITY.to_word()),
+            cost: C::cell(C::INFINITY),
             epoch: AtomicU64::new(0),
             best: Mutex::new(None),
         }
     }
 
-    /// The cost of the best solution, or ∞ without one. It takes no lock, and
-    /// may briefly lag behind a concurrent offer.
+    /// The cost of the best solution, or ∞ without one. It takes no lock for
+    /// i64 and f64, and may briefly lag behind a concurrent offer.
     pub(crate) fn cost(&self) -> C {
-        // Relaxed suffices: the atomics guard no data. A writer stores them
-        // under the lock, so a lock taken after this load follows that
-        // writer's, and `best` then returns its solution or a newer one.
-        C::from_word(self.cost.load(Ordering::Relaxed))
+        C::load(&self.cost)
     }
 
     /// The epoch of the best solution, or 0 without one. It takes no lock, and
@@ -169,7 +219,7 @@ impl<C: AtomicCost, V: Ord + Clone> Incumbent<C, V> {
             assignment: assignment.to_vec(),
             epoch,
         }));
-        self.cost.store(kept_cost.to_word(), Ordering::Relaxed);
+        C::store(&self.cost, kept_cost);
         self.epoch.store(epoch, Ordering::Relaxed);
         true
     }
@@ -198,7 +248,7 @@ impl<C: AtomicCost, V: Ord + Clone> Incumbent<C, V> {
             })
         });
         let cost = best.map_or(C::INFINITY, |(cost, _)| cost);
-        self.cost.store(cost.to_word(), Ordering::Relaxed);
+        C::store(&self.cost, cost);
         self.epoch.store(epoch, Ordering::Relaxed);
     }
 
@@ -225,7 +275,7 @@ mod tests {
 
     /// Offers `first` and then `second`, both of cost `cost`, and checks that
     /// the smaller assignment is kept and that each acceptance moves the epoch.
-    fn assert_tie_keeps_smaller<C: AtomicCost + PartialEq>(cost: C, first: &[usize], second: &[usize]) {
+    fn assert_tie_keeps_smaller<C: SharedCost + PartialEq>(cost: C, first: &[usize], second: &[usize]) {
         let incumbent = Incumbent::new();
         assert!(incumbent.offer(cost, first));
         let replaced = second < first;
@@ -239,7 +289,7 @@ mod tests {
         assert_eq!(incumbent.epoch(), epoch);
     }
 
-    fn assert_sequential_rules<C: AtomicCost + PartialEq>(cost: impl Fn(i64) -> C) {
+    fn assert_sequential_rules<C: SharedCost + PartialEq>(cost: impl Fn(i64) -> C) {
         let incumbent = Incumbent::new();
         assert_eq!(incumbent.cost(), C::INFINITY);
         assert_eq!(incumbent.epoch(), 0);
@@ -274,7 +324,7 @@ mod tests {
         offers: impl Fn(usize) -> O + Sync,
     ) -> u64
     where
-        C: AtomicCost + Send + Sync,
+        C: SharedCost + Send + Sync,
         O: IntoIterator<Item = (C, Vec<usize>)>,
     {
         thread::scope(|scope| {
@@ -299,14 +349,14 @@ mod tests {
     /// Offers many solutions from several threads, with many ties at the
     /// cheapest cost, and checks that the least (cost, assignment) is kept and
     /// that the epoch counts the accepted offers.
-    fn assert_concurrent_offers_keep_least<C: AtomicCost + PartialEq + Send + Sync>(cost: impl Fn(i64) -> C + Sync) {
+    fn assert_concurrent_offers_keep_least<C: SharedCost + PartialEq + Send + Sync>(cost: impl Fn(i64) -> C + Sync) {
         const THREADS: usize = 8;
         const OFFERS: usize = 2_000;
         // A deterministic spread of costs in 0..40 and assignments over 0..4.
         let offer = |thread: usize, index: usize| {
             let mix = ((thread * OFFERS + index) as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
             let assignment = vec![
-                (mix >> 20) as usize % 4,
+                (mix >> 20_i64) as usize % 4,
                 (mix >> 30) as usize % 4,
                 (mix >> 40) as usize % 4,
             ];
@@ -337,7 +387,7 @@ mod tests {
     /// Offers the same equal-cost assignments from several threads, half in
     /// each order, and checks that the smallest is kept and that the epoch
     /// counts the accepted offers, replacements included.
-    fn assert_concurrent_ties_keep_smallest<C: AtomicCost + PartialEq + Send + Sync>(cost: C) {
+    fn assert_concurrent_ties_keep_smallest<C: SharedCost + PartialEq + Send + Sync>(cost: C) {
         let assignments: Vec<Vec<usize>> = (0..200).map(|i| vec![i / 10, i % 10]).collect();
 
         let incumbent = Incumbent::new();
@@ -365,7 +415,7 @@ mod tests {
     /// one offered with its cost, each epoch names a single solution, and later
     /// epochs hold strictly smaller (cost, assignment) pairs. The lock-free
     /// cost and epoch never run ahead of the solution read after them.
-    fn assert_readers_see_whole_solutions<C: AtomicCost + PartialEq + Send + Sync>(cost: impl Fn(i64) -> C + Sync) {
+    fn assert_readers_see_whole_solutions<C: SharedCost + PartialEq + Send + Sync>(cost: impl Fn(i64) -> C + Sync) {
         const OFFERERS: usize = 4;
         const READERS: usize = 4;
         const STEPS: i64 = 20_000;
@@ -447,7 +497,7 @@ mod tests {
         assert!(incumbent.cost().is_sign_positive());
         let best = incumbent.best().expect("an offer was accepted");
         assert!(best.cost.is_sign_positive());
-        assert_eq!(best.assignment, [0]);
+        assert_eq!(best.assignment, [0_i64]);
     }
 
     #[test]
@@ -473,7 +523,7 @@ mod tests {
     #[test]
     fn readers_share_the_stored_solution() {
         let incumbent = Incumbent::new();
-        incumbent.offer(5, &[1, 2]);
+        incumbent.offer(5_i64, &[1, 2]);
         let first = incumbent.best().expect("an offer was accepted");
         assert!(Arc::ptr_eq(&first, &incumbent.best().expect("an offer was accepted")));
         incumbent.offer(4, &[1, 2]);
@@ -504,6 +554,32 @@ mod tests {
     #[test]
     fn i64_readers_see_whole_solutions() {
         assert_readers_see_whole_solutions(|cost| cost);
+    }
+
+    /// An i128 cost whose high and low 64-bit halves both change with
+    /// `cost`, so that a torn read would show.
+    fn wide(cost: i64) -> i128 {
+        (i128::from(cost) << 64) + i128::from(cost)
+    }
+
+    #[test]
+    fn i128_offers_follow_the_rules() {
+        assert_sequential_rules(wide);
+    }
+
+    #[test]
+    fn i128_concurrent_offers_keep_the_least() {
+        assert_concurrent_offers_keep_least(wide);
+    }
+
+    #[test]
+    fn i128_concurrent_ties_keep_the_smallest() {
+        assert_concurrent_ties_keep_smallest(wide(7));
+    }
+
+    #[test]
+    fn i128_readers_see_whole_solutions() {
+        assert_readers_see_whole_solutions(wide);
     }
 
     #[test]

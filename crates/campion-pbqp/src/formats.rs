@@ -8,6 +8,23 @@
 //! default cost, far larger than itself. The readers refuse a domain or such a
 //! table of more than 2^24 costs with a [`Layout`](ReadErrorKind::Layout) error,
 //! rather than an allocation that could exhaust memory.
+//!
+//! # Integer targets
+//!
+//! Every reader takes `i64`, `i128` or `f64` costs. Where a format's
+//! documentation describes an `i64` target, an `i128` target follows the same
+//! rules: the same scale, the same limit of 18 fraction digits and the same
+//! ∞ token, with the wider range. A cost that does not fit the target gives
+//! [`CostOutOfRange`](ReadErrorKind::CostOutOfRange), and costs that add up
+//! beyond it give a [`BuildError::CostRange`].
+//!
+//! The writers of [`pbqp`] and [`cfn`] write `i128` costs. The [`wcsp`] writer
+//! writes `i128` costs whose upper bound fits `i64`, since toulbar2 reads
+//! 64-bit costs, and refuses the rest with
+//! [`WriteError::CostRange`](wcsp::WriteError::CostRange). Writing a
+//! pseudo-Boolean encoding with `proof::write_opb`, under the `proof` feature,
+//! refuses `i128` costs with `EncodeError::UncertifiedCosts`, because only
+//! `i64` costs are certified.
 
 use std::collections::HashMap;
 use std::error::Error;
@@ -29,8 +46,8 @@ pub mod wcsp;
 
 pub use cost::FileCost;
 
-/// The decimal scale that a reader targeting `i64` gives to decimal and float
-/// costs, unless the caller chooses another.
+/// The decimal scale that a reader targeting `i64` or `i128` gives to decimal
+/// and float costs, unless the caller chooses another.
 pub const DEFAULT_DIGITS: u32 = 6;
 
 /// The bytes that separate tokens in Iris.

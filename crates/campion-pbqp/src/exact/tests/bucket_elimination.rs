@@ -16,8 +16,8 @@ const UNSEEDED_BE: Config = Config { seed: None, ..BE };
 /// Bucket elimination seeded and unseeded, in both branching modes, with
 /// dead-end elimination, under Luby restarts of unit 1, with RII, which can
 /// leave no certificate, with the LAP clique bound, with improving
-/// substitutions and with root VAC on costs scaled by 1000. VAC runs on i64
-/// only.
+/// substitutions and with root VAC on costs scaled by 1000. VAC runs on
+/// integer costs only.
 const BES: [Config; 10] = [
     BE,
     UNSEEDED_BE,
@@ -155,7 +155,7 @@ proptest! {
 
     #[test]
     fn the_root_solves_brute_force_instances_with_dyadic_f64_costs(instance in instances(|draw| draw as f64 / 8.0)) {
-        // Eighths of small integers add exactly; VAC runs on i64 only.
+        // Eighths of small integers add exactly; VAC runs on integer costs only.
         check_optimum(&instance, &BES[..BES.len() - 1])?;
     }
 }

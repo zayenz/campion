@@ -243,8 +243,8 @@ fn a_set_that_no_arc_leaves_has_a_cut_of_zero() {
     let found = optimal(&graph, &[7, 7, 7, 7, 7]);
 
     assert_eq!(found.value, 0);
-    let network = Network::directed(&graph, &[7, 7, 7, 7, 7]).unwrap();
-    assert_eq!(network.check(&Solution::new(found.side, 0).unwrap()), Ok(()));
+    let network = Network::directed(&graph, &[7_i64, 7, 7, 7, 7]).unwrap();
+    assert_eq!(network.check(&Solution::new(found.side, 0_i64).unwrap()), Ok(()));
 }
 
 #[test]
@@ -366,14 +366,14 @@ fn entry_refuses_a_wrong_number_or_a_negative_capacity() {
     let graph = digraph(2, &[(0, 1)]);
 
     assert_eq!(
-        Network::directed(&graph, &[1, 2]).unwrap_err(),
+        Network::directed(&graph, &[1_i64, 2]).unwrap_err(),
         CutError::WeightCount {
             expected: 1,
             weights: 2
         }
     );
     assert_eq!(
-        Network::directed(&graph, &[-1]).unwrap_err(),
+        Network::directed(&graph, &[-1_i64]).unwrap_err(),
         CutError::InvalidWeight { edge: edge(0) }
     );
     assert_eq!(
@@ -418,7 +418,7 @@ fn the_largest_total_solves_without_saturating() {
 #[test]
 fn the_checker_recomputes_the_capacity_that_enters_the_side() {
     let graph = digraph(3, &[(0, 1), (1, 0), (1, 2), (2, 2)]);
-    let network = Network::directed(&graph, &[4, 5, 6, 7]).unwrap();
+    let network = Network::directed(&graph, &[4_i64, 5, 6, 7]).unwrap();
 
     assert_eq!(network.recompute_cost(&vec![false, true, false]), Ok(4));
     assert_eq!(network.recompute_cost(&vec![true, false, true]), Ok(11));
@@ -427,7 +427,7 @@ fn the_checker_recomputes_the_capacity_that_enters_the_side() {
 #[test]
 fn the_checker_counts_either_way_on_an_undirected_network() {
     let graph = graph(3, &[(0, 1), (1, 2)]);
-    let network = Network::undirected(&graph, &[4, 6]).unwrap();
+    let network = Network::undirected(&graph, &[4_i64, 6]).unwrap();
 
     assert_eq!(network.recompute_cost(&vec![false, true, false]), Ok(10));
     assert_eq!(network.recompute_cost(&vec![true, false, true]), Ok(10));
@@ -436,9 +436,9 @@ fn the_checker_counts_either_way_on_an_undirected_network() {
 #[test]
 fn the_checker_refuses_a_wrong_value() {
     let graph = digraph(2, &[(0, 1), (1, 0)]);
-    let network = Network::directed(&graph, &[4, 5]).unwrap();
+    let network = Network::directed(&graph, &[4_i64, 5]).unwrap();
 
-    let claimed = Solution::new(vec![false, true], 5).unwrap();
+    let claimed = Solution::new(vec![false, true], 5_i64).unwrap();
 
     assert_eq!(
         network.check(&claimed),

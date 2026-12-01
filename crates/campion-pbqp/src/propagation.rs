@@ -93,13 +93,19 @@ pub(crate) const DEFAULT_EPSILON: f64 = 1e-9;
 /// The `top` that a run of the [`Engine`] prunes against, for a cost type.
 pub(crate) trait PruningTop: Cost {
     /// Returns the `top` for the incumbent cost `upper_bound`, both in the
-    /// normalised scale. On i64 it is the upper bound itself. On f64 it is
+    /// normalised scale. On i64 and i128 it is the upper bound itself. On f64 it is
     /// UB + ε·max(1, |UB|), so that the rounding of cost moves cannot prune an
     /// optimum; ∞ stays ∞.
     fn pruning_top(upper_bound: Self, epsilon: f64) -> Self;
 }
 
 impl PruningTop for i64 {
+    fn pruning_top(upper_bound: Self, _epsilon: f64) -> Self {
+        upper_bound
+    }
+}
+
+impl PruningTop for i128 {
     fn pruning_top(upper_bound: Self, _epsilon: f64) -> Self {
         upper_bound
     }

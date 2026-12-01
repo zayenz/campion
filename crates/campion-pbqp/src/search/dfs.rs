@@ -250,7 +250,7 @@ pub(crate) struct SharedRemoval<C> {
 /// original instance, which the view holds, and converts through K as well:
 /// the upper bound U becomes the cutoff K·(U − 1) + 1, and a scaled lower
 /// bound b becomes ⌈b/K⌉ before the offset.
-pub(crate) struct IncumbentView<'a, C> {
+pub(crate) struct IncumbentView<'a, C: ExactCost> {
     incumbent: &'a Incumbent<C, usize>,
     instance: &'a Instance<C>,
     /// K, if the search runs on the instance scaled by it.
@@ -404,7 +404,7 @@ impl<'a, C: ExactCost> IncumbentView<'a, C> {
 }
 
 /// One search, with the services it reports to.
-pub(super) struct Dfs<'s, 'a, C, S, O, K> {
+pub(super) struct Dfs<'s, 'a, C: ExactCost, S, O, K> {
     state: SearchState<'a, C, K>,
     view: &'s mut IncumbentView<'a, C>,
     observer: &'s mut O,

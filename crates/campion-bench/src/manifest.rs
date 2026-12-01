@@ -211,7 +211,8 @@ pub enum Source {
     Grid(pbqp::GeneratedGrid),
     /// The output of [`isel`](campion_pbqp::generators::isel).
     Isel(pbqp::GeneratedIsel),
-    /// The `i64` output of [`layout`](campion_pbqp::generators::layout).
+    /// The output of [`layout`](campion_pbqp::generators::layout), generated
+    /// with `i128` costs.
     Layout(pbqp::GeneratedLayout),
     /// The output of [`gnm`](campion_graph::generators::gnm) with weights from
     /// [`fill_weights`](campion_graph::generators::fill_weights).

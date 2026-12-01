@@ -51,14 +51,15 @@ use campion_path_search::runner::{
     AStar, BellmanFord, Bidirectional, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
     MinRatioCycle, Yen,
 };
-use campion_pbqp::exact;
+use campion_pbqp::exact::{self, ExactCost};
+use campion_pbqp::formats::FileCost;
 use campion_pbqp::heuristic::beam;
 use campion_pbqp::runner::{Beam, BruteForce, Exact, Fusion, Heuristic, Lns, LocalSearch, ParallelExact, Portfolio};
 use campion_project_scheduling::runner::{Cpm, ForwardBackward, Multipass, ParallelSgs, SerialSgs, Stn};
 use campion_project_scheduling::serial_sgs::Rule;
-use campion_runner::{Adapter, RunError, run};
+use campion_runner::{Adapter, RecordedCost, RunError, run};
 use campion_stable_matching::runner::{GaleShapley, Irving, Optimal};
-use clap::Parser;
+use clap::{Parser, ValueEnum};
 use serde::Deserialize;
 
 use cache::Cache;
@@ -95,6 +96,21 @@ struct Cli {
     /// The directory that holds fetched and generated instances
     #[arg(long, default_value = "target/bench-cache")]
     cache: PathBuf,
+
+    /// Cost type of a pbqp solver's runs: `i64` (default) or `i128`, which
+    /// holds instances whose summed costs exceed i64, exactly but more slowly,
+    /// with no certificate yet. Other solvers refuse `i128`
+    #[arg(long, value_enum, default_value_t = CostType::I64)]
+    cost_type: CostType,
+}
+
+/// The exact integer cost type of a pbqp solver's runs.
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum CostType {
+    #[value(name = "i64")]
+    I64,
+    #[value(name = "i128")]
+    I128,
 }
 
 fn main() -> ExitCode {
@@ -114,9 +130,11 @@ fn main() -> ExitCode {
 /// Runs the solver that the manifest names and writes one line per entry to
 /// `out`. Returns how many results contradict the manifest.
 ///
-/// To add a solver, add an arm to the `match` below that maps its id to a run
-/// of its adapter, whose [`Adapter::solver`] reports the same id. A solver
-/// without settings passes its adapter to [`run_fixed`]. A solver with settings
+/// To add a solver, add an arm to the `match` below, or for a PBQP solver to
+/// the one in [`run_pbqp`], that maps its id to a run of its adapter, whose
+/// [`Adapter::solver`] reports the same id. `--cost-type` picks the cost type
+/// of a PBQP run, and other solvers refuse `i128`. A solver without settings
+/// passes its adapter to [`run_fixed`]. A solver with settings
 /// passes [`run_entries`] a builder that reads an entry's [`Options`] with
 /// [`Options::parse`] into a struct with `#[serde(deny_unknown_fields)]`, which
 /// declares the keys it accepts, and an adapter that reports the settings it
@@ -129,216 +147,21 @@ fn main() -> ExitCode {
 fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
     let manifest = Manifest::load(&cli.manifest)?;
     let cache = Cache::new(cli.cache.clone());
-    match manifest.solver.as_str() {
-        "pbqp.brute_force" => run_fixed(BruteForce::<i64>::default(), &manifest, &cache, out),
-        "pbqp.rn_llvm" => run_fixed(Heuristic::<i64>::RN_LLVM, &manifest, &cache, out),
-        "pbqp.rn_early_llvm" => run_fixed(Heuristic::<i64>::RN_EARLY_LLVM, &manifest, &cache, out),
-        "pbqp.rn_early_ratio" => run_fixed(Heuristic::<i64>::RN_EARLY_RATIO, &manifest, &cache, out),
-        "pbqp.rn_beam" => run_entries(beam_adapter, &manifest, &cache, out),
-        "pbqp.dfs_bab" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_rii" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_RII),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_wdeg" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_WDEG),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_fdac" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_FDAC),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_edac" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_EDAC),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_ratio" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_RATIO),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_max_degree" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_MAX_DEGREE),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_wdeg_fdac" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_WDEG_FDAC),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_wdeg_edac" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_WDEG_EDAC),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_wdeg_fdac_rii" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_WDEG_FDAC_RII),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_wdeg_edac_rii" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_WDEG_EDAC_RII),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.hbfs_wdeg_edac" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::HBFS_WDEG_EDAC),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_wdeg_edac_luby" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_WDEG_EDAC_LUBY),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_wdeg_fdac_alt" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_WDEG_FDAC_ALT),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_wdeg_edac_alt" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_WDEG_EDAC_ALT),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_wdeg_edac_dee" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_wdeg_edac_dee_sns" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE_SNS),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_max_degree_edac" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_MAX_DEGREE_EDAC),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_edac_luby" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_EDAC_LUBY),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_max_degree_edac_luby" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_MAX_DEGREE_EDAC_LUBY),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.hbfs_edac" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::HBFS_EDAC),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.hbfs_max_degree_edac" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::HBFS_MAX_DEGREE_EDAC),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_wdeg_vac_root" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_WDEG_VAC_ROOT),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_wdeg_vac" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_WDEG_VAC),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_wdeg_edac_ls" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_WDEG_EDAC_LS),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_wdeg_edac_lap" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_WDEG_EDAC_LAP),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_wdeg_edac_subst" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_WDEG_EDAC_SUBST),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.dfs_bab_wdeg_edac_be" => run_entries(
-            |options| exact_adapter(options, Exact::<i64>::DFS_BAB_WDEG_EDAC_BE),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.phbfs_wdeg_edac" => run_entries(phbfs_adapter, &manifest, &cache, out),
-        "pbqp.dhbfs_wdeg_edac" => run_entries(dhbfs_adapter, &manifest, &cache, out),
-        "pbqp.portfolio" => run_entries(portfolio_adapter, &manifest, &cache, out),
-        "pbqp.portfolio_primal" => run_entries(
-            |options| {
-                let parsed = parallel_options(options)?;
-                Ok(Portfolio::<i64>::primal(parsed.threads).record_certificate(parsed.record_certificate))
-            },
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.ls_descent" => run_entries(
-            |options| seeded_adapter(options, LocalSearch::<i64>::descent),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.ls_tabu" => run_entries(
-            |options| seeded_adapter(options, LocalSearch::<i64>::tabu),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.lns" => run_entries(
-            |options| seeded_adapter(options, Lns::<i64>::new),
-            &manifest,
-            &cache,
-            out,
-        ),
-        "pbqp.fusion" => run_entries(
-            |options| seeded_adapter(options, Fusion::<i64>::new),
-            &manifest,
-            &cache,
-            out,
-        ),
+    let solver = manifest.solver.as_str();
+    let pbqp = match cli.cost_type {
+        CostType::I64 => run_pbqp::<i64>(solver, &manifest, &cache, out),
+        CostType::I128 => run_pbqp::<i128>(solver, &manifest, &cache, out),
+    };
+    if let Some(result) = pbqp {
+        return result;
+    }
+    if cli.cost_type != CostType::I64 && !solver.starts_with("pbqp.") {
+        return Err(BenchError::Manifest {
+            path: cli.manifest.clone(),
+            reason: format!("`--cost-type` applies only to pbqp solvers, not '{solver}'"),
+        });
+    }
+    match solver {
         "graph.kruskal" => run_fixed(Kruskal, &manifest, &cache, out),
         "graph.filter_kruskal" => run_fixed(FilterKruskal, &manifest, &cache, out),
         "graph.prim" => run_fixed(Prim, &manifest, &cache, out),
@@ -434,6 +257,223 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
             reason: format!("the solver '{unknown}' is unknown"),
         }),
     }
+}
+
+/// Runs a PBQP solver's manifest with cost type `C`, as [`bench()`] does for
+/// the other solvers, or returns `None` if `solver` is not a PBQP solver.
+fn run_pbqp<C: FileCost + RecordedCost + ExactCost>(
+    solver: &str,
+    manifest: &Manifest,
+    cache: &Cache,
+    out: &mut impl Write,
+) -> Option<Result<usize, BenchError>> {
+    Some(match solver {
+        "pbqp.brute_force" => run_fixed(BruteForce::<C>::default(), manifest, cache, out),
+        "pbqp.rn_llvm" => run_fixed(Heuristic::<C>::RN_LLVM, manifest, cache, out),
+        "pbqp.rn_early_llvm" => run_fixed(Heuristic::<C>::RN_EARLY_LLVM, manifest, cache, out),
+        "pbqp.rn_early_ratio" => run_fixed(Heuristic::<C>::RN_EARLY_RATIO, manifest, cache, out),
+        "pbqp.rn_beam" => run_entries(beam_adapter::<C>, manifest, cache, out),
+        "pbqp.dfs_bab" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_rii" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_RII),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_wdeg" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_fdac" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_FDAC),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_edac" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_EDAC),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_ratio" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_RATIO),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_max_degree" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_MAX_DEGREE),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_wdeg_fdac" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_FDAC),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_wdeg_edac" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_wdeg_fdac_rii" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_FDAC_RII),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_wdeg_edac_rii" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_RII),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.hbfs_wdeg_edac" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::HBFS_WDEG_EDAC),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_wdeg_edac_luby" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_LUBY),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_wdeg_fdac_alt" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_FDAC_ALT),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_wdeg_edac_alt" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_ALT),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_wdeg_edac_dee" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_DEE),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_wdeg_edac_dee_sns" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_DEE_SNS),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_max_degree_edac" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_MAX_DEGREE_EDAC),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_edac_luby" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_EDAC_LUBY),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_max_degree_edac_luby" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_MAX_DEGREE_EDAC_LUBY),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.hbfs_edac" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::HBFS_EDAC),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.hbfs_max_degree_edac" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::HBFS_MAX_DEGREE_EDAC),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_wdeg_vac_root" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_VAC_ROOT),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_wdeg_vac" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_VAC),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_wdeg_edac_ls" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_LS),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_wdeg_edac_lap" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_LAP),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_wdeg_edac_subst" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_SUBST),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.dfs_bab_wdeg_edac_be" => run_entries(
+            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_BE),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.phbfs_wdeg_edac" => run_entries(phbfs_adapter::<C>, manifest, cache, out),
+        "pbqp.dhbfs_wdeg_edac" => run_entries(dhbfs_adapter::<C>, manifest, cache, out),
+        "pbqp.portfolio" => run_entries(portfolio_adapter::<C>, manifest, cache, out),
+        "pbqp.portfolio_primal" => run_entries(
+            |options| {
+                let parsed = parallel_options(options)?;
+                Ok(Portfolio::<C>::primal(parsed.threads).record_certificate(parsed.record_certificate))
+            },
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.ls_descent" => run_entries(
+            |options| seeded_adapter(options, LocalSearch::<C>::descent),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.ls_tabu" => run_entries(
+            |options| seeded_adapter(options, LocalSearch::<C>::tabu),
+            manifest,
+            cache,
+            out,
+        ),
+        "pbqp.lns" => run_entries(|options| seeded_adapter(options, Lns::<C>::new), manifest, cache, out),
+        "pbqp.fusion" => run_entries(
+            |options| seeded_adapter(options, Fusion::<C>::new),
+            manifest,
+            cache,
+            out,
+        ),
+        _ => return None,
+    })
 }
 
 /// Runs every entry of the manifest with the adapter that `build` makes from
@@ -598,7 +638,7 @@ fn run_fixed<A: Adapter + Clone>(
 
 /// Builds the `pbqp.rn_beam` adapter of an entry from its options: an
 /// optional `width`, by default that of [`beam::Config::default`].
-fn beam_adapter(options: &Options) -> Result<Beam<i64>, String> {
+fn beam_adapter<C>(options: &Options) -> Result<Beam<C>, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct BeamOptions {
@@ -663,7 +703,7 @@ fn distance_weighted(options: &Options) -> Result<bool, String> {
 /// `adapter` and the entry's options: an optional `record_certificate`, by
 /// default false, which makes the records keep the root certificate; see
 /// [`campion_pbqp::runner`].
-fn exact_adapter(options: &Options, adapter: Exact<i64>) -> Result<Exact<i64>, String> {
+fn exact_adapter<C>(options: &Options, adapter: Exact<C>) -> Result<Exact<C>, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct ExactOptions {
@@ -677,14 +717,14 @@ fn exact_adapter(options: &Options, adapter: Exact<i64>) -> Result<Exact<i64>, S
 
 /// Builds the `pbqp.phbfs_wdeg_edac` adapter of an entry from its options,
 /// as [`parallel_options`] reads them.
-fn phbfs_adapter(options: &Options) -> Result<ParallelExact<i64>, String> {
+fn phbfs_adapter<C>(options: &Options) -> Result<ParallelExact<C>, String> {
     let parsed = parallel_options(options)?;
     Ok(ParallelExact::phbfs_wdeg_edac(parsed.threads).record_certificate(parsed.record_certificate))
 }
 
 /// Builds the `pbqp.dhbfs_wdeg_edac` adapter of an entry from its options,
 /// as [`parallel_options`] reads them. The id fixes the tasks per round.
-fn dhbfs_adapter(options: &Options) -> Result<ParallelExact<i64>, String> {
+fn dhbfs_adapter<C>(options: &Options) -> Result<ParallelExact<C>, String> {
     let parsed = parallel_options(options)?;
     Ok(ParallelExact::dhbfs_wdeg_edac(parsed.threads).record_certificate(parsed.record_certificate))
 }
@@ -711,7 +751,7 @@ fn parallel_options(options: &Options) -> Result<ParallelOptions, String> {
 /// and `record_certificate`, as in [`ParallelOptions`], and optionally
 /// `workers`, the portfolio in its text form, by default
 /// [`exact::Portfolio::default`].
-fn portfolio_adapter(options: &Options) -> Result<Portfolio<i64>, String> {
+fn portfolio_adapter<C>(options: &Options) -> Result<Portfolio<C>, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct PortfolioOptions {
@@ -1380,7 +1420,12 @@ mod tests {
         let directory = env::temp_dir().join(format!("campion-bench-portfolio-{}", process::id()));
         let mut out = Vec::new();
 
-        let result = run_entries(portfolio_adapter, &manifest, &Cache::new(directory.clone()), &mut out);
+        let result = run_entries(
+            portfolio_adapter::<i64>,
+            &manifest,
+            &Cache::new(directory.clone()),
+            &mut out,
+        );
 
         fs::remove_dir_all(directory).unwrap();
         assert_eq!(result.unwrap(), 0);
@@ -1410,7 +1455,7 @@ mod tests {
             let cache = Cache::new(env::temp_dir().join("campion-bench-never-created"));
             let mut out = Vec::new();
 
-            let result = run_entries(portfolio_adapter, &manifest, &cache, &mut out);
+            let result = run_entries(portfolio_adapter::<i64>, &manifest, &cache, &mut out);
 
             let Err(BenchError::Options { reason, .. }) = result else {
                 panic!("expected an options error for {options}, got {result:?}");
@@ -1433,7 +1478,12 @@ mod tests {
         let directory = env::temp_dir().join(format!("campion-bench-phbfs-{}", process::id()));
         let mut out = Vec::new();
 
-        let result = run_entries(phbfs_adapter, &manifest, &Cache::new(directory.clone()), &mut out);
+        let result = run_entries(
+            phbfs_adapter::<i64>,
+            &manifest,
+            &Cache::new(directory.clone()),
+            &mut out,
+        );
 
         fs::remove_dir_all(directory).unwrap();
         assert_eq!(result.unwrap(), 0);
@@ -1454,7 +1504,12 @@ mod tests {
         let directory = env::temp_dir().join(format!("campion-bench-dhbfs-{}", process::id()));
         let mut out = Vec::new();
 
-        let result = run_entries(dhbfs_adapter, &manifest, &Cache::new(directory.clone()), &mut out);
+        let result = run_entries(
+            dhbfs_adapter::<i64>,
+            &manifest,
+            &Cache::new(directory.clone()),
+            &mut out,
+        );
 
         fs::remove_dir_all(directory).unwrap();
         assert_eq!(result.unwrap(), 0);
@@ -1480,7 +1535,7 @@ mod tests {
             let cache = Cache::new(env::temp_dir().join("campion-bench-never-created"));
             let mut out = Vec::new();
 
-            let result = run_entries(phbfs_adapter, &manifest, &cache, &mut out);
+            let result = run_entries(phbfs_adapter::<i64>, &manifest, &cache, &mut out);
 
             let Err(BenchError::Options { reason, .. }) = result else {
                 panic!("expected an options error for {options}, got {result:?}");

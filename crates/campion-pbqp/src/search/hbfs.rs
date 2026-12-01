@@ -76,7 +76,7 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Obser
 }
 
 /// One search, with its open nodes.
-struct Hbfs<'s, 'a, C, S, O, K> {
+struct Hbfs<'s, 'a, C: ExactCost, S, O, K> {
     search: Dfs<'s, 'a, C, S, O, K>,
     paths: PathStore<Decision>,
     open: OpenList<C>,

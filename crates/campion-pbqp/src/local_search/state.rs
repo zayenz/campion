@@ -25,6 +25,12 @@ pub(crate) trait GainCost: Cost {
     /// Returns whether two sums may stand for the same cost, so that the
     /// checker should compare the assignments behind them.
     fn sums_may_tie(first: Self::Sum, second: Self::Sum) -> bool;
+
+    /// Returns `sum` + `added` − `taken`, where `sum` holds every term of
+    /// `taken`.
+    fn exchange_sums(sum: Self::Sum, added: Self::Sum, taken: Self::Sum) -> Self::Sum {
+        sum + added - taken
+    }
 }
 
 /// Normalised i64 costs are non-negative and below `i64::MAX`, so an i128 sum
@@ -41,6 +47,31 @@ impl GainCost for i64 {
     /// i128 sums are exact, so only equal sums tie.
     fn sums_may_tie(first: i128, second: i128) -> bool {
         first == second
+    }
+}
+
+/// Normalised i128 costs are non-negative, and the builder keeps the finite
+/// costs of every assignment summed below `i128::MAX`. Every sum here is part
+/// of one such total, or a difference of two, so an i128 sum is exact.
+impl GainCost for i128 {
+    type Sum = i128;
+
+    const ZERO_SUM: i128 = 0;
+
+    fn to_sum(self) -> i128 {
+        self
+    }
+
+    /// i128 sums are exact, so only equal sums tie.
+    fn sums_may_tie(first: i128, second: i128) -> bool {
+        first == second
+    }
+
+    /// Takes `taken` away first. `sum` − `taken` is then part of the current
+    /// assignment's total, and adding `added` gives the new assignment's
+    /// total, so neither step leaves i128, though `sum` + `added` may.
+    fn exchange_sums(sum: i128, added: i128, taken: i128) -> i128 {
+        sum - taken + added
     }
 }
 
@@ -110,12 +141,13 @@ impl<S: Copy + Add<Output = S> + Sub<Output = S>> Score<S> {
         }
     }
 
-    /// Returns `self` + `added` − `taken`, where `self` + `added` holds every
-    /// term of `taken`. Adding first keeps the ∞ count from underflowing.
-    fn exchange(self, added: Self, taken: Self) -> Self {
+    /// Returns `self` + `added` − `taken`, where `self` holds every term of
+    /// `taken`. Adding first keeps the ∞ count from underflowing, and
+    /// [`GainCost::exchange_sums`] orders the finite sum for its type.
+    fn exchange<C: GainCost<Sum = S>>(self, added: Self, taken: Self) -> Self {
         Self {
             infinite: self.infinite + added.infinite - taken.infinite,
-            finite: self.finite + added.finite - taken.finite,
+            finite: C::exchange_sums(self.finite, added.finite, taken.finite),
         }
     }
 }
@@ -211,7 +243,8 @@ impl<'g, C: GainCost> State<'g, C> {
     /// O(1).
     pub(crate) fn score_after(&self, node: NodeId, option: usize) -> Score<C::Sum> {
         let gains = self.gains(node);
-        self.score.exchange(gains[option], gains[self.assignment[node.index()]])
+        self.score
+            .exchange::<C>(gains[option], gains[self.assignment[node.index()]])
     }
 
     /// Moves `node` to `option` and updates the score and the gains of its

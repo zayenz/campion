@@ -581,6 +581,7 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             // The checksum ties this graph to the file, and it saves reading a large
             // file a second time, which takes seconds in a debug build.
             let Source::Gnm(generator) = &entry.source else {
@@ -625,6 +626,7 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             // The checksum ties this graph to the file, and it saves reading a large
             // file a second time, which takes seconds in a debug build.
             let Source::RandomBipartite(generator) = &entry.source else {
@@ -677,6 +679,7 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             // The checksum ties this graph to the file, and it saves reading a large
             // file a second time, which takes seconds in a debug build.
             let Source::Gnm(generator) = &entry.source else {
@@ -730,6 +733,7 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             // The checksum ties this graph to the file, and it saves reading a large
             // file a second time, which takes seconds in a debug build.
             let Source::RingOfCliques(generator) = &entry.source else {
@@ -779,6 +783,7 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             // The checksum ties this graph to the file, and it saves reading a large
             // file a second time, which takes seconds in a debug build.
             let Source::RandomAssignment(generator) = &entry.source else {
@@ -859,6 +864,7 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             // The checksum ties this network to the file, and it saves reading a large
             // file a second time, which takes seconds in a debug build.
             let Source::GridNetwork(generator) = &entry.source else {
@@ -916,6 +922,7 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             let Source::RingOfCliques(generator) = &entry.source else {
                 panic!("{} is not generated", entry.name);
             };
@@ -969,6 +976,7 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             // The checksum ties this digraph to the file, and it saves reading a large
             // file a second time, which takes seconds in a debug build.
             let Source::DirectedRingOfCliques(generator) = &entry.source else {
@@ -1027,6 +1035,7 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             // The checksum ties this graph to the file, and it saves reading a large
             // file a second time, which takes seconds in a debug build.
             let Source::RootedGnm(generator) = &entry.source else {
@@ -1088,6 +1097,7 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             // The checksum ties this graph to the file, and it saves reading a large
             // file a second time, which takes seconds in a debug build.
             let Source::DirectedGnm(generator) = &entry.source else {
@@ -1147,6 +1157,7 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             // The checksum ties this graph to the file, and it saves reading a large
             // file a second time, which takes seconds in a debug build.
             let Source::DirectedGnm(generator) = &entry.source else {
@@ -1271,7 +1282,7 @@ mod tests {
             let solution = record.solution.unwrap();
             let trail: Vec<ArcId> = solution.certificate.iter().copied().map(ArcId::new).collect();
             assert_eq!(instance.check_trail(&trail), Ok(()), "{}", entry.name);
-            assert_eq!(solution.cost, CostValue::Integer(trail.len() as i64), "{}", entry.name);
+            assert_eq!(solution.cost, CostValue::Integer(trail.len() as i128), "{}", entry.name);
 
             match brute_force::has_euler_trail(&instance) {
                 Ok(exists) => {
@@ -1345,6 +1356,7 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             // The checksum ties this graph to the file, and it saves reading a large
             // file a second time, which takes seconds in a debug build.
             let Source::Gnm(generator) = &entry.source else {
@@ -1407,6 +1419,7 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             let to_nodes = |ids: &[u32]| -> Vec<NodeId> { ids.iter().map(|&node| NodeId::new(node)).collect() };
             let (order, clique) = solution.certificate.split_at(graph.node_count() as usize);
             let (order, clique) = (to_nodes(order), to_nodes(clique));
@@ -1494,7 +1507,7 @@ mod tests {
             let instance = tree_decomposition::Instance::new(&graph);
             assert_eq!(instance.check_tree_decomposition(decomposition), Ok(()));
             let width = decomposition.width();
-            assert_eq!(solution.cost, CostValue::Integer(i64::from(width)), "{}", entry.name);
+            assert_eq!(solution.cost, CostValue::Integer(i128::from(width)), "{}", entry.name);
             let clique = chordal::recognise(&graph).unwrap().maximum_clique();
             assert_eq!(width as usize + 1, clique.len(), "{}", entry.name);
 
@@ -1541,13 +1554,14 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             let colour_count = u32::try_from(cost).unwrap();
             let (colours, clique) = solution.certificate.split_at(graph.node_count() as usize);
             let clique: Vec<NodeId> = clique.iter().map(|&node| NodeId::new(node)).collect();
             let instance = colouring::Instance::new(&graph);
             assert_eq!(instance.check_colouring(colours, colour_count), Ok(()));
             assert_eq!(instance.check_clique(&clique), Ok(()));
-            assert_eq!(record.bound, Some(CostValue::Integer(clique.len() as i64)));
+            assert_eq!(record.bound, Some(CostValue::Integer(clique.len() as i128)));
 
             match brute_force::chromatic_number(&graph) {
                 Ok(chromatic_number) => {
@@ -1597,7 +1611,7 @@ mod tests {
             assert_eq!(solution.certificate, counts.per_node, "{}", entry.name);
             assert_eq!(
                 solution.cost,
-                CostValue::Integer(i64::try_from(counts.total).unwrap()),
+                CostValue::Integer(i128::from(counts.total)),
                 "{}",
                 entry.name
             );
@@ -1631,6 +1645,7 @@ mod tests {
             let CostValue::Integer(max_truss) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let max_truss = i64::try_from(max_truss).expect("an i64 run records i64 costs");
             // The checksum ties this graph to the file, and it saves reading a large
             // file a second time, which takes seconds in a debug build.
             let graph = match &entry.source {
@@ -1706,6 +1721,7 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             let Source::RingOfCliques(generator) = &entry.source else {
                 panic!("{} is not generated", entry.name);
             };

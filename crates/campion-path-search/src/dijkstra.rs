@@ -14,7 +14,7 @@
 //!
 //! // The direct arc to node 2 is heavier than the way through node 1.
 //! let graph = Digraph::from_edges(3, &[0, 0, 1], &[2, 1, 2])?;
-//! let weights = [10, 1, 1];
+//! let weights = [10_i64, 1, 1];
 //! let instance = Instance::directed(&graph, &weights, NodeId::new(0))?;
 //!
 //! let paths = shortest_paths(&instance)?;
@@ -103,10 +103,10 @@ pub fn shortest_paths<C: Cost>(instance: &Instance<'_, C>) -> Result<ShortestPat
 /// let graph = Digraph::from_edges(3, &[0, 1, 0], &[1, 2, 2])?;
 /// let mut workspace = DijkstraWorkspace::new();
 ///
-/// workspace.solve(&Instance::directed(&graph, &[1, 1, 5], NodeId::new(0))?)?;
+/// workspace.solve(&Instance::directed(&graph, &[1_i64, 1, 5], NodeId::new(0))?)?;
 /// assert_eq!(workspace.distances(), [0, 1, 2]);
 ///
-/// workspace.solve(&Instance::directed(&graph, &[1, 9, 5], NodeId::new(0))?)?;
+/// workspace.solve(&Instance::directed(&graph, &[1_i64, 9, 5], NodeId::new(0))?)?;
 /// assert_eq!(workspace.distances(), [0, 1, 5]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```

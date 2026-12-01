@@ -24,7 +24,7 @@ fn fixture_named(name: &str) -> PathBuf {
 
 fn solution(nodes: &[usize]) -> Option<RecordedSolution<Vec<usize>>> {
     Some(RecordedSolution {
-        cost: CostValue::Integer(nodes.len() as i64),
+        cost: CostValue::Integer(nodes.len() as i128),
         certificate: nodes.to_vec(),
     })
 }

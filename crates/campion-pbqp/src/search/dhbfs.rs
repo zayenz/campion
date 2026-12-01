@@ -192,7 +192,7 @@ enum Message<C, S> {
 ///
 /// Its steps are separate methods so that tests can drive rounds without
 /// threads.
-pub(super) struct Rounds<'m, 'a, C, S, O> {
+pub(super) struct Rounds<'m, 'a, C: ExactCost, S, O> {
     pool: Pool<Decision, C>,
     view: &'m mut IncumbentView<'a, C>,
     observer: &'m mut O,

@@ -10,7 +10,7 @@
 //!
 //! let triangle = Graph::from_edges(3, &[0, 1, 2], &[1, 2, 0])?;
 //!
-//! let forest = brute_force::minimum_spanning_forest(&triangle, &[4, 1, 2])?;
+//! let forest = brute_force::minimum_spanning_forest(&triangle, &[4_i64, 1, 2])?;
 //!
 //! assert_eq!(forest.edges, [EdgeId::new(1), EdgeId::new(2)]);
 //! assert_eq!(forest.weight, 3);

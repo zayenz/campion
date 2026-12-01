@@ -58,7 +58,7 @@ impl<C: Cost> Instance<'_, C> {
     ///
     /// let graph = Graph::from_edges(3, &[0, 0], &[1, 2])?;
     /// let sides = Sides::new(&graph, vec![false, true, true])?;
-    /// let costs = [5, 1];
+    /// let costs = [5_i64, 1];
     /// let instance = Instance::new(&graph, &sides, &costs)?;
     ///
     /// assert_eq!(instance.check_potentials(&[EdgeId::new(1)], &[1, 0, 0]), Ok(()));

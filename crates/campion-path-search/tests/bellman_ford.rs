@@ -473,7 +473,7 @@ fn the_range_counts_the_magnitude_of_a_negative_weight() {
     assert_eq!(paths.distances, [0, lowest, 2 * lowest]);
     assert_eq!(distance_sum(&paths.distances), Some(3 * lowest));
 
-    let refused = Instance::directed(&graph, &[0, -(1 << 59)], NodeId::new(0)).unwrap_err();
+    let refused = Instance::directed(&graph, &[0_i64, -(1 << 59)], NodeId::new(0)).unwrap_err();
     assert_eq!(refused, PathError::Overflow);
     let refused = Instance::directed(&graph, &[0, i64::MIN], NodeId::new(0)).unwrap_err();
     assert_eq!(refused, PathError::Overflow);

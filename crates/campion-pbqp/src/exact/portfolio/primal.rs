@@ -24,7 +24,7 @@ use crate::working::WorkerId;
 
 /// The incumbent and control that a primal worker shares with the others,
 /// and the repair nodes it added to the control.
-pub(crate) struct Shared<'a, C> {
+pub(crate) struct Shared<'a, C: ExactCost> {
     incumbent: &'a Incumbent<C, usize>,
     control: &'a Control,
     nodes: Cell<u64>,
@@ -117,7 +117,7 @@ pub(crate) fn run<C: ExactCost, O: SearchObserver<C>>(
 /// accepted improvement reaches `observer` as a search event. Bounds are
 /// dropped: they hold for searches that ignore the assumptions, and only
 /// complete search proves (D12).
-pub(crate) struct Offer<'v, 'a, C, O> {
+pub(crate) struct Offer<'v, 'a, C: ExactCost, O> {
     pub(crate) view: &'v mut IncumbentView<'a, C>,
     pub(crate) worker: WorkerId,
     pub(crate) observer: &'v mut O,

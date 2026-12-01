@@ -346,7 +346,7 @@ fn power_iteration_records_the_iterations_and_the_scores() {
         ..PageRankOptions::default()
     };
     let found = pagerank::solve((&digraph).into(), &options).unwrap();
-    assert_eq!(cost, CostValue::Integer(found.iterations as i64));
+    assert_eq!(cost, CostValue::Integer(found.iterations.into()));
     assert_eq!(certificate.scores, found.scores);
     assert_eq!((certificate.residual, certificate.converged), (found.residual, true));
     assert_eq!(adapter.solver().id, "network.pagerank");
@@ -393,7 +393,7 @@ fn shifted_power_iteration_records_the_iterations_and_the_centrality() {
 
     let star = Graph::from_edges(4, &[0, 0, 0], &[1, 2, 3]).unwrap();
     let found = eigenvector::solve((&star).into(), &EigenvectorOptions::default()).unwrap();
-    assert_eq!(cost, CostValue::Integer(found.iterations as i64));
+    assert_eq!(cost, CostValue::Integer(found.iterations.into()));
     assert_eq!(certificate.scores, found.scores);
     assert_eq!(
         (certificate.eigenvalue, certificate.residual, certificate.converged),
@@ -424,7 +424,7 @@ fn katz_iteration_records_the_iterations_and_the_centrality() {
         ..KatzOptions::default()
     };
     let found = katz::solve((&digraph).into(), &options).unwrap();
-    assert_eq!(cost, CostValue::Integer(found.iterations as i64));
+    assert_eq!(cost, CostValue::Integer(found.iterations.into()));
     assert_eq!(certificate.scores, found.scores);
     assert_eq!(
         (certificate.residual, certificate.error_bound),
@@ -457,7 +457,7 @@ fn hits_iteration_records_the_iterations_and_the_scores() {
 
     let digraph = Digraph::from_edges(5, &[0, 1, 2, 2, 0, 0, 3, 1], &[1, 2, 0, 2, 3, 3, 1, 4]).unwrap();
     let found = hits::solve((&digraph).into(), &HitsOptions::default()).unwrap();
-    assert_eq!(cost, CostValue::Integer(found.iterations as i64));
+    assert_eq!(cost, CostValue::Integer(found.iterations.into()));
     assert_eq!(
         (certificate.hubs, certificate.authorities),
         (found.hubs, found.authorities)

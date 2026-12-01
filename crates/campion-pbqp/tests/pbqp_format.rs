@@ -105,9 +105,16 @@ proptest! {
     }
 
     #[test]
+    fn i128_instances_beyond_i64_round_trip(parameters in parameters(), seed: u64, labels in labels()) {
+        let plain = uniform(&parameters, seed, |draw| i128::from(draw) * 10_i128.pow(20)).unwrap();
+        assert_round_trip(&plain);
+        assert_round_trip(&labelled(&plain, Instance::builder(), &labels));
+    }
+
+    #[test]
     fn decimal_instances_round_trip(parameters in parameters(), seed: u64, labels in labels(), digits in 1..=18_u32) {
         let plain = uniform(&parameters, seed, |draw| draw * 1_000_003).unwrap();
-        let mut builder = Instance::builder();
+        let mut builder = Instance::<i64>::builder();
         builder.set_digits(digits).unwrap();
         assert_round_trip_at_digits(&labelled(&plain, builder, &labels));
     }
@@ -601,4 +608,22 @@ fn checks_exact_grammar_for_an_f64_target() {
             kind: ReadErrorKind::InvalidCost { token: token("1e3") }
         }
     );
+}
+
+/// A file whose costs exceed i64 reads as i128 only.
+#[test]
+fn costs_beyond_i64_read_as_i128_only() {
+    let file = include_bytes!("fixtures/beyond-i64.pbqp");
+    let error = read::<i64>(file).unwrap_err();
+    assert!(
+        matches!(&error.kind, ReadErrorKind::CostOutOfRange { token } if token == "10000000000000000000"),
+        "{error}"
+    );
+    let instance = read::<i128>(file).unwrap();
+    assert_eq!(node_costs_of(&instance, 0), [10_i128.pow(19), 2 * 10_i128.pow(19) + 1]);
+    assert_round_trip(&instance);
+}
+
+fn node_costs_of<C: FileCost>(instance: &Instance<C>, node: usize) -> Vec<C> {
+    instance.vector(instance.nodes()[node].original_costs()).to_vec()
 }

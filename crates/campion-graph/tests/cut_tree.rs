@@ -262,7 +262,7 @@ fn a_negative_or_infinite_weight_is_refused() {
     let pair = graph(2, &[(0, 1), (0, 0)]);
     let invalid = CutTreeError::InvalidWeight { edge: EdgeId::new(1) };
 
-    assert_eq!(Instance::new(&pair, &[1, -1]).unwrap_err(), invalid);
+    assert_eq!(Instance::new(&pair, &[1_i64, -1]).unwrap_err(), invalid);
     assert_eq!(Instance::new(&pair, &[1, i64::MAX]).unwrap_err(), invalid);
     assert_eq!(Instance::new(&pair, &[1.0, f64::NAN]).unwrap_err(), invalid);
     assert_eq!(Instance::new(&pair, &[1.0, f64::INFINITY]).unwrap_err(), invalid);
@@ -271,7 +271,7 @@ fn a_negative_or_infinite_weight_is_refused() {
 #[test]
 fn weights_must_match_the_edges() {
     assert_eq!(
-        Instance::new(&graph(2, &[(0, 1)]), &[1, 2]).unwrap_err(),
+        Instance::new(&graph(2, &[(0, 1)]), &[1_i64, 2]).unwrap_err(),
         CutTreeError::WeightCount {
             expected: 1,
             weights: 2,
@@ -294,7 +294,7 @@ fn f64_weights_that_are_integers_solve_exactly() {
 #[test]
 fn an_equivalent_flow_tree_is_not_a_cut_tree() {
     let path = graph(3, &[(0, 1), (1, 2)]);
-    let weights = [4, 1];
+    let weights = [4_i64, 1];
     let instance = Instance::new(&path, &weights).unwrap();
 
     // These values are right for every pair, but node 1 alone is a cut of 5.
@@ -315,7 +315,7 @@ fn only_the_minimum_check_refuses_a_tree_of_heavier_cuts() {
     // Each value is the cut its edge induces, but nodes 0 and 1 have a cut of 4.
     let star = vec![tree_edge(1, 0, 5), tree_edge(2, 0, 1)];
 
-    assert_eq!(instance.check(&Solution::new(star.clone(), 6).unwrap()), Ok(()));
+    assert_eq!(instance.check(&Solution::new(star.clone(), 6_i64).unwrap()), Ok(()));
     assert_eq!(
         instance.check_minimum(&star),
         Err(Violation::NotMinimum { child: node(1) })
@@ -325,7 +325,7 @@ fn only_the_minimum_check_refuses_a_tree_of_heavier_cuts() {
 #[test]
 fn the_check_refuses_what_is_not_a_spanning_tree() {
     let triangle = graph(3, &[(0, 1), (1, 2), (2, 0)]);
-    let weights = [1, 1, 1];
+    let weights = [1_i64, 1, 1];
     let instance = Instance::new(&triangle, &weights).unwrap();
 
     assert_eq!(
@@ -352,7 +352,7 @@ fn the_check_refuses_a_wrong_total() {
     let weights = [3];
     let instance = Instance::new(&path, &weights).unwrap();
 
-    let claimed = Solution::new(vec![tree_edge(1, 0, 3)], 4).unwrap();
+    let claimed = Solution::new(vec![tree_edge(1, 0, 3)], 4_i64).unwrap();
 
     assert_eq!(
         instance.check(&claimed),

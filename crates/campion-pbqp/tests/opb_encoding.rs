@@ -297,6 +297,19 @@ fn refuses_f64() {
     assert!(opb.is_empty());
 }
 
+#[test]
+fn refuses_i128() {
+    let mut builder = Instance::<i128>::builder();
+    builder.add_node(vec![1, 2]).unwrap();
+    let instance = builder.build().unwrap();
+    let mut opb = Vec::new();
+
+    let result = write_opb(&instance, &mut opb);
+
+    assert!(matches!(result, Err(EncodeError::UncertifiedCosts)), "{result:?}");
+    assert!(opb.is_empty());
+}
+
 fn edge_variables(model: &Model) -> Vec<&str> {
     model
         .variables()

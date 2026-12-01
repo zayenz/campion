@@ -372,11 +372,13 @@ mod tests {
             let CostValue::Integer(radius) = recorded.cost else {
                 panic!("{} has no integer radius", entry.name);
             };
+            let radius = i64::try_from(radius).expect("an i64 run records i64 costs");
             let solution = Solution::new(recorded.certificate, radius).unwrap();
             assert_eq!(instance.check(&solution), Ok(()), "{}", entry.name);
             let Some(CostValue::Integer(value)) = record.bound else {
                 panic!("{} has no integer bound", entry.name);
             };
+            let value = i64::try_from(value).expect("an i64 run records i64 costs");
             let bound = Bound {
                 value,
                 witness: record.witness.unwrap(),
@@ -419,6 +421,7 @@ mod tests {
             let CostValue::Integer(noise) = recorded.cost else {
                 panic!("{} has no integer noise count", entry.name);
             };
+            let noise = i64::try_from(noise).expect("an i64 run records i64 costs");
             let solution = Solution::new(recorded.certificate, noise).unwrap();
             let format = campion_runner::instance_format(&file).unwrap();
             let checked = match adapter.read(&format, &fs::read(&file).unwrap()).unwrap() {

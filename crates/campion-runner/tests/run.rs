@@ -286,6 +286,15 @@ fn large_i64_cost_is_written_exactly() {
 }
 
 #[test]
+fn i128_cost_beyond_i64_is_written_exactly() {
+    let cost = 10_i128.pow(25);
+    let solution = Solution::new(vec![0], cost).unwrap();
+    let text = serde_json::to_string(&recorded(&stub(Outcome::Optimal { solution, witness: () }))).unwrap();
+    assert!(text.contains(r#""type":"i128""#), "{text}");
+    assert!(text.contains(r#""cost":10000000000000000000000000,"#), "{text}");
+}
+
+#[test]
 fn f64_cost_is_a_json_number() {
     let solution = Solution::new(vec![0], 1.75_f64).unwrap();
     let record = json_of(&stub(Outcome::Optimal { solution, witness: () }));

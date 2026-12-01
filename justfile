@@ -40,9 +40,9 @@ rust:
 msrv:
     cargo +{{ msrv }} test --workspace --locked
 
-# Run a benchmark manifest and print its JSON lines.
-bench manifest="benchmarks/pbqp-generated.toml":
-    cargo run --release --locked -p campion-bench -- {{ manifest }}
+# Run a benchmark manifest, with any campion-bench options such as `--cost-type i128`, and print its JSON lines.
+bench manifest="benchmarks/pbqp-generated.toml" *options:
+    cargo run --release --locked -p campion-bench -- {{ manifest }} {{ options }}
 
 # Compare every graph and network command with NetworkX or SciPy, and min-cost flow with NetworkX and OR-tools, on their manifests' instances.
 crosscheck:

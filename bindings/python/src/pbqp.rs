@@ -268,6 +268,7 @@ fn exact_solve_error(error: exact::SolveError) -> PyErr {
 fn proof_error(error: ProofError) -> PyErr {
     match error {
         ProofError::InexactCosts
+        | ProofError::UncertifiedCosts
         | ProofError::Parallel { .. }
         | ProofError::ParallelSearch
         | ProofError::DeadEndElimination

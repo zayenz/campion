@@ -231,8 +231,9 @@ pub(crate) use portfolio::primal::Shared;
 pub use portfolio::{ParsePortfolioError, Portfolio, PortfolioError, Worker, WorkerKind};
 
 /// A cost type that exact search and [local search](crate::local_search)
-/// support: `i64`, which is exact and certified, and `f64`, which is neither
-/// (D2).
+/// support: `i64`, which is exact and certified; `i128`, which is exact but
+/// not certified yet, for instances whose summed costs do not fit `i64`; and
+/// `f64`, which is neither (D2).
 ///
 /// An f64 result is optimal under floating-point arithmetic in the
 /// normalised scale, and can be wrong in the caller's scale when costs span
@@ -242,6 +243,7 @@ pub use portfolio::{ParsePortfolioError, Portfolio, PortfolioError, Worker, Work
 pub trait ExactCost: Cost + Send + Sync + sealed::Sealed {}
 
 impl ExactCost for i64 {}
+impl ExactCost for i128 {}
 impl ExactCost for f64 {}
 
 #[expect(
@@ -259,14 +261,15 @@ mod sealed {
     use crate::certificate::Certificate;
     use crate::local_search::GainCost;
     use crate::model::Instance;
+    use crate::propagation::virtual_arc_consistency::IntegerCost;
     use crate::propagation::{PruningTop, Stop};
     use crate::search::clique_slot::CliqueSlot;
-    use crate::search::{AtomicCost, Outcome, SearchState};
+    use crate::search::{Outcome, SearchState, SharedCost};
     use crate::working::{Observer, WorkingGraph};
 
     /// What exact and local search need of a cost type beyond
     /// [`Cost`](campion_core::Cost).
-    pub trait Sealed: PruningTop + AtomicCost + GainCost {
+    pub trait Sealed: PruningTop + SharedCost + GainCost {
         /// Returns the certificate of the graph's c₀ plus the clique slot's
         /// last value, if it has one, for a certified cost type.
         fn root_certificate<Obs>(
@@ -279,8 +282,8 @@ mod sealed {
         /// Only a certified cost type has certificates.
         fn certified_bound(certificate: Certificate, offset: Self) -> Bound<Self, Certificate>;
 
-        /// Returns the cost as an f64, rounded to the nearest for i64, for
-        /// rules that only compare magnitudes.
+        /// Returns the cost as an f64, rounded to the nearest for i64 and
+        /// i128, for rules that only compare magnitudes.
         fn to_f64(self) -> f64;
 
         /// Returns `instance` with every finite cost multiplied by `scale`,
@@ -332,41 +335,7 @@ mod sealed {
         }
 
         fn scaled(instance: &Instance<Self>, scale: NonZeroU32) -> Result<Instance<Self>, SolveError> {
-            let range = SolveError::ScaledCostRange { scale };
-            let times = |costs: &[i64]| -> Result<Vec<i64>, SolveError> {
-                costs
-                    .iter()
-                    .map(|&cost| {
-                        if cost.is_infinite() {
-                            Ok(cost)
-                        } else {
-                            cost.checked_mul(i64::from(scale.get()))
-                                .filter(|scaled| !scaled.is_infinite())
-                                .ok_or(range)
-                        }
-                    })
-                    .collect()
-            };
-            // Search reads neither labels nor digits, so they stay behind.
-            let mut builder = Instance::builder();
-            for node in instance.nodes() {
-                builder
-                    .add_node(times(instance.vector(node.original_costs()))?)
-                    .expect("the instance's nodes are valid");
-            }
-            for edge in instance.edges() {
-                let matrix = instance.matrix(edge.original_matrix());
-                let scaled = builder
-                    .add_matrix(matrix.rows(), matrix.cols(), times(matrix.costs())?)
-                    .expect("the instance's matrices are valid");
-                builder
-                    .add_edge(edge.first(), edge.second(), scaled)
-                    .expect("the instance's edges are valid");
-            }
-            builder.build().map_err(|error| match error {
-                BuildError::CostRange => range,
-                error => unreachable!("only the range can fail a scaled valid instance: {error}"),
-            })
+            scaled_integer(instance, scale)
         }
 
         fn enforce_vac<Obs: Observer<Self>>(
@@ -374,29 +343,128 @@ mod sealed {
             upper_bound: Self,
             stop: Stop,
         ) -> Outcome {
-            state
-                .enforce_virtual_arc_consistency(upper_bound, stop)
-                .expect("VAC runs on a stable search node under its own cutoff")
+            enforce_integer_vac(state, upper_bound, stop)
         }
 
         fn scale_cutoff(upper_bound: Self, scale: NonZeroU32) -> Self {
-            if upper_bound.is_infinite() || upper_bound <= 0 {
-                return upper_bound.max(0);
-            }
-            // A cutoff that saturates to ∞ only prunes less.
-            (upper_bound - 1)
-                .saturating_mul(i64::from(scale.get()))
-                .saturating_add(1)
+            integer_scale_cutoff(upper_bound, scale)
         }
 
         fn unscale_bound(bound: Self, scale: NonZeroU32) -> Self {
-            debug_assert!(
-                bound >= 0 && !bound.is_infinite(),
-                "a scaled lower bound is finite and not negative"
-            );
-            let scale = i64::from(scale.get());
-            bound / scale + i64::from(bound % scale > 0)
+            unscale_integer_bound(bound, scale)
         }
+    }
+
+    /// i128 is exact but has no certificates until its proof task (D2). VAC
+    /// and its scaling work as on i64.
+    impl Sealed for i128 {
+        fn root_certificate<Obs>(
+            _graph: &WorkingGraph<'_, Self, Obs>,
+            _slot: Option<&CliqueSlot<Self>>,
+        ) -> Option<Certificate> {
+            None
+        }
+
+        fn certified_bound(_certificate: Certificate, _offset: Self) -> Bound<Self, Certificate> {
+            unreachable!("i128 solves have no certificate")
+        }
+
+        fn to_f64(self) -> f64 {
+            self as f64
+        }
+
+        fn scaled(instance: &Instance<Self>, scale: NonZeroU32) -> Result<Instance<Self>, SolveError> {
+            scaled_integer(instance, scale)
+        }
+
+        fn enforce_vac<Obs: Observer<Self>>(
+            state: &mut SearchState<'_, Self, Obs>,
+            upper_bound: Self,
+            stop: Stop,
+        ) -> Outcome {
+            enforce_integer_vac(state, upper_bound, stop)
+        }
+
+        fn scale_cutoff(upper_bound: Self, scale: NonZeroU32) -> Self {
+            integer_scale_cutoff(upper_bound, scale)
+        }
+
+        fn unscale_bound(bound: Self, scale: NonZeroU32) -> Self {
+            unscale_integer_bound(bound, scale)
+        }
+    }
+
+    /// Returns `instance` with every finite cost multiplied by `scale`, or
+    /// [`SolveError::ScaledCostRange`] when a scaled cost, or the scaled
+    /// instance's range check, would reach ∞. Nothing saturates, so a scaled
+    /// instance is the caller's exactly, times K.
+    fn scaled_integer<C: IntegerCost>(instance: &Instance<C>, scale: NonZeroU32) -> Result<Instance<C>, SolveError> {
+        let range = SolveError::ScaledCostRange { scale };
+        let factor = C::from(scale.get());
+        let times = |costs: &[C]| -> Result<Vec<C>, SolveError> {
+            costs
+                .iter()
+                .map(|&cost| {
+                    if cost.is_infinite() {
+                        Ok(cost)
+                    } else {
+                        cost.checked_mul(factor)
+                            .filter(|scaled| !scaled.is_infinite())
+                            .ok_or(range)
+                    }
+                })
+                .collect()
+        };
+        // Search reads neither labels nor digits, so they stay behind.
+        let mut builder = Instance::builder();
+        for node in instance.nodes() {
+            builder
+                .add_node(times(instance.vector(node.original_costs()))?)
+                .expect("the instance's nodes are valid");
+        }
+        for edge in instance.edges() {
+            let matrix = instance.matrix(edge.original_matrix());
+            let scaled = builder
+                .add_matrix(matrix.rows(), matrix.cols(), times(matrix.costs())?)
+                .expect("the instance's matrices are valid");
+            builder
+                .add_edge(edge.first(), edge.second(), scaled)
+                .expect("the instance's edges are valid");
+        }
+        builder.build().map_err(|error| match error {
+            BuildError::CostRange => range,
+            error => unreachable!("only the range can fail a scaled valid instance: {error}"),
+        })
+    }
+
+    fn enforce_integer_vac<C: IntegerCost, Obs: Observer<C>>(
+        state: &mut SearchState<'_, C, Obs>,
+        upper_bound: C,
+        stop: Stop,
+    ) -> Outcome {
+        state
+            .enforce_virtual_arc_consistency(upper_bound, stop)
+            .expect("VAC runs on a stable search node under its own cutoff")
+    }
+
+    fn integer_scale_cutoff<C: IntegerCost>(upper_bound: C, scale: NonZeroU32) -> C {
+        if upper_bound.is_infinite() || upper_bound <= C::ZERO {
+            return upper_bound.max(C::ZERO);
+        }
+        // A cutoff that saturates to ∞ only prunes less.
+        (upper_bound - C::from(1))
+            .saturating_mul(C::from(scale.get()))
+            .saturating_add(C::from(1))
+    }
+
+    fn unscale_integer_bound<C: IntegerCost>(bound: C, scale: NonZeroU32) -> C {
+        debug_assert!(
+            bound >= C::ZERO && !bound.is_infinite(),
+            "a scaled lower bound is finite and not negative"
+        );
+        let scale = C::from(scale.get());
+        let remainder = if bound % scale > C::ZERO { C::from(1) } else { C::ZERO };
+        bound / scale + remainder
     }
 
     impl Sealed for f64 {
@@ -934,7 +1002,7 @@ pub struct Config {
     /// Whether and how each search node removes dominated options.
     pub dee: Dee,
     /// Whether the root and the search nodes down to a depth enforce VACε
-    /// on a scaled instance, under DFS or Luby restarts on i64 only.
+    /// on a scaled instance, under DFS or Luby restarts on i64 or i128 only.
     pub vac: Option<Vac>,
     /// Whether the search keeps the LAP clique bound for the colouring core,
     /// a redundant global slot beside c₀ in the Δ state (D16), under DFS or
@@ -983,7 +1051,7 @@ pub struct Config {
     ///   changes, and then no optimum uses an option of Y.
     /// - **The proof.** A lower bound of the reduced difference problem ḡ
     ///   (the paper's Def 6.1) proves it: the search's own soft arc
-    ///   consistency on a separate state of ḡ, then on i64 VACε on ḡ scaled
+    ///   consistency on a separate state of ḡ, then on integer VACε on ḡ scaled
     ///   by K = 1000. Starting from K = {y}, each round moves to K every
     ///   option of Y that an assignment of zero reparametrised cost could
     ///   use (the arc-consistent closure of the zero options and pairs), or
@@ -1582,7 +1650,7 @@ impl Display for SolveError {
             Self::ScaledCostRange { scale } => {
                 write!(formatter, "the costs times {scale} leave the range of finite costs")
             }
-            Self::VacNeedsIntegerCosts => write!(formatter, "VAC needs i64 costs"),
+            Self::VacNeedsIntegerCosts => write!(formatter, "VAC needs integer costs, i64 or i128"),
             Self::UnsupportedVac(strategy) => {
                 write!(formatter, "the strategy {strategy:?} does not run VAC")
             }

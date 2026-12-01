@@ -14,7 +14,7 @@
 //!
 //! // Nodes 1 and 2 form a cheap cycle, which the root must break into.
 //! let graph = Digraph::from_edges(3, &[0, 0, 1, 2], &[1, 2, 2, 1])?;
-//! let weights = [5, 7, 1, 1];
+//! let weights = [5_i64, 7, 1, 1];
 //! let instance = Instance::new(&graph, &weights, NodeId::new(0))?;
 //!
 //! let ArborescenceOutcome::Optimal(found) = minimum_arborescence(&instance) else {

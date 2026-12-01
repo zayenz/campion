@@ -471,6 +471,22 @@ fn the_highest_finite_costs_survive_a_round_trip() {
     assert_round_trip(&nodes_only(vec![vec![INF - 1, INF], vec![0]]));
 }
 
+/// The format's costs and upper bound are i64, so an i128 instance writes
+/// only when its upper bound fits.
+#[test]
+fn i128_costs_write_only_within_i64() {
+    assert_round_trip(&nodes_only(vec![vec![i128::from(INF) - 4, i128::MAX], vec![0, 3]]));
+    assert!(matches!(
+        write_error(&nodes_only(vec![vec![10_i128.pow(19), 0]])),
+        WriteError::CostRange
+    ));
+    let half = 1_i128 << 62;
+    assert!(matches!(
+        write_error(&nodes_only(vec![vec![half], vec![half]])),
+        WriteError::CostRange
+    ));
+}
+
 #[test]
 fn whole_f64_costs_keep_their_values() {
     let instance = nodes_only(vec![vec![1.0, 2_f64.powi(60), f64::INFINITY], vec![-0.0]]);
@@ -481,7 +497,7 @@ fn whole_f64_costs_keep_their_values() {
 #[test]
 fn costs_the_format_cannot_hold_are_refused() {
     assert!(matches!(
-        write_error(&nodes_only(vec![vec![1, -1]])),
+        write_error(&nodes_only(vec![vec![1_i64, -1]])),
         WriteError::NegativeCost
     ));
     assert!(matches!(
@@ -536,7 +552,7 @@ fn a_failing_output_is_an_io_error() {
         }
     }
 
-    let error = write(&nodes_only(vec![vec![1]]), &mut Full).unwrap_err();
+    let error = write(&nodes_only(vec![vec![1_i64]]), &mut Full).unwrap_err();
     assert!(matches!(error, WriteError::Io(_)));
 }
 

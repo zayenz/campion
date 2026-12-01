@@ -57,7 +57,7 @@
 //! use campion_graph::{EdgeId, Graph};
 //!
 //! let triangle = Graph::from_edges(3, &[0, 1, 2], &[1, 2, 0])?;
-//! let weights = [4, 1, 2];
+//! let weights = [4_i64, 1, 2];
 //!
 //! let forest = minimum_spanning_forest(&triangle, &weights)?;
 //! assert_eq!(forest.edges, [EdgeId::new(1), EdgeId::new(2)]);
@@ -173,7 +173,7 @@
 //! use campion_graph::{Digraph, NodeId};
 //!
 //! let graph = Digraph::from_edges(3, &[0, 0, 1], &[1, 2, 2])?;
-//! let capacities = [4, 1, 2];
+//! let capacities = [4_i64, 1, 2];
 //! let instance = Instance::directed(&graph, &capacities, NodeId::new(0), NodeId::new(2))?;
 //!
 //! let FlowOutcome::Optimal(found) = maximum_flow(&instance) else {
@@ -194,7 +194,7 @@
 //! use campion_graph::cut::{CutOutcome, Instance, global_minimum_cut};
 //!
 //! let path = Graph::from_edges(3, &[0, 1], &[1, 2])?;
-//! let weights = [4, 1];
+//! let weights = [4_i64, 1];
 //!
 //! let CutOutcome::Optimal(found) = global_minimum_cut(&Instance::new(&path, &weights)?) else {
 //!     panic!("every weight is finite");
@@ -219,7 +219,7 @@
 //! use campion_graph::{Graph, NodeId};
 //!
 //! let path = Graph::from_edges(3, &[0, 1], &[1, 2])?;
-//! let weights = [4, 1];
+//! let weights = [4_i64, 1];
 //! let instance = Instance::new(&path, &weights)?;
 //!
 //! let tree = minimum_cut_tree(&instance);
@@ -310,7 +310,7 @@
 //! use campion_graph::{Digraph, EdgeId, NodeId};
 //!
 //! let graph = Digraph::from_edges(3, &[0, 1, 2, 0], &[1, 2, 1, 2])?;
-//! let weights = [4, 1, 1, 9];
+//! let weights = [4_i64, 1, 1, 9];
 //! let instance = Instance::new(&graph, &weights, NodeId::new(0))?;
 //!
 //! let ArborescenceOutcome::Optimal(found) = minimum_arborescence(&instance) else {

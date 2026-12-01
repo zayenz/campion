@@ -55,7 +55,7 @@ fn a_disconnected_graph_gets_a_tree_per_component() {
     let graph = graph(6, &[(0, 1), (1, 2), (2, 0), (3, 4)]);
 
     assert_eq!(
-        minimum_spanning_forest(&graph, &[4, 1, 2, 7]),
+        minimum_spanning_forest(&graph, &[4_i64, 1, 2, 7]),
         Ok(forest(&[1, 2, 3], 10))
     );
     assert_eq!(
@@ -68,14 +68,20 @@ fn a_disconnected_graph_gets_a_tree_per_component() {
 fn ties_go_to_the_lower_edge_id() {
     let triangle = graph(3, &[(0, 1), (1, 2), (2, 0)]);
 
-    assert_eq!(minimum_spanning_forest(&triangle, &[5, 5, 5]), Ok(forest(&[0, 1], 10)));
-    assert_eq!(minimum_spanning_forest(&triangle, &[6, 5, 5]), Ok(forest(&[1, 2], 10)));
+    assert_eq!(
+        minimum_spanning_forest(&triangle, &[5_i64, 5, 5]),
+        Ok(forest(&[0, 1], 10))
+    );
+    assert_eq!(
+        minimum_spanning_forest(&triangle, &[6_i64, 5, 5]),
+        Ok(forest(&[1, 2], 10))
+    );
 }
 
 #[test]
 fn the_cheapest_of_parallel_edges_wins() {
     assert_eq!(
-        minimum_spanning_forest(&parallel_edges(3), &[4, 2, 3]),
+        minimum_spanning_forest(&parallel_edges(3), &[4_i64, 2, 3]),
         Ok(forest(&[1], 2))
     );
 }
@@ -84,7 +90,7 @@ fn the_cheapest_of_parallel_edges_wins() {
 fn a_self_loop_is_inert() {
     let graph = graph(2, &[(0, 0), (0, 1), (1, 1)]);
 
-    assert_eq!(minimum_spanning_forest(&graph, &[-9, 3, -9]), Ok(forest(&[1], 3)));
+    assert_eq!(minimum_spanning_forest(&graph, &[-9_i64, 3, -9]), Ok(forest(&[1], 3)));
 }
 
 #[test]
@@ -125,8 +131,8 @@ fn a_wrong_number_of_weights_is_refused() {
     let path = graph(3, &[(0, 1), (1, 2)]);
     let refusal = |weights| ForestError::WeightCount { edges: 2, weights };
 
-    assert_eq!(minimum_spanning_forest(&path, &[1]), Err(refusal(1)));
-    assert_eq!(minimum_spanning_forest(&path, &[1, 2, 3]), Err(refusal(3)));
+    assert_eq!(minimum_spanning_forest(&path, &[1_i64]), Err(refusal(1)));
+    assert_eq!(minimum_spanning_forest(&path, &[1_i64, 2, 3]), Err(refusal(3)));
 }
 
 #[test]
@@ -289,7 +295,7 @@ fn the_checker_rejects_a_total_that_overflows() {
 
 #[test]
 fn the_checker_accepts_a_tied_forest_that_kruskal_would_not_return() {
-    let weights = [5, 5];
+    let weights = [5_i64, 5];
     let parallel = parallel_edges(2);
     let instance = Instance::new(&parallel, &weights).unwrap();
 
@@ -328,7 +334,7 @@ fn the_order_of_a_claim_does_not_change_its_cost() {
 #[test]
 fn the_oracle_agrees_on_a_long_path() {
     let path = path(9).unwrap();
-    let weights = [3, -1, 0, 2, 2, -5, 1, 4];
+    let weights = [3_i64, -1, 0, 2, 2, -5, 1, 4];
 
     let forest = brute_force::minimum_spanning_forest(&path, &weights).unwrap();
 
@@ -339,7 +345,7 @@ fn the_oracle_agrees_on_a_long_path() {
 #[test]
 fn the_oracle_agrees_when_every_weight_is_equal() {
     let complete = complete(6).unwrap();
-    let weights = [2; 15];
+    let weights = [2_i64; 15];
 
     let forest = brute_force::minimum_spanning_forest(&complete, &weights).unwrap();
 
@@ -348,12 +354,12 @@ fn the_oracle_agrees_when_every_weight_is_equal() {
 
 #[test]
 fn the_oracle_refuses_more_candidates_than_its_limit() {
-    let at_limit = brute_force::minimum_spanning_forest(&parallel_edges(MAX_EDGES), &[1; MAX_EDGES]);
+    let at_limit = brute_force::minimum_spanning_forest(&parallel_edges(MAX_EDGES), &[1_i64; MAX_EDGES]);
     assert_eq!(at_limit, Ok(forest(&[0], 1)));
 
     let above_limit = parallel_edges(MAX_EDGES + 1);
     assert_eq!(
-        brute_force::minimum_spanning_forest(&above_limit, &[1; MAX_EDGES + 1]),
+        brute_force::minimum_spanning_forest(&above_limit, &[1_i64; MAX_EDGES + 1]),
         Err(BruteForceError::TooManyEdges { edges: MAX_EDGES + 1 })
     );
 
@@ -367,7 +373,7 @@ fn the_oracle_refuses_more_candidates_than_its_limit() {
     let mut with_self_loop = vec![(0, 1); MAX_EDGES];
     with_self_loop.push((1, 1));
     assert_eq!(
-        brute_force::minimum_spanning_forest(&graph(2, &with_self_loop), &[1; MAX_EDGES + 1]),
+        brute_force::minimum_spanning_forest(&graph(2, &with_self_loop), &[1_i64; MAX_EDGES + 1]),
         Ok(forest(&[0], 1))
     );
 }
@@ -412,11 +418,15 @@ fn assert_all_return<C: Cost + PartialEq>(graph: &Graph, weights: &[C], expected
 #[test]
 fn every_algorithm_handles_the_special_edges_alike() {
     let triangle = graph(3, &[(0, 1), (1, 2), (2, 0)]);
-    assert_all_return(&triangle, &[5, 5, 5], Ok(forest(&[0, 1], 10)));
+    assert_all_return(&triangle, &[5_i64, 5, 5], Ok(forest(&[0, 1], 10)));
     assert_all_return(&triangle, &[ABSENT, 8, 9], Ok(forest(&[1, 2], 17)));
 
-    assert_all_return(&parallel_edges(3), &[4, 2, 2], Ok(forest(&[1], 2)));
-    assert_all_return(&graph(2, &[(0, 0), (0, 1), (1, 1)]), &[-9, 3, -9], Ok(forest(&[1], 3)));
+    assert_all_return(&parallel_edges(3), &[4_i64, 2, 2], Ok(forest(&[1], 2)));
+    assert_all_return(
+        &graph(2, &[(0, 0), (0, 1), (1, 1)]),
+        &[-9_i64, 3, -9],
+        Ok(forest(&[1], 3)),
+    );
     assert_all_return(&graph(3, &[(0, 1), (1, 2)]), &[1, ABSENT], Ok(forest(&[0], 1)));
     assert_all_return::<i64>(&graph(3, &[]), &[], Ok(forest(&[], 0)));
 }
@@ -438,7 +448,11 @@ fn every_algorithm_refuses_what_kruskal_refuses() {
         &[1.0, f64::NAN],
         Err(ForestError::InvalidWeight { edge: EdgeId::new(1) }),
     );
-    assert_all_return(&two_edges, &[1], Err(ForestError::WeightCount { edges: 2, weights: 1 }));
+    assert_all_return(
+        &two_edges,
+        &[1_i64],
+        Err(ForestError::WeightCount { edges: 2, weights: 1 }),
+    );
     assert_all_return(&two_edges, &[TOP, 1], Err(ForestError::Overflow));
 }
 
@@ -474,7 +488,7 @@ fn edges_of_parents(graph: &Graph, parents: &[Option<NodeId>]) -> Vec<EdgeId> {
 #[test]
 fn dense_prim_prefers_the_first_reached_parent_and_the_lowest_node() {
     let costs = [
-        0, 5, 5, //
+        0_i64, 5, 5, //
         5, 0, 5, //
         5, 5, 0,
     ];
@@ -522,7 +536,7 @@ fn dense_prim_refuses_a_malformed_matrix() {
     let (first, second) = (NodeId::new(0), NodeId::new(1));
 
     assert_eq!(
-        dense_prim(2, &[0, 1, 1]),
+        dense_prim(2, &[0_i64, 1, 1]),
         Err(DenseForestError::CostCount { nodes: 2, costs: 3 })
     );
     assert_eq!(
@@ -530,7 +544,7 @@ fn dense_prim_refuses_a_malformed_matrix() {
         Err(DenseForestError::InvalidCost { first, second })
     );
     assert_eq!(
-        dense_prim(2, &[0, 1, 2, 0]),
+        dense_prim(2, &[0_i64, 1, 2, 0]),
         Err(DenseForestError::Asymmetric { first, second })
     );
 }

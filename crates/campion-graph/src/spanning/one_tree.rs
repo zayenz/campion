@@ -33,7 +33,7 @@ pub struct OneTree<C> {
 /// // A square 0-1-2-3 with the diagonal 1-3.
 /// let graph = Graph::from_edges(4, &[0, 1, 2, 3, 1], &[1, 2, 3, 0, 3])?;
 ///
-/// let one_tree = minimum_one_tree(&graph, &[1, 5, 5, 2, 1], NodeId::new(0))?;
+/// let one_tree = minimum_one_tree(&graph, &[1_i64, 5, 5, 2, 1], NodeId::new(0))?;
 ///
 /// assert_eq!(one_tree.edges, [EdgeId::new(0), EdgeId::new(1), EdgeId::new(3), EdgeId::new(4)]);
 /// assert_eq!(one_tree.weight, 9);

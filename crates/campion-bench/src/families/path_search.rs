@@ -252,6 +252,7 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             // The checksum ties this graph to the file, and it saves reading a large
             // file a second time, which takes seconds in a debug build.
             let Source::RootedGnm(generator) = &entry.source else {
@@ -359,7 +360,7 @@ mod tests {
             assert_eq!(paths.len(), Yen::DEFAULT_K, "{}", entry.name);
             assert!(paths.is_sorted(), "{}", entry.name);
             let lengths: i64 = paths.iter().map(|path| path.length).sum();
-            assert_eq!(solution.cost, CostValue::Integer(lengths), "{}", entry.name);
+            assert_eq!(solution.cost, CostValue::Integer(lengths.into()), "{}", entry.name);
 
             let instance = single_source::Instance::directed(&graph, &weights, source).unwrap();
             let shortest = dijkstra::shortest_paths(&instance).unwrap();
@@ -445,6 +446,7 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             let Source::GridDigraph(generator) = &entry.source else {
                 panic!("{} is not generated", entry.name);
             };
@@ -512,6 +514,7 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             // The checksum ties this graph to the file, as in the Dijkstra manifest test.
             let Source::RootedGnm(generator) = &entry.source else {
                 panic!("{} is not generated", entry.name);
@@ -597,6 +600,7 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             // The checksum ties this graph to the file, as in the Dijkstra manifest test.
             let Source::RootedGnm(generator) = &entry.source else {
                 panic!("{} is not generated", entry.name);
@@ -671,6 +675,7 @@ mod tests {
             let CostValue::Integer(cost) = solution.cost else {
                 panic!("{} has no integer cost", entry.name);
             };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             // The checksum ties this graph to the file, as in the Dijkstra manifest test.
             let Source::RootedDag(generator) = &entry.source else {
                 panic!("{} is not generated", entry.name);

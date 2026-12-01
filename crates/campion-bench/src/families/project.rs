@@ -152,7 +152,12 @@ mod tests {
             let project = generator.project().unwrap();
             let analysis = cpm::solve(&project).unwrap();
             assert_eq!(cpm::check(&project, &analysis), Ok(()), "{}", entry.name);
-            assert_eq!(solution.cost, CostValue::Integer(analysis.duration), "{}", entry.name);
+            assert_eq!(
+                solution.cost,
+                CostValue::Integer(analysis.duration.into()),
+                "{}",
+                entry.name
+            );
             assert_eq!(solution.certificate, analysis.earliest_starts, "{}", entry.name);
         }
         fs::remove_dir_all(directory).unwrap();
@@ -183,7 +188,12 @@ mod tests {
             let Consistency::Consistent(analysis) = consistency else {
                 panic!("{} is inconsistent", entry.name);
             };
-            assert_eq!(solution.cost, CostValue::Integer(analysis.start_sum), "{}", entry.name);
+            assert_eq!(
+                solution.cost,
+                CostValue::Integer(analysis.start_sum.into()),
+                "{}",
+                entry.name
+            );
             assert_eq!(
                 solution.certificate.earliest_starts, analysis.earliest_starts,
                 "{}",
@@ -242,7 +252,12 @@ mod tests {
             let schedule = solve(&project);
             let solution = Solution::new(schedule.starts.clone(), schedule.makespan).unwrap();
             assert_eq!(project.check(&solution), Ok(()), "{}", entry.name);
-            assert_eq!(recorded.cost, CostValue::Integer(schedule.makespan), "{}", entry.name);
+            assert_eq!(
+                recorded.cost,
+                CostValue::Integer(schedule.makespan.into()),
+                "{}",
+                entry.name
+            );
             assert_eq!(recorded.certificate, schedule.starts, "{}", entry.name);
         }
         fs::remove_dir_all(directory).unwrap();

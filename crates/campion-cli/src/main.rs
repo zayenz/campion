@@ -238,7 +238,13 @@ mod tests {
         assert_eq!(real_cost(CostValue::Integer(1_750_000), 6), "1.750000");
         assert_eq!(real_cost(CostValue::Integer(-25), 3), "-0.025");
         assert_eq!(real_cost(CostValue::Integer(42), 0), "42");
-        assert_eq!(real_cost(CostValue::Integer(i64::MAX), 6), "9223372036854.775807");
-        assert_eq!(real_cost(CostValue::Integer(i64::MIN), 6), "-9223372036854.775808");
+        assert_eq!(
+            real_cost(CostValue::Integer(i64::MAX.into()), 6),
+            "9223372036854.775807"
+        );
+        assert_eq!(
+            real_cost(CostValue::Integer(i64::MIN.into()), 6),
+            "-9223372036854.775808"
+        );
     }
 }

@@ -56,7 +56,7 @@
 //! which normalises its tables and keeps the shift as the instance offset,
 //! with one option per live option of R. A separate search state runs the
 //! search's own soft arc consistency on it without reductions or dead-end
-//! elimination, without an upper bound, then on i64 VACε on the instance
+//! elimination, without an upper bound, then on integer VACε on the instance
 //! scaled by K = 1000 (D16). Only removals could break the reading below,
 //! and none happens; the pass gives up if one does. The difference state
 //! never touches the search's Δ state. Its reparametrisation gives, for

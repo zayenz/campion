@@ -26,7 +26,7 @@ pub use campion_pbqp as pbqp;
 /// use campion::graph::spanning::minimum_spanning_forest;
 ///
 /// let path = Graph::from_edges(3, &[0, 1], &[1, 2])?;
-/// let forest = minimum_spanning_forest(&path, &[2, -1])?;
+/// let forest = minimum_spanning_forest(&path, &[2_i64, -1])?;
 ///
 /// assert_eq!(forest.weight, 1);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -42,7 +42,7 @@ pub use campion_graph as graph;
 /// use campion::path_search::single_source::Instance;
 ///
 /// let graph = Digraph::from_edges(3, &[0, 1], &[1, 2])?;
-/// let weights = [2, 3];
+/// let weights = [2_i64, 3];
 /// let instance = Instance::directed(&graph, &weights, NodeId::new(0))?;
 ///
 /// assert_eq!(shortest_paths(&instance)?.distances, [0, 2, 5]);

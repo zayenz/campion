@@ -262,7 +262,7 @@ pub enum FlowOutcome<C> {
 ///
 /// // Two paths from node 0 to node 3, and an arc from one to the other.
 /// let graph = Digraph::from_edges(4, &[0, 0, 1, 1, 2], &[1, 2, 2, 3, 3])?;
-/// let capacities = [3, 2, 1, 2, 3];
+/// let capacities = [3_i64, 2, 1, 2, 3];
 /// let instance = Instance::directed(&graph, &capacities, NodeId::new(0), NodeId::new(3))?;
 ///
 /// let FlowOutcome::Optimal(found) = maximum_flow(&instance) else {

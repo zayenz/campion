@@ -29,6 +29,15 @@ fn convert(instance: &Path, output: &Path) -> Output {
         .unwrap()
 }
 
+fn convert_as(cost_type: &str, instance: &Path, output: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["pbqp", "convert", "--cost-type", cost_type])
+        .arg(instance)
+        .arg(output)
+        .output()
+        .unwrap()
+}
+
 fn read(path: &Path) -> Instance<i64> {
     let bytes = std::fs::read(path).unwrap();
     match path.extension().and_then(|extension| extension.to_str()) {
@@ -135,6 +144,39 @@ fn a_format_that_cannot_hold_the_instance_reports_the_writer_error() {
         error.contains("a .wcsp file cannot record a scale of 6 digits"),
         "{error}"
     );
+    assert!(!target.exists());
+}
+
+#[test]
+fn the_i128_cost_type_converts_costs_beyond_i64() {
+    let target = output("beyond-i64.pbqp");
+    let result = convert_as("i128", &fixture("beyond-i64.pbqp"), &target);
+
+    assert_eq!(
+        result.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let original: Instance<i128> = pbqp::read(&std::fs::read(fixture("beyond-i64.pbqp")).unwrap()).unwrap();
+    let written: Instance<i128> = pbqp::read(&std::fs::read(&target).unwrap()).unwrap();
+    assert_eq!(
+        original.recompute_cost(&vec![0, 0]),
+        written.recompute_cost(&vec![0, 0])
+    );
+    assert_eq!(written.recompute_cost(&vec![1, 1]), Ok(20_000_000_000_000_000_006));
+}
+
+#[test]
+fn the_i128_cost_type_has_no_opb_encoding() {
+    let target = output("tiny-i128.opb");
+    let _ = std::fs::remove_file(&target);
+
+    let result = convert_as("i128", &fixture("tiny.pbqp"), &target);
+
+    assert_eq!(result.status.code(), Some(ERROR_EXIT));
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(error.contains("i128 costs are not certified"), "{error}");
     assert!(!target.exists());
 }
 

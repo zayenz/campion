@@ -1,0 +1,10 @@
+# Costs beyond i64, which only an i128 run holds. Assignment [0, 0] is the
+# optimum: 10000000000000000000 + 10000000000000000000 + 0.
+pbqp 1
+cost int
+nodes 2
+matrices 0
+edges 1
+node 0 10000000000000000000 20000000000000000001
+node 1 10000000000000000000 5
+edge 0 1 inline 0 10000000000000000000 3 0

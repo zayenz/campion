@@ -58,12 +58,12 @@ impl Error for UnknownNode {}
 /// let sides = Sides::new(&graph, vec![false, false, true, true])?;
 /// let mut workspace = AssignmentWorkspace::new();
 ///
-/// let costs = [1, 2, 1, 9];
+/// let costs = [1_i64, 2, 1, 9];
 /// assert_eq!(workspace.solve(&Instance::new(&graph, &sides, &costs)?), AssignmentStatus::Optimal);
 /// assert_eq!(workspace.edges(), [EdgeId::new(1), EdgeId::new(2)]);
 ///
 /// // The edge from node 1 to node 3 gets cheaper, so the re-solve names node 1.
-/// let cheaper = [1, 2, 1, 0];
+/// let cheaper = [1_i64, 2, 1, 0];
 /// let instance = Instance::new(&graph, &sides, &cheaper)?;
 /// assert_eq!(workspace.reoptimise(&instance, &[NodeId::new(1)])?, AssignmentStatus::Optimal);
 /// assert_eq!(workspace.edges(), [EdgeId::new(0), EdgeId::new(3)]);

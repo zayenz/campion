@@ -155,7 +155,7 @@ fn a_wrong_dual_on_a_matched_edge_is_refused() {
 #[test]
 fn a_lighter_matching_has_no_passing_duals() {
     let graph = graph(3, &[(0, 1), (1, 2)]);
-    let weights = [1, 3];
+    let weights = [1_i64, 3];
     let instance = WeightedInstance::new(&graph, &weights).unwrap();
 
     assert_eq!(
@@ -205,7 +205,7 @@ fn maximum_cardinality_requires_the_lowest_dual_on_free_nodes() {
     );
     // With no negative dual the floor is zero, not the lowest dual.
     let positive = node_duals(vec![2, 2, 2]);
-    let weights = [2, 1];
+    let weights = [2_i64, 1];
     let instance = WeightedInstance::new(&star, &weights).unwrap();
     assert_eq!(
         instance.check_maximum_cardinality(&edges(&[0]), &positive, &barrier),
@@ -290,7 +290,7 @@ fn an_infinite_edge_is_absent() {
 #[test]
 fn a_self_loop_is_inert() {
     let graph = graph(2, &[(0, 0), (0, 1)]);
-    let weights = [100, 3];
+    let weights = [100_i64, 3];
     let instance = WeightedInstance::new(&graph, &weights).unwrap();
 
     assert_eq!(
@@ -306,7 +306,7 @@ fn a_self_loop_is_inert() {
 #[test]
 fn each_parallel_edge_needs_its_own_slack() {
     let graph = graph(2, &[(0, 1), (0, 1)]);
-    let weights = [3, 5];
+    let weights = [3_i64, 5];
     let instance = WeightedInstance::new(&graph, &weights).unwrap();
 
     assert_eq!(
@@ -418,7 +418,7 @@ fn disjoint_and_nested_blossoms_pass_in_any_order() {
 #[test]
 fn an_even_blossom_is_refused() {
     let graph = graph(4, &[(0, 1), (2, 3)]);
-    let weights = [2, 2];
+    let weights = [2_i64, 2];
     let instance = WeightedInstance::new(&graph, &weights).unwrap();
     let duals = Duals {
         doubled_nodes: vec![0; 4],
@@ -447,7 +447,7 @@ fn a_blossom_of_one_node_is_refused() {
 #[test]
 fn a_blossom_of_unknown_or_repeated_nodes_is_refused() {
     let triangle = triangle();
-    let instance = WeightedInstance::new(&triangle, &[2, 2, 2]).unwrap();
+    let instance = WeightedInstance::new(&triangle, &[2_i64, 2, 2]).unwrap();
     let claim = |blossom| Duals {
         doubled_nodes: vec![0; 3],
         blossoms: vec![blossom],
@@ -466,7 +466,7 @@ fn a_blossom_of_unknown_or_repeated_nodes_is_refused() {
 #[test]
 fn a_negative_blossom_dual_is_refused() {
     let triangle = triangle();
-    let weights = [0, 0, 0];
+    let weights = [0_i64, 0, 0];
     let instance = WeightedInstance::new(&triangle, &weights).unwrap();
     let duals = Duals {
         doubled_nodes: vec![2, 2, 2],
@@ -493,7 +493,7 @@ fn a_blossom_with_a_positive_dual_must_be_full() {
 #[test]
 fn a_blossom_with_a_zero_dual_need_not_be_full() {
     let triangle = triangle();
-    let weights = [0, 0, 0];
+    let weights = [0_i64, 0, 0];
     let instance = WeightedInstance::new(&triangle, &weights).unwrap();
     let duals = Duals {
         doubled_nodes: vec![0; 3],
@@ -518,7 +518,7 @@ fn nested_blossoms_both_count_towards_an_inner_edge() {
 #[test]
 fn the_node_duals_must_fit_the_graph() {
     let triangle = triangle();
-    let instance = WeightedInstance::new(&triangle, &[2, 2, 2]).unwrap();
+    let instance = WeightedInstance::new(&triangle, &[2_i64, 2, 2]).unwrap();
     assert_eq!(
         instance.check_maximum_weight(&edges(&[0]), &node_duals(vec![0, 0])),
         Err(Violation::NodeDualCount { expected: 3, duals: 2 })
@@ -595,7 +595,7 @@ fn nested_duals_that_would_saturate_are_refused() {
 fn invalid_weights_are_refused() {
     let triangle = triangle();
     assert_eq!(
-        WeightedInstance::new(&triangle, &[1, 2]).unwrap_err(),
+        WeightedInstance::new(&triangle, &[1_i64, 2]).unwrap_err(),
         WeightError::WeightCount { edges: 3, weights: 2 }
     );
     assert_eq!(
@@ -745,7 +745,7 @@ fn maximum_weight_leaves_a_negative_edge_out() {
 #[test]
 fn the_oracles_prefer_the_heavier_of_equal_sizes() {
     let square = graph(4, &[(0, 1), (2, 3), (1, 2), (3, 0)]);
-    let weights = [1, 1, 3, 4];
+    let weights = [1_i64, 1, 3, 4];
     assert_eq!(
         maximum_cardinality_matching(&square, &weights).unwrap().edges,
         edges(&[2, 3])
@@ -792,7 +792,7 @@ fn the_oracles_refuse_too_many_candidates() {
     let edge_count = MAX_EDGES as u32 + 1;
     let ends: Vec<(u32, u32)> = (0..edge_count).map(|edge| (0, edge + 1)).collect();
     let graph = graph(edge_count + 1, &ends);
-    let weights = vec![1; ends.len()];
+    let weights = vec![1_i64; ends.len()];
     assert_eq!(
         maximum_weight_matching(&graph, &weights),
         Err(BruteForceError::TooManyEdges { edges: ends.len() })
@@ -808,7 +808,7 @@ fn the_oracles_refuse_too_many_candidates() {
 fn the_oracles_refuse_bad_weights() {
     let path = path();
     assert_eq!(
-        maximum_weight_matching(&path, &[1, 2]),
+        maximum_weight_matching(&path, &[1_i64, 2]),
         Err(BruteForceError::Invalid(ForestError::WeightCount {
             edges: 3,
             weights: 2

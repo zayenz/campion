@@ -263,7 +263,7 @@ pub enum AssignmentOutcome<A> {
 /// // Both left nodes prefer right node 2, and node 0 loses the least by moving.
 /// let graph = Graph::from_edges(4, &[0, 0, 1, 1], &[2, 3, 2, 3])?;
 /// let sides = Sides::new(&graph, vec![false, false, true, true])?;
-/// let costs = [1, 2, 1, 9];
+/// let costs = [1_i64, 2, 1, 9];
 ///
 /// let AssignmentOutcome::Optimal(found) = minimum_assignment(&graph, &sides, &costs)? else {
 ///     panic!("the graph has a perfect matching");
@@ -299,7 +299,7 @@ pub fn minimum_assignment<C: Cost>(
 /// ```
 /// use campion_graph::assignment::{AssignmentOutcome, DenseInstance, dense_minimum_assignment};
 ///
-/// let costs = [4, 1, 3, 2, 0, 5, 3, 2, 2];
+/// let costs = [4_i64, 1, 3, 2, 0, 5, 3, 2, 2];
 ///
 /// let AssignmentOutcome::Optimal(found) = dense_minimum_assignment(3, 3, &costs)? else {
 ///     panic!("every pair is allowed");

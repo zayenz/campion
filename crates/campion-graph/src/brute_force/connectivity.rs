@@ -29,7 +29,7 @@ pub struct CutSummary<C> {
 /// use campion_graph::{Digraph, NodeId, brute_force};
 ///
 /// let graph = Digraph::from_edges(3, &[0, 1], &[1, 2])?;
-/// let instance = Instance::directed(&graph, &[4, 2], NodeId::new(0), NodeId::new(2))?;
+/// let instance = Instance::directed(&graph, &[4_i64, 2], NodeId::new(0), NodeId::new(2))?;
 ///
 /// let summary = brute_force::minimum_cut(&instance)?.unwrap();
 /// assert_eq!(summary.value, 2);
@@ -88,7 +88,7 @@ fn crossing_capacity<C: Cost>(instance: &flow::Instance<'_, C>, side: u32) -> C 
 /// use campion_graph::{Graph, brute_force};
 ///
 /// let path = Graph::from_edges(3, &[0, 1], &[1, 2])?;
-/// let instance = Instance::new(&path, &[4, 2])?;
+/// let instance = Instance::new(&path, &[4_i64, 2])?;
 ///
 /// assert_eq!(brute_force::global_minimum_cut(&instance), Ok(Some(2)));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -139,7 +139,7 @@ fn crossing_weight<C: Cost>(instance: &cut::Instance<'_, C>, side: u32) -> C {
 ///
 /// // A cycle, whose arcs back weigh less than its arcs forward.
 /// let graph = Digraph::from_edges(3, &[0, 1, 2, 1, 2, 0], &[1, 2, 0, 0, 1, 2])?;
-/// let network = Network::directed(&graph, &[5, 6, 7, 1, 2, 3])?;
+/// let network = Network::directed(&graph, &[5_i64, 6, 7, 1, 2, 3])?;
 ///
 /// assert_eq!(brute_force::directed_global_minimum_cut(&network), Ok(Some(7)));
 /// # Ok::<(), Box<dyn std::error::Error>>(())

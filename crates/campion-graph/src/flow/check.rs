@@ -36,7 +36,7 @@ impl<C: Cost> Instance<'_, C> {
     /// use campion_graph::{Digraph, NodeId};
     ///
     /// let graph = Digraph::from_edges(3, &[0, 1], &[1, 2])?;
-    /// let instance = Instance::directed(&graph, &[4, 2], NodeId::new(0), NodeId::new(2))?;
+    /// let instance = Instance::directed(&graph, &[4_i64, 2], NodeId::new(0), NodeId::new(2))?;
     ///
     /// assert_eq!(instance.check_cut(&[2, 2], &[true, true, false]), Ok(()));
     /// assert_eq!(instance.check_cut(&[2, 2], &[true, false, false]), Err(Violation::CutValue));

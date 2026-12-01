@@ -8,7 +8,7 @@
 //! use campion_path_search::single_source::Instance;
 //!
 //! let graph = Digraph::from_edges(3, &[0, 0, 1], &[2, 1, 2])?;
-//! let instance = Instance::directed(&graph, &[10, 1, 1], NodeId::new(0))?;
+//! let instance = Instance::directed(&graph, &[10_i64, 1, 1], NodeId::new(0))?;
 //!
 //! assert_eq!(shortest_distances(&instance)?, [0, 1, 2]);
 //! # Ok::<(), Box<dyn std::error::Error>>(())

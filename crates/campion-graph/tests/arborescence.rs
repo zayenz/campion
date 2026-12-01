@@ -704,7 +704,7 @@ fn entry_refuses_a_root_the_graph_lacks() {
 fn entry_refuses_a_wrong_number_of_weights() {
     let (graph, _) = digraph(2, &[(0, 1, 1)]);
 
-    let error = Instance::new(&graph, &[1, 2], NodeId::new(0)).unwrap_err();
+    let error = Instance::new(&graph, &[1_i64, 2], NodeId::new(0)).unwrap_err();
 
     assert_eq!(error, ArborescenceError::WeightCount { edges: 1, weights: 2 });
 }

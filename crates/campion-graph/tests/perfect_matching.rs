@@ -187,7 +187,7 @@ fn a_barrier_check_refuses_a_graph_with_a_perfect_matching() {
 #[test]
 fn a_barrier_check_refuses_a_wrong_barrier_of_an_infeasible_graph() {
     let star = graph(4, &[(1, 0), (1, 2), (1, 3)]);
-    let weights = [1, 1, 1];
+    let weights = [1_i64, 1, 1];
     let instance = WeightedInstance::new(&star, &weights).unwrap();
 
     assert_eq!(

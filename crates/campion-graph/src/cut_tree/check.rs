@@ -38,7 +38,7 @@ impl<C: Cost> Instance<'_, C> {
     /// use campion_graph::{Graph, NodeId};
     ///
     /// let path = Graph::from_edges(3, &[0, 1], &[1, 2])?;
-    /// let instance = Instance::new(&path, &[4, 1])?;
+    /// let instance = Instance::new(&path, &[4_i64, 1])?;
     /// let (first, second, third) = (NodeId::new(0), NodeId::new(1), NodeId::new(2));
     /// let edge = |child, parent, value| TreeEdge { child, parent, value };
     ///
