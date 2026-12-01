@@ -209,8 +209,9 @@ Ctrl-C has no effect until it returns.
 
 ## C++
 
-`campion::graph::global_minimum_cut` takes a `Graph` and a span of weights. This is the
-instance of the Rust example:
+`campion::graph::global_minimum_cut` takes a `Graph` and a span of weights. Given a
+`Digraph` it runs [Hao-Orlin](graph-hao-orlin.md#c) instead. This is the instance of the
+Rust example:
 
 ```cpp
 #include <campion/graph/Graph.hpp>

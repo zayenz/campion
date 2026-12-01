@@ -46,9 +46,12 @@ public:
          */
         TooFewNodes = 2,
         /**
-         * With T the total of the finite weights of edges that are not
-         * self-loops, 2T is not finite. So the largest `int64_t` total accepted is
-         * 2^62 - 1, even when the cut would be smaller.
+         * Let T be the total of the finite weights of edges that are not
+         * self-loops. On a `Graph`, 2T is not finite, so the largest `int64_t`
+         * total accepted is 2^62 - 1. On a `Digraph`, 4T' is not finite, where T'
+         * adds 2T for each infinite edge that is not a self-loop, so with no
+         * infinite edge the largest `int64_t` total accepted is 2^61 - 1. Either
+         * holds even when the cut would be smaller.
          */
         Overflow = 3,
         /**

@@ -3,7 +3,9 @@
 Maturity: preview. The function is `campion_graph::flow::push_relabel`, reached
 through the facade as `campion::graph::flow::push_relabel`, and its id in run records is
 `graph.push_relabel`. Python reaches it as `campion.graph.maximum_flow` with
-`algorithm="push_relabel"` or `"push_relabel_fifo"`. It has no C++ binding yet.
+`algorithm="push_relabel"` or `"push_relabel_fifo"`, and C++ as the `maximum_flow` of
+`campion::graph::Int64FlowWorkspace` and `Float64FlowWorkspace` with
+`FlowAlgorithm::PushRelabel` or `PushRelabelFifo`.
 
 ## What it does
 
@@ -161,6 +163,38 @@ The arguments, results and errors are those of Dinic, which
 [its page](graph-dinic.md#python) describes, and they match Rust's `push_relabel`
 exactly. `phases` counts the global relabellings, and an unknown algorithm raises
 `ValueError`.
+
+## C++
+
+A flow workspace's `maximum_flow` runs Dinic unless its last argument, a
+`FlowAlgorithm`, asks for push-relabel: `PushRelabel` takes the node with the highest
+label first and `PushRelabelFifo` takes nodes first in, first out, as the command line's
+`--fifo` does. This is the instance of the Rust example:
+
+```cpp
+#include <campion/graph/Digraph.hpp>
+#include <campion/graph/FlowAlgorithm.hpp>
+#include <campion/graph/Int64FlowWorkspace.hpp>
+
+namespace graph = campion::graph;
+
+const std::array<uint32_t, 5> sources{0, 0, 1, 1, 2};
+const std::array<uint32_t, 5> targets{1, 2, 2, 3, 3};
+const std::array<int64_t, 5> capacities{3, 2, 1, 2, 3};
+
+auto network = graph::Digraph::create(4, sources, targets).ok().value();
+auto workspace = graph::Int64FlowWorkspace::create();
+auto status =
+    workspace->maximum_flow(*network, capacities, 0, 3, graph::FlowAlgorithm::PushRelabelFifo).ok().value();
+// status is FlowStatus::Optimal, workspace->value() is 5, and
+// workspace->closest_to_source() holds true, false, false and false.
+```
+
+The workspace is the opaque handle of Dinic's, which [its page](graph-dinic.md#c) describes,
+with the same results and errors, and they match Rust's `push_relabel` exactly. It keeps
+the buffers of Dinic and of push-relabel apart, so a caller can switch between the
+algorithms and each stays warm, and its results are those of the last solve. `phases()`
+counts the global relabellings after a push-relabel solve.
 
 ## Measured results
 

@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_graph::circulation`, reached through the
 facade as `campion::graph::circulation`, and its id in run records is
-`graph.circulation`. Python reaches it as `campion.graph.feasible_circulation`. It has
-no C++ binding yet.
+`graph.circulation`. Python reaches it as `campion.graph.feasible_circulation`, and C++ as
+`campion::graph::feasible_circulation`.
 
 ## What it does
 
@@ -166,6 +166,57 @@ Everything that Rust refuses raises `ValueError`: the wrong number of supplies o
 an invalid lower bound, supplies that do not sum to zero, or totals past the
 [range](#what-it-does). An array that is not one-dimensional does too. A `Graph` raises
 `TypeError`. The solve releases the GIL and runs to completion.
+
+## C++
+
+`campion::graph::feasible_circulation` takes a `Digraph` and spans of a supply per node,
+a capacity per edge and a lower bound per edge, in the order of `campion::flow::ssp`
+without the costs. This is the instance of the Rust example:
+
+```cpp
+#include <campion/graph/CirculationOutcome.hpp>
+#include <campion/graph/Digraph.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+const std::array<uint32_t, 3> sources{0, 0, 1};
+const std::array<uint32_t, 3> targets{2, 1, 2};
+const std::array<int64_t, 3> supplies{3, 0, -3};
+
+auto digraph = graph::Digraph::create(3, sources, targets).ok().value();
+const std::array<int64_t, 3> capacities{2, 5, 5};
+const std::array<int64_t, 3> lower_bounds{0, 1, 1};
+auto found = graph::feasible_circulation(*digraph, supplies, capacities, lower_bounds).ok().value();
+// found->status() is CirculationStatus::Feasible, and found->flows() holds 2, 1 and 1.
+
+const std::array<int64_t, 3> narrow{2, 0, 5};
+const std::array<int64_t, 3> zeros{0, 0, 0};
+auto barrier = graph::feasible_circulation(*digraph, supplies, narrow, zeros).ok().value();
+// barrier->status() is CirculationStatus::Infeasible, and barrier->barrier() holds 1 and 2.
+```
+
+Supplies, capacities and lower bounds are `int64_t`, and a capacity of `graph::INF` is
+infinite. The solve has no workspace, as in Rust, so it returns an opaque
+`CirculationOutcome` that owns its arrays. After `Feasible`, `flows()` holds the flow per
+edge and `barrier()` is empty. After `Infeasible`, `barrier()` holds the barrier's nodes
+in ascending order as `uint32_t` and `flows()` is empty. Both match Rust's exactly, and the
+spans stay valid while the outcome lives. C++ has no checker, so to check a result, use
+Rust's `check_flow` or `check_barrier`. No call keeps a span, and the digraph is copied.
+
+Each refusal is a `CirculationError` result rather than an exception, checked in this
+order:
+
+- `SupplyCount`: the supply span does not have one supply per node.
+- `BoundCount`: the capacity or lower bound span does not have one value per edge.
+- `TooLarge`: the graph is too large to add the super source, the super sink and an arc
+  per node.
+- `InvalidBounds`: a lower bound is negative, `INF` or above its capacity.
+- `Overflow`: the totals are past the [range](#what-it-does).
+- `Unbalanced`: the supplies do not sum to zero.
+- `Panic`: Campion panicked, which is a bug.
+
+The solve runs to completion.
 
 ## Measured results
 

@@ -250,7 +250,8 @@ no effect until it returns.
 ## C++
 
 `campion/graph` builds a `Digraph` or a `Graph` from a node count and two spans of edge
-ends, and a flow workspace solves it with Dinic. This is the instance of the Rust example:
+ends, and a flow workspace solves it with Dinic, unless a last `FlowAlgorithm` argument
+asks for [push-relabel](graph-push-relabel.md#c). This is the instance of the Rust example:
 
 ```cpp
 #include <campion/graph/Digraph.hpp>
@@ -269,9 +270,9 @@ auto status = workspace->maximum_flow(*network, capacities, 0, 3).ok().value();
 // holds 3, 2, 1, 2 and 3.
 ```
 
-A workspace is an opaque handle that keeps Rust's `FlowWorkspace` and its last result, so
-a caller can reuse it, and once warmed up it allocates nothing for a network no larger
-than one it has solved. `Int64FlowWorkspace` takes `int64_t` capacities and
+A workspace is an opaque handle that keeps Rust's `FlowWorkspace`, its push-relabel
+counterpart and the last result, so a caller can reuse it, and once each algorithm it runs
+has warmed it up it allocates nothing for a network no larger than one it has solved. `Int64FlowWorkspace` takes `int64_t` capacities and
 `Float64FlowWorkspace` takes `double` ones, and nothing is converted implicitly.
 `maximum_flow` is overloaded on the graph: a `Digraph` carries flow along each edge, and a
 `Graph` either way. An infinite capacity is `graph::INF` in an `int64_t` span and

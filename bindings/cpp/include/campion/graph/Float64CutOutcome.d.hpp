@@ -40,8 +40,9 @@ public:
   inline campion::graph::CutStatus status() const;
 
   /**
-   * Per node, whether it is on the side of the cut that does not
-   * hold node 0.
+   * Per node, whether it is on the side of the cut that the crossing
+   * edges enter. On a `Graph` this is the side that does not hold
+   * node 0.
    */
   inline campion::diplomat::span<const bool> side() const DIPLOMAT_LIFETIME_BOUND;
 
@@ -52,7 +53,9 @@ public:
   inline double value() const;
 
   /**
-   * Infinite edges, in ascending id order, that form a spanning tree.
+   * Infinite edges, in ascending id order, along which every node
+   * reaches every other, along their forward arcs on a `Digraph`. On a
+   * `Graph` they form a spanning tree.
    */
   inline campion::diplomat::span<const uint32_t> infinite_edges() const DIPLOMAT_LIFETIME_BOUND;
 

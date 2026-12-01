@@ -13,6 +13,8 @@
 #include "ArborescenceError.hpp"
 #include "AssignmentError.hpp"
 #include "ChordalOutcome.hpp"
+#include "CirculationError.hpp"
+#include "CirculationOutcome.hpp"
 #include "Clustering.hpp"
 #include "Colouring.hpp"
 #include "ColouringAlgorithm.hpp"
@@ -56,6 +58,9 @@ namespace campion::graph {
 namespace capi {
     extern "C" {
 
+    typedef struct campion_graph_feasible_circulation_result {union {campion::graph::capi::CirculationOutcome* ok; campion::graph::capi::CirculationError err;}; bool is_ok;} campion_graph_feasible_circulation_result;
+    campion_graph_feasible_circulation_result campion_graph_feasible_circulation(const campion::graph::capi::Digraph* graph, campion::diplomat::capi::DiplomatI64View supplies, campion::diplomat::capi::DiplomatI64View capacities, campion::diplomat::capi::DiplomatI64View lower_bounds);
+
     typedef struct campion_graph_dominator_tree_result {union {campion::graph::capi::DominatorTree* ok; campion::graph::capi::DominatorError err;}; bool is_ok;} campion_graph_dominator_tree_result;
     campion_graph_dominator_tree_result campion_graph_dominator_tree(const campion::graph::capi::Digraph* graph, uint32_t root);
 
@@ -70,6 +75,12 @@ namespace capi {
 
     typedef struct campion_graph_condensation_result {union {campion::graph::capi::Condensation* ok; campion::graph::capi::SccError err;}; bool is_ok;} campion_graph_condensation_result;
     campion_graph_condensation_result campion_graph_condensation(const campion::graph::capi::Digraph* graph);
+
+    typedef struct campion_graph_directed_global_minimum_cut_float64_result {union {campion::graph::capi::Float64CutOutcome* ok; campion::graph::capi::CutError err;}; bool is_ok;} campion_graph_directed_global_minimum_cut_float64_result;
+    campion_graph_directed_global_minimum_cut_float64_result campion_graph_directed_global_minimum_cut_float64(const campion::graph::capi::Digraph* graph, campion::diplomat::capi::DiplomatF64View capacities);
+
+    typedef struct campion_graph_directed_global_minimum_cut_int64_result {union {campion::graph::capi::Int64CutOutcome* ok; campion::graph::capi::CutError err;}; bool is_ok;} campion_graph_directed_global_minimum_cut_int64_result;
+    campion_graph_directed_global_minimum_cut_int64_result campion_graph_directed_global_minimum_cut_int64(const campion::graph::capi::Digraph* graph, campion::diplomat::capi::DiplomatI64View capacities);
 
     typedef struct campion_graph_global_minimum_cut_float64_result {union {campion::graph::capi::Float64CutOutcome* ok; campion::graph::capi::CutError err;}; bool is_ok;} campion_graph_global_minimum_cut_float64_result;
     campion_graph_global_minimum_cut_float64_result campion_graph_global_minimum_cut_float64(const campion::graph::capi::Graph* graph, campion::diplomat::capi::DiplomatF64View weights);
@@ -143,6 +154,13 @@ namespace capi {
 
 namespace campion::graph {
 
+inline campion::diplomat::result<std::unique_ptr<campion::graph::CirculationOutcome>, campion::graph::CirculationError> feasible_circulation(const campion::graph::Digraph& graph, campion::diplomat::span<const int64_t> supplies, campion::diplomat::span<const int64_t> capacities, campion::diplomat::span<const int64_t> lower_bounds) {
+    auto result = campion::graph::capi::campion_graph_feasible_circulation(graph.AsFFI(),
+        {supplies.data(), supplies.size()},
+        {capacities.data(), capacities.size()},
+        {lower_bounds.data(), lower_bounds.size()});
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::CirculationOutcome>, campion::graph::CirculationError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::CirculationOutcome>>(std::unique_ptr<campion::graph::CirculationOutcome>(campion::graph::CirculationOutcome::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::CirculationOutcome>, campion::graph::CirculationError>(campion::diplomat::Err<campion::graph::CirculationError>(campion::graph::CirculationError::FromFFI(result.err)));
+}
 inline campion::diplomat::result<std::unique_ptr<campion::graph::DominatorTree>, campion::graph::DominatorError> dominator_tree(const campion::graph::Digraph& graph, uint32_t root) {
     auto result = campion::graph::capi::campion_graph_dominator_tree(graph.AsFFI(),
         root);
@@ -163,6 +181,16 @@ inline campion::diplomat::result<std::unique_ptr<campion::graph::TwoSatOutcome>,
 inline campion::diplomat::result<std::unique_ptr<campion::graph::Condensation>, campion::graph::SccError> condensation(const campion::graph::Digraph& graph) {
     auto result = campion::graph::capi::campion_graph_condensation(graph.AsFFI());
     return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Condensation>, campion::graph::SccError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Condensation>>(std::unique_ptr<campion::graph::Condensation>(campion::graph::Condensation::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Condensation>, campion::graph::SccError>(campion::diplomat::Err<campion::graph::SccError>(campion::graph::SccError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::Float64CutOutcome>, campion::graph::CutError> global_minimum_cut(const campion::graph::Digraph& graph, campion::diplomat::span<const double> capacities) {
+    auto result = campion::graph::capi::campion_graph_directed_global_minimum_cut_float64(graph.AsFFI(),
+        {capacities.data(), capacities.size()});
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Float64CutOutcome>, campion::graph::CutError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Float64CutOutcome>>(std::unique_ptr<campion::graph::Float64CutOutcome>(campion::graph::Float64CutOutcome::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Float64CutOutcome>, campion::graph::CutError>(campion::diplomat::Err<campion::graph::CutError>(campion::graph::CutError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::Int64CutOutcome>, campion::graph::CutError> global_minimum_cut(const campion::graph::Digraph& graph, campion::diplomat::span<const int64_t> capacities) {
+    auto result = campion::graph::capi::campion_graph_directed_global_minimum_cut_int64(graph.AsFFI(),
+        {capacities.data(), capacities.size()});
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Int64CutOutcome>, campion::graph::CutError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Int64CutOutcome>>(std::unique_ptr<campion::graph::Int64CutOutcome>(campion::graph::Int64CutOutcome::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Int64CutOutcome>, campion::graph::CutError>(campion::diplomat::Err<campion::graph::CutError>(campion::graph::CutError::FromFFI(result.err)));
 }
 inline campion::diplomat::result<std::unique_ptr<campion::graph::Float64CutOutcome>, campion::graph::CutError> global_minimum_cut(const campion::graph::Graph& graph, campion::diplomat::span<const double> weights) {
     auto result = campion::graph::capi::campion_graph_global_minimum_cut_float64(graph.AsFFI(),

@@ -18,12 +18,11 @@
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
-#include <fstream>
 #include <iostream>
 #include <limits>
 #include <memory>
-#include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Only this test's build has this function: see `panic_injection` in src/lib.rs.
@@ -49,7 +48,7 @@ std::vector<uint32_t> sorted(campion::diplomat::span<const uint32_t> edges) {
     return values;
 }
 
-/// A network as a DIMACS `p min` file gives it, with 0-based nodes.
+/// A network as a DIMACS `p min` file gives it, with its digraph built.
 struct Network {
     std::unique_ptr<graph::Digraph> digraph;
     std::vector<int64_t> supplies;
@@ -60,40 +59,14 @@ struct Network {
 
 /// Reads a `p min` fixture of `crates/campion-flow/tests/fixtures`.
 Network read_network(const std::string &name) {
-    std::ifstream file(CAMPION_FLOW_FIXTURES "/" + name + ".dimacs");
-    expect(file.is_open());
-    Network network;
-    std::vector<uint32_t> sources;
-    std::vector<uint32_t> targets;
-    for (std::string line; std::getline(file, line);) {
-        std::istringstream tokens(line);
-        std::string keyword;
-        tokens >> keyword;
-        if (keyword == "p") {
-            std::string format;
-            size_t node_count = 0;
-            tokens >> format >> node_count;
-            network.supplies.assign(node_count, 0);
-        } else if (keyword == "n") {
-            uint32_t node = 0;
-            tokens >> node >> network.supplies.at(node - 1);
-        } else if (keyword == "a") {
-            uint32_t source = 0;
-            uint32_t target = 0;
-            int64_t lower = 0;
-            int64_t capacity = 0;
-            int64_t cost = 0;
-            tokens >> source >> target >> lower >> capacity >> cost;
-            sources.push_back(source - 1);
-            targets.push_back(target - 1);
-            network.lower_bounds.push_back(lower);
-            network.capacities.push_back(capacity);
-            network.costs.push_back(cost);
-        }
-    }
-    const auto node_count = static_cast<uint32_t>(network.supplies.size());
-    network.digraph = value_of(graph::Digraph::create(node_count, sources, targets));
-    return network;
+    auto arcs = read_min_cost_arcs(CAMPION_FLOW_FIXTURES "/" + name + ".dimacs");
+    return Network{
+        .digraph = value_of(graph::Digraph::create(arcs.node_count, arcs.sources, arcs.targets)),
+        .supplies = std::move(arcs.supplies),
+        .lower_bounds = std::move(arcs.lower_bounds),
+        .capacities = std::move(arcs.capacities),
+        .costs = std::move(arcs.costs),
+    };
 }
 
 auto ssp(const Network &network) {

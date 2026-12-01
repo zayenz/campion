@@ -36,7 +36,7 @@ public:
         Optimal = 0,
         /**
          * Every cut crosses an infinite edge, and the outcome holds infinite edges
-         * that span the graph.
+         * along which every node reaches every other.
          */
         Infeasible = 1,
     };

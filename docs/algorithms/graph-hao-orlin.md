@@ -3,7 +3,7 @@
 Maturity: preview. The function is `campion_graph::cut::hao_orlin`, reached through
 the facade as `campion::graph::cut::hao_orlin`, and its id in run records is
 `graph.hao_orlin`. Python reaches it as `campion.graph.global_minimum_cut` with
-`algorithm="hao_orlin"`. It has no C++ binding yet.
+`algorithm="hao_orlin"`, and C++ as `campion::graph::global_minimum_cut` on a `Digraph`.
 
 ## What it does
 
@@ -198,6 +198,43 @@ Everything that Rust refuses raises `ValueError`, as [Range and errors](#range-a
 lists, and so does an array that is not one-dimensional or an unknown algorithm. Another
 dtype raises `TypeError`, as does a `graph` of neither kind. The solve releases the GIL and
 runs to completion.
+
+## C++
+
+`campion::graph::global_minimum_cut` runs this solver when it is given a `Digraph` and a
+span of capacities, and Stoer-Wagner when it is given a `Graph`. This is the instance of
+the Rust example:
+
+```cpp
+#include <campion/graph/Digraph.hpp>
+#include <campion/graph/Int64CutOutcome.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+const std::array<uint32_t, 4> sources{0, 1, 2, 1};
+const std::array<uint32_t, 4> targets{1, 2, 0, 0};
+const std::array<int64_t, 4> capacities{5, 5, 1, 3};
+
+auto digraph = graph::Digraph::create(3, sources, targets).ok().value();
+auto found = graph::global_minimum_cut(*digraph, capacities).ok().value();
+// found->status() is CutStatus::Optimal, found->value() is 1, and found->side()
+// holds true, true and false.
+```
+
+An `int64_t` span gives an `Int64CutOutcome` and a `double` span a `Float64CutOutcome`,
+the outcomes of [Stoer-Wagner](graph-stoer-wagner.md#c), and nothing is converted
+implicitly. An infinite capacity is `graph::INF` in an `int64_t` span and
+`std::numeric_limits<double>::infinity()` in a `double` span. After `Optimal`, `side()`
+is true on the side the crossing edges enter and `value()` is the cut's value. After
+`Infeasible`, `infinite_edges()` holds the infinite edges, in ascending order, along which
+every node reaches every other, `side()` is empty and `value()` is zero. Both match
+Rust's exactly. C++ has no checker, so to check a result, use Rust's.
+
+Each refusal is a `CutError` result rather than an exception: `WeightCount`,
+`InvalidWeight`, `TooFewNodes` and `Overflow`, as [Range and errors](#range-and-errors)
+lists them, and `Panic` if Campion panicked, which is a bug. The solve runs to
+completion.
 
 ## Measured results
 

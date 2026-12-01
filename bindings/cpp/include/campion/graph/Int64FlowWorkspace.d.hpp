@@ -18,6 +18,7 @@ namespace capi { struct Graph; }
 class Graph;
 namespace capi { struct Int64FlowWorkspace; }
 class Int64FlowWorkspace;
+class FlowAlgorithm;
 class FlowError;
 class FlowStatus;
 } // namespace graph
@@ -33,9 +34,10 @@ namespace capi {
 
 namespace campion::graph {
 /**
- * The buffers of Dinic's algorithm and its last result, reused between
- * solves. Once warmed up, it allocates nothing for a network no larger
- * than one it has solved.
+ * The buffers of Dinic's algorithm and of push-relabel and the last
+ * result, reused between solves. Once each algorithm it runs has warmed
+ * it up, it allocates nothing for a network no larger than one it has
+ * solved.
  *
  * After an optimal solve, `infinite_path` is empty. After an infeasible
  * one, only `infinite_path` has meaning. Before the first solve every
@@ -63,6 +65,18 @@ public:
    * edge carries flow either way.
    */
   inline campion::diplomat::result<campion::graph::FlowStatus, campion::graph::FlowError> maximum_flow(const campion::graph::Graph& graph, campion::diplomat::span<const int64_t> capacities, uint32_t source, uint32_t sink);
+
+  /**
+   * Finds a maximum flow as the directed overload without an
+   * algorithm does, with `algorithm`.
+   */
+  inline campion::diplomat::result<campion::graph::FlowStatus, campion::graph::FlowError> maximum_flow(const campion::graph::Digraph& graph, campion::diplomat::span<const int64_t> capacities, uint32_t source, uint32_t sink, campion::graph::FlowAlgorithm algorithm);
+
+  /**
+   * Finds a maximum flow as the undirected overload without an
+   * algorithm does, with `algorithm`.
+   */
+  inline campion::diplomat::result<campion::graph::FlowStatus, campion::graph::FlowError> maximum_flow(const campion::graph::Graph& graph, campion::diplomat::span<const int64_t> capacities, uint32_t source, uint32_t sink, campion::graph::FlowAlgorithm algorithm);
 
   /**
    * Per edge, the net flow from its first end to its second, which
@@ -100,7 +114,8 @@ public:
   inline campion::diplomat::span<const uint32_t> infinite_path() const DIPLOMAT_LIFETIME_BOUND;
 
   /**
-   * How many blocking flows the last solve pushed.
+   * How many blocking flows Dinic's algorithm pushed, or how many
+   * global relabellings push-relabel ran, in the last solve.
    */
   inline uint32_t phases() const;
 

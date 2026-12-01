@@ -14,6 +14,7 @@
 
 use campion_graph::{ArcId, EdgeId, NodeId, arborescence, assignment, cut, cut_tree, flow, matching, spanning};
 
+pub mod circulation;
 pub mod classics;
 pub mod measures;
 pub mod orders;
@@ -87,22 +88,110 @@ impl From<cut_tree::CutTreeError> for ffi::CutTreeError {
     }
 }
 
-/// Solves `instance` in `workspace`, and copies the path of an infeasible outcome
-/// into `path`, whose buffer is reused.
-fn solve_flow<C: campion_core::Cost>(
-    workspace: &mut flow::FlowWorkspace<C>,
-    path: &mut Vec<u32>,
-    instance: &flow::Instance<'_, C>,
-) -> ffi::FlowStatus {
-    let status = workspace.maximum_flow(instance);
-    path.clear();
-    // A path visits each node at most once. Reserving for every node, as the
-    // workspace does for its own path, keeps a later solve from allocating.
-    path.reserve(workspace.closest_to_source().len());
-    path.extend(workspace.infinite_path().iter().map(|arc| arc.index() as u32));
-    match status {
-        flow::FlowStatus::Optimal => ffi::FlowStatus::Optimal,
-        flow::FlowStatus::Infeasible => ffi::FlowStatus::Infeasible,
+/// The two maximum flow solvers of a C++ flow workspace, each with its own buffers so
+/// that switching between them keeps both warm, and the last result's infinite path as
+/// C++ reads it.
+struct FlowSolvers<C> {
+    dinic: flow::FlowWorkspace<C>,
+    push_relabel: flow::PushRelabelWorkspace<C>,
+    /// Which solver holds the last result.
+    last: FlowSolver,
+    path: Vec<u32>,
+}
+
+#[derive(Clone, Copy)]
+enum FlowSolver {
+    Dinic,
+    PushRelabel,
+}
+
+impl<C: campion_core::Cost> FlowSolvers<C> {
+    fn new() -> Self {
+        Self {
+            dinic: flow::FlowWorkspace::new(),
+            push_relabel: flow::PushRelabelWorkspace::new(),
+            last: FlowSolver::Dinic,
+            path: Vec::new(),
+        }
+    }
+
+    /// Solves `instance`, on a graph of `node_count` nodes, with `algorithm`, and copies
+    /// the path of an infeasible outcome into `self.path`, whose buffer is reused.
+    fn maximum_flow(
+        &mut self,
+        instance: &flow::Instance<'_, C>,
+        node_count: u32,
+        algorithm: ffi::FlowAlgorithm,
+    ) -> ffi::FlowStatus {
+        use ffi::FlowAlgorithm as Algorithm;
+
+        let (status, last) = match algorithm {
+            Algorithm::Dinic => (self.dinic.maximum_flow(instance), FlowSolver::Dinic),
+            Algorithm::PushRelabel => (
+                self.push_relabel.maximum_flow(instance, flow::Selection::HighestLabel),
+                FlowSolver::PushRelabel,
+            ),
+            Algorithm::PushRelabelFifo => (
+                self.push_relabel.maximum_flow(instance, flow::Selection::Fifo),
+                FlowSolver::PushRelabel,
+            ),
+        };
+        self.last = last;
+        self.path.clear();
+        // A path visits each node at most once. Reserving for every node, as the
+        // workspaces do for their own paths, keeps a later solve from allocating.
+        self.path.reserve(node_count as usize);
+        let infinite_path = match self.last {
+            FlowSolver::Dinic => self.dinic.infinite_path(),
+            FlowSolver::PushRelabel => self.push_relabel.infinite_path(),
+        };
+        self.path.extend(infinite_path.iter().map(|arc| arc.index() as u32));
+        match status {
+            flow::FlowStatus::Optimal => ffi::FlowStatus::Optimal,
+            flow::FlowStatus::Infeasible => ffi::FlowStatus::Infeasible,
+        }
+    }
+
+    fn flows(&self) -> &[C] {
+        match self.last {
+            FlowSolver::Dinic => self.dinic.flows(),
+            FlowSolver::PushRelabel => self.push_relabel.flows(),
+        }
+    }
+
+    fn value(&self) -> C {
+        match self.last {
+            FlowSolver::Dinic => self.dinic.value(),
+            FlowSolver::PushRelabel => self.push_relabel.value(),
+        }
+    }
+
+    fn closest_to_source(&self) -> &[bool] {
+        match self.last {
+            FlowSolver::Dinic => self.dinic.closest_to_source(),
+            FlowSolver::PushRelabel => self.push_relabel.closest_to_source(),
+        }
+    }
+
+    fn closest_to_sink(&self) -> &[bool] {
+        match self.last {
+            FlowSolver::Dinic => self.dinic.closest_to_sink(),
+            FlowSolver::PushRelabel => self.push_relabel.closest_to_sink(),
+        }
+    }
+
+    fn is_cut_unique(&self) -> bool {
+        match self.last {
+            FlowSolver::Dinic => self.dinic.is_cut_unique(),
+            FlowSolver::PushRelabel => self.push_relabel.is_cut_unique(),
+        }
+    }
+
+    fn phases(&self) -> u32 {
+        match self.last {
+            FlowSolver::Dinic => self.dinic.phases(),
+            FlowSolver::PushRelabel => self.push_relabel.phases(),
+        }
     }
 }
 
@@ -280,8 +369,8 @@ pub mod ffi {
     use campion_graph::{NodeId, Sides, View, arborescence, assignment, cut, cut_tree, flow, matching, scc, spanning};
 
     use super::{
-        FlatDuals, MatchingArrays, confirm_blossom_ids, copy_nodes, copy_weighted, edge_ids, mate_id, node_ids,
-        solve_flow,
+        FlatDuals, FlowSolvers, MatchingArrays, confirm_blossom_ids, copy_nodes, copy_weighted, edge_ids, mate_id,
+        node_ids,
     };
     use crate::guarded;
 
@@ -342,6 +431,17 @@ pub mod ffi {
         Panic,
     }
 
+    /// The algorithm that a flow workspace's `maximum_flow` runs. All three find the
+    /// same value, cuts and `is_cut_unique` on `int64_t`, though the flows may differ.
+    pub enum FlowAlgorithm {
+        /// Dinic's blocking flows, which the overloads without an algorithm run.
+        Dinic,
+        /// Push-relabel that takes the node with the highest label first.
+        PushRelabel,
+        /// Push-relabel that takes nodes first in, first out.
+        PushRelabelFifo,
+    }
+
     /// How a solve of a flow workspace ended.
     pub enum FlowStatus {
         /// The workspace holds a maximum flow and its two closest minimum cuts,
@@ -360,9 +460,12 @@ pub mod ffi {
         InvalidWeight,
         /// The graph has fewer than two nodes, so it has no cut.
         TooFewNodes,
-        /// With T the total of the finite weights of edges that are not
-        /// self-loops, 2T is not finite. So the largest `int64_t` total accepted is
-        /// 2^62 - 1, even when the cut would be smaller.
+        /// Let T be the total of the finite weights of edges that are not
+        /// self-loops. On a `Graph`, 2T is not finite, so the largest `int64_t`
+        /// total accepted is 2^62 - 1. On a `Digraph`, 4T' is not finite, where T'
+        /// adds 2T for each infinite edge that is not a self-loop, so with no
+        /// infinite edge the largest `int64_t` total accepted is 2^61 - 1. Either
+        /// holds even when the cut would be smaller.
         Overflow,
         /// Campion panicked, which is a bug.
         Panic,
@@ -373,7 +476,7 @@ pub mod ffi {
         /// The outcome holds a global minimum cut, up to rounding on `double`.
         Optimal,
         /// Every cut crosses an infinite edge, and the outcome holds infinite edges
-        /// that span the graph.
+        /// along which every node reaches every other.
         Infeasible,
     }
 
@@ -731,9 +834,10 @@ pub mod ffi {
     #[diplomat::macro_rules]
     macro_rules! bind_flow {
         ($cost:ty, $workspace:ident) => {
-            /// The buffers of Dinic's algorithm and its last result, reused between
-            /// solves. Once warmed up, it allocates nothing for a network no larger
-            /// than one it has solved.
+            /// The buffers of Dinic's algorithm and of push-relabel and the last
+            /// result, reused between solves. Once each algorithm it runs has warmed
+            /// it up, it allocates nothing for a network no larger than one it has
+            /// solved.
             ///
             /// After an optimal solve, `infinite_path` is empty. After an infeasible
             /// one, only `infinite_path` has meaning. Before the first solve every
@@ -744,17 +848,11 @@ pub mod ffi {
             /// from its cuts'. The cuts prove the flow maximum only when the
             /// capacities, the flows and their sums are integers below 2^53.
             #[diplomat::opaque_mut]
-            pub struct $workspace {
-                solver: flow::FlowWorkspace<$cost>,
-                path: Vec<u32>,
-            }
+            pub struct $workspace(FlowSolvers<$cost>);
 
             impl $workspace {
                 pub fn create() -> Box<$workspace> {
-                    Box::new($workspace {
-                        solver: flow::FlowWorkspace::new(),
-                        path: Vec::new(),
-                    })
+                    Box::new($workspace(FlowSolvers::new()))
                 }
 
                 /// Finds a maximum flow from `source` to `sink` with Dinic's
@@ -768,11 +866,7 @@ pub mod ffi {
                     source: u32,
                     sink: u32,
                 ) -> Result<FlowStatus, FlowError> {
-                    guarded(FlowError::Panic, || {
-                        let (source, sink) = (NodeId::new(source), NodeId::new(sink));
-                        let instance = flow::Instance::directed(&graph.0, capacities, source, sink)?;
-                        Ok(solve_flow(&mut self.solver, &mut self.path, &instance))
-                    })
+                    self.maximum_flow_directed_with(graph, capacities, source, sink, FlowAlgorithm::Dinic)
                 }
 
                 /// Finds a maximum flow as the directed overload does, but each
@@ -785,51 +879,84 @@ pub mod ffi {
                     source: u32,
                     sink: u32,
                 ) -> Result<FlowStatus, FlowError> {
+                    self.maximum_flow_undirected_with(graph, capacities, source, sink, FlowAlgorithm::Dinic)
+                }
+
+                /// Finds a maximum flow as the directed overload without an
+                /// algorithm does, with `algorithm`.
+                #[diplomat::attr(cpp, rename = "maximum_flow")]
+                pub fn maximum_flow_directed_with(
+                    &mut self,
+                    graph: &Digraph,
+                    capacities: &[$cost],
+                    source: u32,
+                    sink: u32,
+                    algorithm: FlowAlgorithm,
+                ) -> Result<FlowStatus, FlowError> {
+                    guarded(FlowError::Panic, || {
+                        let (source, sink) = (NodeId::new(source), NodeId::new(sink));
+                        let instance = flow::Instance::directed(&graph.0, capacities, source, sink)?;
+                        Ok(self.0.maximum_flow(&instance, graph.0.node_count(), algorithm))
+                    })
+                }
+
+                /// Finds a maximum flow as the undirected overload without an
+                /// algorithm does, with `algorithm`.
+                #[diplomat::attr(cpp, rename = "maximum_flow")]
+                pub fn maximum_flow_undirected_with(
+                    &mut self,
+                    graph: &Graph,
+                    capacities: &[$cost],
+                    source: u32,
+                    sink: u32,
+                    algorithm: FlowAlgorithm,
+                ) -> Result<FlowStatus, FlowError> {
                     guarded(FlowError::Panic, || {
                         let (source, sink) = (NodeId::new(source), NodeId::new(sink));
                         let instance = flow::Instance::undirected(&graph.0, capacities, source, sink)?;
-                        Ok(solve_flow(&mut self.solver, &mut self.path, &instance))
+                        Ok(self.0.maximum_flow(&instance, graph.0.node_count(), algorithm))
                     })
                 }
 
                 /// Per edge, the net flow from its first end to its second, which
                 /// on a `Graph` may be negative.
                 pub fn flows<'a>(&'a self) -> &'a [$cost] {
-                    self.solver.flows()
+                    self.0.flows()
                 }
 
                 /// The net flow out of the source, summed in ascending edge id order.
                 pub fn value(&self) -> $cost {
-                    self.solver.value()
+                    self.0.value()
                 }
 
                 /// Per node, whether it is on the source side of the minimum cut
                 /// closest to the source.
                 pub fn closest_to_source<'a>(&'a self) -> &'a [bool] {
-                    self.solver.closest_to_source()
+                    self.0.closest_to_source()
                 }
 
                 /// Per node, whether it is on the source side of the minimum cut
                 /// closest to the sink.
                 pub fn closest_to_sink<'a>(&'a self) -> &'a [bool] {
-                    self.solver.closest_to_sink()
+                    self.0.closest_to_sink()
                 }
 
                 /// Whether exactly one set of nodes gives a minimum cut.
                 pub fn is_cut_unique(&self) -> bool {
-                    self.solver.is_cut_unique()
+                    self.0.is_cut_unique()
                 }
 
                 /// The arc ids of a shortest path of infinite arcs from the source
                 /// to the sink. Arc `2e` runs along edge `e` from its first end to
                 /// its second, and arc `2e + 1` runs back.
                 pub fn infinite_path<'a>(&'a self) -> &'a [u32] {
-                    &self.path
+                    &self.0.path
                 }
 
-                /// How many blocking flows the last solve pushed.
+                /// How many blocking flows Dinic's algorithm pushed, or how many
+                /// global relabellings push-relabel ran, in the last solve.
                 pub fn phases(&self) -> u32 {
-                    self.solver.phases()
+                    self.0.phases()
                 }
             }
         };
@@ -837,7 +964,7 @@ pub mod ffi {
 
     #[diplomat::macro_rules]
     macro_rules! bind_cut {
-        ($cost:ty, $outcome:ident, $solve:ident) => {
+        ($cost:ty, $outcome:ident, $solve:ident, $solve_directed:ident) => {
             /// The outcome of a global minimum cut. After an optimal solve,
             /// `infinite_edges` is empty. After an infeasible one, `side` is empty
             /// and `value` is zero.
@@ -858,8 +985,9 @@ pub mod ffi {
                     self.status
                 }
 
-                /// Per node, whether it is on the side of the cut that does not
-                /// hold node 0.
+                /// Per node, whether it is on the side of the cut that the crossing
+                /// edges enter. On a `Graph` this is the side that does not hold
+                /// node 0.
                 pub fn side<'a>(&'a self) -> &'a [bool] {
                     &self.side
                 }
@@ -870,19 +998,15 @@ pub mod ffi {
                     self.value
                 }
 
-                /// Infinite edges, in ascending id order, that form a spanning tree.
+                /// Infinite edges, in ascending id order, along which every node
+                /// reaches every other, along their forward arcs on a `Digraph`. On a
+                /// `Graph` they form a spanning tree.
                 pub fn infinite_edges<'a>(&'a self) -> &'a [u32] {
                     &self.infinite_edges
                 }
-            }
 
-            /// Finds a global minimum cut of `graph` with Stoer and Wagner's
-            /// algorithm. `weights` has one weight per edge, indexed by edge id.
-            #[diplomat::attr(cpp, rename = "global_minimum_cut")]
-            pub fn $solve(graph: &Graph, weights: &[$cost]) -> Result<Box<$outcome>, CutError> {
-                guarded(CutError::Panic, || {
-                    let instance = cut::Instance::new(&graph.0, weights)?;
-                    let outcome = match cut::global_minimum_cut(&instance) {
+                fn from_rust(outcome: CutOutcome<$cost>) -> Self {
+                    match outcome {
                         CutOutcome::Optimal(found) => $outcome {
                             status: CutStatus::Optimal,
                             side: found.side,
@@ -895,8 +1019,29 @@ pub mod ffi {
                             value: <$cost as Cost>::ZERO,
                             infinite_edges: edge_ids(&edges),
                         },
-                    };
-                    Ok(Box::new(outcome))
+                    }
+                }
+            }
+
+            /// Finds a global minimum cut of `graph` with Stoer and Wagner's
+            /// algorithm. `weights` has one weight per edge, indexed by edge id.
+            #[diplomat::attr(cpp, rename = "global_minimum_cut")]
+            pub fn $solve(graph: &Graph, weights: &[$cost]) -> Result<Box<$outcome>, CutError> {
+                guarded(CutError::Panic, || {
+                    let instance = cut::Instance::new(&graph.0, weights)?;
+                    Ok(Box::new($outcome::from_rust(cut::global_minimum_cut(&instance))))
+                })
+            }
+
+            /// Finds a global minimum cut of `graph` with Hao and Orlin's
+            /// algorithm, where a cut's value is the total capacity of the edges
+            /// that enter its side. `capacities` has one capacity per edge,
+            /// indexed by edge id.
+            #[diplomat::attr(cpp, rename = "global_minimum_cut")]
+            pub fn $solve_directed(graph: &Digraph, capacities: &[$cost]) -> Result<Box<$outcome>, CutError> {
+                guarded(CutError::Panic, || {
+                    let network = cut::Network::directed(&graph.0, capacities)?;
+                    Ok(Box::new($outcome::from_rust(cut::hao_orlin(&network))))
                 })
             }
         };
@@ -1503,8 +1648,18 @@ pub mod ffi {
     bind_forest!(f64, Float64Forest, minimum_spanning_forest_float64);
     bind_flow!(i64, Int64FlowWorkspace);
     bind_flow!(f64, Float64FlowWorkspace);
-    bind_cut!(i64, Int64CutOutcome, global_minimum_cut_int64);
-    bind_cut!(f64, Float64CutOutcome, global_minimum_cut_float64);
+    bind_cut!(
+        i64,
+        Int64CutOutcome,
+        global_minimum_cut_int64,
+        directed_global_minimum_cut_int64
+    );
+    bind_cut!(
+        f64,
+        Float64CutOutcome,
+        global_minimum_cut_float64,
+        directed_global_minimum_cut_float64
+    );
     bind_cut_tree!(i64, Int64CutTree, minimum_cut_tree_int64);
     bind_cut_tree!(f64, Float64CutTree, minimum_cut_tree_float64);
     bind_assignment!(i64, Int64AssignmentOutcome, minimum_assignment_int64);

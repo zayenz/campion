@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include "../diplomat_runtime.hpp"
 #include "Digraph.hpp"
+#include "FlowAlgorithm.hpp"
 #include "FlowError.hpp"
 #include "FlowStatus.hpp"
 #include "Graph.hpp"
@@ -29,6 +30,12 @@ namespace capi {
 
     typedef struct campion_graph_Float64FlowWorkspace_maximum_flow_undirected_result {union {campion::graph::capi::FlowStatus ok; campion::graph::capi::FlowError err;}; bool is_ok;} campion_graph_Float64FlowWorkspace_maximum_flow_undirected_result;
     campion_graph_Float64FlowWorkspace_maximum_flow_undirected_result campion_graph_Float64FlowWorkspace_maximum_flow_undirected(campion::graph::capi::Float64FlowWorkspace* self, const campion::graph::capi::Graph* graph, campion::diplomat::capi::DiplomatF64View capacities, uint32_t source, uint32_t sink);
+
+    typedef struct campion_graph_Float64FlowWorkspace_maximum_flow_directed_with_result {union {campion::graph::capi::FlowStatus ok; campion::graph::capi::FlowError err;}; bool is_ok;} campion_graph_Float64FlowWorkspace_maximum_flow_directed_with_result;
+    campion_graph_Float64FlowWorkspace_maximum_flow_directed_with_result campion_graph_Float64FlowWorkspace_maximum_flow_directed_with(campion::graph::capi::Float64FlowWorkspace* self, const campion::graph::capi::Digraph* graph, campion::diplomat::capi::DiplomatF64View capacities, uint32_t source, uint32_t sink, campion::graph::capi::FlowAlgorithm algorithm);
+
+    typedef struct campion_graph_Float64FlowWorkspace_maximum_flow_undirected_with_result {union {campion::graph::capi::FlowStatus ok; campion::graph::capi::FlowError err;}; bool is_ok;} campion_graph_Float64FlowWorkspace_maximum_flow_undirected_with_result;
+    campion_graph_Float64FlowWorkspace_maximum_flow_undirected_with_result campion_graph_Float64FlowWorkspace_maximum_flow_undirected_with(campion::graph::capi::Float64FlowWorkspace* self, const campion::graph::capi::Graph* graph, campion::diplomat::capi::DiplomatF64View capacities, uint32_t source, uint32_t sink, campion::graph::capi::FlowAlgorithm algorithm);
 
     campion::diplomat::capi::DiplomatF64View campion_graph_Float64FlowWorkspace_flows(const campion::graph::capi::Float64FlowWorkspace* self);
 
@@ -70,6 +77,26 @@ inline campion::diplomat::result<campion::graph::FlowStatus, campion::graph::Flo
         {capacities.data(), capacities.size()},
         source,
         sink);
+    return result.is_ok ? campion::diplomat::result<campion::graph::FlowStatus, campion::graph::FlowError>(campion::diplomat::Ok<campion::graph::FlowStatus>(campion::graph::FlowStatus::FromFFI(result.ok))) : campion::diplomat::result<campion::graph::FlowStatus, campion::graph::FlowError>(campion::diplomat::Err<campion::graph::FlowError>(campion::graph::FlowError::FromFFI(result.err)));
+}
+
+inline campion::diplomat::result<campion::graph::FlowStatus, campion::graph::FlowError> campion::graph::Float64FlowWorkspace::maximum_flow(const campion::graph::Digraph& graph, campion::diplomat::span<const double> capacities, uint32_t source, uint32_t sink, campion::graph::FlowAlgorithm algorithm) {
+    auto result = campion::graph::capi::campion_graph_Float64FlowWorkspace_maximum_flow_directed_with(this->AsFFI(),
+        graph.AsFFI(),
+        {capacities.data(), capacities.size()},
+        source,
+        sink,
+        algorithm.AsFFI());
+    return result.is_ok ? campion::diplomat::result<campion::graph::FlowStatus, campion::graph::FlowError>(campion::diplomat::Ok<campion::graph::FlowStatus>(campion::graph::FlowStatus::FromFFI(result.ok))) : campion::diplomat::result<campion::graph::FlowStatus, campion::graph::FlowError>(campion::diplomat::Err<campion::graph::FlowError>(campion::graph::FlowError::FromFFI(result.err)));
+}
+
+inline campion::diplomat::result<campion::graph::FlowStatus, campion::graph::FlowError> campion::graph::Float64FlowWorkspace::maximum_flow(const campion::graph::Graph& graph, campion::diplomat::span<const double> capacities, uint32_t source, uint32_t sink, campion::graph::FlowAlgorithm algorithm) {
+    auto result = campion::graph::capi::campion_graph_Float64FlowWorkspace_maximum_flow_undirected_with(this->AsFFI(),
+        graph.AsFFI(),
+        {capacities.data(), capacities.size()},
+        source,
+        sink,
+        algorithm.AsFFI());
     return result.is_ok ? campion::diplomat::result<campion::graph::FlowStatus, campion::graph::FlowError>(campion::diplomat::Ok<campion::graph::FlowStatus>(campion::graph::FlowStatus::FromFFI(result.ok))) : campion::diplomat::result<campion::graph::FlowStatus, campion::graph::FlowError>(campion::diplomat::Err<campion::graph::FlowError>(campion::graph::FlowError::FromFFI(result.err)));
 }
 

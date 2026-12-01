@@ -1,3 +1,6 @@
+#include <campion/graph/CirculationError.hpp>
+#include <campion/graph/CirculationOutcome.hpp>
+#include <campion/graph/CirculationStatus.hpp>
 #include <campion/graph/CutError.hpp>
 #include <campion/graph/CutStatus.hpp>
 #include <campion/graph/CutTreeError.hpp>
@@ -5,6 +8,7 @@
 #include <campion/graph/Float64CutOutcome.hpp>
 #include <campion/graph/Float64CutTree.hpp>
 #include <campion/graph/Float64FlowWorkspace.hpp>
+#include <campion/graph/FlowAlgorithm.hpp>
 #include <campion/graph/FlowError.hpp>
 #include <campion/graph/FlowStatus.hpp>
 #include <campion/graph/Graph.hpp>
@@ -34,9 +38,12 @@ extern "C" void campion_test_panic_on_next_call();
 namespace {
 
 namespace graph = campion::graph;
+using graph::CirculationError;
+using graph::CirculationStatus;
 using graph::CutError;
 using graph::CutStatus;
 using graph::CutTreeError;
+using graph::FlowAlgorithm;
 using graph::FlowError;
 using graph::FlowStatus;
 
@@ -63,15 +70,28 @@ template <typename Network> std::unique_ptr<Network> two_edge_path() {
     return value_of(Network::create(3, sources, targets));
 }
 
-template <typename Workspace, typename Cost> void solves_the_cli_flow_fixture(const std::vector<Cost> &capacities) {
+constexpr std::array<FlowAlgorithm, 3> flow_algorithms{
+    FlowAlgorithm::Dinic,
+    FlowAlgorithm::PushRelabel,
+    FlowAlgorithm::PushRelabelFifo,
+};
+constexpr std::array<FlowAlgorithm, 2> push_relabel_algorithms{
+    FlowAlgorithm::PushRelabel,
+    FlowAlgorithm::PushRelabelFifo,
+};
+
+template <typename Workspace, typename Cost>
+void solves_the_cli_flow_fixture(const std::vector<Cost> &capacities, FlowAlgorithm algorithm) {
     const std::string path = CAMPION_GRAPH_FIXTURES "/flow-max.dimacs";
     const auto network = build<graph::Digraph>(read_edges(path));
     const auto [source, sink] = read_terminals(path);
     auto workspace = Workspace::create();
 
-    expect(value_of(workspace->maximum_flow(*network, capacities, source, sink)) == FlowStatus::Optimal);
+    expect(value_of(workspace->maximum_flow(*network, capacities, source, sink, algorithm)) == FlowStatus::Optimal);
 
-    // The command-line test of this fixture expects the same value and flows.
+    // The command-line tests of this fixture expect the same value and flows from
+    // Dinic and from push-relabel with either selection, since the flow saturates
+    // every arc.
     expect(workspace->value() == 5);
     expect(holds<Cost>(workspace->flows(), {3, 2, 1, 2, 3}));
     expect(holds<bool>(workspace->closest_to_source(), {true, false, false, false}));
@@ -83,8 +103,10 @@ template <typename Workspace, typename Cost> void solves_the_cli_flow_fixture(co
 
 void maximum_flow_solves_the_cli_fixture() {
     const auto capacities = read_edges(CAMPION_GRAPH_FIXTURES "/flow-max.dimacs").costs;
-    solves_the_cli_flow_fixture<graph::Int64FlowWorkspace>(capacities);
-    solves_the_cli_flow_fixture<graph::Float64FlowWorkspace>(as_doubles(capacities));
+    for (const auto algorithm : flow_algorithms) {
+        solves_the_cli_flow_fixture<graph::Int64FlowWorkspace>(capacities, algorithm);
+        solves_the_cli_flow_fixture<graph::Float64FlowWorkspace>(as_doubles(capacities), algorithm);
+    }
 }
 
 void maximum_flow_of_an_infinite_path_returns_its_arcs() {
@@ -92,16 +114,20 @@ void maximum_flow_of_an_infinite_path_returns_its_arcs() {
     const auto edges = read_edges(path);
     const auto network = build<graph::Digraph>(edges);
     const auto [source, sink] = read_terminals(path);
+    const auto capacities = as_doubles(edges.costs);
     auto int64_workspace = graph::Int64FlowWorkspace::create();
     auto double_workspace = graph::Float64FlowWorkspace::create();
 
-    // The command-line test of this fixture reports it infeasible. Arc 4 runs
+    // The command-line tests of this fixture report it infeasible. Arc 4 runs
     // forward along edge 2, whose capacity is infinite.
-    expect(value_of(int64_workspace->maximum_flow(*network, edges.costs, source, sink)) == FlowStatus::Infeasible);
-    expect(holds<uint32_t>(int64_workspace->infinite_path(), {4}));
-    const auto capacities = as_doubles(edges.costs);
-    expect(value_of(double_workspace->maximum_flow(*network, capacities, source, sink)) == FlowStatus::Infeasible);
-    expect(holds<uint32_t>(double_workspace->infinite_path(), {4}));
+    for (const auto algorithm : flow_algorithms) {
+        expect(value_of(int64_workspace->maximum_flow(*network, edges.costs, source, sink, algorithm)) ==
+               FlowStatus::Infeasible);
+        expect(holds<uint32_t>(int64_workspace->infinite_path(), {4}));
+        expect(value_of(double_workspace->maximum_flow(*network, capacities, source, sink, algorithm)) ==
+               FlowStatus::Infeasible);
+        expect(holds<uint32_t>(double_workspace->infinite_path(), {4}));
+    }
 }
 
 void maximum_flow_on_a_graph_runs_either_way() {
@@ -143,6 +169,46 @@ void flow_workspace_replaces_its_result() {
     expect(holds<uint32_t>(workspace->infinite_path(), {0, 2}));
     expect(value_of(workspace->maximum_flow(*network, narrow, 0, 2)) == FlowStatus::Optimal);
     expect(workspace->infinite_path().empty());
+}
+
+void flow_workspace_reports_the_algorithm_that_ran_last() {
+    const auto network = two_edge_path<graph::Digraph>();
+    auto workspace = graph::Int64FlowWorkspace::create();
+    const std::array<int64_t, 2> narrow{4, 2};
+    const std::array<int64_t, 2> wide{4, 7};
+    const std::array<int64_t, 2> infinite{graph::INF, graph::INF};
+    const std::array<int64_t, 1> too_few{1};
+
+    expect(value_of(workspace->maximum_flow(*network, narrow, 0, 2)) == FlowStatus::Optimal);
+    expect(value_of(workspace->maximum_flow(*network, wide, 0, 2, FlowAlgorithm::PushRelabelFifo)) ==
+           FlowStatus::Optimal);
+    expect(workspace->value() == 4);
+    expect(holds<int64_t>(workspace->flows(), {4, 4}));
+
+    // A refused network leaves push-relabel's result in place.
+    expect(workspace->maximum_flow(*network, too_few, 0, 2, FlowAlgorithm::Dinic).err() == FlowError::CapacityCount);
+    expect(workspace->value() == 4);
+
+    expect(value_of(workspace->maximum_flow(*network, infinite, 0, 2, FlowAlgorithm::PushRelabel)) ==
+           FlowStatus::Infeasible);
+    expect(holds<uint32_t>(workspace->infinite_path(), {0, 2}));
+    expect(value_of(workspace->maximum_flow(*network, narrow, 0, 2)) == FlowStatus::Optimal);
+    expect(workspace->value() == 2);
+    expect(workspace->infinite_path().empty());
+}
+
+void push_relabel_on_a_graph_runs_either_way() {
+    const std::array<uint32_t, 2> sources{0, 0};
+    const std::array<uint32_t, 2> targets{1, 2};
+    const auto path = value_of(graph::Graph::create(3, sources, targets));
+    const std::array<int64_t, 2> capacities{4, 9};
+    auto workspace = graph::Int64FlowWorkspace::create();
+
+    for (const auto algorithm : push_relabel_algorithms) {
+        expect(value_of(workspace->maximum_flow(*path, capacities, 1, 0, algorithm)) == FlowStatus::Optimal);
+        expect(workspace->value() == 4);
+        expect(holds<int64_t>(workspace->flows(), {-4, 0}));
+    }
 }
 
 void maximum_flow_judges_the_range_on_the_total() {
@@ -291,6 +357,125 @@ void cut_panic_is_returned_as_an_error() {
 }
 
 template <typename Cost>
+void solves_the_cli_directed_cut_fixture(const graph::Digraph &network, const std::vector<Cost> &capacities) {
+    const auto found = value_of(graph::global_minimum_cut(network, capacities));
+
+    // The command-line test of this fixture expects the same value and side: the arc
+    // of 4 back into the first triangle is the only one that enters it.
+    expect(found->status() == CutStatus::Optimal);
+    expect(found->value() == 4);
+    expect(holds<bool>(found->side(), {true, true, true, false, false, false}));
+    expect(found->infinite_edges().empty());
+}
+
+void directed_global_minimum_cut_solves_the_cli_fixture() {
+    const auto arcs = read_edges(CAMPION_GRAPH_FIXTURES "/cut-sp.dimacs");
+    const auto network = build<graph::Digraph>(arcs);
+    solves_the_cli_directed_cut_fixture(*network, arcs.costs);
+    solves_the_cli_directed_cut_fixture(*network, as_doubles(arcs.costs));
+}
+
+void directed_global_minimum_cut_of_an_infinite_cycle_returns_its_edges() {
+    const std::array<uint32_t, 3> sources{0, 1, 2};
+    const std::array<uint32_t, 3> targets{1, 2, 0};
+    const auto cycle = value_of(graph::Digraph::create(3, sources, targets));
+    const std::array<int64_t, 3> infinite{graph::INF, graph::INF, graph::INF};
+
+    const auto found = value_of(graph::global_minimum_cut(*cycle, infinite));
+
+    expect(found->status() == CutStatus::Infeasible);
+    expect(holds<uint32_t>(found->infinite_edges(), {0, 1, 2}));
+    expect(found->side().empty());
+    expect(found->value() == 0);
+}
+
+void directed_cut_refusals_are_typed() {
+    const auto path = two_edge_path<graph::Digraph>();
+    const std::array<int64_t, 1> too_few{1};
+    const std::array<int64_t, 2> negative{-1, 1};
+    const std::array<double, 2> nan_capacity{not_a_number, 1.0};
+
+    expect(graph::global_minimum_cut(*path, too_few).err() == CutError::WeightCount);
+    expect(graph::global_minimum_cut(*path, negative).err() == CutError::InvalidWeight);
+    expect(graph::global_minimum_cut(*path, nan_capacity).err() == CutError::InvalidWeight);
+
+    const std::array<uint32_t, 1> loop{0};
+    const auto single = value_of(graph::Digraph::create(1, loop, loop));
+    const std::array<int64_t, 1> one{1};
+    expect(graph::global_minimum_cut(*single, one).err() == CutError::TooFewNodes);
+
+    // With T the total of the finite capacities and no infinite one, 4T must stay
+    // finite, even when the cut would fit.
+    const std::array<int64_t, 2> largest{largest_quarter, 0};
+    const std::array<int64_t, 2> past_largest{largest_quarter + 1, 0};
+    expect(value_of(graph::global_minimum_cut(*path, largest))->value() == 0);
+    expect(graph::global_minimum_cut(*path, past_largest).err() == CutError::Overflow);
+}
+
+/// Solves a `p min` fixture of `crates/campion-graph/tests/fixtures`, ignoring its costs.
+std::unique_ptr<graph::CirculationOutcome> solve_circulation_fixture(const std::string &name) {
+    const auto arcs = read_min_cost_arcs(CAMPION_GRAPH_FIXTURES "/" + name);
+    const auto network = value_of(graph::Digraph::create(arcs.node_count, arcs.sources, arcs.targets));
+    return value_of(graph::feasible_circulation(*network, arcs.supplies, arcs.capacities, arcs.lower_bounds));
+}
+
+void feasible_circulation_solves_the_cli_fixtures() {
+    // The command-line tests expect the same flow: 1 unit by way of node 1, which its
+    // lower bound asks for, and 2 along the second parallel arc.
+    const auto feasible = solve_circulation_fixture("tiny-min.dimacs");
+    expect(feasible->status() == CirculationStatus::Feasible);
+    expect(holds<int64_t>(feasible->flows(), {1, 1, 0, 2}));
+    expect(feasible->barrier().empty());
+
+    // The command-line tests report this fixture infeasible. Nodes 1 and 2 need 4
+    // units, but only 2 and 1 can enter them.
+    const auto infeasible = solve_circulation_fixture("infeasible-min.dimacs");
+    expect(infeasible->status() == CirculationStatus::Infeasible);
+    expect(holds<uint32_t>(infeasible->barrier(), {1, 2}));
+    expect(infeasible->flows().empty());
+}
+
+void circulation_refusals_are_typed() {
+    // The command-line test refuses this fixture's supplies, which sum to 1.
+    const auto arcs = read_min_cost_arcs(CAMPION_GRAPH_FIXTURES "/unbalanced-min.dimacs");
+    const auto unbalanced = value_of(graph::Digraph::create(arcs.node_count, arcs.sources, arcs.targets));
+    expect(graph::feasible_circulation(*unbalanced, arcs.supplies, arcs.capacities, arcs.lower_bounds).err() ==
+           CirculationError::Unbalanced);
+
+    const auto path = two_edge_path<graph::Digraph>();
+    const std::array<int64_t, 3> supplies{1, 0, -1};
+    const std::array<int64_t, 2> supplies_too_few{1, -1};
+    const std::array<int64_t, 2> capacities{5, 5};
+    const std::array<int64_t, 1> bounds_too_few{0};
+    const std::array<int64_t, 2> zeros{0, 0};
+    const std::array<int64_t, 2> above_capacity{6, 0};
+    const std::array<int64_t, 2> negative{-1, 0};
+    const std::array<int64_t, 2> past_range{graph::INF / 4, 0};
+
+    expect(graph::feasible_circulation(*path, supplies_too_few, capacities, zeros).err() ==
+           CirculationError::SupplyCount);
+    expect(graph::feasible_circulation(*path, supplies, capacities, bounds_too_few).err() ==
+           CirculationError::BoundCount);
+    expect(graph::feasible_circulation(*path, supplies, capacities, above_capacity).err() ==
+           CirculationError::InvalidBounds);
+    expect(graph::feasible_circulation(*path, supplies, capacities, negative).err() == CirculationError::InvalidBounds);
+    expect(graph::feasible_circulation(*path, supplies, past_range, zeros).err() == CirculationError::Overflow);
+}
+
+void circulation_panic_is_returned_as_an_error() {
+    const auto path = two_edge_path<graph::Digraph>();
+    const std::array<int64_t, 3> supplies{1, 0, -1};
+    const std::array<int64_t, 2> capacities{5, 5};
+    const std::array<int64_t, 2> zeros{0, 0};
+
+    campion_test_panic_on_next_call();
+    expect(graph::feasible_circulation(*path, supplies, capacities, zeros).err() == CirculationError::Panic);
+
+    const auto found = value_of(graph::feasible_circulation(*path, supplies, capacities, zeros));
+    expect(holds<int64_t>(found->flows(), {1, 1}));
+}
+
+template <typename Cost>
 void solves_the_cli_cut_tree_fixture(const graph::Graph &weighted, const std::vector<Cost> &weights) {
     const auto tree = value_of(graph::minimum_cut_tree(weighted, weights));
 
@@ -378,6 +563,8 @@ int main() try {
     maximum_flow_of_an_infinite_path_returns_its_arcs();
     maximum_flow_on_a_graph_runs_either_way();
     flow_workspace_replaces_its_result();
+    flow_workspace_reports_the_algorithm_that_ran_last();
+    push_relabel_on_a_graph_runs_either_way();
     maximum_flow_judges_the_range_on_the_total();
     flow_refusals_are_typed<graph::Digraph>();
     flow_refusals_are_typed<graph::Graph>();
@@ -387,6 +574,12 @@ int main() try {
     cut_refusals_are_typed();
     global_minimum_cut_judges_the_range_on_the_total();
     cut_panic_is_returned_as_an_error();
+    directed_global_minimum_cut_solves_the_cli_fixture();
+    directed_global_minimum_cut_of_an_infinite_cycle_returns_its_edges();
+    directed_cut_refusals_are_typed();
+    feasible_circulation_solves_the_cli_fixtures();
+    circulation_refusals_are_typed();
+    circulation_panic_is_returned_as_an_error();
     minimum_cut_tree_solves_the_cli_fixture();
     cut_tree_queries_return_none_for_nodes_it_lacks();
     cut_tree_of_one_node_has_no_edges();

@@ -46,6 +46,49 @@ inline EdgeList read_edges(const std::string &path) {
     return edges;
 }
 
+/// The arcs of a DIMACS `p min` file, with 0-based ends, and its supplies.
+struct MinCostArcs {
+    uint32_t node_count = 0;
+    std::vector<uint32_t> sources;
+    std::vector<uint32_t> targets;
+    std::vector<int64_t> supplies;
+    std::vector<int64_t> lower_bounds;
+    std::vector<int64_t> capacities;
+    std::vector<int64_t> costs;
+};
+
+inline MinCostArcs read_min_cost_arcs(const std::string &path) {
+    MinCostArcs arcs;
+    std::ifstream file(path);
+    expect(file.is_open());
+    for (std::string line; std::getline(file, line);) {
+        std::istringstream tokens(line);
+        std::string keyword;
+        tokens >> keyword;
+        if (keyword == "p") {
+            std::string format;
+            tokens >> format >> arcs.node_count;
+            arcs.supplies.assign(arcs.node_count, 0);
+        } else if (keyword == "n") {
+            uint32_t node = 0;
+            tokens >> node >> arcs.supplies.at(node - 1);
+        } else if (keyword == "a") {
+            uint32_t source = 0;
+            uint32_t target = 0;
+            int64_t lower = 0;
+            int64_t capacity = 0;
+            int64_t cost = 0;
+            tokens >> source >> target >> lower >> capacity >> cost;
+            arcs.sources.push_back(source - 1);
+            arcs.targets.push_back(target - 1);
+            arcs.lower_bounds.push_back(lower);
+            arcs.capacities.push_back(capacity);
+            arcs.costs.push_back(cost);
+        }
+    }
+    return arcs;
+}
+
 /// The 0-based source and sink of a DIMACS `p max` file.
 struct Terminals {
     uint32_t source = 0;

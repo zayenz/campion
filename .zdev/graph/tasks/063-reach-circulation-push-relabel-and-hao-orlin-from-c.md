@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-063"
 key = "cpp-flow-extensions"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,8 +21,18 @@ Follow `cpp-directed` (`graph-034`): the Diplomat bridge in `bindings/cpp/src/gr
 
 ## Done when
 
-- [ ] Each exposed solver has a ctest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] Each exposed solver has a ctest on a committed fixture, and a CLI test asserts the same expected result.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+C++ bindings reach feasible circulation, push-relabel (both modes) and Hao-Orlin, with ctests on committed fixtures matching the CLI results and C++ sections in the algorithm docs.
+
+Validation:
+
+- just check exited 0 (Rust fmt, clippy, tests, docs; Python build, ruff, ty, pytest; C++ ffi-check, cmake build, ctest 13/13, clang-format, clang-tidy, archive test)
+- git diff --check clean
+- independent verification against snapshot Wdf517a9dacb38888 passed
