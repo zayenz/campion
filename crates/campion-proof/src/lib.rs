@@ -51,6 +51,16 @@
 //! `core`, which moves derived constraints to the core set; and `del`, which
 //! deletes constraints. A proof concludes nothing, or bounds
 //! on the objective, which also state infeasibility ([`Conclusion`]).
+//!
+//! # Coefficient range
+//!
+//! Every number the writers write is an `i128`: the objective's
+//! coefficients and constant, each constraint's coefficients and degree, the
+//! value of a logged solution and the bounds of a conclusion. `pol` factors
+//! and divisors are `u128`. VeriPB's integers have no size limit, so these
+//! types are the only limit on a proof's numbers. The writers only format
+//! what they are given; a family that computes the numbers checks its own
+//! arithmetic against this range.
 
 use std::fmt::{self, Display, Formatter};
 use std::io::{self, Write};
@@ -117,8 +127,8 @@ impl<W: Write> OpbWriter<W> {
         mut out: W,
         variables: usize,
         constraints: usize,
-        objective: impl IntoIterator<Item = (i64, Literal<V>)>,
-        constant: i64,
+        objective: impl IntoIterator<Item = (i128, Literal<V>)>,
+        constant: i128,
     ) -> io::Result<Self> {
         writeln!(out, "* #variable= {variables} #constraint= {constraints}")?;
         write!(out, "min: ")?;
@@ -139,8 +149,8 @@ impl<W: Write> OpbWriter<W> {
     /// allowed.
     pub fn at_least<V: Display>(
         &mut self,
-        terms: impl IntoIterator<Item = (i64, Literal<V>)>,
-        degree: i64,
+        terms: impl IntoIterator<Item = (i128, Literal<V>)>,
+        degree: i128,
     ) -> io::Result<()> {
         write_terms(&mut self.out, terms)?;
         writeln!(self.out, ">= {degree} ;")
@@ -680,7 +690,7 @@ mod tests {
     }
 
     /// Returns the objective line of a model with these terms and constant.
-    fn objective(terms: &[(i64, Literal<&str>)], constant: i64) -> String {
+    fn objective(terms: &[(i128, Literal<&str>)], constant: i128) -> String {
         let writer = OpbWriter::new(Vec::new(), 0, 0, terms.iter().copied(), constant).unwrap();
         let text = String::from_utf8(writer.finish().unwrap()).unwrap();
         text.lines().nth(1).unwrap().to_owned()
@@ -698,6 +708,15 @@ mod tests {
     }
 
     #[test]
+    fn coefficients_beyond_i64_are_written_exactly() {
+        let beyond = i128::from(i64::MAX) + 1;
+        assert_eq!(
+            objective(&[(beyond, Literal::positive("xa"))], -beyond),
+            "min: 9223372036854775808 xa -9223372036854775808 ;"
+        );
+    }
+
+    #[test]
     fn a_constraint_keeps_negative_coefficients_and_negated_literals() {
         let text = model(|writer| writer.at_least([(-1, Literal::positive("xa")), (3, Literal::negative("xb"))], -1));
         assert!(text.ends_with("min: 2 xa ;\n-1 xa 3 ~xb >= -1 ;\n"), "{text}");
@@ -705,7 +724,7 @@ mod tests {
 
     #[test]
     fn a_constraint_may_have_no_terms() {
-        let text = model(|writer| writer.at_least(Vec::<(i64, Literal<&str>)>::new(), 0));
+        let text = model(|writer| writer.at_least(Vec::<(i128, Literal<&str>)>::new(), 0));
         assert!(text.ends_with("min: 2 xa ;\n>= 0 ;\n"), "{text}");
     }
 

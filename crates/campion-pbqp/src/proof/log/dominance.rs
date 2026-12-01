@@ -49,17 +49,16 @@
 //! against the whole core.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, Write};
+use std::io::Write;
 use std::iter;
 
-use campion_core::Cost;
 use campion_proof::{ConstraintId, Image, Literal, Pol, ProofGoal};
 
-use super::State;
 use super::search::refutation;
+use super::{State, checked};
 use crate::model::NodeId;
-use crate::proof::Variable;
 use crate::proof::encoding::Equality;
+use crate::proof::{LoggedCost, ProofError, Variable};
 use crate::search::Decision;
 
 /// How the witness treats one pair of the region's nodes.
@@ -110,8 +109,10 @@ struct Combination {
 }
 
 impl Combination {
-    fn add(&mut self, variable: Variable, coefficient: i128) {
-        *self.terms.entry(variable).or_default() += coefficient;
+    fn add(&mut self, variable: Variable, coefficient: i128) -> Result<(), ProofError> {
+        let term = self.terms.entry(variable).or_default();
+        *term = checked::add(*term, coefficient)?;
+        Ok(())
     }
 }
 
@@ -123,7 +124,7 @@ enum Value {
     Unknown,
 }
 
-impl<W: Write> State<'_, W> {
+impl<W: Write, C: LoggedCost> State<'_, W, C> {
     /// Logs the removal of `removed` of `node` by dead-end elimination with
     /// `witness`, under c₀ `constant` and the pruning top `top`, as the
     /// [module documentation](self) describes, and returns its clause.
@@ -138,26 +139,26 @@ impl<W: Write> State<'_, W> {
         removed: usize,
         witness: usize,
         constant: i128,
-        top: i64,
-    ) -> io::Result<ConstraintId> {
+        top: C,
+    ) -> Result<ConstraintId, ProofError> {
         let removal = Removal { node, removed, witness };
         let region = self.region(node);
         let members: BTreeSet<NodeId> = iter_with(node, &region).collect();
-        let roles = self.pair_roles(removal, &region, &members);
-        let closed = roles.iter().find_map(|role| match *role {
-            Role::Swap { set, side } if !self.has_open_partner(removal, set, constant, top) => Some((set, side)),
-            _ => None,
-        });
-        if let Some((set, side)) = closed {
-            return self.log_closed(removal, set, side, top);
+        let roles = self.pair_roles(removal, &region, &members)?;
+        for role in &roles {
+            if let Role::Swap { set, side } = *role
+                && !self.has_open_partner(removal, set, constant, top)?
+            {
+                return self.log_closed(removal, set, side, top);
+            }
         }
-        let costs = self.subtree_costs(removal, &region, &roles);
-        let images = self.images(removal, &region, &costs.0);
-        let swaps = self.swap_multipliers(removal, &roles, constant, top);
+        let costs = self.subtree_costs(removal, &region, &roles)?;
+        let images = self.images(removal, &region, &costs.0)?;
+        let swaps = self.swap_multipliers(removal, &roles, constant, top)?;
         let helpers = self.write_helpers(removal, &roles, &swaps, constant, top)?;
         let mut lines = Vec::new();
         for (role, &mu) in roles.iter().zip(&swaps) {
-            self.role_lines(removal, role, mu, &costs, &images, &mut lines);
+            self.role_lines(removal, role, mu, &costs, &images, &mut lines)?;
         }
         for &(line, multiplier) in &lines {
             if let (Line::Marginal { set, .. }, true) = (line, multiplier != 0) {
@@ -165,8 +166,8 @@ impl<W: Write> State<'_, W> {
             }
         }
         let witness = self.witness(removal, &region, &roles, &images);
-        let combination = self.combination(&witness, &lines);
-        let hints = self.refutation_hints(removal, &combination, &helpers);
+        let combination = self.combination(&witness, &lines)?;
+        let hints = self.refutation_hints(removal, &combination, &helpers)?;
         let clause_terms: Vec<(i128, Literal<Variable>)> = refutation(&self.path)
             .chain([(1, Literal::negative(option_variable(node, removed)))])
             .collect();
@@ -200,7 +201,7 @@ impl<W: Write> State<'_, W> {
     /// `set`, where i is at `side`: then ¬P ∨ ¬x_ib follows by RUP from
     /// row b's marginal, a helper for each live partner that b can take and
     /// the reasons of the dead ones, with no `red`.
-    fn log_closed(&mut self, removal: Removal, set: usize, side: usize, top: i64) -> io::Result<ConstraintId> {
+    fn log_closed(&mut self, removal: Removal, set: usize, side: usize, top: C) -> Result<ConstraintId, ProofError> {
         let (partner, partners) = self.partner(set, removal.node);
         let taken: Vec<usize> = (0..partners)
             .filter(|&t| self.entry_cost(set, removal.node, removal.removed, t).is_some())
@@ -245,7 +246,12 @@ impl<W: Write> State<'_, W> {
     }
 
     /// Returns the role of every pair of the region's nodes.
-    fn pair_roles(&self, removal: Removal, region: &[NodeId], members: &BTreeSet<NodeId>) -> Vec<Role> {
+    fn pair_roles(
+        &self,
+        removal: Removal,
+        region: &[NodeId],
+        members: &BTreeSet<NodeId>,
+    ) -> Result<Vec<Role>, ProofError> {
         let fold = |child: NodeId| self.folds.parent(child).expect("a region node is folded");
         let mut roles: Vec<Role> = region
             .iter()
@@ -273,11 +279,11 @@ impl<W: Write> State<'_, W> {
                     continue;
                 }
                 let outer = (!is_inner).then_some(side);
-                let costs = self.separate(set);
+                let costs = self.separate(set)?;
                 roles.push(Role::Separable { set, outer, costs });
             }
         }
-        roles
+        Ok(roles)
     }
 
     /// Splits the costs of the pair `set` over live options into r(s) + q(u),
@@ -287,7 +293,7 @@ impl<W: Write> State<'_, W> {
     ///
     /// Panics unless every entry of live options is finite and the split
     /// holds on each: RE disconnects only such a pair.
-    fn separate(&self, set: usize) -> [Vec<Option<i128>>; 2] {
+    fn separate(&self, set: usize) -> Result<[Vec<Option<i128>>; 2], ProofError> {
         let pair = &self.encoding.pairs[set];
         let rows: Vec<usize> = self.live(pair.first).collect();
         let cols: Vec<usize> = self.live(pair.second).collect();
@@ -297,30 +303,32 @@ impl<W: Write> State<'_, W> {
         };
         let mut costs = [vec![None; pair.rows()], vec![None; pair.cols()]];
         let (Some(&row0), Some(&col0)) = (rows.first(), cols.first()) else {
-            return costs;
+            return Ok(costs);
         };
         for &row in &rows {
             costs[0][row] = Some(cost(row, col0));
         }
         for &col in &cols {
-            costs[1][col] = Some(cost(row0, col) - cost(row0, col0));
+            costs[1][col] = Some(checked::sub(cost(row0, col), cost(row0, col0))?);
         }
         for &row in &rows {
             for &col in &cols {
                 assert_eq!(
-                    cost(row, col),
-                    costs[0][row].unwrap_or_default() + costs[1][col].unwrap_or_default(),
+                    Some(cost(row, col)),
+                    costs[0][row]
+                        .unwrap_or_default()
+                        .checked_add(costs[1][col].unwrap_or_default()),
                     "RE disconnects a pair that is separable over live options"
                 );
             }
         }
-        costs
+        Ok(costs)
     }
 
     /// Returns w(s) of every region node's live options, and BR(v) of each
     /// region node by its parent's option: for i's children at a and b, and
     /// otherwise at every live option of the parent.
-    fn subtree_costs(&self, removal: Removal, region: &[NodeId], roles: &[Role]) -> (Costs, Costs) {
+    fn subtree_costs(&self, removal: Removal, region: &[NodeId], roles: &[Role]) -> Result<(Costs, Costs), ProofError> {
         let mut own: Costs = region
             .iter()
             .map(|&k| {
@@ -342,7 +350,7 @@ impl<W: Write> State<'_, W> {
                 let w = own.get_mut(&k).expect("a separable pair's inner node is in the region");
                 for (s, cost) in split.iter().enumerate() {
                     if let (Some(w), Some(cost)) = (&mut w[s], cost) {
-                        *w += cost;
+                        *w = checked::add(*w, *cost)?;
                     }
                 }
             }
@@ -359,7 +367,8 @@ impl<W: Write> State<'_, W> {
             let mut response = vec![None; self.domain_size(parent)];
             for v in values {
                 let least = self
-                    .responses(fold.set, k, v, &own[&k])
+                    .responses(fold.set, k, v, &own[&k])?
+                    .into_iter()
                     .map(|(_, cost)| cost)
                     .min()
                     .expect("RI removes an option of the parent without a finite partner");
@@ -367,44 +376,48 @@ impl<W: Write> State<'_, W> {
                 if parent != removal.node
                     && let Some(w) = &mut own.get_mut(&parent).expect("the parent is in the region")[v]
                 {
-                    *w += least;
+                    *w = checked::add(*w, least)?;
                 }
             }
             best.insert(k, response);
         }
-        (own, best)
+        Ok((own, best))
     }
 
     /// Returns each live option s of `child` that the option `value` of its
     /// parent can take over the fold `set`, with C(value, s) + w(s).
-    fn responses<'s>(
-        &'s self,
+    fn responses(
+        &self,
         set: usize,
         child: NodeId,
         value: usize,
-        w: &'s [Option<i128>],
-    ) -> impl Iterator<Item = (usize, i128)> + 's {
-        w.iter().enumerate().filter_map(move |(s, w)| {
-            let cost = self.entry_cost(set, child, s, value)?;
-            Some((s, cost + (*w)?))
-        })
+        w: &[Option<i128>],
+    ) -> Result<Vec<(usize, i128)>, ProofError> {
+        w.iter()
+            .enumerate()
+            .filter_map(|(s, w)| {
+                let cost = self.entry_cost(set, child, s, value)?;
+                Some(checked::add(cost, (*w)?).map(|total| (s, total)))
+            })
+            .collect()
     }
 
     /// Returns the option of i and of each region node under the witness:
     /// the witness for i, and each node's lowest best response to its
     /// parent's.
-    fn images(&self, removal: Removal, region: &[NodeId], own: &Costs) -> BTreeMap<NodeId, usize> {
+    fn images(&self, removal: Removal, region: &[NodeId], own: &Costs) -> Result<BTreeMap<NodeId, usize>, ProofError> {
         let mut images = BTreeMap::from([(removal.node, removal.witness)]);
         for &k in region {
             let fold = self.folds.parent(k).expect("a region node is folded");
             let value = images[&fold.parent];
             let (image, _) = self
-                .responses(fold.set, k, value, &own[&k])
+                .responses(fold.set, k, value, &own[&k])?
+                .into_iter()
                 .min_by_key(|&(s, cost)| (cost, s))
                 .expect("the parent's option has a finite live partner");
             images.insert(k, image);
         }
-        images
+        Ok(images)
     }
 
     /// Returns μ of each role, the most that C(a, t) exceeds C(b, t) over the
@@ -414,29 +427,35 @@ impl<W: Write> State<'_, W> {
     /// # Panics
     ///
     /// Panics if an open partner forbids a, which DEE's test rules out.
-    fn swap_multipliers(&self, removal: Removal, roles: &[Role], constant: i128, top: i64) -> Vec<i128> {
-        roles
-            .iter()
-            .map(|role| {
-                let Role::Swap { set, .. } = *role else {
-                    return 0;
-                };
+    fn swap_multipliers(
+        &self,
+        removal: Removal,
+        roles: &[Role],
+        constant: i128,
+        top: C,
+    ) -> Result<Vec<i128>, ProofError> {
+        let mut swaps = Vec::with_capacity(roles.len());
+        for role in roles {
+            let mut mu: Option<i128> = None;
+            if let Role::Swap { set, .. } = *role {
                 let (partner, partners) = self.partner(set, removal.node);
-                (0..partners)
-                    .filter(|&t| self.is_open(removal, set, partner, t, constant, top))
-                    .map(|t| {
-                        let witness = self
-                            .entry_cost(set, removal.node, removal.witness, t)
-                            .expect("an open partner of the removed option is finite with the witness");
-                        let removed = self
-                            .entry_cost(set, removal.node, removal.removed, t)
-                            .expect("an open partner is finite with the removed option");
-                        witness - removed
-                    })
-                    .max()
-                    .unwrap_or(0)
-            })
-            .collect()
+                for t in 0..partners {
+                    if !self.is_open(removal, set, partner, t, constant, top)? {
+                        continue;
+                    }
+                    let witness = self
+                        .entry_cost(set, removal.node, removal.witness, t)
+                        .expect("an open partner of the removed option is finite with the witness");
+                    let removed = self
+                        .entry_cost(set, removal.node, removal.removed, t)
+                        .expect("an open partner is finite with the removed option");
+                    let excess = checked::sub(witness, removed)?;
+                    mu = Some(mu.map_or(excess, |mu| mu.max(excess)));
+                }
+            }
+            swaps.push(mu.unwrap_or(0));
+        }
+        Ok(swaps)
     }
 
     /// Writes the helper ¬P ∨ ¬x_ib ∨ ¬x_jt of each live partner t of b on a
@@ -449,8 +468,8 @@ impl<W: Write> State<'_, W> {
         roles: &[Role],
         swaps: &[i128],
         constant: i128,
-        top: i64,
-    ) -> io::Result<BTreeMap<(NodeId, usize), ConstraintId>> {
+        top: C,
+    ) -> Result<BTreeMap<(NodeId, usize), ConstraintId>, ProofError> {
         let mut needed = Vec::new();
         for (role, &mu) in roles.iter().zip(swaps) {
             let Role::Swap { set, side } = *role else {
@@ -461,12 +480,13 @@ impl<W: Write> State<'_, W> {
                 let Some(removed) = self.entry_cost(set, removal.node, removal.removed, t) else {
                     continue;
                 };
-                if self.deaths.get(partner, t).is_some() || self.is_open(removal, set, partner, t, constant, top) {
+                if self.deaths.get(partner, t).is_some() || self.is_open(removal, set, partner, t, constant, top)? {
                     continue;
                 }
-                let is_needed = self
-                    .entry_cost(set, removal.node, removal.witness, t)
-                    .is_none_or(|witness| witness - removed > mu);
+                let is_needed = match self.entry_cost(set, removal.node, removal.witness, t) {
+                    None => true,
+                    Some(witness) => checked::sub(witness, removed)? > mu,
+                };
                 if is_needed {
                     needed.push((set, side, partner, t));
                 }
@@ -482,8 +502,8 @@ impl<W: Write> State<'_, W> {
         &mut self,
         removal: Removal,
         needed: Vec<(usize, usize, NodeId, usize)>,
-        top: i64,
-    ) -> io::Result<BTreeMap<(NodeId, usize), ConstraintId>> {
+        top: C,
+    ) -> Result<BTreeMap<(NodeId, usize), ConstraintId>, ProofError> {
         let mut helpers = BTreeMap::new();
         if needed.is_empty() {
             return Ok(helpers);
@@ -516,20 +536,33 @@ impl<W: Write> State<'_, W> {
     }
 
     /// Returns whether b has an open partner on the swapped pair `set`.
-    fn has_open_partner(&self, removal: Removal, set: usize, constant: i128, top: i64) -> bool {
+    fn has_open_partner(&self, removal: Removal, set: usize, constant: i128, top: C) -> Result<bool, ProofError> {
         let (partner, partners) = self.partner(set, removal.node);
-        (0..partners).any(|t| self.is_open(removal, set, partner, t, constant, top))
+        for t in 0..partners {
+            if self.is_open(removal, set, partner, t, constant, top)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Returns whether b can take the live option `t` of `partner` on the
     /// pair `set` below the top: c₀ plus the residuals of x_ib, x_jt and
     /// their entry stays below it.
-    fn is_open(&self, removal: Removal, set: usize, partner: NodeId, t: usize, constant: i128, top: i64) -> bool {
+    fn is_open(
+        &self,
+        removal: Removal,
+        set: usize,
+        partner: NodeId,
+        t: usize,
+        constant: i128,
+        top: C,
+    ) -> Result<bool, ProofError> {
         if self.deaths.get(partner, t).is_some() || self.entry_cost(set, removal.node, removal.removed, t).is_none() {
-            return false;
+            return Ok(false);
         }
         if top.is_infinite() {
-            return true;
+            return Ok(true);
         }
         let pair = &self.encoding.pairs[set];
         let entry = if pair.first == removal.node {
@@ -537,11 +570,13 @@ impl<W: Write> State<'_, W> {
         } else {
             (t, removal.removed)
         };
-        let cost = constant
-            + self.residuals.kernel_option(removal.node, removal.removed)
-            + self.residuals.kernel_option(partner, t)
-            + self.residuals.entry(set, entry).unwrap_or(0);
-        cost < i128::from(top)
+        let cost = checked::sum([
+            constant,
+            self.residuals.kernel_option(removal.node, removal.removed)?,
+            self.residuals.kernel_option(partner, t)?,
+            self.residuals.entry(set, entry)?.unwrap_or(0),
+        ])?;
+        Ok(cost < top.into())
     }
 
     /// Pushes the constraints that `role` adds to the combination, with
@@ -554,7 +589,7 @@ impl<W: Write> State<'_, W> {
         (own, best): &(Costs, Costs),
         images: &BTreeMap<NodeId, usize>,
         lines: &mut Vec<(Line, i128)>,
-    ) {
+    ) -> Result<(), ProofError> {
         let marginal = |set, side, option| Line::Marginal { set, side, option };
         let i = removal.node;
         // The options of a region node whose lines take a multiple: i's
@@ -567,14 +602,14 @@ impl<W: Write> State<'_, W> {
             }
         };
         match *role {
-            Role::Swap { set, side } => lines.push((marginal(set, side, removal.removed), -mu)),
+            Role::Swap { set, side } => lines.push((marginal(set, side, removal.removed), checked::neg(mu)?)),
             Role::Fold { set, child } => {
                 let pair = &self.encoding.pairs[set];
                 let child_side = usize::from(pair.second == child);
                 let parent = if child_side == 0 { pair.second } else { pair.first };
                 for s in self.live(child) {
                     let w = own[&child][s].expect("a live option has w");
-                    lines.push((marginal(set, child_side, s), -w));
+                    lines.push((marginal(set, child_side, s), checked::neg(w)?));
                 }
                 for v in options(parent) {
                     let response = best[&child][v].expect("a live option of the parent has a best response");
@@ -601,10 +636,11 @@ impl<W: Write> State<'_, W> {
                         (pair.second, pair.first)
                     };
                     let cost = costs[side][images[&k]].expect("an image is live");
-                    lines.push((Line::ExactlyOne { node: m }, -cost));
+                    lines.push((Line::ExactlyOne { node: m }, checked::neg(cost)?));
                 }
             }
         }
+        Ok(())
     }
 
     /// Returns the witness as (variable, image, objective coefficient).
@@ -692,7 +728,11 @@ impl<W: Write> State<'_, W> {
     }
 
     /// Returns the negated objective goal f↾ω − f ≥ 1, plus the `lines`.
-    fn combination(&self, witness: &[(Variable, Image<Variable>, i128)], lines: &[(Line, i128)]) -> Combination {
+    fn combination(
+        &self,
+        witness: &[(Variable, Image<Variable>, i128)],
+        lines: &[(Line, i128)],
+    ) -> Result<Combination, ProofError> {
         let mut combination = Combination {
             degree: 1,
             ..Combination::default()
@@ -701,11 +741,11 @@ impl<W: Write> State<'_, W> {
             if cost == 0 {
                 continue;
             }
-            combination.add(variable, -cost);
+            combination.add(variable, checked::neg(cost)?)?;
             match image {
-                Image::True => combination.constant += cost,
+                Image::True => combination.constant = checked::add(combination.constant, cost)?,
                 Image::False => {}
-                Image::Literal(literal) => combination.add(literal.variable, cost),
+                Image::Literal(literal) => combination.add(literal.variable, cost)?,
             }
         }
         let layout = &self.encoding.layout;
@@ -724,9 +764,9 @@ impl<W: Write> State<'_, W> {
                 Line::Marginal { set, side, option } => (set, side, option),
                 Line::ExactlyOne { node } => {
                     for s in 0..self.domain_size(node) {
-                        combination.add(option_variable(node, s), multiplier);
+                        combination.add(option_variable(node, s), multiplier)?;
                     }
-                    combination.degree += multiplier;
+                    combination.degree = checked::add(combination.degree, multiplier)?;
                     combination
                         .multiples
                         .push((pick(layout.exactly_one(node)), multiplier.unsigned_abs()));
@@ -742,14 +782,14 @@ impl<W: Write> State<'_, W> {
                     (partner, option)
                 };
                 if let Some(y) = literals.entry(row, col) {
-                    combination.add(y, multiplier);
+                    combination.add(y, multiplier)?;
                 }
             }
-            combination.add(option_variable(literals.node(side), option), -multiplier);
+            combination.add(option_variable(literals.node(side), option), checked::neg(multiplier)?)?;
             let marginal = self.introduced.marginal(layout, set, side, option);
             combination.multiples.push((pick(marginal), multiplier.unsigned_abs()));
         }
-        combination
+        Ok(combination)
     }
 
     /// Returns the hints, besides ¬C and the sum, that refute `combination`
@@ -765,12 +805,12 @@ impl<W: Write> State<'_, W> {
         removal: Removal,
         combination: &Combination,
         helpers: &BTreeMap<(NodeId, usize), ConstraintId>,
-    ) -> Vec<ConstraintId> {
+    ) -> Result<Vec<ConstraintId>, ProofError> {
         let mut value = combination.constant;
         let mut hints = BTreeSet::new();
         for (&variable, &coefficient) in &combination.terms {
             match self.value(removal, helpers, variable) {
-                Value::True => value += coefficient,
+                Value::True => value = checked::add(value, coefficient)?,
                 Value::False(reasons) => {
                     if coefficient > 0 {
                         hints.extend(reasons);
@@ -787,7 +827,7 @@ impl<W: Write> State<'_, W> {
             "dead-end elimination's certificate leaves {value} against {}",
             combination.degree
         );
-        hints.into_iter().collect()
+        Ok(hints.into_iter().collect())
     }
 
     /// Returns what the step knows of `variable` under P ∧ x_ib.
@@ -859,7 +899,7 @@ impl<W: Write> State<'_, W> {
         Some(if pair.is_clause_pair() {
             0
         } else {
-            i128::from(pair.cost(row, col))
+            pair.cost(row, col).into()
         })
     }
 
@@ -868,7 +908,7 @@ impl<W: Write> State<'_, W> {
     fn option_cost(&self, node: NodeId, option: usize) -> i128 {
         let instance = self.encoding.instance;
         let cost = instance.vector(instance.nodes()[node.index()].original_costs())[option];
-        if cost.is_infinite() { 0 } else { i128::from(cost) }
+        if cost.is_infinite() { 0 } else { cost.into() }
     }
 
     fn domain_size(&self, node: NodeId) -> usize {

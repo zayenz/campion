@@ -38,7 +38,8 @@ start. `exact::solve_observed` also reports each improving solution and each
 rise of the lower bound to an `exact::Observer`, which can stop the solve. An
 `f64` solve is optimal under floating-point arithmetic and is never certified;
 solve with `i64` when the result must be exact, or with `i128` when the
-summed costs exceed `i64`, which is exact but not certified yet.
+summed costs exceed `i64`, which is exact and writes proofs but has no root
+certificate.
 
 ## When to use it
 

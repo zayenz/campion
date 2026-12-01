@@ -126,11 +126,11 @@ use std::io::{self, Write};
 use std::iter;
 use std::num::NonZeroU32;
 
-use campion_core::{Cost, Outcome};
+use campion_core::Outcome;
 use campion_proof::{Bound, Conclusion, ConstraintId, Literal, Pol, ProofWriter};
 
 use super::encoding::{Encoding, Equality, Layout, shift};
-use super::{ProofError, Variable};
+use super::{LoggedCost, ProofError, Variable};
 use crate::exact::{self, Strategy};
 use crate::model::{Assignment, Matrix, NodeId};
 use crate::search::Decision;
@@ -159,25 +159,25 @@ mod triangle;
 /// The proof log of one solve, shared by reference between the search graph's
 /// kernel, as its [`Observer`], and the search, as its [`SearchObserver`].
 ///
-/// The first error it meets, a write that failed or a step without a proof,
-/// stops the log and asks the search to stop; [`finish`](Self::finish)
-/// returns it.
-pub(crate) struct ProofLog<'a, W: Write> {
-    state: RefCell<State<'a, W>>,
+/// The first error it meets, a write that failed or a step whose numbers
+/// leave the supported range, stops the log and asks the search to stop;
+/// [`finish`](Self::finish) returns it.
+pub(crate) struct ProofLog<'a, W: Write, C> {
+    state: RefCell<State<'a, W, C>>,
 }
 
-impl<'a, W: Write> ProofLog<'a, W> {
+impl<'a, W: Write, C: LoggedCost> ProofLog<'a, W, C> {
     /// Writes the proof's header and its first step, which normalises the
     /// objective, to `out`, for a search by `strategy`, with dead-end
     /// elimination if `is_dee`, on the instance with every cost multiplied
     /// by `scale`.
     pub(crate) fn start(
-        encoding: &'a Encoding<'a>,
+        encoding: &'a Encoding<'a, C>,
         out: W,
         strategy: Strategy,
         is_dee: bool,
         scale: NonZeroU32,
-    ) -> io::Result<Self> {
+    ) -> Result<Self, ProofError> {
         Ok(Self {
             state: RefCell::new(State::start(encoding, out, strategy, is_dee, scale)?),
         })
@@ -187,34 +187,34 @@ impl<'a, W: Write> ProofLog<'a, W> {
     /// one that costs no more. An exact solve logs its warm start so before
     /// the search starts, since the incumbent takes it without an event, and
     /// LNS each improving solution.
-    pub(crate) fn log_solution(&self, assignment: &[usize], cost: i64) {
+    pub(crate) fn log_solution(&self, assignment: &[usize], cost: C) {
         let mut state = self.state.borrow_mut();
         state.attempt(|state| state.log_solution(cost, assignment).map_err(ProofError::Io));
     }
 
     /// Writes the conclusion of the solve that ended with `outcome` and
     /// returns the proof's writer, or the first error the log met.
-    pub(crate) fn finish<V>(self, outcome: &Outcome<i64, Assignment, V>) -> Result<W, ProofError> {
+    pub(crate) fn finish<V>(self, outcome: &Outcome<C, Assignment, V>) -> Result<W, ProofError> {
         self.state.into_inner().finish(outcome)
     }
 }
 
-impl<W: Write> Observer<i64> for &ProofLog<'_, W> {
-    fn observe(&mut self, event: Event<'_, i64>) {
+impl<W: Write, C: LoggedCost> Observer<C> for &ProofLog<'_, W, C> {
+    fn observe(&mut self, event: Event<'_, C>) {
         let mut state = self.state.borrow_mut();
         state.attempt(|state| state.observe_kernel(event));
     }
 }
 
-impl<W: Write> SearchObserver<i64> for &ProofLog<'_, W> {
-    fn observe(&mut self, event: SearchEvent<'_, i64>) {
+impl<W: Write, C: LoggedCost> SearchObserver<C> for &ProofLog<'_, W, C> {
+    fn observe(&mut self, event: SearchEvent<'_, C>) {
         let mut state = self.state.borrow_mut();
-        state.attempt(|state| state.observe_search(event).map_err(ProofError::Io));
+        state.attempt(|state| state.observe_search(event));
     }
 
     fn observe_root(&mut self, outcome: RootOutcome) {
         let mut state = self.state.borrow_mut();
-        state.attempt(|state| state.end_root(outcome).map_err(ProofError::Io));
+        state.attempt(|state| state.end_root(outcome));
     }
 
     fn is_stop_requested(&self) -> bool {
@@ -252,8 +252,8 @@ struct LoggedSolution {
     id: ConstraintId,
 }
 
-struct State<'a, W: Write> {
-    encoding: &'a Encoding<'a>,
+struct State<'a, W: Write, C> {
+    encoding: &'a Encoding<'a, C>,
     proof: ProofWriter<W>,
     offset: i128,
     /// K, the factor that the search multiplied every cost by, 1 without
@@ -291,25 +291,25 @@ struct State<'a, W: Write> {
     /// node from its branch until it opens or ends.
     node: Option<Scope>,
     /// The open search nodes, the root first.
-    frames: Vec<Frame>,
+    frames: Vec<Frame<C>>,
     /// The decisions P of the propagating node.
     path: Vec<Decision>,
     /// Under HBFS, the parked nodes.
-    frontier: Option<Frontier>,
+    frontier: Option<Frontier<C>>,
     end: RootEnd,
     error: Option<ProofError>,
 }
 
 const PROPAGATING: &str = "kernel events and node ends come while a search node propagates";
 
-impl<'a, W: Write> State<'a, W> {
+impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
     fn start(
-        encoding: &'a Encoding<'a>,
+        encoding: &'a Encoding<'a, C>,
         out: W,
         strategy: Strategy,
         is_dee: bool,
         scale: NonZeroU32,
-    ) -> io::Result<Self> {
+    ) -> Result<Self, ProofError> {
         let instance = encoding.instance;
         let mut proof = ProofWriter::new(out, encoding.layout.constraint_count())?;
         if is_dee {
@@ -318,7 +318,7 @@ impl<'a, W: Write> State<'a, W> {
         let node_shifts: Vec<i128> = instance
             .nodes()
             .iter()
-            .map(|node| i128::from(shift(instance.vector(node.original_costs()))))
+            .map(|node| shift(instance.vector(node.original_costs())))
             .collect();
         let sets = LiteralSets::new(encoding);
         let mut introduced = Introduced::new(encoding);
@@ -347,7 +347,7 @@ impl<'a, W: Write> State<'a, W> {
         Ok(Self {
             encoding,
             proof,
-            offset: i128::from(instance.offset()),
+            offset: instance.offset().into(),
             scale,
             normalisation,
             sets,
@@ -356,7 +356,7 @@ impl<'a, W: Write> State<'a, W> {
             solution: None,
             solutions: Vec::new(),
             moves: Moves::default(),
-            residuals: Residuals::new(encoding, &node_shifts, i128::from(scale.get())),
+            residuals: Residuals::new(encoding, &node_shifts, i128::from(scale.get()))?,
             deaths,
             folds: Folds::new(instance.node_count()),
             pairs_of,
@@ -380,18 +380,18 @@ impl<'a, W: Write> State<'a, W> {
         }
     }
 
-    fn observe_kernel(&mut self, event: Event<'_, i64>) -> Result<(), ProofError> {
+    fn observe_kernel(&mut self, event: Event<'_, C>) -> Result<(), ProofError> {
         match event.kind {
             EventKind::CostMoved(cost_move) => {
-                let (multiplied, amount) = self.multiplied(cost_move);
+                let (multiplied, amount) = self.multiplied(cost_move)?;
                 if let (Phase::Root { constant }, Multiplied::ExactlyOne { .. }) = (&mut self.phase, multiplied) {
-                    *constant += amount;
+                    *constant = checked::add(*constant, amount)?;
                 }
                 if let Multiplied::Marginal { set, .. } = multiplied {
                     self.ensure_introduced(set)?;
                 }
-                self.moves.add(multiplied, amount);
-                self.residuals.record(multiplied, amount, &mut self.trail);
+                self.moves.add(multiplied, amount)?;
+                self.residuals.record(multiplied, amount, &mut self.trail)?;
             }
             EventKind::OptionRemoved {
                 node,
@@ -402,7 +402,7 @@ impl<'a, W: Write> State<'a, W> {
                 ..
             } => {
                 if let Phase::Root { constant: root } = self.phase {
-                    debug_assert_eq!(i128::from(constant), root, "the log follows c₀");
+                    debug_assert_eq!(constant.into(), root, "the log follows c₀");
                 }
                 self.log_removal(node, option, &explanation, constant, unary)?;
             }
@@ -449,8 +449,8 @@ impl<'a, W: Write> State<'a, W> {
         node: NodeId,
         target: NodeId,
         edges: CreatedEdges,
-        produced: ProducedEdges<'_, i64>,
-    ) -> io::Result<()> {
+        produced: ProducedEdges<'_, C>,
+    ) -> Result<(), ProofError> {
         for (edge, created) in edges.iter().zip(produced.iter()) {
             let neighbours = [created.first, created.second];
             debug_assert!(neighbours.contains(&target), "RM's edges leave the target");
@@ -469,8 +469,8 @@ impl<'a, W: Write> State<'a, W> {
         node: NodeId,
         neighbours: [NodeId; 2],
         edge: GraphEdge,
-        matrix: &Matrix<i64>,
-    ) -> io::Result<()> {
+        matrix: &Matrix<C>,
+    ) -> Result<(), ProofError> {
         let roles = self.roles(node, neighbours, edge)?;
         let triangle = self.triangle(roles)?;
         let result = self.take_in_created_edge(&triangle, matrix);
@@ -489,29 +489,24 @@ impl<'a, W: Write> State<'a, W> {
     /// and Eq4(b, c) times M′(b, c), all read before any is added. That
     /// empties the residuals of the triples' `y`, leaves each triple literal
     /// a non-negative one, and raises each z_bc's to the matrix's cost.
-    fn take_in_created_edge(&mut self, triangle: &Triangle, matrix: &Matrix<i64>) -> io::Result<()> {
+    fn take_in_created_edge(&mut self, triangle: &Triangle, matrix: &Matrix<C>) -> Result<(), ProofError> {
         let cancellations = self
             .residuals
-            .cancellations(self.moves.touched(), &self.deaths, &mut self.trail);
+            .cancellations(self.moves.touched(), &self.deaths, &mut self.trail)?;
         for (multiplied, amount) in cancellations {
-            self.moves.add(multiplied, amount);
+            self.moves.add(multiplied, amount)?;
         }
         let surpluses = self.surpluses(triangle, matrix)?;
-        self.raise_dead_entries(triangle, &surpluses);
+        self.raise_dead_entries(triangle, &surpluses)?;
         let roles = triangle.roles;
         let i = roles.nodes[0];
         let [di, dj, dk] = triangle.sizes;
-        let entry = |set: usize, entry| {
-            self.residuals
-                .entry(set, entry)
-                .expect("a triple's entries have literals")
-        };
         let mut raises = vec![0; di];
         for triple @ [a, b, c] in triangle.triples() {
             if let Some(surplus) = surpluses[b * dk + c] {
-                let raise = surplus
-                    - entry(roles.to_first.set, roles.to_first.entry(a, b))
-                    - entry(roles.to_second.set, roles.to_second.entry(a, c));
+                let to_first = self.triple_entry(roles.to_first.set, roles.to_first.entry(a, b))?;
+                let to_second = self.triple_entry(roles.to_second.set, roles.to_second.entry(a, c))?;
+                let raise = checked::sub(checked::sub(surplus, to_first)?, to_second)?;
                 raises[triple[0]] = raises[triple[0]].max(raise);
             }
         }
@@ -519,20 +514,21 @@ impl<'a, W: Write> State<'a, W> {
         let mut entries = Vec::new();
         for (a, &raise) in raises.iter().enumerate() {
             debug_assert!(
-                self.deaths.get(i, a).is_some() || raise <= self.residuals.option(i, a),
+                self.deaths.get(i, a).is_some() || self.residuals.option(i, a).is_ok_and(|residual| raise <= residual),
                 "r̂ keeps a live option's residual non-negative"
             );
             for b in (0..dj).filter(|&b| triangle.eq2(a, b).is_some()) {
                 let (set, at) = (roles.to_first.set, roles.to_first.entry(a, b));
-                let residual = entry(set, at);
-                terms.push((triangle.eq2(a, b), raise + residual));
-                entries.push((set, at, -residual - raise));
+                let residual = self.triple_entry(set, at)?;
+                let multiplier = checked::add(raise, residual)?;
+                terms.push((triangle.eq2(a, b), multiplier));
+                entries.push((set, at, checked::neg(multiplier)?));
             }
             for c in (0..dk).filter(|&c| triangle.eq3(a, c).is_some()) {
                 let (set, at) = (roles.to_second.set, roles.to_second.entry(a, c));
-                let residual = entry(set, at);
+                let residual = self.triple_entry(set, at)?;
                 terms.push((triangle.eq3(a, c), residual));
-                entries.push((set, at, -residual));
+                entries.push((set, at, checked::neg(residual)?));
             }
         }
         for (b, c) in (0..dj).flat_map(|b| (0..dk).map(move |c| (b, c))) {
@@ -547,31 +543,41 @@ impl<'a, W: Write> State<'a, W> {
                 side: roles.to_first.own_side(),
                 option: a,
             };
-            self.moves.add(row, -raise);
-            self.residuals.record(row, -raise, &mut self.trail);
+            let lowered = checked::neg(raise)?;
+            self.moves.add(row, lowered)?;
+            self.residuals.record(row, lowered, &mut self.trail)?;
         }
         for (set, at, amount) in entries {
-            self.residuals.raise_entry(set, at, amount, &mut self.trail);
+            self.residuals.raise_entry(set, at, amount, &mut self.trail)?;
         }
         for (id, amount) in terms {
             let id = id.expect("each term's fact exists");
-            self.moves.add(Multiplied::Constraint { id }, amount);
+            self.moves.add(Multiplied::Constraint { id }, amount)?;
         }
         Ok(())
+    }
+
+    /// Returns the residual of the entry of `set` that a triple names, which
+    /// has a literal.
+    fn triple_entry(&self, set: usize, entry: (usize, usize)) -> Result<i128, ProofError> {
+        Ok(self
+            .residuals
+            .entry(set, entry)?
+            .expect("a triple's entries have literals"))
     }
 
     /// Returns M′(b, c) by b·dₖ + c for live options b of j and c of k whose
     /// z_bc exists and costs finitely in `matrix`: the cost less the residual
     /// of z_bc, `None` otherwise. Writes the clause ¬P ∨ ¬z_bc of each entry
     /// at ∞ that no earlier step set false.
-    fn surpluses(&mut self, triangle: &Triangle, matrix: &Matrix<i64>) -> io::Result<Vec<Option<i128>>> {
+    fn surpluses(&mut self, triangle: &Triangle, matrix: &Matrix<C>) -> Result<Vec<Option<i128>>, ProofError> {
         let roles = triangle.roles;
         let [_, j, k] = roles.nodes;
         let [_, dj, dk] = triangle.sizes;
         let between = self.sets.get(self.encoding, roles.between);
         let mut surpluses = vec![None; dj * dk];
         for (b, c) in (0..dj).flat_map(|b| (0..dk).map(move |c| (b, c))) {
-            let Some(residual) = self.residuals.entry(roles.between, (b, c)) else {
+            let Some(residual) = self.residuals.entry(roles.between, (b, c))? else {
                 continue;
             };
             if self.deaths.get(j, b).is_some() || self.deaths.get(k, c).is_some() {
@@ -579,7 +585,7 @@ impl<'a, W: Write> State<'a, W> {
             }
             let cost = matrix.cost(b, c);
             if !cost.is_infinite() {
-                let surplus = i128::from(cost) - residual;
+                let surplus = checked::sub(cost.into(), residual)?;
                 debug_assert!(surplus >= 0, "the matrix's cost is at least the residual of z");
                 surpluses[b * dk + c] = Some(surplus);
             } else if self.deaths.entry(roles.between, (b, c)).is_none() {
@@ -598,7 +604,7 @@ impl<'a, W: Write> State<'a, W> {
     /// For a live a, the kernel's costs bound M′(b, c) by R(x_ia) plus the
     /// residuals of y_ij(a, b) and y_ik(a, c), unless one of them is at ∞
     /// through an earlier RII's clause, which then takes in the excess.
-    fn raise_dead_entries(&mut self, triangle: &Triangle, surpluses: &[Option<i128>]) {
+    fn raise_dead_entries(&mut self, triangle: &Triangle, surpluses: &[Option<i128>]) -> Result<(), ProofError> {
         let roles = triangle.roles;
         let i = roles.nodes[0];
         let dk = triangle.sizes[2];
@@ -608,12 +614,11 @@ impl<'a, W: Write> State<'a, W> {
             };
             let first = (roles.to_first.set, roles.to_first.entry(a, b));
             let second = (roles.to_second.set, roles.to_second.entry(a, c));
-            let residual = |(set, entry)| {
-                self.residuals
-                    .entry(set, entry)
-                    .expect("a triple's entries have literals")
-            };
-            let excess = surplus - residual(first) - residual(second) - self.residuals.option(i, a);
+            let mut excess = surplus;
+            for (set, entry) in [first, second] {
+                excess = checked::sub(excess, self.triple_entry(set, entry)?)?;
+            }
+            excess = checked::sub(excess, self.residuals.option(i, a)?)?;
             if excess <= 0 {
                 continue;
             }
@@ -621,9 +626,10 @@ impl<'a, W: Write> State<'a, W> {
                 .into_iter()
                 .find_map(|(set, entry)| Some(((set, entry), self.deaths.entry(set, entry)?)))
                 .expect("a live option's triple at ∞ has a literal that an earlier RII set false");
-            self.residuals.raise_entry(set, entry, excess, &mut self.trail);
-            self.moves.add(Multiplied::Constraint { id }, excess);
+            self.residuals.raise_entry(set, entry, excess, &mut self.trail)?;
+            self.moves.add(Multiplied::Constraint { id }, excess)?;
         }
+        Ok(())
     }
 
     /// Returns the hints of the clause ¬P ∨ ¬z_bc for live options b of j and
@@ -713,7 +719,7 @@ impl<'a, W: Write> State<'a, W> {
 
     /// Returns the constraint that `cost_move` multiplies and by how much:
     /// the amount moved into c₀, or the change of a Δ.
-    fn multiplied(&self, cost_move: CostMove<i64>) -> (Multiplied, i128) {
+    fn multiplied(&self, cost_move: CostMove<C>) -> Result<(Multiplied, i128), ProofError> {
         let marginal = |edge: GraphEdge, side, option| {
             let side = match side {
                 Side::First => 0,
@@ -725,23 +731,21 @@ impl<'a, W: Write> State<'a, W> {
                 option,
             }
         };
-        match cost_move {
-            CostMove::UnaryProjected { node, amount } => {
-                (Multiplied::ExactlyOne { node: node.index() }, i128::from(amount))
-            }
+        Ok(match cost_move {
+            CostMove::UnaryProjected { node, amount } => (Multiplied::ExactlyOne { node: node.index() }, amount.into()),
             CostMove::EdgeProjected {
                 edge,
                 side,
                 option,
                 amount,
-            } => (marginal(edge, side, option), i128::from(amount)),
+            } => (marginal(edge, side, option), amount.into()),
             CostMove::EdgeExtended {
                 edge,
                 side,
                 option,
                 amount,
-            } => (marginal(edge, side, option), -i128::from(amount)),
-        }
+            } => (marginal(edge, side, option), checked::neg(amount.into())?),
+        })
     }
 
     /// Records the removal of `option` of `node`, under c₀ `constant` and
@@ -754,10 +758,10 @@ impl<'a, W: Write> State<'a, W> {
         &mut self,
         node: NodeId,
         option: usize,
-        explanation: &Explanation<'_, i64>,
-        constant: i64,
-        unary: i64,
-    ) -> io::Result<()> {
+        explanation: &Explanation<'_, C>,
+        constant: C,
+        unary: C,
+    ) -> Result<(), ProofError> {
         let bound = constant.plus(unary);
         // The model's unit removes a forbidden option, for whatever reason
         // the kernel removes it.
@@ -787,7 +791,7 @@ impl<'a, W: Write> State<'a, W> {
             Explanation::Substitution { .. } => unreachable!("proof mode refuses substitution pruning"),
             Explanation::Shared { .. } => unreachable!("proof mode refuses more than one worker, so nothing is shared"),
             Explanation::Dominance { witness, top } => {
-                Death::Clause(self.log_dominance(node, option, *witness, i128::from(constant), *top)?)
+                Death::Clause(self.log_dominance(node, option, *witness, constant.into(), *top)?)
             }
         };
         self.deaths.record(node, option, death, &mut self.trail);
@@ -829,7 +833,7 @@ impl<'a, W: Write> State<'a, W> {
     /// the instance gets the [`clause_support_hints`](Self::clause_support_hints)
     /// instead, which need no `y`, so they serve whether the proof introduced
     /// it or not.
-    fn support_hints(&self, node: NodeId, option: usize, support: &Support<'_, i64>) -> Vec<ConstraintId> {
+    fn support_hints(&self, node: NodeId, option: usize, support: &Support<'_, C>) -> Vec<ConstraintId> {
         let set = match &support.edge {
             EdgeEvidence::Setup(edge) if self.encoding.pairs[edge.index()].is_clause_pair() => {
                 return self.clause_support_hints(node, option, edge.index());
@@ -917,13 +921,15 @@ impl<'a, W: Write> State<'a, W> {
     }
 
     /// Returns the last logged solution, which gives the pruning top `top`.
-    fn solution_at(&self, top: i64) -> LoggedSolution {
+    fn solution_at(&self, top: C) -> LoggedSolution {
         let solution = self
             .solution
             .expect("only a logged solution gives the upper bound that prunes");
         debug_assert_eq!(
-            Ok(top),
-            i64::try_from(solution.cost - self.offset).map(|upper_bound| exact::scale_cutoff(upper_bound, self.scale)),
+            Some(top),
+            C::try_from(solution.cost - self.offset)
+                .ok()
+                .map(|upper_bound| exact::scale_cutoff(upper_bound, self.scale)),
             "the top is the last solution's cost, normalised, as the cutoff of the search's scale"
         );
         solution
@@ -931,24 +937,24 @@ impl<'a, W: Write> State<'a, W> {
 
     /// Takes the moves since the propagating node's D into a new D, and
     /// derives its C under `solution`, whose id it returns.
-    fn derive_bound_step(&mut self, solution: LoggedSolution) -> io::Result<ConstraintId> {
-        let terms = self.take_moves();
+    fn derive_bound_step(&mut self, solution: LoggedSolution) -> Result<ConstraintId, ProofError> {
+        let terms = self.take_moves()?;
         let node = self.node.as_mut().expect(PROPAGATING);
         node.take_moves(&mut self.proof, terms)?;
-        node.derive_bound_step(&mut self.proof, solution, self.scale)
+        Ok(node.derive_bound_step(&mut self.proof, solution, self.scale)?)
     }
 
     /// Returns the constraints and multipliers that take the moves since the
     /// propagating node's D, and the cancellations that keep it clean, into
     /// a new D, and forgets the moves.
-    fn take_moves(&mut self) -> Vec<(ConstraintId, u128)> {
+    fn take_moves(&mut self) -> Result<Vec<(ConstraintId, u128)>, ProofError> {
         let cancellations = self
             .residuals
-            .cancellations(self.moves.touched(), &self.deaths, &mut self.trail);
+            .cancellations(self.moves.touched(), &self.deaths, &mut self.trail)?;
         for (multiplied, amount) in cancellations {
-            self.moves.add(multiplied, amount);
+            self.moves.add(multiplied, amount)?;
         }
-        self.moves.take(&self.encoding.layout, &self.introduced)
+        Ok(self.moves.take(&self.encoding.layout, &self.introduced))
     }
 
     /// Returns the hints that refute every option of `node`: its `at_least`
@@ -970,8 +976,8 @@ impl<'a, W: Write> State<'a, W> {
     /// objective ≤ cost − 1: it is in the core, and VeriPB checks a core
     /// deletion against the whole core, which takes minutes once RII has
     /// moved millions of triple definitions there.
-    fn log_solution(&mut self, cost: i64, assignment: &[usize]) -> io::Result<()> {
-        let cost = i128::from(cost);
+    fn log_solution(&mut self, cost: C, assignment: &[usize]) -> io::Result<()> {
+        let cost = cost.into();
         if self.solution.is_some_and(|solution| cost >= solution.cost) {
             return Ok(());
         }
@@ -1030,7 +1036,7 @@ impl<'a, W: Write> State<'a, W> {
         literals
     }
 
-    fn end_root(&mut self, outcome: RootOutcome) -> io::Result<()> {
+    fn end_root(&mut self, outcome: RootOutcome) -> Result<(), ProofError> {
         let Phase::Root { constant } = std::mem::replace(&mut self.phase, Phase::Ended) else {
             unreachable!("the root propagates once")
         };
@@ -1040,8 +1046,9 @@ impl<'a, W: Write> State<'a, W> {
                 // The residuals are the root's only now: search moves them.
                 let hint = self.divide_by_scale(root_bound)?;
                 let scale = i128::from(self.scale.get());
+                let unscaled = constant / scale + i128::from(constant % scale > 0);
                 self.end = RootEnd::Bound {
-                    lower: self.offset + constant / scale + i128::from(constant % scale > 0),
+                    lower: checked::add(self.offset, unscaled)?,
                     hint,
                 };
                 self.phase = Phase::Search;
@@ -1064,8 +1071,8 @@ impl<'a, W: Write> State<'a, W> {
     /// no residual is negative, and its multipliers in total are the root's
     /// Δ-certificate. The root shares it with the conclusion of a stopped
     /// search, so it never deletes it.
-    fn derive_root_bound(&mut self) -> io::Result<ConstraintId> {
-        let terms = self.take_moves();
+    fn derive_root_bound(&mut self) -> Result<ConstraintId, ProofError> {
+        let terms = self.take_moves()?;
         let root = self.node.as_mut().expect("the root propagates");
         root.take_moves(&mut self.proof, terms)?;
         root.derived.is_owned = false;
@@ -1081,7 +1088,7 @@ impl<'a, W: Write> State<'a, W> {
     /// multiple of K, and dividing by K rounds only the degree up. The root
     /// assigns nothing and D is clean, so no residual is negative, and every
     /// coefficient after the division is at most the objective's.
-    fn divide_by_scale(&mut self, root_bound: ConstraintId) -> io::Result<ConstraintId> {
+    fn divide_by_scale(&mut self, root_bound: ConstraintId) -> Result<ConstraintId, ProofError> {
         if self.scale == NonZeroU32::MIN {
             return Ok(root_bound);
         }
@@ -1089,16 +1096,21 @@ impl<'a, W: Write> State<'a, W> {
         let encoding = self.encoding;
         let options = self
             .residuals
-            .options()
+            .options()?
+            .into_iter()
             .map(|(node, option, residual)| (Variable::Node { node, option }, residual));
-        let entries = self.residuals.entries().map(|(set, (row, col), residual)| {
-            let variable = self
-                .sets
-                .get(encoding, set)
-                .entry(row, col)
-                .expect("an entry with a residual has a literal");
-            (variable, residual)
-        });
+        let entries = self
+            .residuals
+            .entries()?
+            .into_iter()
+            .map(|(set, (row, col), residual)| {
+                let variable = self
+                    .sets
+                    .get(encoding, set)
+                    .entry(row, col)
+                    .expect("an entry with a residual has a literal");
+                (variable, residual)
+            });
         let axioms = options.chain(entries).filter_map(|(variable, residual)| {
             let multiplier = residual.rem_euclid(scale).unsigned_abs();
             (multiplier > 0).then(|| Pol::axiom(Literal::positive(variable)).times(multiplier))
@@ -1107,10 +1119,10 @@ impl<'a, W: Write> State<'a, W> {
         let sum = axioms
             .reduce(Pol::plus)
             .map_or_else(|| Pol::from(root_bound), |axioms| axioms.plus(root_bound));
-        self.proof.pol(&sum.divided_by(u128::from(self.scale.get())))
+        Ok(self.proof.pol(&sum.divided_by(u128::from(self.scale.get())))?)
     }
 
-    fn finish<V>(mut self, outcome: &Outcome<i64, Assignment, V>) -> Result<W, ProofError> {
+    fn finish<V>(mut self, outcome: &Outcome<C, Assignment, V>) -> Result<W, ProofError> {
         if let Some(error) = self.error {
             return Err(error);
         }
@@ -1142,18 +1154,18 @@ impl<'a, W: Write> State<'a, W> {
 /// clause pair whose common cost exceeds its shift by e is introduced here
 /// and adds −e·Σy ≥ −e the same way. Without any such term there is nothing
 /// to add, and `rup >= 0` stands for D₀.
-fn write_normalisation(
+fn write_normalisation<C: LoggedCost>(
     proof: &mut ProofWriter<impl Write>,
-    encoding: &Encoding<'_>,
+    encoding: &Encoding<'_, C>,
     node_shifts: &[i128],
     sets: &LiteralSets,
     introduced: &mut Introduced,
-) -> io::Result<ConstraintId> {
+) -> Result<ConstraintId, ProofError> {
     let layout = &encoding.layout;
     let mut terms = Vec::new();
     let mut degree: i128 = 0;
     for (index, &shift) in node_shifts.iter().enumerate() {
-        degree += shift;
+        degree = checked::add(degree, shift)?;
         if shift < 0 {
             terms.push((layout.exactly_one(NodeId::new(index)).at_most, shift.unsigned_abs()));
         }
@@ -1161,14 +1173,14 @@ fn write_normalisation(
     for (index, pair) in encoding.pairs.iter().enumerate() {
         // The amount that the pair's −Σy ≥ −1 is multiplied by.
         let multiplier = match pair.excess() {
-            None => -i128::from(pair.shift()),
+            None => checked::neg(pair.shift())?,
             Some(excess) if excess > 0 => {
                 introduced.introduce(proof, encoding, index, &sets.get(encoding, index))?;
                 excess
             }
             Some(_) => 0,
         };
-        degree -= multiplier;
+        degree = checked::sub(degree, multiplier)?;
         if multiplier > 0 {
             let multiplier = multiplier.unsigned_abs();
             let rows =
@@ -1178,14 +1190,14 @@ fn write_normalisation(
         }
     }
     debug_assert_eq!(
-        degree + i128::from(encoding.objective_constant()),
-        i128::from(encoding.instance.offset()),
+        degree + encoding.objective_constant(),
+        encoding.instance.offset().into(),
         "D₀ and the objective's constant sum to the offset"
     );
     if terms.is_empty() {
-        return proof.rup(iter::empty::<(i128, Literal<Variable>)>(), 0);
+        return Ok(proof.rup(iter::empty::<(i128, Literal<Variable>)>(), 0)?);
     }
-    proof.pol(&Pol::sum(terms))
+    Ok(proof.pol(&Pol::sum(terms))?)
 }
 
 /// Which constraint one term of a D multiplies: an exactly-one or a marginal,
@@ -1210,10 +1222,12 @@ enum Multiplied {
 struct Moves(BTreeMap<Multiplied, i128>);
 
 impl Moves {
-    fn add(&mut self, multiplied: Multiplied, amount: i128) {
+    fn add(&mut self, multiplied: Multiplied, amount: i128) -> Result<(), ProofError> {
         if amount != 0 {
-            *self.0.entry(multiplied).or_default() += amount;
+            let net = self.0.entry(multiplied).or_default();
+            *net = checked::add(*net, amount)?;
         }
+        Ok(())
     }
 
     /// Returns the constraints that a move multiplied since the last take.
@@ -1249,5 +1263,41 @@ impl Moves {
 
     fn clear(&mut self) {
         self.0.clear();
+    }
+}
+
+/// Checked arithmetic on the numbers of proof steps.
+///
+/// The encoding's own numbers lie within the cost type's range, but the
+/// numbers a step derives from them, such as a residual times the scale or a
+/// bound summed over every objective term, need not fit even in `i128`. Each
+/// such operation goes through these helpers, so a step that would leave the
+/// range is [`ProofError::CoefficientRange`] and is never written.
+mod checked {
+    use super::ProofError;
+
+    pub(super) fn add(a: i128, b: i128) -> Result<i128, ProofError> {
+        a.checked_add(b).ok_or(ProofError::CoefficientRange)
+    }
+
+    pub(super) fn sub(a: i128, b: i128) -> Result<i128, ProofError> {
+        a.checked_sub(b).ok_or(ProofError::CoefficientRange)
+    }
+
+    pub(super) fn mul(a: i128, b: i128) -> Result<i128, ProofError> {
+        a.checked_mul(b).ok_or(ProofError::CoefficientRange)
+    }
+
+    pub(super) fn neg(a: i128) -> Result<i128, ProofError> {
+        a.checked_neg().ok_or(ProofError::CoefficientRange)
+    }
+
+    pub(super) fn sum(terms: impl IntoIterator<Item = i128>) -> Result<i128, ProofError> {
+        terms.into_iter().try_fold(0, add)
+    }
+
+    /// Adds two factors of a `pol` step.
+    pub(super) fn add_factors(a: u128, b: u128) -> Result<u128, ProofError> {
+        a.checked_add(b).ok_or(ProofError::CoefficientRange)
     }
 }

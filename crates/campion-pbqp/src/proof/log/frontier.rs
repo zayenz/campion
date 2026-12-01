@@ -11,19 +11,19 @@ use campion_proof::{ConstraintId, Image, Literal, Pol, ProofWriter};
 
 use super::residuals::Mark;
 use super::search::{Frame, Held, Scope, refutation};
-use super::{LoggedSolution, RootEnd, State};
+use super::{LoggedSolution, RootEnd, State, checked};
 use crate::model::Assignment;
-use crate::proof::Variable;
+use crate::proof::{LoggedCost, ProofError, Variable};
 use crate::search::Decision;
 
 /// The index of a parked node in [`Frontier`]'s arena.
 type ParkedId = usize;
 
 /// The parked nodes of an HBFS solve, and the dive that runs.
-#[derive(Debug, Default)]
-pub(super) struct Frontier {
+#[derive(Debug)]
+pub(super) struct Frontier<C> {
     /// The parked nodes, `None` in a free slot.
-    nodes: Vec<Option<Parked>>,
+    nodes: Vec<Option<Parked<C>>>,
     free: Vec<ParkedId>,
     root: Option<ParkedId>,
     /// The point of the trail where the root opened, which each restore
@@ -34,24 +34,38 @@ pub(super) struct Frontier {
     pending: Option<ParkedId>,
     /// The bound of the region that the propagating node's branch or restore
     /// entered.
-    entering: Option<i64>,
+    entering: Option<C>,
     /// The dive below a restored node, `None` in the root's dive.
-    dive: Option<Dive>,
+    dive: Option<Dive<C>>,
+}
+
+impl<C> Default for Frontier<C> {
+    fn default() -> Self {
+        Self {
+            nodes: Vec::new(),
+            free: Vec::new(),
+            root: None,
+            root_mark: None,
+            pending: None,
+            entering: None,
+            dive: None,
+        }
+    }
 }
 
 /// A dive that a restore started.
 #[derive(Debug)]
-struct Dive {
+struct Dive<C> {
     /// The parked node that the restored node, the dive's base, is a child
     /// of.
     parent: ParkedId,
     /// The base's decisions.
     path: Vec<Decision>,
     /// The base's bound, which the open list held.
-    bound: i64,
+    bound: C,
     /// The bound that DFS raised every branch bound of the dive to, the
     /// larger of the base's bound and its c₀, once the base opens.
-    floor: Option<i64>,
+    floor: Option<C>,
     /// The base's clause ¬P, once a branch that only the floor pruned needs
     /// it.
     floor_clause: Option<ConstraintId>,
@@ -71,14 +85,14 @@ enum Derivation {
 
 /// An open node that a suspended dive left, without its D.
 #[derive(Debug)]
-struct Parked {
+struct Parked<C> {
     parent: Option<ParkedId>,
     /// The last decision of its path, `None` at the root.
     decision: Option<Decision>,
     /// The bound of its region, `None` at the root.
-    bound: Option<i64>,
+    bound: Option<C>,
     /// Its c₀ when it opened.
-    constant: i64,
+    constant: C,
     derivation: Derivation,
     /// The clauses of its removals, which its descendants' D and clauses
     /// rest on.
@@ -97,7 +111,7 @@ struct Parked {
     children: Vec<(Decision, ParkedId)>,
 }
 
-impl Parked {
+impl<C> Parked<C> {
     /// Returns whether every branch of the node is closed.
     fn is_closed(&self) -> bool {
         self.open == 0 && self.in_progress == 0 && !self.is_discarded
@@ -115,16 +129,16 @@ struct Walked {
     refuted: Vec<ConstraintId>,
 }
 
-impl Frontier {
+impl<C: LoggedCost> Frontier<C> {
     /// Keeps `bound` for the node that the next `Open` pushes.
-    pub(super) fn enter(&mut self, bound: i64) {
+    pub(super) fn enter(&mut self, bound: C) {
         self.entering = Some(bound);
     }
 
     /// Notes the `Open` of a node with c₀ `constant` at trail point `mark`,
     /// which is the dive's first if `is_first`, and returns the bound of the
     /// region it entered.
-    pub(super) fn open(&mut self, is_first: bool, constant: i64, mark: Mark) -> Option<i64> {
+    pub(super) fn open(&mut self, is_first: bool, constant: C, mark: Mark) -> Option<C> {
         if is_first {
             match &mut self.dive {
                 Some(dive) => dive.floor = Some(dive.bound.max(constant)),
@@ -140,15 +154,15 @@ impl Frontier {
         self.dive.take().map(|dive| dive.parent)
     }
 
-    fn node(&self, id: ParkedId) -> &Parked {
+    fn node(&self, id: ParkedId) -> &Parked<C> {
         self.nodes[id].as_ref().expect("a parked node stays until it closes")
     }
 
-    fn node_mut(&mut self, id: ParkedId) -> &mut Parked {
+    fn node_mut(&mut self, id: ParkedId) -> &mut Parked<C> {
         self.nodes[id].as_mut().expect("a parked node stays until it closes")
     }
 
-    fn insert(&mut self, parked: Parked) -> ParkedId {
+    fn insert(&mut self, parked: Parked<C>) -> ParkedId {
         match self.free.pop() {
             Some(id) => {
                 self.nodes[id] = Some(parked);
@@ -162,7 +176,7 @@ impl Frontier {
     }
 
     /// Takes the closed node `id` out of the tree.
-    fn remove(&mut self, id: ParkedId) -> Parked {
+    fn remove(&mut self, id: ParkedId) -> Parked<C> {
         let parked = self.nodes[id].take().expect("a parked node closes once");
         self.free.push(id);
         match parked.parent {
@@ -215,9 +229,9 @@ impl Frontier {
     }
 }
 
-impl<W: Write> State<'_, W> {
+impl<W: Write, C: LoggedCost> State<'_, W, C> {
     /// Parks the top frame, which a suspended dive leaves.
-    pub(super) fn park(&mut self) -> io::Result<()> {
+    pub(super) fn park(&mut self) -> Result<(), ProofError> {
         let frame = self.frames.pop().expect("a park follows its open");
         self.park_frame(frame)
     }
@@ -227,7 +241,7 @@ impl<W: Write> State<'_, W> {
     /// deletes along with its C unless it is the root. The frame parked just
     /// before is its child, and the dive's base is the child of the node
     /// that the dive restored below.
-    fn park_frame(&mut self, frame: Frame) -> io::Result<()> {
+    fn park_frame(&mut self, frame: Frame<C>) -> Result<(), ProofError> {
         self.undo_to(frame.mark);
         let exactly_one = self.exactly_one_hints(frame.branched);
         let frontier = self.frontier.as_mut().expect("only HBFS parks");
@@ -283,7 +297,7 @@ impl<W: Write> State<'_, W> {
     /// node at `prefix`, with bound `bound`, from the root: the log undoes to
     /// the root, and the replay's kernel events derive the node's D and
     /// clauses as for a branch.
-    pub(super) fn restore(&mut self, prefix: &[Decision], decision: Decision, bound: i64) {
+    pub(super) fn restore(&mut self, prefix: &[Decision], decision: Decision, bound: C) {
         debug_assert!(
             self.node.is_none() && self.frames.is_empty(),
             "a restore starts a new dive"
@@ -324,7 +338,7 @@ impl<W: Write> State<'_, W> {
     /// closes the node if that was its last branch: its clause ¬P follows
     /// from its children's clauses and exactly-one alone. The closes cascade
     /// towards the root, whose clause ends the proof.
-    pub(super) fn hand_to_parked(&mut self, mut id: ParkedId, mut refuted: ConstraintId) -> io::Result<()> {
+    pub(super) fn hand_to_parked(&mut self, mut id: ParkedId, mut refuted: ConstraintId) -> Result<(), ProofError> {
         loop {
             let frontier = self.frontier.as_mut().expect("only HBFS parks");
             let node = frontier.node_mut(id);
@@ -352,7 +366,7 @@ impl<W: Write> State<'_, W> {
     /// `path`, which the top `top` pruned, and keeps it with the frame's
     /// children's clauses: from the frame's C, or from the floor clause if
     /// the dive's floor reached the top.
-    pub(super) fn refute_pruned(&mut self, path: &[Decision], decision: Decision, top: i64) -> io::Result<()> {
+    pub(super) fn refute_pruned(&mut self, path: &[Decision], decision: Decision, top: C) -> Result<(), ProofError> {
         let mark = self.frames.last().expect("a pruned branch leaves an open node").mark;
         self.undo_to(mark);
         let frontier = self.frontier.as_ref().expect("only HBFS refutes a prune");
@@ -385,7 +399,7 @@ impl<W: Write> State<'_, W> {
     /// Returns the clause ¬P of the dive's base, which the base keeps, and
     /// derives it the first time: from the base's C if its c₀ reached the
     /// top `top`, or else through the ancestor whose bound did.
-    fn floor_clause(&mut self, top: i64) -> io::Result<ConstraintId> {
+    fn floor_clause(&mut self, top: C) -> Result<ConstraintId, ProofError> {
         let frontier = self.frontier.as_ref().expect("only HBFS has a floor");
         let dive = frontier.dive.as_ref().expect("a floor belongs to a restored dive");
         if let Some(clause) = dive.floor_clause {
@@ -422,9 +436,9 @@ impl<W: Write> State<'_, W> {
     /// floor of its dive.
     fn refute_through_ancestors(
         &mut self,
-        top: i64,
+        top: C,
         solution: LoggedSolution,
-    ) -> io::Result<(Vec<ConstraintId>, Vec<ConstraintId>)> {
+    ) -> Result<(Vec<ConstraintId>, Vec<ConstraintId>), ProofError> {
         let frontier = self.frontier.as_ref().expect("only HBFS has a floor");
         let dive = frontier.dive.as_ref().expect("a floor belongs to a restored dive");
         let mut chain = Vec::new();
@@ -472,18 +486,18 @@ impl<W: Write> State<'_, W> {
     /// the discarded branches of an exhausted solve, or, for a stopped solve
     /// whose reported lower bound exceeds the root bound, every branch not
     /// yet closed, which the conclusion then reads that bound from.
-    pub(super) fn conclude_frontier<V>(&mut self, outcome: &Outcome<i64, Assignment, V>) -> io::Result<()> {
+    pub(super) fn conclude_frontier<V>(&mut self, outcome: &Outcome<C, Assignment, V>) -> Result<(), ProofError> {
         match outcome {
             Outcome::Optimal { .. } | Outcome::Infeasible => {
                 let solution = self.solution.expect("only an incumbent's bound discards");
-                let hint = self.close_parked(solution.cost - self.offset, solution.id, None)?;
+                let hint = self.close_parked(checked::sub(solution.cost, self.offset)?, solution.id, None)?;
                 self.end_proof(hint);
             }
             Outcome::Feasible { .. } | Outcome::Unknown { .. } => {
                 let RootEnd::Bound { lower: root, .. } = self.end else {
                     return Ok(());
                 };
-                let Some(lower) = outcome.bound().map(i128::from).filter(|&lower| lower > root) else {
+                let Some(lower) = outcome.bound().map(Into::into).filter(|&lower| lower > root) else {
                     return Ok(());
                 };
                 debug_assert!(self.node.is_none(), "a search stops between nodes");
@@ -505,31 +519,32 @@ impl<W: Write> State<'_, W> {
     /// A with lb true is the bound objective ≤ `lower` − 1, under which the
     /// closing walk derives the unit ~lb, and B plus M′ times it is the
     /// objective's bound.
-    fn conclude_stopped(&mut self, lower: i128) -> io::Result<ConstraintId> {
-        let objective: Vec<(i128, Literal<Variable>)> = self
-            .encoding
-            .objective()
-            .map(|(cost, literal)| (i128::from(cost), literal))
-            .collect();
-        let degree = lower - i128::from(self.encoding.objective_constant());
-        let negative: i128 = objective.iter().map(|&(cost, _)| cost.min(0)).sum();
-        let positive: i128 = objective.iter().map(|&(cost, _)| cost.max(0)).sum();
-        let guard_weight = (degree - negative).max(1);
-        let bound_weight = (positive + 1 - degree).max(1);
+    fn conclude_stopped(&mut self, lower: i128) -> Result<ConstraintId, ProofError> {
+        let objective: Vec<(i128, Literal<Variable>)> = self.encoding.objective().collect();
+        let degree = checked::sub(lower, self.encoding.objective_constant())?;
+        let negative = checked::sum(objective.iter().map(|&(cost, _)| cost.min(0)))?;
+        let positive = checked::sum(objective.iter().map(|&(cost, _)| cost.max(0)))?;
+        let guard_weight = checked::sub(degree, negative)?.max(1);
+        let bound_weight = checked::sub(checked::add(positive, 1)?, degree)?.max(1);
+        let negated = objective
+            .iter()
+            .map(|&(cost, literal)| Ok((checked::neg(cost)?, literal)))
+            .collect::<Result<Vec<_>, ProofError>>()?;
         let guard = Literal::negative(Variable::Bound);
         let reached = self.proof.red(
-            iter::once((guard_weight, Literal::positive(Variable::Bound))).chain(objective.iter().copied()),
+            iter::once((guard_weight, Literal::positive(Variable::Bound))).chain(objective),
             degree,
             [(Variable::Bound, Image::True)],
         )?;
         let bounded = self.proof.red(
-            iter::once((bound_weight, guard)).chain(objective.iter().map(|&(cost, literal)| (-cost, literal))),
-            1 - degree,
+            iter::once((bound_weight, guard)).chain(negated),
+            checked::sub(1, degree)?,
             [(Variable::Bound, Image::False)],
         )?;
-        let unit = self.close_parked(lower - self.offset, bounded, Some(guard))?;
-        self.proof
-            .pol(&Pol::from(reached).plus(Pol::from(unit).times(guard_weight.unsigned_abs())))
+        let unit = self.close_parked(checked::sub(lower, self.offset)?, bounded, Some(guard))?;
+        Ok(self
+            .proof
+            .pol(&Pol::from(reached).plus(Pol::from(unit).times(guard_weight.unsigned_abs())))?)
     }
 
     /// Derives the clause ¬P ∨ `guard` of the parked root, the empty clause
@@ -550,7 +565,7 @@ impl<W: Write> State<'_, W> {
         top: i128,
         bound: ConstraintId,
         guard: Option<Literal<Variable>>,
-    ) -> io::Result<ConstraintId> {
+    ) -> Result<ConstraintId, ProofError> {
         let frontier = self.frontier.take().expect("only HBFS parks");
         let proof = &mut self.proof;
         let root = frontier.root.expect("the root is parked");
@@ -564,7 +579,7 @@ impl<W: Write> State<'_, W> {
             let node = frontier.node(id);
             let derived = derive_again(proof, &node.derivation, parent, root_derived)?;
             let bound_step = proof.pol(&Pol::from(derived.id).plus(bound))?;
-            if i128::from(node.constant) >= top {
+            if node.constant.into() >= top {
                 let refuted = proof.rup_hinted(guarded(path, guard), 1, [bound_step])?;
                 proof.delete(iter::once(bound_step).chain(derived.owned_id()))?;
                 return Ok(Err(refuted));
@@ -573,7 +588,7 @@ impl<W: Write> State<'_, W> {
                 .children
                 .iter()
                 .map(|&(_, child)| child)
-                .filter(|&child| frontier.node(child).bound.is_some_and(|bound| i128::from(bound) < top))
+                .filter(|&child| frontier.node(child).bound.is_some_and(|bound| bound.into() < top))
                 .collect();
             Ok(Ok(Walked {
                 id,

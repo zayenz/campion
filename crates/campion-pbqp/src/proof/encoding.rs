@@ -8,25 +8,24 @@
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 
-use campion_core::Cost;
 use campion_proof::{ConstraintId, Literal, OpbWriter};
 
-use super::Variable;
+use super::{LoggedCost, Variable};
 use crate::model::{EdgeId, Instance, Matrix, NodeId};
 use crate::search::Decision;
 
 /// The model of an instance under assumptions: its node pairs and the
 /// numbers of its constraints.
-pub(crate) struct Encoding<'a> {
-    pub(crate) instance: &'a Instance<i64>,
+pub(crate) struct Encoding<'a, C> {
+    pub(crate) instance: &'a Instance<C>,
     /// The node pairs in order of their lowest edge id.
-    pub(crate) pairs: Vec<NodePair<'a>>,
+    pub(crate) pairs: Vec<NodePair<'a, C>>,
     pub(crate) assumptions: &'a [Decision],
     pub(crate) layout: Layout,
 }
 
-impl<'a> Encoding<'a> {
-    pub(crate) fn new(instance: &'a Instance<i64>, assumptions: &'a [Decision]) -> Self {
+impl<'a, C: LoggedCost> Encoding<'a, C> {
+    pub(crate) fn new(instance: &'a Instance<C>, assumptions: &'a [Decision]) -> Self {
         let pairs = node_pairs(instance);
         let layout = Layout::new(instance, &pairs, assumptions.len());
         Self {
@@ -90,28 +89,30 @@ impl<'a> Encoding<'a> {
 
     /// Returns the objective's terms: the finite, non-zero costs of every
     /// option and then of every tuple pair's entries.
-    pub(crate) fn objective(&self) -> impl Iterator<Item = (i64, Literal<Variable>)> + '_ {
+    pub(crate) fn objective(&self) -> impl Iterator<Item = (i128, Literal<Variable>)> + '_ {
         let options = option_costs(self.instance).map(|(node, option, cost)| (Variable::Node { node, option }, cost));
         let tuple_pairs = self.pairs.iter().filter(|pair| !pair.is_clause_pair());
         let entries = tuple_pairs.flat_map(NodePair::entries);
         options
             .chain(entries)
-            .filter(|&(_, cost)| cost != 0 && !cost.is_infinite())
-            .map(|(variable, cost)| (cost, Literal::positive(variable)))
+            .filter(|&(_, cost)| cost != C::ZERO && !cost.is_infinite())
+            .map(|(variable, cost)| (cost.into(), Literal::positive(variable)))
     }
 
     /// Returns the objective's constant: the sum of the clause pairs' common
     /// costs, which every solution pays.
-    pub(crate) fn objective_constant(&self) -> i64 {
+    pub(crate) fn objective_constant(&self) -> i128 {
         // The sum lies between the instance's offset and its worst cost,
         // which the builder keeps below ∞.
         self.pairs
             .iter()
             .filter_map(|pair| pair.common_cost)
-            .try_fold(0_i64, i64::checked_add)
-            .expect("the builder bounds every sum of finite costs")
+            .try_fold(0_i128, |sum, cost| sum.checked_add(cost.into()))
+            .expect(BOUNDED_SUMS)
     }
 }
+
+const BOUNDED_SUMS: &str = "the builder bounds every sum of finite costs";
 
 /// The edges between two nodes, which the encoding sums into one table.
 ///
@@ -119,24 +120,24 @@ impl<'a> Encoding<'a> {
 /// clause pair, whose finite entries all cost the same, has one clause per
 /// forbidden entry instead, and its common cost goes to the objective's
 /// constant (D19).
-pub(crate) struct NodePair<'a> {
+pub(crate) struct NodePair<'a, C> {
     /// The lowest id among the edges, which names the `y` variables.
     pub(crate) id: EdgeId,
     pub(crate) first: NodeId,
     pub(crate) second: NodeId,
     /// The original matrices of the edges, in the stored orientation.
-    matrices: Vec<&'a Matrix<i64>>,
+    matrices: Vec<&'a Matrix<C>>,
     /// The cost that every finite entry of the summed table shares, 0 if no
     /// entry is finite, or `None` if the finite entries differ.
-    pub(crate) common_cost: Option<i64>,
+    pub(crate) common_cost: Option<C>,
 }
 
-impl NodePair<'_> {
+impl<C: LoggedCost> NodePair<'_, C> {
     /// Returns the pair with its common cost, once it holds all its edges.
     fn with_common_cost(mut self) -> Self {
         let common_cost = {
             let mut costs = self.entries().map(|(_, cost)| cost);
-            let first_cost = costs.next().unwrap_or(0);
+            let first_cost = costs.next().unwrap_or(C::ZERO);
             costs.all(|cost| cost == first_cost).then_some(first_cost)
         };
         self.common_cost = common_cost;
@@ -153,7 +154,9 @@ impl NodePair<'_> {
     /// the normalised table costs this much.
     pub(crate) fn excess(&self) -> Option<i128> {
         let common_cost = self.common_cost?;
-        Some(i128::from(common_cost) - i128::from(self.shift()))
+        // At most the sum of the edges' widths, which the builder keeps
+        // below ∞.
+        Some(common_cost.into() - self.shift())
     }
 
     pub(crate) fn rows(&self) -> usize {
@@ -166,26 +169,25 @@ impl NodePair<'_> {
 
     /// Returns the sum of the edges' original costs of the entry, ∞ if any of
     /// them is.
-    pub(crate) fn cost(&self, first_option: usize, second_option: usize) -> i64 {
-        let mut sum = 0_i64;
+    pub(crate) fn cost(&self, first_option: usize, second_option: usize) -> C {
+        let mut sum = 0_i128;
         for matrix in &self.matrices {
             let cost = matrix.cost(first_option, second_option);
             if cost.is_infinite() {
-                return i64::INFINITY;
+                return C::INFINITY;
             }
-            // Each sum lies between the instance's offset and its worst cost,
-            // which the builder keeps below ∞.
-            sum = sum
-                .checked_add(cost)
-                .expect("the builder bounds every sum of finite costs");
+            sum = sum.checked_add(cost.into()).expect(BOUNDED_SUMS);
         }
-        sum
+        // The sum lies between the instance's offset and its worst cost,
+        // which the builder keeps below ∞.
+        C::try_from(sum).ok().expect(BOUNDED_SUMS)
     }
 
     /// Returns the normalisation shift of the summed table: the sum of each
     /// edge's shift, its lowest finite cost if that is negative, else 0
-    /// (D3).
-    pub(crate) fn shift(&self) -> i64 {
+    /// (D3). Its magnitude is at most the instance's offset's, which the
+    /// builder keeps below ∞.
+    pub(crate) fn shift(&self) -> i128 {
         self.matrices.iter().map(|matrix| shift(matrix.costs())).sum()
     }
 
@@ -211,7 +213,7 @@ impl NodePair<'_> {
     }
 
     /// Returns the `y` variables with their summed costs, row-major.
-    fn entries(&self) -> impl Iterator<Item = (Variable, i64)> + '_ {
+    fn entries(&self) -> impl Iterator<Item = (Variable, C)> + '_ {
         (0..self.rows()).flat_map(move |first_option| {
             (0..self.cols()).filter_map(move |second_option| {
                 let variable = self.finite_entry(first_option, second_option)?;
@@ -223,15 +225,15 @@ impl NodePair<'_> {
 
 /// Returns what normalisation subtracts from a table: its lowest finite cost
 /// if that is negative, otherwise 0 (D3).
-pub(crate) fn shift(costs: &[i64]) -> i64 {
+pub(crate) fn shift<C: LoggedCost>(costs: &[C]) -> i128 {
     let lowest = costs.iter().copied().filter(|cost| !cost.is_infinite()).min();
-    lowest.map_or(0, |lowest| lowest.min(0))
+    lowest.map_or(0, |lowest| lowest.into().min(0))
 }
 
 /// Groups the instance's edges by node pair, in order of each pair's lowest
 /// edge id.
-fn node_pairs(instance: &Instance<i64>) -> Vec<NodePair<'_>> {
-    let mut pairs: Vec<NodePair<'_>> = Vec::new();
+fn node_pairs<C: LoggedCost>(instance: &Instance<C>) -> Vec<NodePair<'_, C>> {
+    let mut pairs: Vec<NodePair<'_, C>> = Vec::new();
     // A BTreeMap keeps the encoding free of hash order.
     let mut pair_of_nodes = BTreeMap::new();
     for (index, edge) in instance.edges().iter().enumerate() {
@@ -283,7 +285,7 @@ enum PairLayout {
 }
 
 impl Layout {
-    fn new(instance: &Instance<i64>, pairs: &[NodePair<'_>], assumption_count: usize) -> Self {
+    fn new<C: LoggedCost>(instance: &Instance<C>, pairs: &[NodePair<'_, C>], assumption_count: usize) -> Self {
         let node_count = instance.node_count();
         let mut last = 2 * node_count as u64;
         let forbidden = option_costs(instance)
@@ -379,7 +381,7 @@ fn equality(first: u64) -> Equality {
 }
 
 /// Returns each node's option costs as (node, option, cost), in order.
-fn option_costs(instance: &Instance<i64>) -> impl Iterator<Item = (NodeId, usize, i64)> {
+fn option_costs<C: LoggedCost>(instance: &Instance<C>) -> impl Iterator<Item = (NodeId, usize, C)> {
     instance.nodes().iter().enumerate().flat_map(move |(index, node)| {
         let costs = instance.vector(node.original_costs());
         costs
@@ -389,7 +391,7 @@ fn option_costs(instance: &Instance<i64>) -> impl Iterator<Item = (NodeId, usize
     })
 }
 
-fn write_exactly_one(opb: &mut OpbWriter<impl Write>, instance: &Instance<i64>) -> io::Result<()> {
+fn write_exactly_one<C: LoggedCost>(opb: &mut OpbWriter<impl Write>, instance: &Instance<C>) -> io::Result<()> {
     for index in 0..instance.node_count() {
         let node = NodeId::new(index);
         let options =
@@ -400,7 +402,7 @@ fn write_exactly_one(opb: &mut OpbWriter<impl Write>, instance: &Instance<i64>) 
     Ok(())
 }
 
-fn write_forbidden_options(opb: &mut OpbWriter<impl Write>, instance: &Instance<i64>) -> io::Result<()> {
+fn write_forbidden_options<C: LoggedCost>(opb: &mut OpbWriter<impl Write>, instance: &Instance<C>) -> io::Result<()> {
     for (node, option, cost) in option_costs(instance) {
         if cost.is_infinite() {
             opb.at_least([(1, Literal::negative(Variable::Node { node, option }))], 1)?;
@@ -409,7 +411,7 @@ fn write_forbidden_options(opb: &mut OpbWriter<impl Write>, instance: &Instance<
     Ok(())
 }
 
-fn write_marginals(opb: &mut OpbWriter<impl Write>, pair: &NodePair<'_>) -> io::Result<()> {
+fn write_marginals<C: LoggedCost>(opb: &mut OpbWriter<impl Write>, pair: &NodePair<'_, C>) -> io::Result<()> {
     for option in 0..pair.rows() {
         let node_option = Variable::Node {
             node: pair.first,
@@ -428,7 +430,7 @@ fn write_marginals(opb: &mut OpbWriter<impl Write>, pair: &NodePair<'_>) -> io::
 }
 
 /// Writes the clause `1 ~x 1 ~x >= 1 ;` of each forbidden entry, row-major.
-fn write_clauses(opb: &mut OpbWriter<impl Write>, pair: &NodePair<'_>) -> io::Result<()> {
+fn write_clauses<C: LoggedCost>(opb: &mut OpbWriter<impl Write>, pair: &NodePair<'_, C>) -> io::Result<()> {
     for first_option in 0..pair.rows() {
         for second_option in 0..pair.cols() {
             if pair.finite_entry(first_option, second_option).is_some() {
@@ -454,7 +456,7 @@ fn write_marginal(
     entries: impl Iterator<Item = Variable> + Clone,
     node_option: Variable,
 ) -> io::Result<()> {
-    let terms = |sign: i64| {
+    let terms = |sign: i128| {
         entries
             .clone()
             .map(move |entry| (sign, Literal::positive(entry)))

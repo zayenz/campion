@@ -33,7 +33,7 @@ fn bases() -> [Decision; 2] {
     ]
 }
 
-fn kernel(log: &ProofLog<'_, Vec<u8>>, kind: EventKind<'_, i64>) {
+fn kernel(log: &ProofLog<'_, Vec<u8>, i64>, kind: EventKind<'_, i64>) {
     let mut observer = log;
     Observer::observe(
         &mut observer,
@@ -45,7 +45,7 @@ fn kernel(log: &ProofLog<'_, Vec<u8>>, kind: EventKind<'_, i64>) {
     );
 }
 
-fn search(log: &ProofLog<'_, Vec<u8>>, kind: SearchEventKind<'_, i64>) {
+fn search(log: &ProofLog<'_, Vec<u8>, i64>, kind: SearchEventKind<'_, i64>) {
     let mut observer = log;
     SearchObserver::observe(
         &mut observer,
@@ -58,7 +58,7 @@ fn search(log: &ProofLog<'_, Vec<u8>>, kind: SearchEventKind<'_, i64>) {
 
 /// Sends the removal of `option` of `node` by a decision, at c₀ `constant`
 /// and with reparametrised unary cost `unary`.
-fn decide(log: &ProofLog<'_, Vec<u8>>, node: usize, option: usize, constant: i64, unary: i64) {
+fn decide(log: &ProofLog<'_, Vec<u8>, i64>, node: usize, option: usize, constant: i64, unary: i64) {
     kernel(
         log,
         EventKind::OptionRemoved {
@@ -73,7 +73,7 @@ fn decide(log: &ProofLog<'_, Vec<u8>>, node: usize, option: usize, constant: i64
 }
 
 /// Sends the move of `amount` from every unary cost of `node` into c₀.
-fn project(log: &ProofLog<'_, Vec<u8>>, node: usize, amount: i64) {
+fn project(log: &ProofLog<'_, Vec<u8>, i64>, node: usize, amount: i64) {
     let node = NodeId::new(node);
     kernel(log, EventKind::CostMoved(CostMove::UnaryProjected { node, amount }));
 }

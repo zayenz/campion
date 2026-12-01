@@ -269,6 +269,7 @@ fn proof_error(error: ProofError) -> PyErr {
     match error {
         ProofError::InexactCosts
         | ProofError::UncertifiedCosts
+        | ProofError::CoefficientRange
         | ProofError::Parallel { .. }
         | ProofError::ParallelSearch
         | ProofError::DeadEndElimination

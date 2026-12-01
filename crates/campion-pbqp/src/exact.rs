@@ -231,9 +231,9 @@ pub(crate) use portfolio::primal::Shared;
 pub use portfolio::{ParsePortfolioError, Portfolio, PortfolioError, Worker, WorkerKind};
 
 /// A cost type that exact search and [local search](crate::local_search)
-/// support: `i64`, which is exact and certified; `i128`, which is exact but
-/// not certified yet, for instances whose summed costs do not fit `i64`; and
-/// `f64`, which is neither (D2).
+/// support: `i64`, which is exact and certified; `i128`, which is exact and
+/// has proofs but no root certificate, for instances whose summed costs do
+/// not fit `i64`; and `f64`, which is neither (D2).
 ///
 /// An f64 result is optimal under floating-point arithmetic in the
 /// normalised scale, and can be wrong in the caller's scale when costs span
@@ -355,8 +355,8 @@ mod sealed {
         }
     }
 
-    /// i128 is exact but has no certificates until its proof task (D2). VAC
-    /// and its scaling work as on i64.
+    /// i128 is exact and has proofs, but no root certificate (D2). VAC and
+    /// its scaling work as on i64.
     impl Sealed for i128 {
         fn root_certificate<Obs>(
             _graph: &WorkingGraph<'_, Self, Obs>,
@@ -2106,8 +2106,8 @@ pub(crate) fn scaled_instance<C: ExactCost>(
 /// at for the normalised upper bound `upper_bound`, which proof mode checks
 /// its steps against.
 #[cfg(feature = "proof")]
-pub(crate) fn scale_cutoff(upper_bound: i64, scale: NonZeroU32) -> i64 {
-    <i64 as sealed::Sealed>::scale_cutoff(upper_bound, scale)
+pub(crate) fn scale_cutoff<C: ExactCost>(upper_bound: C, scale: NonZeroU32) -> C {
+    <C as sealed::Sealed>::scale_cutoff(upper_bound, scale)
 }
 
 /// Returns the propagator classes of a search under `config`.

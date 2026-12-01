@@ -21,11 +21,13 @@
 //! stopped VAC solve's proof its root certificate's bound, and a
 //! proof with a mutated removal step must fail. At the ends of the i64 cost range,
 //! VeriPB must accept proofs whose `pol` sums leave i64 and reject one whose
-//! factor is one unit short.
+//! factor is one unit short. It must accept the proofs of i128 solves whose
+//! costs all lie beyond i64, finished and stopped, with RII, RM and HBFS.
 //!
 //! The tests are ignored, so ordinary test runs do not need VeriPB.
 //! `just veripb` installs the pinned VeriPB and runs them.
 
+use std::fmt::Display;
 use std::fs::{self, File};
 use std::io::BufWriter;
 use std::num::{NonZeroU32, NonZeroU64};
@@ -37,7 +39,7 @@ mod mutation;
 use campion_core::{Limits, Outcome, SolutionChecker};
 use campion_pbqp::exact::{Branching, Config, Decision, Dee, Inputs, Solved, Strategy, Vac};
 use campion_pbqp::generators::{Regalloc, Uniform, regalloc, uniform};
-use campion_pbqp::proof::{Variable, solve_exact, solve_fusion, solve_lns, write_opb};
+use campion_pbqp::proof::{ProofCost, Variable, solve_exact, solve_fusion, solve_lns, write_opb};
 use campion_pbqp::runner::BruteForce;
 use campion_pbqp::{Assignment, Instance, NodeId, brute_force, fusion, lns};
 use campion_proof::{Conclusion, Literal, ProofWriter};
@@ -124,7 +126,7 @@ fn node_literals(instance: &Instance<i64>, assignment: &Assignment) -> Vec<Liter
     literals
 }
 
-fn all_assignments(instance: &Instance<i64>) -> Vec<Assignment> {
+fn all_assignments<C: campion_core::Cost>(instance: &Instance<C>) -> Vec<Assignment> {
     let mut assignments = vec![vec![]];
     for index in 0..instance.node_count() {
         let options = 0..instance.domain_size(NodeId::new(index));
@@ -244,14 +246,14 @@ struct Verified {
 /// reports, or, if a VAC solve stopped after its root, its root
 /// certificate's bound, which the division by K gives. Returns the solve's
 /// result.
-fn assert_proof_accepted(
+fn assert_proof_accepted<C: ProofCost + Display>(
     veripb: &Path,
     directory: &Path,
     name: &str,
-    instance: &Instance<i64>,
+    instance: &Instance<C>,
     config: Config,
     inputs: &Inputs,
-) -> Solved<i64> {
+) -> Solved<C> {
     let model = directory.join(format!("{name}.opb"));
     let proof = model.with_extension("pbp");
     let opb = BufWriter::new(File::create(&model).unwrap());
@@ -985,4 +987,125 @@ fn veripb_checks_costs_at_the_ends_of_the_i64_range() {
     let explanation = describe(&output);
     assert!(!output.status.success(), "VeriPB accepted a factor one unit short");
     assert!(explanation.contains("Verification error"), "{explanation}");
+}
+
+#[test]
+#[ignore = "tier 2: needs VeriPB; run `just veripb`"]
+fn veripb_accepts_the_proofs_of_i128_solves() {
+    // The RM test's instances and the chained-RII one, and the instance on
+    // which HBFS discards an open node, with every cost scaled by 2⁶⁴ + 1,
+    // which takes each non-zero cost beyond i64.
+    const BEYOND_I64: i128 = (1 << 64) + 1;
+    let veripb = veripb();
+    let directory = directory("veripb-i128");
+    let parameters = Uniform {
+        nodes: 6,
+        max_options: 3,
+        edge_percent: 50,
+        forbidden_percent: 15,
+        max_magnitude: 9,
+    };
+    let scaled = |seed| uniform(&parameters, seed, |draw| i128::from(draw) * BEYOND_I64).unwrap();
+    let chained = vec![Decision::Remove {
+        node: NodeId::new(2),
+        option: 2,
+    }];
+    let unseeded_rm = |config: Config| Config {
+        rm: true,
+        seed: None,
+        ..config
+    };
+    let configs = [
+        ("dfs-bab", Config::DFS_BAB),
+        ("dfs-bab-rii-rm", unseeded_rm(Config::DFS_BAB_RII)),
+        ("dfs-bab-wdeg-edac-rii-rm", unseeded_rm(Config::DFS_BAB_WDEG_EDAC_RII)),
+        ("hbfs-wdeg-edac", Config::HBFS_WDEG_EDAC),
+    ];
+    let mut runs = Vec::new();
+    for (seed, assumptions) in (0..10_u64).map(|seed| (seed, Vec::new())).chain([(163, chained)]) {
+        for (config_name, config) in configs {
+            runs.push((
+                format!("uniform-{seed}-{config_name}"),
+                scaled(seed),
+                assumptions.clone(),
+                config,
+            ));
+        }
+    }
+    let regalloc_parameters = Regalloc {
+        nodes: 8,
+        program_points: 10,
+        max_live_range: 5,
+        registers: 2,
+        single_percent: 50,
+        remat_percent: 30,
+        coalesce_percent: 20,
+        max_cost: 9,
+    };
+    let discarding = regalloc(&regalloc_parameters, 79, |draw| i128::from(draw) * BEYOND_I64).unwrap();
+    runs.push((
+        "regalloc-79-hbfs-wdeg-edac".to_owned(),
+        discarding,
+        Vec::new(),
+        Config::HBFS_WDEG_EDAC,
+    ));
+
+    let (mut stops, mut beyond) = (0, false);
+    let (mut triples, mut stopped_triples) = (Vec::new(), Vec::new());
+    for (name, instance, assumptions, config) in runs {
+        // Two nodes stop the chained-RII seed under both RII and RM
+        // configurations after they define triple literals.
+        for nodes in [None, Some(2)] {
+            let inputs = Inputs {
+                assumptions: assumptions.clone(),
+                limits: Limits {
+                    nodes,
+                    ..Limits::default()
+                },
+                ..Inputs::default()
+            };
+            let name = format!("{name}-{}", nodes.map_or("all".to_owned(), |nodes| nodes.to_string()));
+            let solved = assert_proof_accepted(&veripb, &directory, &name, &instance, config, &inputs);
+            match &solved.report.outcome {
+                Outcome::Optimal { solution, .. } => {
+                    let optimum = all_assignments(&instance)
+                        .into_iter()
+                        .filter(|assignment| {
+                            assumptions.iter().all(|&assumption| match assumption {
+                                Decision::Assign { node, option } => assignment[node.index()] == option,
+                                Decision::Remove { node, option } => assignment[node.index()] != option,
+                            })
+                        })
+                        .filter_map(|assignment| instance.recompute_cost(&assignment).ok())
+                        .min();
+                    assert_eq!(Some(solution.cost()), optimum, "{name}");
+                }
+                Outcome::Infeasible => {}
+                Outcome::Feasible { .. } | Outcome::Unknown { .. } => stops += 1,
+            }
+            let stopped = matches!(
+                solved.report.outcome,
+                Outcome::Feasible { .. } | Outcome::Unknown { .. }
+            );
+            let proof = fs::read_to_string(directory.join(format!("{name}.pbp"))).unwrap();
+            beyond |= proof
+                .split_whitespace()
+                .any(|token| token.parse::<i128>().is_ok_and(|number| i64::try_from(number).is_err()));
+            if proof.lines().any(|line| line.starts_with("red 1 ~t")) {
+                triples.push(config);
+                if stopped {
+                    stopped_triples.push(config);
+                }
+            }
+        }
+    }
+    assert!(stops > 0, "no solve stopped");
+    assert!(beyond, "no proof step left i64");
+    for (config_name, config) in &configs[1..3] {
+        assert!(triples.contains(config), "{config_name} defined no triple literal");
+        assert!(
+            stopped_triples.contains(config),
+            "{config_name} defined no triple literal in a stopped solve"
+        );
+    }
 }

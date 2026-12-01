@@ -189,22 +189,29 @@ fn an_i64_run_of_costs_beyond_i64_names_the_cost_type_option() {
 }
 
 #[test]
-fn proofs_refuse_the_i128_cost_type_before_writing() {
-    let (opb, proof) = (output("i128.opb"), output("i128.pbp"));
+fn an_i128_run_writes_a_proof_of_costs_beyond_i64() {
+    let (opb, proof) = (output("beyond-i64.opb"), output("beyond-i64.pbp"));
     let paths = [opb.to_str().unwrap(), proof.to_str().unwrap()];
 
     let output = solve(
-        &tiny(),
-        &["--cost-type", "i128", "--opb", paths[0], "--proof", paths[1]],
+        &beyond_i64(),
+        &["--cost-type", "i128", "--opb", paths[0], "--proof", paths[1], "--json"],
     );
 
-    assert_eq!(output.status.code(), Some(USAGE_EXIT));
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     assert!(
-        text(&output.stderr).contains("proofs need i64 costs"),
+        text(&output.stdout).contains(r#""solution":{"cost":20000000000000000000,"#),
         "{}",
-        text(&output.stderr)
+        text(&output.stdout)
     );
-    assert!(!opb.exists() && !proof.exists());
+    let model = std::fs::read_to_string(&opb).unwrap();
+    assert!(model.contains(" 20000000000000000001 x0_1 "), "{model}");
+    let proof = std::fs::read_to_string(&proof).unwrap();
+    assert!(
+        proof.contains("\nconclusion BOUNDS 20000000000000000000 : ")
+            && proof.ends_with(" 20000000000000000000 ;\nend pseudo-Boolean proof ;\n"),
+        "{proof}"
+    );
 }
 
 #[test]

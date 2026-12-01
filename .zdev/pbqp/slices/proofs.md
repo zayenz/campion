@@ -13,7 +13,7 @@ Sequential DFS branch and bound writes VeriPB proofs in the local-polytope encod
 ## Boundaries
 
 - Starts after the per-node speed-ups (perf-record); S6 is complete when proof-rm, proof-study and proof-bindings are, and S3 waits for all three (D14 order).
-- Proofs are for i64 only (D2); f64 and every feature without a proof step are refused in proof mode with a typed error.
+- Proofs are for the exact integer cost types, i64 and i128 since pbqp-125 (D2); f64 and every feature without a proof step are refused in proof mode with a typed error. The Δ-certificate and the root certificate stay i64-only. A step whose number leaves the i128 coefficient or u128 factor range is the typed error `ProofError::CoefficientRange` (D19).
 - campion-proof is family-free; the PBQP encoding and step logging live in campion-pbqp behind its proof feature (ADR 0010).
 - Sequential search only; parallel proofs are S7 research.
 - VeriPB is the only checker needed; CakePB is out of scope (user, 2026-11-11).

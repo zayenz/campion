@@ -298,16 +298,26 @@ fn refuses_f64() {
 }
 
 #[test]
-fn refuses_i128() {
+fn writes_i128_costs_beyond_i64_exactly() {
+    const BEYOND: i128 = 10_000_000_000_000_000_000;
     let mut builder = Instance::<i128>::builder();
-    builder.add_node(vec![1, 2]).unwrap();
-    let instance = builder.build().unwrap();
+    let first = builder.add_node(vec![0, BEYOND]).unwrap();
+    let second = builder.add_node(vec![-BEYOND, 0]).unwrap();
+    let matrix = builder.add_matrix(2, 2, vec![BEYOND; 4]).unwrap();
+    builder.add_edge(first, second, matrix).unwrap();
     let mut opb = Vec::new();
 
-    let result = write_opb(&instance, &mut opb);
+    write_opb(&builder.build().unwrap(), &mut opb).unwrap();
 
-    assert!(matches!(result, Err(EncodeError::UncertifiedCosts)), "{result:?}");
-    assert!(opb.is_empty());
+    assert_eq!(
+        String::from_utf8(opb).unwrap(),
+        "* #variable= 4 #constraint= 4\n\
+         min: 10000000000000000000 x0_1 -10000000000000000000 x1_0 10000000000000000000 ;\n\
+         1 x0_0 1 x0_1 >= 1 ;\n\
+         -1 x0_0 -1 x0_1 >= -1 ;\n\
+         1 x1_0 1 x1_1 >= 1 ;\n\
+         -1 x1_0 -1 x1_1 >= -1 ;\n"
+    );
 }
 
 fn edge_variables(model: &Model) -> Vec<&str> {

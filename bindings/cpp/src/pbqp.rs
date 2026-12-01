@@ -75,6 +75,9 @@ impl From<ProofError> for ffi::SolveError {
         match error {
             ProofError::InexactCosts => Self::InexactCosts,
             ProofError::UncertifiedCosts => unreachable!("the C++ bridge offers i64 and f64 costs only"),
+            ProofError::CoefficientRange => {
+                unreachable!("the steps of an i64 proof stay far inside i128")
+            }
             ProofError::Parallel { .. } => unreachable!("the C++ bridge's proof inputs always allow one thread"),
             ProofError::ParallelSearch => {
                 unreachable!("the C++ bridge writes proofs of sequential configurations only")

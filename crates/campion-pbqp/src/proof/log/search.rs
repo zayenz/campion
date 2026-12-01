@@ -10,9 +10,9 @@ use std::num::NonZeroU32;
 use campion_proof::{ConstraintId, Literal, Pol, ProofWriter};
 
 use super::residuals::Mark;
-use super::{LoggedSolution, PROPAGATING, Phase, RootEnd, State};
+use super::{LoggedSolution, PROPAGATING, Phase, RootEnd, State, checked};
 use crate::model::NodeId;
-use crate::proof::Variable;
+use crate::proof::{LoggedCost, ProofError, Variable};
 use crate::search::Decision;
 use crate::search::events::{SearchEvent, SearchEventKind};
 
@@ -83,13 +83,14 @@ impl Scope {
         &mut self,
         proof: &mut ProofWriter<impl Write>,
         terms: Vec<(ConstraintId, u128)>,
-    ) -> io::Result<()> {
+    ) -> Result<(), ProofError> {
         if terms.is_empty() {
             return Ok(());
         }
         if let Some(recorded) = &mut self.recorded {
             for &(id, amount) in &terms {
-                *recorded.entry(id).or_default() += amount;
+                let sum = recorded.entry(id).or_default();
+                *sum = checked::add_factors(*sum, amount)?;
             }
         }
         let previous = self.derived;
@@ -98,7 +99,7 @@ impl Scope {
         let sum = Pol::sum(terms.into_iter().chain(iter::once((previous.id, 1))));
         self.derived = Held::owned(proof.pol(&sum)?);
         let stale = previous.owned_id().into_iter().chain(self.forget_bound_step());
-        proof.delete(stale)
+        Ok(proof.delete(stale)?)
     }
 
     /// Derives C, D + K·S, under `solution` and K = `scale` unless the node
@@ -135,7 +136,7 @@ impl Scope {
 
 /// An open search node, as DFS's stack holds it.
 #[derive(Debug)]
-pub(super) struct Frame {
+pub(super) struct Frame<C> {
     pub(super) scope: Scope,
     /// The clauses ¬P of the node's closed children, and under HBFS of its
     /// pruned ones.
@@ -154,19 +155,19 @@ pub(super) struct Frame {
     /// The last decision of the node's path, `None` at the root.
     pub(super) decision: Option<Decision>,
     /// The node's c₀ when it opened.
-    pub(super) constant: i64,
+    pub(super) constant: C,
     /// Under HBFS, the bound of the region that the node's branch or restore
     /// entered, `None` at the root.
-    pub(super) bound: Option<i64>,
+    pub(super) bound: Option<C>,
     /// Under HBFS, how many of the node's branches a suspended dive sent to
     /// the open list.
     pub(super) suspended: usize,
 }
 
-impl<W: Write> State<'_, W> {
-    pub(super) fn observe_search(&mut self, event: SearchEvent<'_, i64>) -> io::Result<()> {
+impl<W: Write, C: LoggedCost> State<'_, W, C> {
+    pub(super) fn observe_search(&mut self, event: SearchEvent<'_, C>) -> Result<(), ProofError> {
         match event.kind {
-            SearchEventKind::Solution { cost, assignment } => return self.log_solution(cost, assignment),
+            SearchEventKind::Solution { cost, assignment } => return Ok(self.log_solution(cost, assignment)?),
             SearchEventKind::LowerBound { .. } => return Ok(()),
             _ => {}
         }
@@ -241,8 +242,8 @@ impl<W: Write> State<'_, W> {
     /// Pushes the propagating node, whose c₀ is `constant`, as a frame that
     /// branches on `branched`, with its D up to date and clean: its
     /// children's moves start from it.
-    fn open(&mut self, branched: NodeId, constant: i64) -> io::Result<()> {
-        let terms = self.take_moves();
+    fn open(&mut self, branched: NodeId, constant: C) -> Result<(), ProofError> {
+        let terms = self.take_moves()?;
         let mut scope = self.node.take().expect(PROPAGATING);
         scope.take_moves(&mut self.proof, terms)?;
         let mark = self.trail.mark();
@@ -279,7 +280,7 @@ impl<W: Write> State<'_, W> {
 
     /// Ends the propagating node at `path`, which failed: on the bound,
     /// which leaves its C no room, or by a wipeout.
-    fn fail(&mut self, path: &[Decision], constant: i64, upper_bound: i64) -> io::Result<()> {
+    fn fail(&mut self, path: &[Decision], constant: C, upper_bound: C) -> Result<(), ProofError> {
         let hints = if constant >= upper_bound {
             let solution = self.solution_at(upper_bound);
             vec![self.derive_bound_step(solution)?]
@@ -295,9 +296,9 @@ impl<W: Write> State<'_, W> {
 
     /// Ends the propagating node at `path`, a leaf whose fixed literals cost
     /// at least `upper_bound` after its C.
-    fn leaf(&mut self, path: &[Decision], upper_bound: i64) -> io::Result<()> {
+    fn leaf(&mut self, path: &[Decision], upper_bound: C) -> Result<(), ProofError> {
         let solution = self.solution_at(upper_bound);
-        let mut hints = self.leaf_hints();
+        let mut hints = self.leaf_hints()?;
         hints.push(self.derive_bound_step(solution)?);
         self.end_node(path, hints)
     }
@@ -308,7 +309,7 @@ impl<W: Write> State<'_, W> {
     /// positive residual, its row's `at_least` marginal and the `at_most`
     /// marginals of the row's other columns, which set it true. The kernel
     /// prices the leaf from exactly these literals.
-    fn leaf_hints(&self) -> Vec<ConstraintId> {
+    fn leaf_hints(&self) -> Result<Vec<ConstraintId>, ProofError> {
         let instance = self.encoding.instance;
         let fixed: Vec<Option<usize>> = (0..instance.node_count())
             .map(|node| self.deaths.only_live(NodeId::new(node)))
@@ -318,7 +319,7 @@ impl<W: Write> State<'_, W> {
             .flat_map(|node| self.exactly_one_hints(NodeId::new(node)))
             .collect();
         let layout = &self.encoding.layout;
-        for (set, (row, col), residual) in self.residuals.entries() {
+        for (set, (row, col), residual) in self.residuals.entries()? {
             let entries = self.sets.get(self.encoding, set);
             let is_fixed = fixed[entries.first.index()] == Some(row) && fixed[entries.second.index()] == Some(col);
             if residual <= 0 || !is_fixed || self.introduced.is_missing(set, &entries) {
@@ -330,12 +331,12 @@ impl<W: Write> State<'_, W> {
         }
         hints.sort_unstable();
         hints.dedup();
-        hints
+        Ok(hints)
     }
 
     /// Derives ¬P for the propagating node at `path` by RUP over `hints`,
     /// and hands the clause to its parent.
-    fn end_node(&mut self, path: &[Decision], hints: Vec<ConstraintId>) -> io::Result<()> {
+    fn end_node(&mut self, path: &[Decision], hints: Vec<ConstraintId>) -> Result<(), ProofError> {
         let refuted = self.proof.rup_hinted(refutation(path), 1, hints)?;
         let node = self.node.take().expect(PROPAGATING);
         self.proof.delete(node.into_owned())?;
@@ -352,7 +353,7 @@ impl<W: Write> State<'_, W> {
     /// and leaves its parent incomplete, so no clause claims a region that
     /// the search did not cover. Its steps go, as at a restart, and the
     /// proof concludes the root's bound, as for a stopped search.
-    fn close(&mut self, path: &[Decision]) -> io::Result<()> {
+    fn close(&mut self, path: &[Decision]) -> Result<(), ProofError> {
         let Frame {
             mut scope,
             nogoods,
@@ -368,7 +369,7 @@ impl<W: Write> State<'_, W> {
             if let Some(parent) = self.frames.last_mut() {
                 parent.is_incomplete = true;
             }
-            return self.proof.delete(scope.into_owned().chain(nogoods));
+            return Ok(self.proof.delete(scope.into_owned().chain(nogoods))?);
         }
         let mut hints: Vec<ConstraintId> = nogoods
             .iter()
@@ -392,7 +393,7 @@ impl<W: Write> State<'_, W> {
     /// steps and its children's clauses are deleted; the logged solutions
     /// stay. The new run derives every clause it needs again, so the clauses
     /// of the last run, which exhausts the tree, alone close the root.
-    fn restart(&mut self) -> io::Result<()> {
+    fn restart(&mut self) -> Result<(), ProofError> {
         debug_assert!(self.node.is_none(), "a search restarts between nodes");
         let mark = self.frames.first().expect("a restart abandons an open root").mark;
         // The removals below the root go before their clauses do.
@@ -420,7 +421,7 @@ impl<W: Write> State<'_, W> {
     /// Keeps a closed node's clause in its parent: the top frame, or under
     /// HBFS the parked node that the dive restored below. Ends the proof if
     /// the node is the root, whose clause is the empty one.
-    fn hand_up(&mut self, refuted: ConstraintId) -> io::Result<()> {
+    fn hand_up(&mut self, refuted: ConstraintId) -> Result<(), ProofError> {
         if let Some(parent) = self.frames.last_mut() {
             parent.nogoods.push(refuted);
             return Ok(());

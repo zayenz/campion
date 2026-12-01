@@ -18,13 +18,13 @@ use campion_proof::{Bound, Conclusion, ConstraintId, Image, Literal, OpbWriter, 
 
 type Variable = &'static str;
 type Proof = ProofWriter<BufWriter<File>>;
-type Terms = Vec<(i64, Literal<Variable>)>;
+type Terms = Vec<(i128, Literal<Variable>)>;
 
 /// An OPB model: an objective to minimise and `>=` constraints, numbered from
 /// 1 in order.
 struct Model {
     objective: Terms,
-    constraints: Vec<(Terms, i64)>,
+    constraints: Vec<(Terms, i128)>,
 }
 
 fn positive(variable: Variable) -> Literal<Variable> {

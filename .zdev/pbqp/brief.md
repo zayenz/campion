@@ -114,7 +114,8 @@ The core is generic over a `Cost` trait, which covers:
 - comparison, zero and ∞
 
 There are two concrete instantiations. `i64` is the primary type with
-guaranteed exactness, and only i64 results are certified. `f64` is supported
+guaranteed exactness, and only exact integer results are certified: i64,
+and i128 since pbqp-125 (below). `f64` is supported
 but not certified. Python and C++ see two concrete graph and solver types
 selected by dtype.
 
@@ -136,6 +137,10 @@ layout selection whose folded six-priority costs reach about 6.6e27):
 - Each type is certified only once its proof task lands. Until then proof
   mode refuses it with a typed error before writing any file. The bindings
   keep their i64 and f64 dtypes.
+- i128 is certified since pbqp-125 (user, 2026-12-01): its exact solves,
+  LNS and fusion write proofs as i64's do, while the Δ-certificate and the
+  root certificate stay i64-only. A step whose number leaves the proof's
+  range is the typed error `ProofError::CoefficientRange` (D19).
 
 Numeric rules:
 
@@ -868,7 +873,12 @@ S1 and S2 provide these so that later stages need no restructuring:
 - **Listable Δ changes.** An optional move journal, separate from the undo
   trail and the engine's change feed, lists the Δ and unary → c₀ moves since
   a checkpoint. A per-node proof then logs only those changes.
-- **Exact arithmetic.** Checked i64 costs; certificate sums in i128.
+- **Exact arithmetic.** Checked i64 costs; certificate sums in i128. Proof
+  steps use i128 coefficients, degrees and bounds and u128 `pol` factors for
+  both exact cost types, so i64 proofs keep their numbers. The proof log
+  computes them with checked arithmetic in a few helpers, and a step that
+  would leave that range ends the solve with `ProofError::CoefficientRange`
+  (user, 2026-12-01, pbqp-125).
 - **Solutions as the UB source.** In proof mode a warm start must be a
   solution, not a bare number, and assumptions are unit constraints.
 - **Graph access for local search.** Adjacency iteration yields (neighbour,
@@ -1147,8 +1157,8 @@ These are assumptions about the work on `plan/structure` and
       accordingly (2026-11-12): pure-constraint pairs are clauses, and
       their y literals come by `red` only when needed (pbqp-105).
     - VeriPB's arithmetic is arbitrary precision, so Campion's own writer
-      types (i64 OPB coefficients, u128 `pol` factors, i128 terms and
-      bounds) are the limits. The tier-2 check proves costs of
+      types are the limits: i128 coefficients, terms and bounds and u128
+      `pol` factors since pbqp-125, i64 OPB coefficients before (D19). The tier-2 check proves costs of
       ±(i64::MAX − 1) with `pol` sums past i64 in under 0.01 s and 4 MB
       each, and rejects a factor one unit short.
 12. **toulbar2 in CI.** Answered by pbqp-028: pytoulbar2 1.4.0.1 installs

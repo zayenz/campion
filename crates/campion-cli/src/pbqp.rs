@@ -106,8 +106,8 @@ pub(crate) struct SolveArgs {
     record_certificate: bool,
 
     /// Cost type: `i64` (default) or `i128`, which holds instances whose
-    /// summed costs exceed i64, up to about 1.7e38, exactly but more slowly,
-    /// with no certificate or proof yet
+    /// summed costs exceed i64, up to about 1.7e38, exactly but more slowly.
+    /// Both write proofs; only `i64` has a root certificate
     #[arg(long, value_enum, default_value_t = CostType::I64)]
     cost_type: CostType,
 
@@ -128,8 +128,8 @@ pub(crate) struct ConvertArgs {
     output: PathBuf,
 
     /// Cost type to read the instance with: `i64` (default) or `i128`, which
-    /// holds instances whose summed costs exceed i64. `.opb` needs `i64`, and
-    /// `.wcsp` an upper bound that fits i64
+    /// holds instances whose summed costs exceed i64. `.wcsp` needs an upper
+    /// bound that fits i64
     #[arg(long, value_enum, default_value_t = CostType::I64)]
     cost_type: CostType,
 }
@@ -190,24 +190,18 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
             .exit();
     }
     if let (Some(opb), Some(proof)) = (&args.opb, &args.proof) {
-        let Some(exact) = sequential_exact::<i64>(args.algorithm) else {
+        if sequential_exact::<i64>(args.algorithm).is_none() {
             Cli::command()
                 .error(
                     ErrorKind::ArgumentConflict,
                     "only the sequential branch-and-bound algorithms write proofs",
                 )
                 .exit();
-        };
-        if args.cost_type != CostType::I64 {
-            Cli::command()
-                .error(
-                    ErrorKind::ArgumentConflict,
-                    "proofs need i64 costs; i128 costs are not certified until their proof logging lands",
-                )
-                .exit();
         }
-        let adapter = ProvedExact::new(exact.record_certificate(args.record_certificate), opb, proof);
-        return solve_with_limits(&adapter, &args.instance, limits(args), args.json);
+        return match args.cost_type {
+            CostType::I64 => solve_proved::<i64>(args, opb, proof),
+            CostType::I128 => solve_proved::<i128>(args, opb, proof),
+        };
     }
     if is_parallel && args.threads.is_none() {
         Cli::command()
@@ -218,6 +212,14 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
         CostType::I64 => solve_typed::<i64>(args),
         CostType::I128 => solve_typed::<i128>(args),
     }
+}
+
+/// Solves with a proof, with costs of type `C`, once the arguments are
+/// checked.
+fn solve_proved<C: FileCost + RecordedCost + ProofCost>(args: &SolveArgs, opb: &Path, proof: &Path) -> ExitCode {
+    let exact = sequential_exact::<C>(args.algorithm).expect("solve_pbqp checked that the algorithm writes proofs");
+    let adapter = ProvedExact::new(exact.record_certificate(args.record_certificate), opb, proof);
+    solve_with_limits(&adapter, &args.instance, limits(args), args.json)
 }
 
 fn limits(args: &SolveArgs) -> Limits {

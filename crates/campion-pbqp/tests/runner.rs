@@ -216,7 +216,11 @@ fn exact_and_heuristic_runs_record_their_trace() {
     let limits = Limits::default();
     let two = NonZeroUsize::new(2).unwrap();
     let files = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    let proved = ProvedExact::new(Exact::DFS_BAB, files.join("traced.opb"), files.join("traced.pbp"));
+    let proved = ProvedExact::new(
+        Exact::<i64>::DFS_BAB,
+        files.join("traced.opb"),
+        files.join("traced.pbp"),
+    );
     let exact = [
         run(&Exact::<i64>::DFS_BAB, &path, limits).unwrap(),
         run(&proved, &path, limits).unwrap(),
@@ -241,7 +245,11 @@ fn exact_and_heuristic_runs_record_their_trace() {
 fn an_exact_run_records_the_root_bound_that_its_witness_proves() {
     let path = k4_negative_unary();
     let files = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    let proved = ProvedExact::new(Exact::DFS_BAB, files.join("witness.opb"), files.join("witness.pbp"));
+    let proved = ProvedExact::new(
+        Exact::<i64>::DFS_BAB,
+        files.join("witness.opb"),
+        files.join("witness.pbp"),
+    );
     let records = [
         run(&Exact::<i64>::DFS_BAB, &path, Limits::default()).unwrap(),
         run(&proved, &path, Limits::default()).unwrap(),
@@ -292,7 +300,7 @@ fn an_exact_run_that_records_its_certificate_keeps_one_that_checks_against_the_i
         .unwrap(),
         run(
             &ProvedExact::new(
-                Exact::DFS_BAB.record_certificate(true),
+                Exact::<i64>::DFS_BAB.record_certificate(true),
                 files.join("stored.opb"),
                 files.join("stored.pbp"),
             ),

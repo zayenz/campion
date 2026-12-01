@@ -53,8 +53,8 @@ use campion_proof::{ConstraintId, Image, Literal, Pol, ProofWriter};
 
 use super::literals::LiteralSet;
 use crate::model::NodeId;
-use crate::proof::Variable;
 use crate::proof::encoding::{Encoding, Equality, Layout};
+use crate::proof::{LoggedCost, Variable};
 
 /// What the proof introduced or derived for the literal sets.
 pub(super) struct Introduced {
@@ -98,7 +98,7 @@ impl Definition {
 
 impl Introduced {
     /// Returns the state before any introduction.
-    pub(super) fn new(encoding: &Encoding<'_>) -> Self {
+    pub(super) fn new<C: LoggedCost>(encoding: &Encoding<'_, C>) -> Self {
         Self {
             sets: encoding.pairs.iter().map(|_| None).collect(),
             both: BTreeMap::new(),
@@ -108,7 +108,7 @@ impl Introduced {
 
     /// Returns whether the model lacks the marginals of `literals`, the set
     /// `set`, and the proof has not introduced them yet.
-    pub(super) fn is_missing(&self, set: usize, literals: &LiteralSet<'_>) -> bool {
+    pub(super) fn is_missing<C: LoggedCost>(&self, set: usize, literals: &LiteralSet<'_, C>) -> bool {
         !literals.is_in_model() && self.introduced(set).is_none()
     }
 
@@ -147,12 +147,12 @@ impl Introduced {
     /// for a tuple pair the clause that RUP derives from the row's
     /// `at_least` marginal, the second node's `at_most` exactly-one and the
     /// `at_most` marginals of the columns of the row's other entries.
-    pub(super) fn both(
+    pub(super) fn both<C: LoggedCost>(
         &mut self,
         proof: &mut ProofWriter<impl Write>,
         layout: &Layout,
         set: usize,
-        literals: &LiteralSet<'_>,
+        literals: &LiteralSet<'_, C>,
         (row, col): (usize, usize),
     ) -> io::Result<ConstraintId> {
         if let Some(introduced) = self.introduced(set) {
@@ -181,12 +181,12 @@ impl Introduced {
     /// clause, or for a tuple pair the clause that RUP derives from the
     /// row's `at_least` marginal, the second node's `at_most` exactly-one and
     /// the `at_most` marginals of the columns of the row's entries.
-    pub(super) fn forbidden(
+    pub(super) fn forbidden<C: LoggedCost>(
         &mut self,
         proof: &mut ProofWriter<impl Write>,
-        encoding: &Encoding<'_>,
+        encoding: &Encoding<'_, C>,
         set: usize,
-        literals: &LiteralSet<'_>,
+        literals: &LiteralSet<'_, C>,
         (row, col): (usize, usize),
     ) -> io::Result<ConstraintId> {
         debug_assert!(
@@ -217,11 +217,11 @@ impl Introduced {
     /// row's `at_least` marginal, the second node's `at_most` exactly-one,
     /// which sets the other columns' options false, and their `at_most`
     /// marginals, which set their entries false.
-    fn row_hints(
+    fn row_hints<C: LoggedCost>(
         &self,
         layout: &Layout,
         set: usize,
-        literals: &LiteralSet<'_>,
+        literals: &LiteralSet<'_, C>,
         row: usize,
         entries: impl Iterator<Item = usize>,
     ) -> Vec<ConstraintId> {
@@ -235,18 +235,18 @@ impl Introduced {
 
     /// Introduces the literals and marginals of `literals`, the clause pair
     /// or z-set `set`, as the [module documentation](self) describes.
-    pub(super) fn introduce(
+    pub(super) fn introduce<C: LoggedCost>(
         &mut self,
         proof: &mut ProofWriter<impl Write>,
-        encoding: &Encoding<'_>,
+        encoding: &Encoding<'_, C>,
         set: usize,
-        literals: &LiteralSet<'_>,
+        literals: &LiteralSet<'_, C>,
     ) -> io::Result<()> {
         debug_assert!(self.is_missing(set, literals), "a set is introduced once");
         let definitions = define_entries(proof, literals)?;
         let rows = (0..literals.rows).map(|option| Line::new(literals, 0, option));
         let columns = (0..literals.cols).map(|option| Line::new(literals, 1, option));
-        let lines: Vec<Line<'_, '_>> = rows.chain(columns).collect();
+        let lines: Vec<Line<'_, '_, C>> = rows.chain(columns).collect();
         let mut at_most = Vec::with_capacity(lines.len());
         for line in &lines {
             at_most.push(derive_at_most(proof, &encoding.layout, line, &definitions)?);
@@ -273,9 +273,9 @@ impl Introduced {
 /// Writes the definitions of the literal of every entry of `literals`, moves
 /// them to the core set, and returns them row-major, `None` for a forbidden
 /// entry.
-fn define_entries(
+fn define_entries<C: LoggedCost>(
     proof: &mut ProofWriter<impl Write>,
-    literals: &LiteralSet<'_>,
+    literals: &LiteralSet<'_, C>,
 ) -> io::Result<Vec<Option<Definition>>> {
     let entries: Vec<(usize, usize, Variable)> = (0..literals.rows)
         .flat_map(|row| (0..literals.cols).map(move |col| (row, col)))
@@ -314,10 +314,10 @@ fn define_entries(
 }
 
 /// Derives the `at_most` marginal x − Σy ≥ 0 of `line`, and returns its id.
-fn derive_at_most(
+fn derive_at_most<C: LoggedCost>(
     proof: &mut ProofWriter<impl Write>,
     layout: &Layout,
-    line: &Line<'_, '_>,
+    line: &Line<'_, '_, C>,
     definitions: &[Option<Definition>],
 ) -> io::Result<ConstraintId> {
     let definition = |partner| definitions[line.entry_index(partner)];
@@ -346,11 +346,11 @@ fn derive_at_most(
 
 /// Derives the `at_least` marginal Σy − x ≥ 0 of `line` of the set `set` by
 /// hinted RUP, and returns its id.
-fn derive_at_least(
+fn derive_at_least<C: LoggedCost>(
     proof: &mut ProofWriter<impl Write>,
-    encoding: &Encoding<'_>,
+    encoding: &Encoding<'_, C>,
     set: usize,
-    line: &Line<'_, '_>,
+    line: &Line<'_, '_, C>,
     definitions: &[Option<Definition>],
 ) -> io::Result<ConstraintId> {
     let mut terms = Vec::new();
@@ -374,16 +374,16 @@ fn derive_at_least(
 }
 
 /// A row (side 0) or column (side 1) of a literal set.
-struct Line<'p, 'a> {
-    literals: &'p LiteralSet<'a>,
+struct Line<'p, 'a, C> {
+    literals: &'p LiteralSet<'a, C>,
     side: usize,
     option: usize,
     /// The node at the other side, whose options index the line's entries.
     partner: NodeId,
 }
 
-impl<'p, 'a> Line<'p, 'a> {
-    fn new(literals: &'p LiteralSet<'a>, side: usize, option: usize) -> Self {
+impl<'p, 'a, C: LoggedCost> Line<'p, 'a, C> {
+    fn new(literals: &'p LiteralSet<'a, C>, side: usize, option: usize) -> Self {
         Self {
             literals,
             side,

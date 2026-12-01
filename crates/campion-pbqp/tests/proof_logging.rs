@@ -9,11 +9,11 @@
 mod mutation;
 mod proof_check;
 
-use campion_core::{Bound, Limits, Outcome, SolutionChecker};
+use campion_core::{Bound, Cost, Limits, Outcome, SolutionChecker};
 use campion_pbqp::exact::{self, Branching, Config, Decision, Inputs, SolveError, Solved};
 use campion_pbqp::generators::{Regalloc, Uniform, regalloc, uniform};
 use campion_pbqp::heuristic;
-use campion_pbqp::proof::{ProofError, solve_exact, solve_fusion, solve_lns};
+use campion_pbqp::proof::{ProofCost, ProofError, solve_exact, solve_fusion, solve_lns};
 use campion_pbqp::{Assignment, Instance, NodeId};
 use campion_pbqp::{fusion, lns};
 use campion_testkit::property_config;
@@ -150,7 +150,7 @@ const VAC_CONFIGS: [Config; 5] = [
 ];
 
 /// Solves with proof logging and returns the result, the model and the proof.
-fn solve_logged(instance: &Instance<i64>, config: Config, inputs: &Inputs) -> (Solved<i64>, String, String) {
+fn solve_logged<C: ProofCost>(instance: &Instance<C>, config: Config, inputs: &Inputs) -> (Solved<C>, String, String) {
     let (mut opb, mut proof) = (Vec::new(), Vec::new());
     let solved = solve_exact(instance, config, inputs, &mut opb, &mut proof).unwrap();
     (
@@ -160,7 +160,7 @@ fn solve_logged(instance: &Instance<i64>, config: Config, inputs: &Inputs) -> (S
     )
 }
 
-fn all_assignments(instance: &Instance<i64>) -> Vec<Assignment> {
+fn all_assignments<C: Cost>(instance: &Instance<C>) -> Vec<Assignment> {
     let mut assignments = vec![vec![]];
     for index in 0..instance.node_count() {
         let options = 0..instance.domain_size(NodeId::new(index));
@@ -174,7 +174,7 @@ fn all_assignments(instance: &Instance<i64>) -> Vec<Assignment> {
 
 /// Returns the least cost among the solutions that satisfy `assumptions`, by
 /// brute force.
-fn optimum(instance: &Instance<i64>, assumptions: &[Decision]) -> Option<i64> {
+fn optimum<C: Cost + Ord>(instance: &Instance<C>, assumptions: &[Decision]) -> Option<C> {
     all_assignments(instance)
         .into_iter()
         .filter(|assignment| assumptions.iter().all(|&assumption| permits(assumption, assignment)))
@@ -703,20 +703,23 @@ fn an_unseeded_search_stopped_at_once_proves_the_offset() {
     assert_eq!(upper, None);
 }
 
+/// The parameters of the instance, at seed 79, on which HBFS discards an
+/// open node that the incumbent prunes.
+const DISCARDING: Regalloc = Regalloc {
+    nodes: 8,
+    program_points: 10,
+    max_live_range: 5,
+    registers: 2,
+    single_percent: 50,
+    remat_percent: 30,
+    coalesce_percent: 20,
+    max_cost: 9,
+};
+
 /// The instance on which HBFS discards an open node that the incumbent
 /// prunes.
 fn discarding_instance() -> Instance<i64> {
-    let parameters = Regalloc {
-        nodes: 8,
-        program_points: 10,
-        max_live_range: 5,
-        registers: 2,
-        single_percent: 50,
-        remat_percent: 30,
-        coalesce_percent: 20,
-        max_cost: 9,
-    };
-    regalloc(&parameters, 79, |draw| draw).unwrap()
+    regalloc(&DISCARDING, 79, |draw| draw).unwrap()
 }
 
 #[test]
@@ -1005,30 +1008,189 @@ fn f64_costs_are_refused_before_writing() {
     assert!(opb.is_empty() && proof.is_empty());
 }
 
-/// i128 costs have no certified proof logging yet, so every proof-logging
-/// solve refuses them before writing.
+/// The scale of the i128 instances, 2⁶⁴ + 1, which takes every non-zero
+/// cost of an i64 instance beyond i64.
+const BEYOND_I64: i128 = (1 << 64) + 1;
+
+/// The instances of the RM tests and the chained-RII instance with its
+/// assumption, with every cost scaled by [`BEYOND_I64`].
+fn i128_instances() -> Vec<(String, Instance<i128>, Vec<Decision>)> {
+    let parameters = Uniform {
+        nodes: 6,
+        max_options: 3,
+        edge_percent: 50,
+        forbidden_percent: 15,
+        max_magnitude: 9,
+    };
+    let scaled = |seed| uniform(&parameters, seed, |draw| i128::from(draw) * BEYOND_I64).unwrap();
+    let mut instances: Vec<_> = (0..8)
+        .map(|seed| (format!("uniform-{seed}"), scaled(seed), Vec::new()))
+        .collect();
+    let (_, assumptions, _) = chained_rii();
+    instances.push(("chained-rii".to_owned(), scaled(163), assumptions));
+    instances
+}
+
+/// The configurations of the i128 proofs: plain, with RII and RM beside
+/// each other, and HBFS.
+const I128_CONFIGS: [Config; 4] = [
+    Config::DFS_BAB,
+    with_rm(Config::DFS_BAB_RII),
+    with_rm(Config::DFS_BAB_WDEG_EDAC_RII),
+    Config::HBFS_WDEG_EDAC,
+];
+
+/// Returns whether `text` holds a number outside i64.
+fn has_number_beyond_i64(text: &str) -> bool {
+    text.split_whitespace()
+        .any(|token| token.parse::<i128>().is_ok_and(|number| i64::try_from(number).is_err()))
+}
+
 #[test]
-fn i128_costs_are_refused_before_writing() {
-    let mut builder = Instance::<i128>::builder();
-    builder.add_node(vec![10_i128.pow(25), 1]).unwrap();
-    let instance = builder.build().unwrap();
-    let limits = Limits {
-        nodes: Some(100),
+fn the_proofs_of_i128_solves_check() {
+    let finished = Limits::default();
+    // Two nodes stop the chained-RII seed under both RII and RM
+    // configurations after they define triple literals.
+    let stopped = Limits {
+        nodes: Some(2),
         ..Limits::default()
     };
+    let discarding = regalloc(&DISCARDING, 79, |draw| i128::from(draw) * BEYOND_I64).unwrap();
+    let runs = i128_instances()
+        .into_iter()
+        .flat_map(|(name, instance, assumptions)| {
+            I128_CONFIGS.map(|config| (name.clone(), instance.clone(), assumptions.clone(), config))
+        })
+        .chain([("regalloc-79".to_owned(), discarding, Vec::new(), Config::HBFS_WDEG_EDAC)]);
+    let (mut stops, mut beyond) = (0, false);
+    let (mut triples, mut stopped_triples) = (BTreeSet::new(), BTreeSet::new());
+    for (name, instance, assumptions, config) in runs {
+        for limits in [finished, stopped] {
+            let inputs = Inputs {
+                assumptions: assumptions.clone(),
+                limits,
+                ..Inputs::default()
+            };
+            let (solved, opb, proof) = solve_logged(&instance, config, &inputs);
+            let (lower, upper) = proof_check::check(&opb, &proof)
+                .unwrap_or_else(|error| panic!("{name} {config:?}: {error}\n{opb}\n{proof}"));
 
+            let outcome = &solved.report.outcome;
+            let cost = outcome.solution().map(|solution| solution.cost());
+            assert_eq!(upper, cost, "{name} {config:?}");
+            match outcome {
+                Outcome::Optimal { .. } | Outcome::Infeasible => {
+                    assert_eq!(cost, optimum(&instance, &assumptions), "{name} {config:?}");
+                    assert_eq!(lower, upper, "{name} {config:?}");
+                }
+                Outcome::Feasible { .. } | Outcome::Unknown { .. } => {
+                    stops += 1;
+                    let lower = lower.expect("a stopped solve proves a finite lower bound");
+                    let reported = outcome.bound().unwrap_or(instance.offset());
+                    if config.strategy == exact::Strategy::Hbfs {
+                        assert_eq!(lower, reported, "{name} {config:?}");
+                    } else {
+                        assert!(instance.offset() <= lower && lower <= reported, "{name} {config:?}");
+                    }
+                }
+            }
+            beyond |= has_number_beyond_i64(&proof);
+            if proof.lines().any(|line| line.starts_with("red 1 ~t")) {
+                triples.insert(format!("{config:?}"));
+                if !matches!(outcome, Outcome::Optimal { .. } | Outcome::Infeasible) {
+                    stopped_triples.insert(format!("{config:?}"));
+                }
+            }
+        }
+    }
+    assert!(stops > 0, "no solve stopped");
+    assert!(beyond, "no proof step left i64");
+    for config in [I128_CONFIGS[1], I128_CONFIGS[2]] {
+        assert!(
+            triples.contains(&format!("{config:?}")),
+            "{config:?} defined no triple literal"
+        );
+        assert!(
+            stopped_triples.contains(&format!("{config:?}")),
+            "{config:?} defined no triple literal in a stopped solve"
+        );
+    }
+}
+
+#[test]
+fn a_step_beyond_the_coefficient_range_is_a_typed_error() {
+    // A uniform instance with non-negative costs, scaled as far as the
+    // builder accepts: every encoding number fits i128, but the guard that
+    // concludes a stopped HBFS solve sums every positive objective
+    // coefficient, which leaves it.
+    let parameters = Uniform {
+        nodes: 6,
+        max_options: 3,
+        edge_percent: 50,
+        forbidden_percent: 15,
+        max_magnitude: 9,
+    };
+    let scaled = |scale: i128| uniform(&parameters, 21, |draw| i128::from(draw).abs() * scale);
+    let (mut accepted, mut refused) = (1, i128::MAX / 9 + 1);
+    while refused - accepted > 1 {
+        let middle = accepted + (refused - accepted) / 2;
+        if scaled(middle).is_ok() {
+            accepted = middle;
+        } else {
+            refused = middle;
+        }
+    }
+    let config = hbfs(unseeded(Config::DFS_BAB));
+    let inputs = Inputs {
+        limits: Limits {
+            nodes: Some(2),
+            ..Limits::default()
+        },
+        ..Inputs::default()
+    };
     let (mut opb, mut proof) = (Vec::new(), Vec::new());
-    let result = solve_exact(&instance, Config::DFS_BAB, &Inputs::default(), &mut opb, &mut proof);
-    assert!(matches!(result, Err(ProofError::UncertifiedCosts)), "{result:?}");
-    assert!(opb.is_empty() && proof.is_empty());
 
-    let result = solve_lns(&instance, lns::Config::default(), limits, &mut opb, &mut proof);
-    assert!(matches!(result, Err(ProofError::UncertifiedCosts)), "{result:?}");
-    assert!(opb.is_empty() && proof.is_empty());
+    let result = solve_exact(&scaled(accepted).unwrap(), config, &inputs, &mut opb, &mut proof);
 
-    let result = solve_fusion(&instance, fusion::Config::default(), limits, &mut opb, &mut proof);
-    assert!(matches!(result, Err(ProofError::UncertifiedCosts)), "{result:?}");
-    assert!(opb.is_empty() && proof.is_empty());
+    assert!(matches!(result, Err(ProofError::CoefficientRange)), "{result:?}");
+    let proof = String::from_utf8(proof).unwrap();
+    assert!(!proof.contains("conclusion"), "{proof}");
+}
+
+#[test]
+fn the_proofs_of_i128_lns_and_fusion_check() {
+    let mut beyond = false;
+    for (name, instance, _) in i128_instances() {
+        for nodes in [None, Some(3)] {
+            let limits = Limits {
+                nodes,
+                ..Limits::default()
+            };
+            let (mut opb, mut proof) = (Vec::new(), Vec::new());
+            let lns = solve_lns(&instance, lns::Config::default(), limits, &mut opb, &mut proof).unwrap();
+            let (mut fusion_opb, mut fusion_proof) = (Vec::new(), Vec::new());
+            let fusion = solve_fusion(
+                &instance,
+                fusion::Config::default(),
+                limits,
+                &mut fusion_opb,
+                &mut fusion_proof,
+            )
+            .unwrap();
+            for (solver, outcome, opb, proof) in [
+                ("lns", lns.report.outcome, opb, proof),
+                ("fusion", fusion.report.outcome, fusion_opb, fusion_proof),
+            ] {
+                let (opb, proof) = (String::from_utf8(opb).unwrap(), String::from_utf8(proof).unwrap());
+                let bounds = proof_check::check(&opb, &proof)
+                    .unwrap_or_else(|error| panic!("{name} {solver}: {error}\n{opb}\n{proof}"));
+                let cost = outcome.solution().map(|solution| solution.cost());
+                assert_eq!(bounds, (Some(instance.offset()), cost), "{name} {solver}");
+                beyond |= has_number_beyond_i64(&proof);
+            }
+        }
+    }
+    assert!(beyond, "no proof step left i64");
 }
 
 #[test]

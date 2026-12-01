@@ -93,7 +93,7 @@ Core holds only what every family shares:
   explicit infinity and defined overflow behaviour (checked or saturating),
   implemented for exact integers (`i64` and `i128`, and later arbitrary
   precision) and for `f64`. Exact integers are the primary choice; proofs
-  require them, and so far only `i64` has certificates and proofs. `i128`
+  require them. PBQP proofs cover `i64` and `i128`; only `i64` has certificates. `i128`
   holds PBQP instances whose summed costs exceed `i64`: `campion pbqp solve`
   and `campion-bench` select it with `--cost-type i128`, and an `i64` run of
   such an instance names that option in its range error. Families are generic over `Cost`. A `HalvableCost` sub-trait adds
@@ -494,7 +494,7 @@ One changelog has a section per family.
   on the objective, with infeasibility as infinite bounds. Families opt in
   with their `proof` feature, which holds their encoding. Proofs require exact
   integer costs.
-- campion-pbqp's `proof` feature writes an `i64` instance as an OPB model in
+- campion-pbqp's `proof` feature writes an `i64` or `i128` instance as an OPB model in
   the local-polytope encoding, and `campion pbqp convert` writes it to an
   `.opb` file.
 - The encoding sums parallel edges into one table per node pair, named after

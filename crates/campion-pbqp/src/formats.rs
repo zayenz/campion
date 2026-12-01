@@ -23,8 +23,7 @@
 //! 64-bit costs, and refuses the rest with
 //! [`WriteError::CostRange`](wcsp::WriteError::CostRange). Writing a
 //! pseudo-Boolean encoding with `proof::write_opb`, under the `proof` feature,
-//! refuses `i128` costs with `EncodeError::UncertifiedCosts`, because only
-//! `i64` costs are certified.
+//! writes `i128` costs as they are.
 
 use std::collections::HashMap;
 use std::error::Error;

@@ -6,7 +6,10 @@
 //! a constant.
 //!
 //! Constraints are kept as `Σ a·x >= d` over plain variables, with each
-//! negated literal `~x` rewritten as `1 - x`. RUP is unit propagation on the
+//! negated literal `~x` rewritten as `1 - x`, in i128. A number outside
+//! i128 fails the check, by an error in the steps' arithmetic and by the
+//! test profile's overflow checks in propagation, and never wraps. A `pol`
+//! step's factors and divisors are read as u128. RUP is unit propagation on the
 //! negated claim and the live constraints, or, as VeriPB does for a `rup`
 //! with hints `: id …`, only the hinted ones, which must be live. A `red`
 //! step's goals are the constraint, every live constraint that mentions a
@@ -30,6 +33,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+/// Returns `value`, or an error if the operation that gave it left i128.
+fn in_range(value: Option<i128>) -> Result<i128, String> {
+    value.ok_or_else(|| "a number outside i128".to_owned())
+}
+
 /// A constraint `Σ terms >= degree` over plain variables.
 #[derive(Debug, Clone, Default)]
 struct Linear {
@@ -48,83 +56,95 @@ impl Linear {
             let coefficient: i128 = pair[0].parse().map_err(|_| format!("bad coefficient {}", pair[0]))?;
             match pair[1].strip_prefix('~') {
                 Some(variable) => {
-                    linear.add_term(variable, -coefficient);
-                    linear.degree -= coefficient;
+                    linear.add_term(variable, in_range(coefficient.checked_neg())?)?;
+                    linear.degree = in_range(linear.degree.checked_sub(coefficient))?;
                 }
-                None => linear.add_term(pair[1], coefficient),
+                None => linear.add_term(pair[1], coefficient)?,
             }
         }
         Ok(linear)
     }
 
-    fn add_term(&mut self, variable: &str, coefficient: i128) {
+    fn add_term(&mut self, variable: &str, coefficient: i128) -> Result<(), String> {
         let entry = self.terms.entry(variable.to_owned()).or_default();
-        *entry += coefficient;
+        *entry = in_range(entry.checked_add(coefficient))?;
         if *entry == 0 {
             self.terms.remove(variable);
         }
+        Ok(())
     }
 
-    fn scaled(&self, factor: i128) -> Self {
-        let terms = self.terms.iter().map(|(name, &a)| (name.clone(), a * factor)).collect();
-        Self {
+    fn scaled(&self, factor: i128) -> Result<Self, String> {
+        let terms = self
+            .terms
+            .iter()
+            .map(|(name, &a)| Ok((name.clone(), in_range(a.checked_mul(factor))?)))
+            .collect::<Result<_, String>>()?;
+        Ok(Self {
             terms,
-            degree: self.degree * factor,
-        }
+            degree: in_range(self.degree.checked_mul(factor))?,
+        })
     }
 
-    fn plus(&self, other: &Self) -> Self {
+    fn plus(&self, other: &Self) -> Result<Self, String> {
         let mut sum = self.clone();
         for (name, &a) in &other.terms {
-            sum.add_term(name, a);
+            sum.add_term(name, a)?;
         }
-        sum.degree += other.degree;
-        sum
+        sum.degree = in_range(sum.degree.checked_add(other.degree))?;
+        Ok(sum)
     }
 
     /// Returns the constraint divided by `divisor`, rounding up, as VeriPB
     /// divides: in normal form, where each coefficient is positive on a
     /// literal.
-    fn divided(&self, divisor: i128) -> Self {
+    fn divided(&self, divisor: i128) -> Result<Self, String> {
         let rounded_up = |value: i128| value.div_euclid(divisor) + i128::from(value.rem_euclid(divisor) != 0);
         // A term a·x with a < 0 is |a|·~x - |a|.
-        let normal_degree = self.degree - self.terms.values().filter(|&&a| a < 0).sum::<i128>();
+        let negative = self
+            .terms
+            .values()
+            .filter(|&&a| a < 0)
+            .try_fold(0_i128, |sum, &a| sum.checked_add(a));
+        let normal_degree = in_range(self.degree.checked_sub(in_range(negative)?))?;
         let mut divided = Self {
             terms: BTreeMap::new(),
             degree: rounded_up(normal_degree),
         };
         for (name, &a) in &self.terms {
-            let coefficient = rounded_up(a.abs());
+            let coefficient = rounded_up(in_range(a.checked_abs())?);
             if a < 0 {
-                divided.degree -= coefficient;
+                divided.degree = in_range(divided.degree.checked_sub(coefficient))?;
             }
             divided.terms.insert(name.clone(), coefficient * a.signum());
         }
-        divided
+        Ok(divided)
     }
 
     /// Returns the constraint with each variable of `witness` replaced by its
     /// image, all at once.
-    fn substituted(&self, witness: &HashMap<String, Image>) -> Self {
+    fn substituted(&self, witness: &HashMap<String, Image>) -> Result<Self, String> {
         let mut substituted = Self {
             terms: BTreeMap::new(),
             degree: self.degree,
         };
         for (name, &a) in &self.terms {
             match witness.get(name) {
-                None => substituted.add_term(name, a),
-                Some(Image::Constant(value)) => substituted.degree -= a * i128::from(*value),
+                None => substituted.add_term(name, a)?,
+                Some(Image::Constant(value)) => {
+                    substituted.degree = in_range(substituted.degree.checked_sub(a * i128::from(*value)))?;
+                }
                 Some(Image::Literal {
                     name,
                     is_negated: false,
-                }) => substituted.add_term(name, a),
+                }) => substituted.add_term(name, a)?,
                 Some(Image::Literal { name, is_negated: true }) => {
-                    substituted.add_term(name, -a);
-                    substituted.degree -= a;
+                    substituted.add_term(name, in_range(a.checked_neg())?)?;
+                    substituted.degree = in_range(substituted.degree.checked_sub(a))?;
                 }
             }
         }
-        substituted
+        Ok(substituted)
     }
 
     /// Returns whether no assignment falsifies the constraint.
@@ -156,7 +176,11 @@ impl Linear {
 
     /// Returns the smallest value the left side can take under `values`.
     fn smallest(&self, values: &HashMap<String, bool>) -> i128 {
-        -self.scaled(-1).largest(values)
+        let term = |(name, &a): (&String, &i128)| match values.get(name) {
+            Some(&value) => i128::from(value) * a,
+            None => a.min(0),
+        };
+        self.terms.iter().map(term).sum()
     }
 
     /// Returns whether every assignment that satisfies `self` satisfies
@@ -453,15 +477,15 @@ impl Checker {
             witness.insert((*variable).to_owned(), image);
         }
         let negation = claim.negated();
-        let mut goals = vec![(Goal::Internal(1), claim.substituted(&witness))];
+        let mut goals = vec![(Goal::Internal(1), claim.substituted(&witness)?)];
         if self.objective.terms.keys().any(|name| witness.contains_key(name)) {
-            let image = self.objective.substituted(&witness);
-            goals.push((Goal::Internal(2), self.objective.plus(&image.scaled(-1))));
+            let image = self.objective.substituted(&witness)?;
+            goals.push((Goal::Internal(2), self.objective.plus(&image.scaled(-1)?)?));
         }
         for (&id, constraint) in &self.live {
             let is_candidate = !self.is_strengthening_to_core || self.core.contains(&id);
             if is_candidate && constraint.terms.keys().any(|name| witness.contains_key(name)) {
-                goals.push((Goal::Constraint(id), constraint.substituted(&witness)));
+                goals.push((Goal::Constraint(id), constraint.substituted(&witness)?));
             }
         }
         let mut proven = BTreeSet::new();
@@ -545,7 +569,7 @@ impl Checker {
                 Err("lower is not upper".to_owned())
             };
         }
-        let reparametrised = self.objective.plus(&hint.scaled(-1));
+        let reparametrised = self.objective.plus(&hint.scaled(-1)?)?;
         if reparametrised.terms.values().any(|&a| a < 0) {
             return Err("the hint leaves a negative cost".to_owned());
         }
@@ -570,13 +594,18 @@ fn parse_constraint(tokens: &[&str]) -> Result<Linear, String> {
 /// `~x`, `k *`, `k d` and `+`.
 fn polynomial(live: &BTreeMap<u64, Linear>, steps: &[&str]) -> Result<Linear, String> {
     enum Item {
-        Number(u64),
+        Number(u128),
         Constraint(Linear),
     }
     let resolve = |item: Item| match item {
-        Item::Number(id) => live.get(&id).cloned().ok_or(format!("no constraint {id}")),
+        Item::Number(id) => u64::try_from(id)
+            .ok()
+            .and_then(|id| live.get(&id))
+            .cloned()
+            .ok_or(format!("no constraint {id}")),
         Item::Constraint(linear) => Ok(linear),
     };
+    let signed = |number: u128| i128::try_from(number).map_err(|_| format!("{number} is outside i128"));
     let mut stack = Vec::new();
     for &step in steps {
         match step {
@@ -585,14 +614,14 @@ fn polynomial(live: &BTreeMap<u64, Linear>, steps: &[&str]) -> Result<Linear, St
                     return Err("bad *".to_owned());
                 };
                 let constraint = resolve(stack.pop().ok_or("bad *")?)?;
-                stack.push(Item::Constraint(constraint.scaled(i128::from(factor))));
+                stack.push(Item::Constraint(constraint.scaled(signed(factor)?)?));
             }
             "d" => {
                 let Some(Item::Number(divisor)) = stack.pop() else {
                     return Err("bad d".to_owned());
                 };
                 let constraint = resolve(stack.pop().ok_or("bad d")?)?;
-                stack.push(Item::Constraint(constraint.divided(i128::from(divisor))));
+                stack.push(Item::Constraint(constraint.divided(signed(divisor)?)?));
             }
             literal if literal.starts_with(|c: char| c == '~' || c.is_ascii_alphabetic()) => {
                 // x >= 0, or ~x >= 0, which reads -x >= -1.
@@ -601,7 +630,7 @@ fn polynomial(live: &BTreeMap<u64, Linear>, steps: &[&str]) -> Result<Linear, St
             "+" => {
                 let second = resolve(stack.pop().ok_or("bad +")?)?;
                 let first = resolve(stack.pop().ok_or("bad +")?)?;
-                stack.push(Item::Constraint(first.plus(&second)));
+                stack.push(Item::Constraint(first.plus(&second)?));
             }
             number => stack.push(Item::Number(number.parse().map_err(|_| format!("bad step {number}"))?)),
         }

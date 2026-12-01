@@ -36,13 +36,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use campion_core::Cost;
 use campion_proof::ConstraintId;
 
-use super::Multiplied;
 use super::literals::LiteralSet;
+use super::{Multiplied, checked};
 use crate::model::NodeId;
 use crate::proof::encoding::{Encoding, Layout};
+use crate::proof::{LoggedCost, ProofError};
 
 /// Why a removed option is false under the decisions P of the node that
 /// removed it and every node below it.
@@ -80,7 +80,7 @@ pub(super) struct Deaths {
 }
 
 impl Deaths {
-    pub(super) fn new(encoding: &Encoding<'_>) -> Self {
+    pub(super) fn new<C: LoggedCost>(encoding: &Encoding<'_, C>) -> Self {
         let instance = encoding.instance;
         let nodes = (0..instance.node_count()).map(|node| vec![None; instance.domain_size(NodeId::new(node))]);
         Self {
@@ -204,10 +204,17 @@ pub(super) struct Residuals {
     cancelled: Vec<i128>,
 }
 
+/// An entry with a literal: its set, its row and column, and its residual.
+pub(super) type Entry = (usize, (usize, usize), i128);
+
 impl Residuals {
     /// Returns the residuals of K·D₀, for K = `scale`: the normalised costs
     /// times K.
-    pub(super) fn new(encoding: &Encoding<'_>, node_shifts: &[i128], scale: i128) -> Self {
+    pub(super) fn new<C: LoggedCost>(
+        encoding: &Encoding<'_, C>,
+        node_shifts: &[i128],
+        scale: i128,
+    ) -> Result<Self, ProofError> {
         let instance = encoding.instance;
         let options = instance
             .nodes()
@@ -215,23 +222,26 @@ impl Residuals {
             .zip(node_shifts)
             .map(|(node, &shift)| {
                 let costs = instance.vector(node.original_costs());
-                let finite = |cost: i64| if cost.is_infinite() { 0 } else { i128::from(cost) };
-                costs.iter().map(|&cost| (finite(cost) - shift) * scale).collect()
+                let finite = |cost: C| if cost.is_infinite() { 0 } else { cost.into() };
+                costs
+                    .iter()
+                    .map(|&cost| checked::mul(checked::sub(finite(cost), shift)?, scale))
+                    .collect()
             })
-            .collect();
-        Self {
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
             sets: (0..encoding.pairs.len())
                 .map(|index| SetResiduals::of_pair(encoding, index, scale))
-                .collect(),
+                .collect::<Result<_, _>>()?,
             options,
             projected: vec![0; instance.node_count()],
             cancelled: vec![0; instance.node_count()],
-        }
+        })
     }
 
     /// Adds the residuals of `literals`, a z-set whose id follows every set
     /// so far. Its literals are in neither the objective nor D.
-    pub(super) fn add_product(&mut self, literals: &LiteralSet<'_>) {
+    pub(super) fn add_product<C>(&mut self, literals: &LiteralSet<'_, C>) {
         self.sets.push(SetResiduals {
             nodes: [literals.first, literals.second],
             cols: literals.cols,
@@ -242,14 +252,15 @@ impl Residuals {
 
     /// Takes in a kernel move of `amount` on `multiplied`, which `trail`
     /// undoes.
-    pub(super) fn record(&mut self, multiplied: Multiplied, amount: i128, trail: &mut Trail) {
+    pub(super) fn record(&mut self, multiplied: Multiplied, amount: i128, trail: &mut Trail) -> Result<(), ProofError> {
         match multiplied {
             Multiplied::ExactlyOne { node } => {
                 trail.0.push(Undo::Projected {
                     node,
                     old: self.projected[node],
                 });
-                self.projected[node] += amount;
+                self.projected[node] = checked::add(self.projected[node], amount)?;
+                Ok(())
             }
             Multiplied::Marginal { set, side, option } => {
                 let residuals = &mut self.sets[set];
@@ -260,8 +271,8 @@ impl Residuals {
                     option,
                     old: residuals.deltas[side][option],
                 });
-                residuals.deltas[side][option] += amount;
-                self.raise_option(node, option, amount, trail);
+                residuals.deltas[side][option] = checked::add(residuals.deltas[side][option], amount)?;
+                self.raise_option(node, option, amount, trail)
             }
             Multiplied::Constraint { .. } => unreachable!("a move multiplies a marginal or an exactly-one"),
         }
@@ -269,18 +280,25 @@ impl Residuals {
 
     /// Returns the residual of the entry of `set`, or `None` if it has no
     /// literal.
-    pub(super) fn entry(&self, set: usize, (row, col): (usize, usize)) -> Option<i128> {
+    pub(super) fn entry(&self, set: usize, (row, col): (usize, usize)) -> Result<Option<i128>, ProofError> {
         self.sets[set].residual(row, col)
     }
 
     /// Raises the residual of the entry of `set`, which has a literal, by
     /// `amount`, which `trail` undoes.
-    pub(super) fn raise_entry(&mut self, set: usize, (row, col): (usize, usize), amount: i128, trail: &mut Trail) {
+    pub(super) fn raise_entry(
+        &mut self,
+        set: usize,
+        (row, col): (usize, usize),
+        amount: i128,
+        trail: &mut Trail,
+    ) -> Result<(), ProofError> {
         let residuals = &mut self.sets[set];
         let index = row * residuals.cols + col;
         let base = residuals.entries[index].as_mut().expect("the entry has a literal");
         trail.0.push(Undo::Entry { set, index, old: *base });
-        *base += amount;
+        *base = checked::add(*base, amount)?;
+        Ok(())
     }
 
     /// Returns the cancellations that make D clean again after the moves on
@@ -292,7 +310,7 @@ impl Residuals {
         touched: impl IntoIterator<Item = Multiplied>,
         deaths: &Deaths,
         trail: &mut Trail,
-    ) -> Vec<(Multiplied, i128)> {
+    ) -> Result<Vec<(Multiplied, i128)>, ProofError> {
         let Candidates {
             lines,
             entries,
@@ -300,21 +318,23 @@ impl Residuals {
         } = self.candidates(touched, deaths);
         let mut terms = Vec::new();
         for (set, side, option) in lines {
-            let lowest = self.sets[set].line(side, option).map(|(_, residual)| residual).min();
+            let residuals = self.sets[set].line(side, option).map(|(_, residual)| residual);
+            let lowest = residuals.collect::<Result<Vec<_>, _>>()?.into_iter().min();
             if let Some(lowest) = lowest.filter(|&lowest| lowest < 0) {
                 let multiplied = Multiplied::Marginal { set, side, option };
-                self.record(multiplied, lowest, trail);
+                self.record(multiplied, lowest, trail)?;
                 terms.push((multiplied, lowest));
                 options.insert((self.sets[set].nodes[side], option));
             }
         }
         for (set, row, col) in entries {
-            let deficit = -self
-                .entry(set, (row, col))
+            let residual = self
+                .entry(set, (row, col))?
                 .expect("a forbidden entry of a created edge has a literal");
+            let deficit = checked::neg(residual)?;
             if deficit > 0 {
                 let id = deaths.entry(set, (row, col)).expect("the candidate entry has a clause");
-                self.raise_entry(set, (row, col), deficit, trail);
+                self.raise_entry(set, (row, col), deficit, trail)?;
                 terms.push((Multiplied::Constraint { id }, deficit));
             }
         }
@@ -322,7 +342,7 @@ impl Residuals {
         // cancels its largest deficit once.
         let mut siblings: BTreeMap<NodeId, i128> = BTreeMap::new();
         for (node, option) in options {
-            let deficit = -self.option(node, option);
+            let deficit = checked::neg(self.option(node, option)?)?;
             if deficit <= 0 {
                 continue;
             }
@@ -336,7 +356,7 @@ impl Residuals {
                     *largest = (*largest).max(deficit);
                 }
                 Death::Clause(id) => {
-                    self.raise_option(node, option, deficit, trail);
+                    self.raise_option(node, option, deficit, trail)?;
                     terms.push((Multiplied::Constraint { id }, deficit));
                 }
             }
@@ -346,13 +366,13 @@ impl Residuals {
                 node,
                 old: self.cancelled[node.index()],
             });
-            self.cancelled[node.index()] += deficit;
+            self.cancelled[node.index()] = checked::add(self.cancelled[node.index()], deficit)?;
             let multiplied = Multiplied::ExactlyOne { node: node.index() };
-            self.record(multiplied, -deficit, trail);
+            self.record(multiplied, -deficit, trail)?;
             terms.push((multiplied, -deficit));
         }
         debug_assert!(self.is_clean(deaths), "the cancellations leave D clean");
-        terms
+        Ok(terms)
     }
 
     /// Returns the rows and columns of removed options, the forbidden entries
@@ -398,59 +418,74 @@ impl Residuals {
     }
 
     /// Returns every option with its residual, by node and option.
-    pub(super) fn options(&self) -> impl Iterator<Item = (NodeId, usize, i128)> + '_ {
-        self.options.iter().enumerate().flat_map(move |(node, options)| {
-            let node = NodeId::new(node);
-            (0..options.len()).map(move |option| (node, option, self.option(node, option)))
-        })
+    pub(super) fn options(&self) -> Result<Vec<(NodeId, usize, i128)>, ProofError> {
+        self.options
+            .iter()
+            .enumerate()
+            .flat_map(move |(node, options)| {
+                let node = NodeId::new(node);
+                (0..options.len()).map(move |option| Ok((node, option, self.option(node, option)?)))
+            })
+            .collect()
     }
 
     /// Returns every entry with a literal and its residual, by set, row and
     /// column.
-    pub(super) fn entries(&self) -> impl Iterator<Item = (usize, (usize, usize), i128)> + '_ {
-        self.sets.iter().enumerate().flat_map(|(index, set)| {
-            let rows = set.deltas[0].len();
-            (0..rows).flat_map(move |row| {
-                set.line(0, row)
-                    .map(move |(col, residual)| (index, (row, col), residual))
+    pub(super) fn entries(&self) -> Result<Vec<Entry>, ProofError> {
+        self.sets
+            .iter()
+            .enumerate()
+            .flat_map(|(index, set)| {
+                let rows = set.deltas[0].len();
+                (0..rows).flat_map(move |row| {
+                    set.line(0, row)
+                        .map(move |(col, residual)| Ok((index, (row, col), residual?)))
+                })
             })
-        })
+            .collect()
     }
 
     /// Returns the residual of `option` of `node`.
-    pub(super) fn option(&self, node: NodeId, option: usize) -> i128 {
-        self.options[node.index()][option] - self.projected[node.index()]
+    pub(super) fn option(&self, node: NodeId, option: usize) -> Result<i128, ProofError> {
+        checked::sub(self.options[node.index()][option], self.projected[node.index()])
     }
 
     /// Returns the residual of `option` of `node` against the kernel's c₀:
     /// without what the cancellations of decision siblings moved into it.
-    pub(super) fn kernel_option(&self, node: NodeId, option: usize) -> i128 {
-        self.option(node, option) - self.cancelled[node.index()]
+    pub(super) fn kernel_option(&self, node: NodeId, option: usize) -> Result<i128, ProofError> {
+        checked::sub(self.option(node, option)?, self.cancelled[node.index()])
     }
 
     /// Raises the residual of `option` of `node` by `amount`, which `trail`
     /// undoes.
-    pub(super) fn raise_option(&mut self, node: NodeId, option: usize, amount: i128, trail: &mut Trail) {
+    pub(super) fn raise_option(
+        &mut self,
+        node: NodeId,
+        option: usize,
+        amount: i128,
+        trail: &mut Trail,
+    ) -> Result<(), ProofError> {
         let residual = &mut self.options[node.index()][option];
         trail.0.push(Undo::Option {
             node,
             option,
             old: *residual,
         });
-        *residual += amount;
+        *residual = checked::add(*residual, amount)?;
+        Ok(())
     }
 
     /// Returns whether every `y` and every option that P does not set false
     /// has a non-negative residual.
     fn is_clean(&self, deaths: &Deaths) -> bool {
-        let entries = self
-            .sets
-            .iter()
-            .all(|set| (0..set.deltas[0].len()).all(|row| set.line(0, row).all(|(_, residual)| residual >= 0)));
+        let entries = self.sets.iter().all(|set| {
+            (0..set.deltas[0].len()).all(|row| set.line(0, row).all(|(_, residual)| residual.is_ok_and(|r| r >= 0)))
+        });
         let options = self.options.iter().enumerate().all(|(node, options)| {
             let node = NodeId::new(node);
-            (0..options.len())
-                .all(|option| self.option(node, option) >= 0 || deaths.get(node, option) == Some(Death::Path))
+            (0..options.len()).all(|option| {
+                self.option(node, option).is_ok_and(|r| r >= 0) || deaths.get(node, option) == Some(Death::Path)
+            })
         });
         entries && options
     }
@@ -482,38 +517,45 @@ struct SetResiduals {
 }
 
 impl SetResiduals {
-    fn of_pair(encoding: &Encoding<'_>, index: usize, scale: i128) -> Self {
+    fn of_pair<C: LoggedCost>(encoding: &Encoding<'_, C>, index: usize, scale: i128) -> Result<Self, ProofError> {
         let pair = &encoding.pairs[index];
-        let shift = i128::from(pair.shift());
+        let shift = pair.shift();
         let costs = (0..pair.rows())
             .flat_map(|row| (0..pair.cols()).map(move |col| (row, col)))
             .map(|(row, col)| {
                 let cost = pair.cost(row, col);
-                (!cost.is_infinite()).then(|| (i128::from(cost) - shift) * scale)
+                (!cost.is_infinite())
+                    .then(|| checked::mul(checked::sub(cost.into(), shift)?, scale))
+                    .transpose()
             })
-            .collect();
-        Self {
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
             nodes: [pair.first, pair.second],
             cols: pair.cols(),
             entries: costs,
             deltas: [vec![0; pair.rows()], vec![0; pair.cols()]],
-        }
+        })
     }
 
     /// Returns the residual of the entry, or `None` if it has no literal.
-    fn residual(&self, row: usize, col: usize) -> Option<i128> {
-        let base = self.entries[row * self.cols + col]?;
-        Some(base - self.deltas[0][row] - self.deltas[1][col])
+    fn residual(&self, row: usize, col: usize) -> Result<Option<i128>, ProofError> {
+        let Some(base) = self.entries[row * self.cols + col] else {
+            return Ok(None);
+        };
+        Ok(Some(checked::sub(
+            checked::sub(base, self.deltas[0][row])?,
+            self.deltas[1][col],
+        )?))
     }
 
     /// Returns the entries with literals of the row (side 0) or column
     /// (side 1) of `option`, each as the partner's option and the entry's
     /// residual.
-    fn line(&self, side: usize, option: usize) -> impl Iterator<Item = (usize, i128)> + '_ {
+    fn line(&self, side: usize, option: usize) -> impl Iterator<Item = (usize, Result<i128, ProofError>)> + '_ {
         let partners = self.deltas[1 - side].len();
         (0..partners).filter_map(move |other| {
             let (row, col) = if side == 0 { (option, other) } else { (other, option) };
-            Some((other, self.residual(row, col)?))
+            self.residual(row, col).transpose().map(|residual| (other, residual))
         })
     }
 }

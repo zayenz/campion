@@ -38,8 +38,8 @@ use campion_proof::{ConstraintId, Image, Literal, Pol, ProofWriter};
 use super::introduction::Introduced;
 use super::literals::{LiteralSet, LiteralSets, Oriented};
 use crate::model::NodeId;
-use crate::proof::Variable;
 use crate::proof::encoding::Encoding;
+use crate::proof::{LoggedCost, Variable};
 
 /// The nodes of one RII elimination and how their literal sets read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,21 +150,21 @@ impl Triangle {
 }
 
 /// What deriving a triangle's facts reads and writes.
-pub(super) struct Context<'s, 'e, W: Write> {
+pub(super) struct Context<'s, 'e, W: Write, C> {
     pub(super) proof: &'s mut ProofWriter<W>,
-    pub(super) encoding: &'e Encoding<'e>,
+    pub(super) encoding: &'e Encoding<'e, C>,
     pub(super) sets: &'s LiteralSets,
     pub(super) introduced: &'s mut Introduced,
 }
 
 /// A literal set read from one of its nodes.
 #[derive(Clone, Copy)]
-struct View<'e> {
-    literals: LiteralSet<'e>,
+struct View<'e, C> {
+    literals: LiteralSet<'e, C>,
     oriented: Oriented,
 }
 
-impl View<'_> {
+impl<C: LoggedCost> View<'_, C> {
     fn literal(&self, own: usize, other: usize) -> Option<Variable> {
         let (row, col) = self.oriented.entry(own, other);
         self.literals.entry(row, col)
@@ -173,7 +173,10 @@ impl View<'_> {
 
 /// Derives the facts of the triangle of `roles`, whose literal sets are
 /// introduced, as the [module documentation](self) describes.
-pub(super) fn derive<W: Write>(context: &mut Context<'_, '_, W>, roles: Roles) -> io::Result<Triangle> {
+pub(super) fn derive<W: Write, C: LoggedCost>(
+    context: &mut Context<'_, '_, W, C>,
+    roles: Roles,
+) -> io::Result<Triangle> {
     let [i, j, k] = roles.nodes;
     let instance = context.encoding.instance;
     let sizes = [i, j, k].map(|node| instance.domain_size(node));
@@ -236,10 +239,10 @@ pub(super) fn derive<W: Write>(context: &mut Context<'_, '_, W>, roles: Roles) -
 
 /// Writes F1 and F2 of every triple, then F3 of every triple, moves them to
 /// the core set, and returns the first F1.
-fn define_triples<W: Write>(
-    context: &mut Context<'_, '_, W>,
+fn define_triples<W: Write, C: LoggedCost>(
+    context: &mut Context<'_, '_, W, C>,
     triangle: &Triangle,
-    first: View<'_>,
+    first: View<'_, C>,
     triples: &[[usize; 3]],
 ) -> io::Result<ConstraintId> {
     let [_, _, k] = triangle.roles.nodes;
@@ -277,11 +280,11 @@ fn define_triples<W: Write>(
 
 /// Derives every clause y_ik(a, c) ∨ ¬x_ia ∨ ¬x_kc that F4 needs, then F4 of
 /// every triple, and returns the first F4.
-fn derive_implications<W: Write>(
-    context: &mut Context<'_, '_, W>,
+fn derive_implications<W: Write, C: LoggedCost>(
+    context: &mut Context<'_, '_, W, C>,
     triangle: &Triangle,
-    first: View<'_>,
-    second: View<'_>,
+    first: View<'_, C>,
+    second: View<'_, C>,
     triples: &[[usize; 3]],
 ) -> io::Result<ConstraintId> {
     let mut boths = Vec::with_capacity(triples.len());
@@ -318,8 +321,8 @@ fn derive_implications<W: Write>(
 }
 
 /// Derives Eq2(a, b) over the triples with the options of k in `thirds`.
-fn derive_eq2<W: Write>(
-    context: &mut Context<'_, '_, W>,
+fn derive_eq2<W: Write, C: LoggedCost>(
+    context: &mut Context<'_, '_, W, C>,
     triangle: &Triangle,
     [a, b]: [usize; 2],
     thirds: &[usize],
@@ -340,10 +343,10 @@ fn derive_eq2<W: Write>(
 }
 
 /// Derives Eq3(a, c) over the triples with the options of j in `seconds`.
-fn derive_eq3<W: Write>(
-    context: &mut Context<'_, '_, W>,
+fn derive_eq3<W: Write, C: LoggedCost>(
+    context: &mut Context<'_, '_, W, C>,
     triangle: &Triangle,
-    first: View<'_>,
+    first: View<'_, C>,
     [a, c]: [usize; 2],
     seconds: &[usize],
 ) -> io::Result<ConstraintId> {
@@ -386,10 +389,10 @@ fn sum_at_most_one(
 }
 
 /// Derives Eq4(b, c) for the existing z_bc of `between`.
-fn derive_eq4<W: Write>(
-    context: &mut Context<'_, '_, W>,
+fn derive_eq4<W: Write, C: LoggedCost>(
+    context: &mut Context<'_, '_, W, C>,
     triangle: &Triangle,
-    [first, second, between]: [View<'_>; 3],
+    [first, second, between]: [View<'_, C>; 3],
     [b, c]: [usize; 2],
 ) -> io::Result<ConstraintId> {
     let [i, _, _] = triangle.roles.nodes;
@@ -417,9 +420,9 @@ fn derive_eq4<W: Write>(
 }
 
 /// Returns y ∨ ¬x ∨ ¬x for the entry of `view` with options `own` and `other`.
-fn both<W: Write>(
-    context: &mut Context<'_, '_, W>,
-    view: View<'_>,
+fn both<W: Write, C: LoggedCost>(
+    context: &mut Context<'_, '_, W, C>,
+    view: View<'_, C>,
     [own, other]: [usize; 2],
 ) -> io::Result<ConstraintId> {
     let entry = view.oriented.entry(own, other);
@@ -434,9 +437,9 @@ fn both<W: Write>(
 
 /// Returns ¬x ∨ ¬x for the forbidden entry of `view` with options `own` and
 /// `other`.
-fn forbidden<W: Write>(
-    context: &mut Context<'_, '_, W>,
-    view: View<'_>,
+fn forbidden<W: Write, C: LoggedCost>(
+    context: &mut Context<'_, '_, W, C>,
+    view: View<'_, C>,
     [own, other]: [usize; 2],
 ) -> io::Result<ConstraintId> {
     let entry = view.oriented.entry(own, other);

@@ -18,8 +18,8 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use crate::model::NodeId;
-use crate::proof::Variable;
 use crate::proof::encoding::{Encoding, NodePair};
+use crate::proof::{LoggedCost, Variable};
 use crate::working::GraphEdge;
 
 /// Every literal set of the proof, by id.
@@ -35,7 +35,7 @@ pub(super) struct LiteralSets {
 
 impl LiteralSets {
     /// Returns the sets of the encoding's pairs, whose ids are the pairs'.
-    pub(super) fn new(encoding: &Encoding<'_>) -> Self {
+    pub(super) fn new<C: LoggedCost>(encoding: &Encoding<'_, C>) -> Self {
         let by_nodes = encoding
             .pairs
             .iter()
@@ -94,7 +94,7 @@ impl LiteralSets {
     }
 
     /// Returns the set `set`.
-    pub(super) fn get<'e>(&self, encoding: &'e Encoding<'e>, set: usize) -> LiteralSet<'e> {
+    pub(super) fn get<'e, C: LoggedCost>(&self, encoding: &'e Encoding<'e, C>, set: usize) -> LiteralSet<'e, C> {
         if let Some(pair) = encoding.pairs.get(set) {
             return LiteralSet {
                 first: pair.first,
@@ -119,16 +119,16 @@ impl LiteralSets {
 /// The literals of one node pair: options of `first` index its rows and those
 /// of `second` its columns.
 #[derive(Clone, Copy)]
-pub(super) struct LiteralSet<'e> {
+pub(super) struct LiteralSet<'e, C> {
     pub(super) first: NodeId,
     pub(super) second: NodeId,
     pub(super) rows: usize,
     pub(super) cols: usize,
     /// The encoding's pair, or `None` for a z-set.
-    pub(super) pair: Option<&'e NodePair<'e>>,
+    pub(super) pair: Option<&'e NodePair<'e, C>>,
 }
 
-impl LiteralSet<'_> {
+impl<C: LoggedCost> LiteralSet<'_, C> {
     /// Returns the literal of the entry, or `None` if the entry is forbidden
     /// and has none. A z-set forbids no entry.
     pub(super) fn entry(&self, row: usize, col: usize) -> Option<Variable> {

@@ -168,16 +168,20 @@ fn the_i128_cost_type_converts_costs_beyond_i64() {
 }
 
 #[test]
-fn the_i128_cost_type_has_no_opb_encoding() {
-    let target = output("tiny-i128.opb");
-    let _ = std::fs::remove_file(&target);
+fn the_i128_cost_type_writes_the_opb_encoding() {
+    let target = output("beyond-i64.opb");
+    let result = convert_as("i128", &fixture("beyond-i64.pbqp"), &target);
 
-    let result = convert_as("i128", &fixture("tiny.pbqp"), &target);
-
-    assert_eq!(result.status.code(), Some(ERROR_EXIT));
-    let error = String::from_utf8_lossy(&result.stderr);
-    assert!(error.contains("i128 costs are not certified"), "{error}");
-    assert!(!target.exists());
+    assert_eq!(
+        result.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let original: Instance<i128> = pbqp::read(&std::fs::read(fixture("beyond-i64.pbqp")).unwrap()).unwrap();
+    let mut expected = Vec::new();
+    write_opb(&original, &mut expected).unwrap();
+    assert_eq!(std::fs::read(&target).unwrap(), expected);
 }
 
 #[test]

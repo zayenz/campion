@@ -793,7 +793,7 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Portfolio<C> {
 }
 
 /// Runs [`proof::solve_exact_observed`](crate::proof::solve_exact_observed)
-/// with `i64` costs under a named exact configuration, and writes the OPB
+/// with cost type `C` under a named exact configuration, and writes the OPB
 /// model and the VeriPB proof to two files. It reads the formats that
 /// [`BruteForce`] reads, a run passes its limits to the search and gives no
 /// assumptions or warm start, and the run record traces the progress of the
@@ -805,17 +805,17 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Portfolio<C> {
 /// created are left untouched, so the caller removes nothing.
 #[cfg(feature = "proof")]
 #[derive(Debug, Clone)]
-pub struct ProvedExact {
-    exact: Exact<i64>,
+pub struct ProvedExact<C = i64> {
+    exact: Exact<C>,
     opb: PathBuf,
     proof: PathBuf,
 }
 
 #[cfg(feature = "proof")]
-impl ProvedExact {
+impl<C> ProvedExact<C> {
     /// Runs `exact`'s configuration, writing the model to `opb` and the proof
     /// to `proof`. Its records keep the root certificate if `exact`'s do.
-    pub fn new(exact: Exact<i64>, opb: impl Into<PathBuf>, proof: impl Into<PathBuf>) -> Self {
+    pub fn new(exact: Exact<C>, opb: impl Into<PathBuf>, proof: impl Into<PathBuf>) -> Self {
         Self {
             exact,
             opb: opb.into(),
@@ -825,9 +825,9 @@ impl ProvedExact {
 }
 
 #[cfg(feature = "proof")]
-impl Adapter for ProvedExact {
-    type Instance = Instance<i64>;
-    type Cost = i64;
+impl<C: crate::proof::ProofCost + FileCost + RecordedCost> Adapter for ProvedExact<C> {
+    type Instance = Instance<C>;
+    type Cost = C;
     type Assignment = Assignment;
     type Witness = Option<RootWitness>;
 
@@ -839,22 +839,22 @@ impl Adapter for ProvedExact {
         self.exact.solver()
     }
 
-    fn read(&self, format: &str, bytes: &[u8]) -> Result<Instance<i64>, FamilyError> {
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Instance<C>, FamilyError> {
         read(format, bytes)
     }
 
-    fn digits(&self, instance: &Instance<i64>) -> u32 {
+    fn digits(&self, instance: &Instance<C>) -> u32 {
         instance.digits()
     }
 
-    fn solve(&self, instance: &Instance<i64>, limits: Limits) -> Result<ExactReport<i64>, FamilyError> {
+    fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<ExactReport<C>, FamilyError> {
         Ok(self.solve_traced(instance, limits)?.0)
     }
 
     /// Creates the two files only once the instance has been read, and
     /// removes them if the solve fails, since what they hold is then no proof.
     /// Files that were never created are left alone.
-    fn solve_traced(&self, instance: &Instance<i64>, limits: Limits) -> Result<TracedExactReport<i64>, FamilyError> {
+    fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedExactReport<C>, FamilyError> {
         if same_destination(&self.opb, &self.proof) {
             return Err(format!(
                 "the model and the proof need different files, not {}",
