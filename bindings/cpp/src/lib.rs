@@ -11,6 +11,7 @@ pub mod flow;
 pub mod graph;
 pub mod path_search;
 pub mod pbqp;
+pub mod project_scheduling;
 pub mod stable_matching;
 
 /// Runs `operation`, returning the error `panicked` if it panics.

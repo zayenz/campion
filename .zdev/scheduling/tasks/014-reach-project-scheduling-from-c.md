@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-014"
 key = "project-cpp"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,10 +21,20 @@ Follow the `campion/path_search` bridge in `bindings/cpp`. Run `just ffi-generat
 
 ## Done when
 
-- [ ] Each solver has a ctest on a committed fixture, and a CLI test asserts the same expected result.
-- [ ] The generated headers are committed.
-- [ ] A negative-cycle witness and a critical path reach C++ as values a test inspects.
+- [x] Each solver has a ctest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] The generated headers are committed.
+- [x] A negative-cycle witness and a critical path reach C++ as values a test inspects.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+Every preview project scheduling algorithm (cpm, stn, serial_sgs, parallel_sgs, multipass, forward_backward) is bridged to C++ in campion/project_scheduling, with projects and the timetable profile as opaque handles; the STN cycle witness and the critical path reach C++ as inspected values.
+
+Validation:
+
+- just check passed (run in parts): cargo fmt, clippy, workspace and experimental tests, cargo doc, just cpp with ctest 14/14 including campion_project_scheduling, just python 807 passed
+- just ffi-check reports the committed headers match generated output
+- C++ tests and CLI project tests assert the same results on each committed fixture

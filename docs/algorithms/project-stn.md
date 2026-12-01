@@ -5,7 +5,8 @@ records and `algorithms.toml` is `project.stn`. The facade reaches it as
 `campion::project_scheduling::stn` with the default `project-scheduling` feature. Its α|β|γ
 class is PS∞|temp|ΣS_j: no resources, minimum and maximum lags, and the sum of the earliest
 starts.
-Python reaches it as `campion.project_scheduling.stn`. It has no C++ interface yet.
+Python reaches it as `campion.project_scheduling.stn`, and C++ as
+`campion::project_scheduling::stn`.
 
 ## What it does
 
@@ -204,6 +205,41 @@ array of precedence ids in cycle order. Both match Rust's exactly. Every `StnErr
 `ValueError` with Rust's message, and so does everything the builder refuses. Python has no
 checker, so to check a result, use Rust's. The solve releases the GIL and runs to
 completion.
+
+## C++
+
+`campion::project_scheduling::stn` takes a `project_scheduling::Project`, built by a
+`ProjectBuilder` or read from a file's bytes with `Project::read` or
+`Project::read_rcpsp_max`, and whether to find the minimal network. This is the consistent
+project of the Rust example:
+
+```cpp
+#include <campion/project_scheduling/Project.hpp>
+#include <campion/project_scheduling/ProjectBuilder.hpp>
+#include <campion/project_scheduling/StnOutcome.hpp>
+#include <campion/project_scheduling/free_functions.hpp>
+
+namespace project_scheduling = campion::project_scheduling;
+
+auto builder = project_scheduling::ProjectBuilder::create();
+size_t pour = builder->add_activity(2).ok().value();
+size_t strip = builder->add_activity(1).ok().value();
+builder->add_precedence(pour, strip, 3);
+builder->add_maximum_lag(pour, strip, 5);
+
+auto project = builder->build().ok().value();
+auto outcome = project_scheduling::stn(*project, true).ok().value();
+// outcome->status() is StnStatus::Consistent, earliest_starts() holds 0 and 3,
+// start_sum() is 3, and minimal_network() holds 0, 3, -5 and 0.
+```
+
+After `StnStatus::Consistent`, `earliest_starts` is a span of `int64_t` in activity order,
+and `minimal_network` the n × n implied lags row by row, the lag from i to j at i · n + j,
+with `-campion::graph::INF` where the precedences imply none, or empty unless asked for.
+After `StnStatus::Inconsistent`, only `cycle` has meaning: a span of precedence ids in cycle
+order whose lags have a positive total. Both match Rust's exactly. Every `StnError` gives
+the `SolveError` of the same name. The builder reports what it refuses as a `BuildError`.
+C++ has no checker, so to check a result, use Rust's.
 
 ## Benchmarks
 

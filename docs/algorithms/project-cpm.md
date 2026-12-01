@@ -5,7 +5,8 @@ records and `algorithms.toml` is `project.cpm`. The facade reaches it as
 `campion::project_scheduling::cpm` with the default `project-scheduling` feature. Its α|β|γ
 class is PS∞|temp, acyclic|Cmax: no resources, minimum lags of either sign in an acyclic
 network, and the project duration.
-Python reaches it as `campion.project_scheduling.cpm`. It has no C++ interface yet.
+Python reaches it as `campion.project_scheduling.cpm`, and C++ as
+`campion::project_scheduling::cpm`.
 
 ## What it does
 
@@ -191,6 +192,44 @@ precedence ids, or `None` for a project without activities. All match Rust's exa
 `project_scheduling.stn`, and so does everything the builder refuses. Python has no
 checker, so to check a result, use Rust's. The solve releases the GIL and runs to
 completion.
+
+## C++
+
+`campion::project_scheduling::cpm` takes a `project_scheduling::Project`, built by a
+`ProjectBuilder` or read from a file's bytes with `Project::read`. This is the project of
+the Rust example:
+
+```cpp
+#include <campion/project_scheduling/CpmAnalysis.hpp>
+#include <campion/project_scheduling/CriticalPath.hpp>
+#include <campion/project_scheduling/Project.hpp>
+#include <campion/project_scheduling/ProjectBuilder.hpp>
+#include <campion/project_scheduling/free_functions.hpp>
+
+namespace project_scheduling = campion::project_scheduling;
+
+auto builder = project_scheduling::ProjectBuilder::create();
+size_t design = builder->add_activity(3).ok().value();
+size_t order = builder->add_activity(1).ok().value();
+size_t build = builder->add_activity(4).ok().value();
+builder->add_precedence(design, build, 3);
+builder->add_precedence(order, build, 1);
+builder->set_deadline(9);
+
+auto project = builder->build().ok().value();
+auto analysis = project_scheduling::cpm(*project).ok().value();
+// analysis->duration() is 7, earliest_starts() holds 0, 0 and 3, latest_starts() 2, 4
+// and 5, and slacks() 2, 4 and 2. analysis->critical_path()->first() is 0, and its
+// precedences() hold precedence 0.
+```
+
+Ids are `size_t` values counting from zero in the order of addition. The starts and slacks
+are spans of `int64_t` in activity order, and `critical_path` points to a `CriticalPath`,
+whose `precedences` are a span of precedence ids, or is null for a project without
+activities. All match Rust's exactly. A cyclic network gives `SolveError::Cyclic`, for which
+`stn` is the solver, and a deadline below the duration
+`SolveError::DeadlineBelowDuration`. The builder reports what it refuses as a `BuildError`.
+C++ has no checker, so to check a result, use Rust's.
 
 ## Benchmarks
 

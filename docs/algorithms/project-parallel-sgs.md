@@ -5,7 +5,8 @@ records and `algorithms.toml` is `project.parallel_sgs`, whatever the priority r
 `campion::project_scheduling::parallel_sgs` with the default `project-scheduling` feature. Its
 α|β|γ class is PS|prec|Cmax: renewable resources, finish-to-start precedences and the
 makespan.
-Python reaches it as `campion.project_scheduling.parallel_sgs`. It has no C++ interface yet.
+Python reaches it as `campion.project_scheduling.parallel_sgs`, and C++ as
+`campion::project_scheduling::parallel_sgs`.
 
 ## What it does
 
@@ -168,6 +169,35 @@ while scheduling, as on the command line, but one below the critical path durati
 refuses. Python has no checker, so to check a result, use Rust's. The solve releases the
 GIL and runs to completion.
 An unknown rule raises `ValueError` too.
+
+## C++
+
+`campion::project_scheduling::parallel_sgs` takes a `project_scheduling::Project` and a
+`Rule`: `Lft`, `Lst`, `Mts` or `Grpw`. This is the command line's fixture:
+
+```cpp
+#include <campion/project_scheduling/Project.hpp>
+#include <campion/project_scheduling/SgsSchedule.hpp>
+#include <campion/project_scheduling/free_functions.hpp>
+
+namespace project_scheduling = campion::project_scheduling;
+
+std::vector<uint8_t> bytes = /* the bytes of crates/campion-project-scheduling/tests/fixtures/rcpsp.project */;
+auto project = project_scheduling::Project::read(bytes).ok().value();
+
+auto schedule = project_scheduling::parallel_sgs(*project, project_scheduling::Rule::Lft).ok().value();
+// schedule->starts() holds 2, 0, 5 and 7, makespan() is 8 and lower_bound() 6.
+```
+
+A project is built with `project_scheduling::ProjectBuilder`, whose ids are `size_t`
+values counting from zero, or read from a file's bytes with `Project::read` or
+`Project::read_psplib`, which unlike the command line read uncompressed files only. The
+result's `starts` is a span of `int64_t` in activity order, and `makespan` and
+`lower_bound`, max(LB0, LB1), are `int64_t`; all match Rust's exactly. The deadline is
+ignored while scheduling, as on the command line, but one below the critical path duration
+gives `SolveError::DeadlineBelowDuration`, and a project that is not classical RCPSP
+`SolveError::NotClassical`. The builder reports what it refuses as a `BuildError`. C++ has
+no checker, so to check a result, use Rust's.
 
 ## Benchmarks
 
