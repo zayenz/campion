@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-067"
 key = "bottleneck-assignment"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,14 +21,25 @@ A4 in the [roadmap note](../../_notes/roadmap-2026-11.md), section 2, in `campio
 
 ## Done when
 
-- [ ] An independent checker confirms the assignment's largest cost and that the certificate rules out every smaller threshold, and refuses deliberately wrong ones.
-- [ ] The bottleneck value agrees with a brute-force oracle on small generated instances, square and rectangular.
-- [ ] An instance with no complete assignment is infeasible with a Hall violator that `check_violator` accepts.
-- [ ] A property test shows that permuting the input edges leaves the bottleneck value unchanged.
-- [ ] `campion graph bottleneck-assignment` works on a `p asn` file. An adapter, a command, a manifest of its own, a documentation page and a `benchmarks/crosscheck.py` case exist.
+- [x] An independent checker confirms the assignment's largest cost and that the certificate rules out every smaller threshold, and refuses deliberately wrong ones.
+- [x] The bottleneck value agrees with a brute-force oracle on small generated instances, square and rectangular.
+- [x] An instance with no complete assignment is infeasible with a Hall violator that `check_violator` accepts.
+- [x] A property test shows that permuting the input edges leaves the bottleneck value unchanged.
+- [x] `campion graph bottleneck-assignment` works on a `p asn` file. An adapter, a command, a manifest of its own, a documentation page and a `benchmarks/crosscheck.py` case exist.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on `benchmarks/graph-bottleneck-assignment.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to the promotion task.
 - Run `just crosscheck`.
+
+## Result
+
+Add bottleneck assignment by threshold search with repair warm starts, an independent checker returning the largest cost or a Hall violator, a brute-force oracle, the BottleneckThreshold adapter, the campion graph bottleneck-assignment command, a benchmark manifest, an algorithm page, a SciPy crosscheck case and an experimental algorithms.toml entry.
+
+Validation:
+
+- just rust: fmt, workspace clippy and tests, clustering-experimental clippy and tests, and doc build with warnings denied all pass
+- just bench benchmarks/graph-bottleneck-assignment.toml: 4 records, no contradictions
+- just crosscheck: 0 mismatches; all four bottleneck instances agree with SciPy
+- Independent verification of snapshot Wcbf2465e5e7d7164 passed with no findings

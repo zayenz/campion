@@ -20,7 +20,9 @@
 //! edge.
 //!
 //! `tiny-asn.dimacs` has a parallel arc, so edges 0 and 1 are the cheapest pairs of
-//! its only assignment, for a cost of 3.
+//! its only assignment, for a cost of 3. `bottleneck-asn.dimacs` has two assignments:
+//! edges 0 and 1, which cost least in total, and edges 2 and 3, whose largest cost of 3
+//! is the bottleneck.
 //!
 //! `flow-max.dimacs` saturates every arc for a flow of 5, and `tiny-max.dimacs` has an
 //! infinite arc from its source to its sink.
@@ -52,9 +54,9 @@ use std::path::{Path, PathBuf};
 use campion_core::{Bound, Limits, Outcome, Solution, SolutionChecker, Status};
 use campion_graph::formats::edge;
 use campion_graph::runner::{
-    AspvallPlassTarjan, BatageljZaversnik, BruteForce, Circulation, Dinic, EdgeIterator, Edmonds, FilterKruskal,
-    GlobalCutFile, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp, Kruskal,
-    LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Prim, PushRelabel, ShortestAugmentingPath,
+    AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, BruteForce, Circulation, Dinic, EdgeIterator, Edmonds,
+    FilterKruskal, GlobalCutFile, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp,
+    Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Prim, PushRelabel, ShortestAugmentingPath,
     StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_graph::spanning::Instance;
@@ -69,6 +71,7 @@ const BYTES: &[u8] = include_bytes!("fixtures/tiny-edge.dimacs");
 const BIPARTITE_BYTES: &[u8] = include_bytes!("fixtures/tiny-bipartite.dimacs");
 const BLOSSOM_BYTES: &[u8] = include_bytes!("fixtures/tiny-blossom.dimacs");
 const ASSIGNMENT_BYTES: &[u8] = include_bytes!("fixtures/tiny-asn.dimacs");
+const BOTTLENECK_BYTES: &[u8] = include_bytes!("fixtures/bottleneck-asn.dimacs");
 const FLOW_BYTES: &[u8] = include_bytes!("fixtures/flow-max.dimacs");
 const CUT_BYTES: &[u8] = include_bytes!("fixtures/cut-edge.dimacs");
 const DIRECTED_CUT_BYTES: &[u8] = include_bytes!("fixtures/cut-sp.dimacs");
@@ -401,6 +404,35 @@ fn an_infeasible_assignment_has_no_solution() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-cli/tests/fixtures/infeasible-asn.dimacs");
 
     let record = run(&ShortestAugmentingPath, &fixture, Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Infeasible);
+    assert_eq!(record.solution, None);
+}
+
+#[test]
+fn the_bottleneck_adapter_records_the_largest_cost_and_its_edges() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/bottleneck-asn.dimacs");
+
+    let record = run(&BottleneckThreshold, &fixture, Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.bottleneck_assignment");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.bound, Some(CostValue::Integer(3)));
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(3));
+    assert_eq!(solution.certificate, [2, 3]);
+
+    let read = BottleneckThreshold.read("anything", BOTTLENECK_BYTES).unwrap();
+    let instance = assignment::Instance::new(&read.graph, &read.sides, &read.costs).unwrap();
+    let edges: Vec<EdgeId> = solution.certificate.iter().map(|&id| EdgeId::new(id as u32)).collect();
+    assert_eq!(instance.check_bottleneck(&edges, &[NodeId::new(1)]), Ok(3));
+}
+
+#[test]
+fn an_infeasible_bottleneck_assignment_has_no_solution() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-cli/tests/fixtures/infeasible-asn.dimacs");
+
+    let record = run(&BottleneckThreshold, &fixture, Limits::default()).unwrap();
 
     assert_eq!(record.status, Status::Infeasible);
     assert_eq!(record.solution, None);

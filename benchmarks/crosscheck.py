@@ -28,6 +28,11 @@ be the recorded cost. Campion's cycle shows that no ratio is above p / q, and Ne
 finds no negative cycle under the weights q * w - p * t, which shows that no ratio is
 below it.
 
+For `graph.bottleneck_assignment` it runs `campion graph bottleneck-assignment` and compares
+the bottleneck, the recorded cost, with a threshold search: a binary search over the
+distinct finite costs for the least one at which SciPy's `maximum_bipartite_matching` of
+the pairs that cost no more covers the smaller side.
+
 For `graph.push_relabel` it runs `campion graph max-flow --algorithm push-relabel`, with
 and without `--fifo`, and compares each flow value with NetworkX's `maximum_flow_value`, as
 for `graph.dinic`.
@@ -402,6 +407,42 @@ def assignment(path: Path) -> int:
     chosen_rows, chosen_columns = min_weight_full_bipartite_matching(matrix)
     total = sum(cheapest[left[r], right[c]] for r, c in zip(chosen_rows, chosen_columns, strict=True))
     return int(total)
+
+
+@cache
+def bottleneck_assignment(path: Path) -> int:
+    """Returns the least largest cost of an assignment that covers the smaller side, by a
+    binary search over the distinct finite costs, or 0 when the smaller side is empty. The
+    manifests' instances are feasible, so an infeasible one raises."""
+    nodes, edges, designators = read_dimacs(path)
+    left = sorted(v for v, _ in designators)
+    right = sorted(set(range(1, nodes + 1)) - set(left))
+    row = {v: i for i, v in enumerate(left)}
+    column = {v: i for i, v in enumerate(right)}
+    pairs = [(row[u], column[v], w) for u, v, w in finite(edges)]
+    smaller = min(len(left), len(right))
+    if smaller == 0:
+        return 0
+
+    def covers(threshold: int) -> bool:
+        kept = [(r, c) for r, c, w in pairs if w <= threshold]
+        if not kept:
+            return False
+        rows, columns = zip(*kept, strict=True)
+        matrix = coo_array((np.ones(len(kept)), (rows, columns)), shape=(len(left), len(right))).tocsr()
+        return int((maximum_bipartite_matching(matrix, perm_type="column") >= 0).sum()) == smaller
+
+    thresholds = sorted({w for _, _, w in pairs})
+    if not thresholds or not covers(thresholds[-1]):
+        raise ValueError(f"{path} has no assignment that covers its smaller side")
+    low, high = 0, len(thresholds) - 1
+    while low < high:
+        middle = (low + high) // 2
+        if covers(thresholds[middle]):
+            high = middle
+        else:
+            low = middle + 1
+    return thresholds[high]
 
 
 @cache
@@ -1262,6 +1303,9 @@ def checks(binary: str, solver: str, path: Path, options: dict[str, Any]) -> Ite
             yield "perfect", cost(campion(binary, "matching", path, "--weighted", "--perfect")), perfect
         case "graph.assignment":
             yield "assignment", cost(campion(binary, "assignment", path)), assignment(path)
+        case "graph.bottleneck_assignment":
+            record = campion(binary, "bottleneck-assignment", path)
+            yield "bottleneck assignment", cost(record), bottleneck_assignment(path)
         case "graph.dinic":
             yield "max flow", cost(campion(binary, "max-flow", path)), max_flow(path)
         case "graph.push_relabel":

@@ -1,5 +1,6 @@
 //! Runs `campion graph spanning-forest`, `campion graph bipartite-matching`,
-//! `campion graph matching`, `campion graph assignment`, `campion graph max-flow`,
+//! `campion graph matching`, `campion graph assignment`,
+//! `campion graph bottleneck-assignment`, `campion graph max-flow`,
 //! `campion graph global-min-cut`, `campion graph cut-tree`, `campion graph scc`,
 //! `campion graph arborescence`, `campion graph dominators`, `campion graph two-sat`,
 //! `campion graph euler`, `campion graph circulation`, `campion graph statistics`,
@@ -86,6 +87,10 @@ fn general_matching(instance: &Path, options: &[&str]) -> Output {
 
 fn assignment(instance: &Path, options: &[&str]) -> Output {
     graph_command("assignment", instance, options)
+}
+
+fn bottleneck_assignment(instance: &Path, options: &[&str]) -> Output {
+    graph_command("bottleneck-assignment", instance, options)
 }
 
 fn max_flow(instance: &Path, options: &[&str]) -> Output {
@@ -453,6 +458,36 @@ fn an_assignment_of_a_file_of_another_format_is_an_error() {
     assert_eq!(text(&output.stdout), "");
     let error = text(&output.stderr);
     assert!(error.starts_with("error: cannot read"), "{error}");
+}
+
+/// The least-cost assignment of the fixture, edges 0 and 1, has a largest cost of 5.
+#[test]
+fn a_bottleneck_assignment_reports_its_largest_cost_and_edges() {
+    let output = bottleneck_assignment(&fixture("../campion-graph/tests/fixtures/bottleneck-asn.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 3\nassignment: 2 3\n");
+}
+
+#[test]
+fn a_bottleneck_assignment_json_option_prints_its_id() {
+    let output = bottleneck_assignment(
+        &fixture("../campion-graph/tests/fixtures/bottleneck-asn.dimacs"),
+        &["--json"],
+    );
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.bottleneck_assignment");
+    assert_eq!(record["solution"], json!({ "cost": 3, "certificate": [2, 3] }));
+}
+
+#[test]
+fn an_infeasible_bottleneck_assignment_has_its_own_exit_code() {
+    let output = bottleneck_assignment(&fixture("tests/fixtures/infeasible-asn.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert_eq!(text(&output.stdout), "status: Infeasible\n");
 }
 
 #[test]

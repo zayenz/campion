@@ -35,12 +35,47 @@ pub fn dense_assignment_cost<C: Cost>(rows: u32, columns: u32, costs: &[C]) -> R
     lowest_assignment_cost(&DenseInstance::new(rows, columns, costs)?)
 }
 
+/// Finds the least largest pair cost of an assignment of `graph`, with the meaning of
+/// [`assignment::bottleneck_assignment`], by trying every way to give the nodes of the
+/// smaller side distinct partners. Returns `None` if no complete assignment exists, and
+/// zero if the smaller side is empty.
+///
+/// ```
+/// use campion_graph::{Graph, Sides, brute_force};
+///
+/// let graph = Graph::from_edges(4, &[0, 1, 0, 1], &[2, 3, 3, 2])?;
+/// let sides = Sides::new(&graph, vec![false, false, true, true])?;
+///
+/// assert_eq!(brute_force::bottleneck_assignment_cost(&graph, &sides, &[0_i64, 5, 3, 3]), Ok(Some(3)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// Returns [`BruteForceError::TooManyNodes`] without searching if either side has
+/// more than [`MAX_ASSIGNMENT_NODES`] nodes.
+pub fn bottleneck_assignment_cost<C: Cost>(
+    graph: &Graph,
+    sides: &Sides,
+    costs: &[C],
+) -> Result<Option<C>, BruteForceError> {
+    let choices = searchable_choices(&assignment::Instance::new(graph, sides, costs)?)?;
+    if choices.is_empty() {
+        return Ok(Some(C::ZERO));
+    }
+    Ok(least_bottleneck(&choices, 0, None))
+}
+
 fn lowest_assignment_cost<C: Cost>(model: &impl Model<C>) -> Result<Option<C>, BruteForceError> {
+    Ok(cheapest_completion(&searchable_choices(model)?, 0, C::ZERO))
+}
+
+/// Returns the [`cheapest_choices`] of `model`, or an error if a side is too large to
+/// search.
+fn searchable_choices<C: Cost>(model: &impl Model<C>) -> Result<Vec<Vec<Option<C>>>, BruteForceError> {
     let [_, larger] = model.side_sizes();
     if larger > MAX_ASSIGNMENT_NODES {
         return Err(BruteForceError::TooManyNodes { nodes: larger });
     }
-    Ok(cheapest_completion(&cheapest_choices(model), 0, C::ZERO))
+    Ok(cheapest_choices(model))
 }
 
 /// Returns, per node of the smaller side, the lowest cost to each node of the larger
@@ -80,4 +115,25 @@ fn cheapest_completion<C: Cost>(rows: &[Vec<Option<C>>], used: u32, total: C) ->
         }
     }
     lowest
+}
+
+/// Returns the least largest cost, counting `largest` so far, of giving each of `rows` a
+/// column outside `used`, or `None` if they cannot all have one, as [`cheapest_completion`]
+/// does for the total.
+fn least_bottleneck<C: Cost>(rows: &[Vec<Option<C>>], used: u32, largest: Option<C>) -> Option<C> {
+    let Some((row, rest)) = rows.split_first() else {
+        return largest;
+    };
+    let mut least = None;
+    for (column, &cost) in row.iter().enumerate() {
+        let Some(cost) = cost.filter(|_| used & 1 << column == 0) else {
+            continue;
+        };
+        let raised = largest.filter(|&largest| largest > cost).unwrap_or(cost);
+        let completed = least_bottleneck(rest, used | 1 << column, Some(raised));
+        if let Some(completed) = completed.filter(|&completed| least.is_none_or(|least| completed < least)) {
+            least = Some(completed);
+        }
+    }
+    least
 }

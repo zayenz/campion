@@ -518,7 +518,7 @@ mod tests {
 
     use campion_core::{Solution, SolutionChecker, Status};
     use campion_graph::arborescence::{self, ArborescenceOutcome};
-    use campion_graph::assignment::{self, AssignmentStatus};
+    use campion_graph::assignment::{self, AssignmentOutcome, AssignmentStatus};
     use campion_graph::brute_force::{self, BruteForceError};
     use campion_graph::cut::{self, CutOutcome};
     use campion_graph::cut_tree::{self, TreeEdge};
@@ -526,10 +526,10 @@ mod tests {
     use campion_graph::formats::edge::WeightedGraph;
     use campion_graph::matching::{self, GeneralMatchingWorkspace, MatchingWorkspace, WeightedMatchingWorkspace};
     use campion_graph::runner::{
-        AspvallPlassTarjan, BatageljZaversnik, Circulation, Dinic, EdgeIterator, Edmonds, FilterKruskal,
-        GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan,
-        MaximumCardinalitySearch, MinimumArborescence, Prim, PushRelabel, ShortestAugmentingPath, StoerWagner, Tarjan,
-        WangCheng, WeightedBlossom,
+        AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, Circulation, Dinic, EdgeIterator, Edmonds,
+        FilterKruskal, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp, Kruskal,
+        LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Prim, PushRelabel, ShortestAugmentingPath,
+        StoerWagner, Tarjan, WangCheng, WeightedBlossom,
     };
     use campion_graph::spanning::Instance;
     use campion_graph::{
@@ -882,6 +882,61 @@ mod tests {
             }
         }
         assert!(oracle_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_bottleneck_assignment_manifest_holds_checked_results() {
+        let name = "graph-bottleneck-assignment";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, BottleneckThreshold.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let (mut oracle_checks, mut checker_checks) = (0, 0);
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&BottleneckThreshold, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
+            // The checksum ties this graph to the file, and it saves reading a large
+            // file a second time, which takes seconds in a debug build.
+            let generated = match &entry.source {
+                Source::RandomAssignment(generator) => generator.assignment(),
+                Source::GeometricAssignment(generator) => generator.assignment(),
+                _ => panic!("{} is not generated", entry.name),
+            };
+            let asn::Assignment { graph, sides, costs } = generated.unwrap();
+            let edges: Vec<EdgeId> = solution.certificate.iter().map(|&id| EdgeId::new(id as u32)).collect();
+            let instance = assignment::Instance::new(&graph, &sides, &costs).unwrap();
+            let AssignmentOutcome::Optimal(found) = assignment::bottleneck_assignment(&graph, &sides, &costs).unwrap()
+            else {
+                panic!("{} is infeasible", entry.name);
+            };
+            assert_eq!(
+                instance.check_bottleneck(&edges, &found.violator),
+                Ok(cost),
+                "{}",
+                entry.name
+            );
+
+            match brute_force::bottleneck_assignment_cost(&graph, &sides, &costs) {
+                Ok(optimum) => {
+                    assert_eq!(optimum, Some(cost), "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyNodes { .. }) => checker_checks += 1,
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0 && checker_checks > 0);
         fs::remove_dir_all(directory).unwrap();
     }
 

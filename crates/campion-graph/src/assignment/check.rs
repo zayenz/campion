@@ -1,5 +1,6 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::iter;
 
 use campion_core::{Cost, Direction, SolutionChecker};
 
@@ -75,7 +76,54 @@ impl<C: Cost> Instance<'_, C> {
     /// Proves that no complete assignment exists, with `violator` as the witness:
     /// distinct nodes of the smaller side with fewer neighbours than members.
     pub fn check_violator(&self, violator: &[NodeId]) -> Result<(), Violation> {
-        confirm_violator(self, violator)
+        confirm_violator(self, violator, self.pairs())
+    }
+
+    /// Checks that `edges` is a bottleneck assignment, with `violator` as the certificate
+    /// that no smaller largest cost is possible, and returns its bottleneck, the largest
+    /// cost of `edges`. `edges` must be a complete assignment, and `violator` distinct
+    /// nodes of the smaller side with fewer neighbours than members along the pairs that
+    /// cost less than the bottleneck. With no node on the smaller side, `edges` and
+    /// `violator` must be empty, and the bottleneck is zero. The
+    /// [module documentation](super#bottleneck-assignment) says why this suffices. Only
+    /// comparisons touch the costs, so it is a proof with `f64` too.
+    ///
+    /// ```
+    /// use campion_graph::assignment::{Instance, Violation};
+    /// use campion_graph::{EdgeId, Graph, NodeId, Sides};
+    ///
+    /// let graph = Graph::from_edges(3, &[0, 0], &[1, 2])?;
+    /// let sides = Sides::new(&graph, vec![false, true, true])?;
+    /// let costs = [5_i64, 1];
+    /// let instance = Instance::new(&graph, &sides, &costs)?;
+    ///
+    /// // No pair costs less than 1, so node 0 has no neighbour along them.
+    /// assert_eq!(instance.check_bottleneck(&[EdgeId::new(1)], &[NodeId::new(0)]), Ok(1));
+    /// // Edge 1 costs less than 5, so it gives node 0 a neighbour.
+    /// assert_eq!(
+    ///     instance.check_bottleneck(&[EdgeId::new(0)], &[NodeId::new(0)]),
+    ///     Err(Violation::EnoughNeighbours { neighbours: 1, nodes: 1 }),
+    /// );
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn check_bottleneck(&self, edges: &[EdgeId], violator: &[NodeId]) -> Result<C, Violation> {
+        let chosen = self.chosen_pairs(edges)?;
+        confirm_complete(self, &chosen)?;
+        let largest = chosen
+            .iter()
+            .map(|pair| pair.cost)
+            .reduce(|largest, cost| if cost > largest { cost } else { largest });
+        let Some(bottleneck) = largest else {
+            // No node needs a pair. Every node of a violator is then unknown or off the
+            // smaller side, so `confirm_violator` refuses any that is not empty.
+            if !violator.is_empty() {
+                confirm_violator(self, violator, iter::empty())?;
+            }
+            return Ok(C::ZERO);
+        };
+        let cheaper = self.pairs().filter(|pair| pair.cost < bottleneck);
+        confirm_violator(self, violator, cheaper)?;
+        Ok(bottleneck)
     }
 
     /// Returns the pairs of `edges` in ascending id order, if each is usable.
@@ -125,7 +173,7 @@ impl<C: Cost> DenseInstance<'_, C> {
     /// distinct nodes of the smaller side with fewer neighbours than members. Row
     /// `r` is node `r` and column `c` is node `rows + c`.
     pub fn check_violator(&self, violator: &[NodeId]) -> Result<(), Violation> {
-        confirm_violator(self, violator)
+        confirm_violator(self, violator, self.pairs())
     }
 
     /// Returns the pairs of `columns` in ascending row order, if each is usable.
@@ -260,8 +308,13 @@ fn confirm_larger_side<C: Cost>(model: &impl Model<C>, is_used: &[bool], potenti
 }
 
 /// Confirms that `violator` is a set of the smaller side with fewer neighbours than
-/// members. The side matters, because only the smaller side has to be covered.
-fn confirm_violator<C: Cost>(model: &impl Model<C>, violator: &[NodeId]) -> Result<(), Violation> {
+/// members along `pairs`. The side matters, because only the smaller side has to be
+/// covered.
+fn confirm_violator<C: Cost>(
+    model: &impl Model<C>,
+    violator: &[NodeId],
+    pairs: impl Iterator<Item = Pair<C>>,
+) -> Result<(), Violation> {
     let mut is_member = vec![false; model.node_count() as usize];
     for &node in violator {
         let mark = is_member.get_mut(node.index()).ok_or(Violation::UnknownNode { node })?;
@@ -277,7 +330,7 @@ fn confirm_violator<C: Cost>(model: &impl Model<C>, violator: &[NodeId]) -> Resu
     let mut is_neighbour = vec![false; is_member.len()];
     for Pair {
         ends: [first, second], ..
-    } in model.pairs()
+    } in pairs
     {
         is_neighbour[second.index()] |= is_member[first.index()];
     }

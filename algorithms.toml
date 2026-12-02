@@ -234,6 +234,13 @@ maturity = "preview"
 source = "Crouse, On implementing 2D rectangular assignment algorithms, 2016; initialisation from Jonker and Volgenant, A shortest augmenting path algorithm for dense and sparse linear assignment problems, 1987"
 
 [[algorithm]]
+id = "graph.bottleneck_assignment"
+family = "graph"
+module = "campion_graph::assignment"
+maturity = "experimental"
+source = "Garfinkel, An improved algorithm for the bottleneck assignment problem, 1971; Burkard, Dell'Amico and Martello, Assignment Problems, 2009, chapter 6"
+
+[[algorithm]]
 id = "graph.edmonds"
 family = "graph"
 module = "campion_graph::matching"

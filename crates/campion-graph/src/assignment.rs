@@ -33,7 +33,9 @@
 //! from the last result after some costs change, as
 //! [Workspaces and reoptimisation](#workspaces-and-reoptimisation) describes. From an
 //! optimal result they also give the least cost of an assignment that uses each pair,
-//! as [Forced-pair costs](#forced-pair-costs) describes.
+//! as [Forced-pair costs](#forced-pair-costs) describes. [`bottleneck_assignment`]
+//! minimises the largest pair cost instead of the total, as
+//! [Bottleneck assignment](#bottleneck-assignment) describes.
 //!
 //! # The algorithm
 //!
@@ -172,6 +174,49 @@
 //! cost fell before a re-solve, they can be wrong, and nothing panics. With `f64`,
 //! rounding can make them inexact, as it can the solve.
 //!
+//! # Bottleneck assignment
+//!
+//! [`bottleneck_assignment`] finds an assignment of a [`Graph`] whose largest pair cost,
+//! its bottleneck, is least. Coverage, sides, infinite costs, self-loops and parallel
+//! edges mean what they mean above, and so does an infeasible outcome, whose violator
+//! [`Instance::check_violator`] accepts. With no node on the smaller side the result is
+//! optimal, with no pairs and a bottleneck of zero.
+//!
+//! A threshold t shows the pairs that cost at most t, and a complete assignment exists
+//! among them for every t from the optimal bottleneck up, and for none below it. So the
+//! search first finds a maximum matching of every finite pair by Hopcroft-Karp, which
+//! decides feasibility, and then binary-searches the sorted distinct finite costs for
+//! the least threshold whose maximum matching covers the smaller side. Each probe hides
+//! or shows pairs with a [`Mask`](crate::Mask) and calls
+//! [`MatchingWorkspace::repair`](crate::matching::MatchingWorkspace::repair) on the
+//! matching of the previous probe. After a higher threshold that keeps the pairs still
+//! shown and restores what the hidden ones cost, and after a lower one it augments
+//! from a matching that is already large. With m edges and n nodes, the search takes
+//! O(log m) probes of O(m) to set the mask plus at most O(m√n) to repair, after an
+//! O(m log m) sort.
+//!
+//! The certificate has two parts. The edges, a complete assignment whose largest cost
+//! is the bottleneck, show that the bottleneck is reached. A Hall violator for the pairs
+//! that cost less than the bottleneck, nodes of the smaller side with fewer neighbours
+//! than members along them, shows that no complete assignment avoids a pair of that
+//! cost or more, so no smaller threshold suffices. The search reads it from the last
+//! probe that failed, which shows exactly those pairs, as the set of nodes that
+//! alternating paths reach from a free node, which
+//! [`MatchingWorkspace::hall_set`](crate::matching::MatchingWorkspace::hall_set)
+//! returns. If no probe failed, the bottleneck is the least cost, and any single node of
+//! the smaller side is a violator. [`Instance::check_bottleneck`] confirms both parts
+//! from the raw input.
+//!
+//! Only comparisons touch the costs, so the result is exact with `f64` too. The
+//! bottleneck is a function of the input, unchanged by permuting the edges, though
+//! another order can choose other edges. Entry builds an [`Instance`], so it applies
+//! the [range](#range) check of the least-cost solves although no cost is summed.
+//!
+//! - R. S. Garfinkel, An improved algorithm for the bottleneck assignment problem,
+//!   Operations Research 19(7), 1971.
+//! - R. Burkard, M. Dell'Amico and S. Martello, Assignment Problems, SIAM, 2009,
+//!   chapter 6.
+//!
 //! # Range
 //!
 //! [`Cost::plus`] saturates, so entry refuses costs that could reach the end of the
@@ -234,11 +279,13 @@ use campion_core::Cost;
 
 use crate::{EdgeId, Graph, NodeId, Sides, SidesError, View};
 
+mod bottleneck;
 mod check;
 mod forced;
 mod search;
 mod workspace;
 
+pub use bottleneck::{BottleneckAssignment, bottleneck_assignment};
 pub use check::Violation;
 pub use workspace::{AssignmentStatus, AssignmentWorkspace, DenseAssignmentWorkspace, UnknownNode};
 

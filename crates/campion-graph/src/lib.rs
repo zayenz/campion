@@ -161,6 +161,10 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`assignment::bottleneck_assignment`] finds an assignment whose largest pair cost is
+//! least, by a threshold search over Hopcroft-Karp matchings, and a Hall violator below
+//! that cost certifies it.
+//!
 //! [`flow::maximum_flow`] finds a maximum flow by Dinitz's algorithm, on a [`Digraph`]
 //! or a [`Graph`], with the minimum cuts closest to each terminal.
 //! [`flow::FlowWorkspace`] repeats the solve without allocating. [`flow::push_relabel`]

@@ -1,0 +1,82 @@
+# Generated bipartite graphs with costs for the bottleneck assignment solver.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# Three entries have uniform costs from 0 to 1,000,000 on the graphs of
+# graph-assignment.toml's uniform entries, with other cost seeds: 8 x 8, 1010 x 1000 and
+# 2000 x 2000. The second has more left nodes than right, so its smaller side is the
+# right side. The fourth is graph-assignment.toml's geometric 2000 x 2000 entry, whose
+# costs are the rounded distances between random points in a square, so the two solvers
+# can be compared on it.
+#
+# The 8 x 8 optimum comes from the oracle, campion_graph::brute_force. The others are
+# too large for it, so they are the solver's own results accepted by its checker. They
+# catch regressions, and the Hall violator of a second solve proves each recorded
+# assignment optimal in the manifest test.
+#
+# Each sha256 pins the generator's stream and the output of the `p asn` writer. A
+# change to either must update this file in the same commit, and earlier results
+# are then not comparable.
+#
+# Every instance is feasible, because a known optimum treats infeasible as a
+# contradiction. A new seed must keep it so. The recorded run belongs to the task
+# that promotes the assignment stage.
+
+solver = "graph.bottleneck_assignment"
+time_limit_seconds = 60
+
+[[instance]]
+name = "bottleneck-8-1.dimacs"
+sha256 = "0f025b509a695067b4ee789928df59cbc5d626b9865d50fd726c16066b5f52ec"
+known = { optimum = "862541" }
+
+[instance.source.random_assignment]
+seed = 1
+cost_seed = 21
+left = 8
+right = 8
+edges = 30
+min_cost = 0
+max_cost = 1000000
+
+[[instance]]
+name = "bottleneck-1010-1.dimacs"
+sha256 = "20141bc9ecf892dbd2e68ab6dc1f2038274fbca97323eb9e05238d6fa3d8a0a9"
+known = { optimum = "529361" }
+
+[instance.source.random_assignment]
+seed = 1
+cost_seed = 21
+left = 1010
+right = 1000
+edges = 12000
+min_cost = 0
+max_cost = 1000000
+
+[[instance]]
+name = "bottleneck-2000-1.dimacs"
+sha256 = "a984d400a8bf0a94b177514f3226258d896891beac693ce9385d060ba48fc7e9"
+known = { optimum = "584635" }
+
+[instance.source.random_assignment]
+seed = 1
+cost_seed = 21
+left = 2000
+right = 2000
+edges = 28000
+min_cost = 0
+max_cost = 1000000
+
+[[instance]]
+name = "bottleneck-geometric-2000-1.dimacs"
+sha256 = "a2a81ca6edc36100cfb8059f7afdf73bb8e90a5a138985ce16707ad234fb648c"
+known = { optimum = "692588" }
+
+[instance.source.geometric_assignment]
+seed = 5
+point_seed = 6
+left = 2000
+right = 2000
+edges = 28000
+side = 1000000

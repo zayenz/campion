@@ -14,7 +14,7 @@
 //! The adapters read DIMACS files, whatever the file's extension: `p edge` for the
 //! forests, the matchings, [`StoerWagner`], [`Gusfield`], [`BatageljZaversnik`] and
 //! [`GreedyColouring`], [`EdgeIterator`] and [`MaximumCardinalitySearch`], `p asn` for
-//! [`ShortestAugmentingPath`], `p max` for [`Dinic`] and [`PushRelabel`] and `p sp` for [`Tarjan`],
+//! [`ShortestAugmentingPath`] and [`BottleneckThreshold`], `p max` for [`Dinic`] and [`PushRelabel`] and `p sp` for [`Tarjan`],
 //! [`MinimumArborescence`] and [`LengauerTarjan`], [`Hierholzer`] reads `p edge` files as
 //! graphs and `p sp` files as digraphs, ignoring their weights, [`HaoOrlin`] reads `p sp`
 //! files as digraphs whose weights are capacities and `p edge` files as graphs, and
@@ -64,7 +64,8 @@
 //! minimises it. An infinite cost makes its edge absent there too, and weights out of [range](crate::matching#range) are an error, which the runner
 //! reports as a failed solve. Costs are `i64`, so its results are exact. Its mode is in
 //! the record's solver configuration. [`ShortestAugmentingPath`] reports the
-//! assignment's cost, and an arc with an infinite cost is absent. [`Dinic`] and
+//! assignment's cost, and [`BottleneckThreshold`] its largest pair cost, and for both an
+//! arc with an infinite cost is absent. [`Dinic`] and
 //! [`PushRelabel`] report the flow's value, and an arc with an infinite capacity may not
 //! be cut. The selection rule of [`PushRelabel`] is in the record's solver configuration. [`StoerWagner`]
 //! and [`HaoOrlin`] report the cut's value, and an edge with an infinite cost may not be
@@ -114,8 +115,8 @@
 //! spanning forest, an empty matching, a cut tree, strongly connected components, core
 //! numbers, colourings, triangle counts, truss numbers, tree decompositions and dominator
 //! trees always exist, so they
-//! never report infeasible. [`ShortestAugmentingPath`] does when no assignment
-//! covers the smaller side, [`WeightedBlossom::MinimumPerfect`] when no perfect matching
+//! never report infeasible. [`ShortestAugmentingPath`] and [`BottleneckThreshold`] do
+//! when no assignment covers the smaller side, [`WeightedBlossom::MinimumPerfect`] when no perfect matching
 //! exists, [`Dinic`] and [`PushRelabel`] when a path of infinite arcs joins the terminals, and [`StoerWagner`]
 //! when infinite edges connect all the nodes, [`HaoOrlin`] when infinite arcs lead from
 //! every node to every other, [`MinimumArborescence`] when the root
@@ -167,6 +168,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "graph.edmonds",
     "graph.weighted_blossom",
     "graph.assignment",
+    "graph.bottleneck_assignment",
     "graph.dinic",
     "graph.push_relabel",
     "graph.stoer_wagner",

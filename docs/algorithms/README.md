@@ -18,6 +18,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 
 - [Minimum arborescence](graph-arborescence.md)
 - [Minimum-cost assignment](graph-assignment.md)
+- [Bottleneck assignment](graph-bottleneck-assignment.md)
 - [Chordal recognition](graph-chordal.md)
 - [Feasible circulations and b-flows](graph-circulation.md)
 - [Gusfield cut tree, disjoint paths and vertex connectivity](graph-cut-tree.md)
