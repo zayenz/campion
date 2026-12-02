@@ -1,0 +1,15 @@
+# Lexicographic costs of width 3, with a negative trailing component and a
+# shared matrix. Assignment [1, 0, 1] is the optimum: 0,0,7.
+pbqp 1
+cost lex 3
+nodes 3
+matrices 1
+edges 2
+node 0 0,1,0 0,0,5
+node 1 0,0,0 1,-4,0
+node 2 0,0,1 0,0,-1
+matrix M 2 2
+0,0,0 0,0,1
+0,0,2 inf
+edge 0 1 M
+edge 1 2 M

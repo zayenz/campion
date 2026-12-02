@@ -800,7 +800,8 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Portfolio<C> {
 /// search that the proof logs, as for [`Exact`].
 ///
 /// The two paths must name different files. They are created only after the
-/// instance has been read, and if the solve then fails, the adapter removes
+/// instance has been read, and never for a cost type that proof mode
+/// refuses, such as `f64` or `Lex`. If the solve then fails, the adapter removes
 /// the files it created, since they hold no proof. Destinations it never
 /// created are left untouched, so the caller removes nothing.
 #[cfg(feature = "proof")]
@@ -851,8 +852,9 @@ impl<C: crate::proof::ProofCost + FileCost + RecordedCost> Adapter for ProvedExa
         Ok(self.solve_traced(instance, limits)?.0)
     }
 
-    /// Creates the two files only once the instance has been read, and
-    /// removes them if the solve fails, since what they hold is then no proof.
+    /// Creates the two files only once the instance has been read, and for a
+    /// cost type that proof mode logs, and removes them if the solve fails,
+    /// since what they hold is then no proof.
     /// Files that were never created are left alone.
     fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedExactReport<C>, FamilyError> {
         if same_destination(&self.opb, &self.proof) {
@@ -861,6 +863,9 @@ impl<C: crate::proof::ProofCost + FileCost + RecordedCost> Adapter for ProvedExa
                 self.opb.display()
             )
             .into());
+        }
+        if let Some(refusal) = crate::proof::refusal::<C>() {
+            return Err(refusal.into());
         }
         let opb = create(&self.opb)?;
         let proof = create(&self.proof).inspect_err(|_| remove(&[&self.opb]))?;
@@ -968,7 +973,8 @@ impl<C: RecordedCost> exact::Observer<C> for Tracer<C> {
 }
 
 /// Reads an instance in any format the crate reads, each reader keeping its
-/// default digits. Costs that do not fit `C` give a [`CostRangeError`].
+/// default digits. Costs that do not fit `C` give a [`CostRangeError`], and
+/// lexicographic costs read as scalar ones an error that names the selector.
 fn read<C: FileCost + RecordedCost>(format: &str, bytes: &[u8]) -> Result<Instance<C>, FamilyError> {
     let read = match format {
         "pbqp" => formats::pbqp::read(bytes),
@@ -986,6 +992,7 @@ fn read<C: FileCost + RecordedCost>(format: &str, bytes: &[u8]) -> Result<Instan
             source: error,
         }
         .into(),
+        ReadErrorKind::LexCosts { .. } => format!("{error}; rerun with `--cost-type lex`").into(),
         _ => error.into(),
     })
 }

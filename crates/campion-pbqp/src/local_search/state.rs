@@ -4,7 +4,7 @@
 use std::fmt::Debug;
 use std::ops::{Add, Sub};
 
-use campion_core::Cost;
+use campion_core::{Cost, Lex};
 
 use crate::model::{Assignment, NodeId};
 use crate::working::{Adjacent, AtFirst, AtSecond, Orientation, Side, WorkingGraph};
@@ -72,6 +72,44 @@ impl GainCost for i128 {
     /// total, so neither step leaves i128, though `sum` + `added` may.
     fn exchange_sums(sum: i128, added: i128, taken: i128) -> i128 {
         sum - taken + added
+    }
+}
+
+/// Each component of a normalised [`Lex`] cost lies within 2⁴⁸ by the
+/// builder's range rule, so a componentwise i128 sum of fewer than 2⁷⁹ of
+/// them is exact.
+impl<const K: usize> GainCost for Lex<K> {
+    type Sum = LexSum<K>;
+
+    const ZERO_SUM: LexSum<K> = LexSum([0; K]);
+
+    fn to_sum(self) -> LexSum<K> {
+        LexSum(self.to_array().map(i128::from))
+    }
+
+    /// The sums are exact, so only equal sums tie.
+    fn sums_may_tie(first: LexSum<K>, second: LexSum<K>) -> bool {
+        first == second
+    }
+}
+
+/// A componentwise sum of [`Lex`] costs, ordered as they are.
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+pub(crate) struct LexSum<const K: usize>([i128; K]);
+
+impl<const K: usize> Add for LexSum<K> {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self(std::array::from_fn(|k| self.0[k] + other.0[k]))
+    }
+}
+
+impl<const K: usize> Sub for LexSum<K> {
+    type Output = Self;
+
+    fn sub(self, other: Self) -> Self {
+        Self(std::array::from_fn(|k| self.0[k] - other.0[k]))
     }
 }
 

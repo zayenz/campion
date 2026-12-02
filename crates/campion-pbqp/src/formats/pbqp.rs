@@ -42,11 +42,17 @@
 //!   fraction digits than the target keeps fails with
 //!   [`ReadErrorKind::CostPrecision`](super::ReadErrorKind::CostPrecision) and is never rounded. Float costs round
 //!   to the nearest integer.
+//! - A [`Lex<K>`](campion_core::Lex) target reads only a `cost lex W` file
+//!   with W ≤ K, padding each cost with zeros, and its instance has zero
+//!   digits. [`cost_width`] reads W without reading the file. A scalar
+//!   target refuses a `cost lex` file, and a `Lex` target a scalar one.
+//!   [`write()`] writes the smallest width that holds every finite cost, so
+//!   the file does not depend on K.
 
 mod read;
 mod write;
 
-pub use read::{read, read_with_digits};
+pub use read::{cost_width, read, read_with_digits};
 pub use write::write;
 
 /// Returns whether a label must write `character` as an escape.

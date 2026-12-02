@@ -6,10 +6,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use campion_core::{Bound, Direction, Limits, Outcome, Report, Solution, Statistics};
+use campion_core::{Bound, Direction, Lex, Limits, Outcome, Report, Solution, Statistics};
 use campion_runner::{
     Adapter, CostValue, FamilyError, RecordedCost, RunError, RunRecord, SolverInfo, Trace, TracePoint, TracedReport,
-    run,
+    open, run,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -300,6 +300,32 @@ fn f64_cost_is_a_json_number() {
     let record = json_of(&stub(Outcome::Optimal { solution, witness: () }));
     assert_eq!(record["costs"], json!({ "type": "f64", "digits": 0 }));
     assert_eq!(record["solution"]["cost"], 1.75);
+}
+
+#[test]
+fn lex_costs_are_arrays_of_their_components() {
+    let solution = Solution::new(vec![0], Lex::new([0, 3, -2, 0])).unwrap();
+    let record = json_of(&stub(Outcome::Feasible {
+        solution,
+        bound: Some(Bound::from(Lex::new([0, 1, i64::MAX, 0]))),
+    }));
+    assert_eq!(record["costs"], json!({ "type": "lex", "digits": 0 }));
+    assert_eq!(record["solution"]["cost"], json!([0, 3, -2, 0]));
+    assert_eq!(record["bound"], json!([0, 1, i64::MAX, 0]));
+
+    let unbounded = json_of(&stub(Outcome::Unknown {
+        bound: Some(Bound::from(Lex::<2>::new([i64::MAX, 0]))),
+    }));
+    assert_eq!(unbounded["bound"], "inf");
+}
+
+#[test]
+fn open_gives_the_decompressed_bytes_and_the_format() {
+    let plain = open(&fixture("note.txt")).unwrap();
+    let compressed = open(&fixture("note.txt.zst")).unwrap();
+    assert_eq!(compressed, plain);
+    assert_eq!(plain.format, "txt");
+    assert_eq!(plain.bytes, fs::read(fixture("note.txt")).unwrap());
 }
 
 #[test]

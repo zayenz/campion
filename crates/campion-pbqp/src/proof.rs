@@ -262,7 +262,7 @@ use std::io::{self, Write};
 use std::num::{NonZeroU32, NonZeroUsize};
 use std::ops::ControlFlow;
 
-use campion_core::{Limits, Outcome, SolutionChecker};
+use campion_core::{Lex, Limits, Outcome, SolutionChecker};
 
 use crate::exact::{self, Config, Inputs, SolveError, Solved};
 use crate::model::{Assignment, EdgeId, Instance, NodeId};
@@ -351,15 +351,24 @@ impl Display for Variable {
 }
 
 /// A cost type that [`write_opb`] and [`solve_exact`] accept: `i64` and
-/// `i128`, which they encode and whose solves they log, and `f64`, which
-/// they refuse because its costs are not exact.
+/// `i128`, which they encode and whose solves they log; `f64`, which they
+/// refuse because its costs are not exact; and [`Lex`], which they refuse
+/// because it has no proof logging yet.
 ///
 /// The trait is sealed; other crates cannot implement it.
 pub trait ProofCost: exact::ExactCost + sealed::Sealed {}
 
 impl ProofCost for i64 {}
 impl ProofCost for i128 {}
+impl<const K: usize> ProofCost for Lex<K> {}
 impl ProofCost for f64 {}
+
+/// Returns the error with which proof mode refuses cost type `C` before
+/// writing anything, or `None` if it logs `C`'s solves.
+#[cfg(feature = "runner")]
+pub(crate) fn refusal<C: ProofCost>() -> Option<ProofError> {
+    C::refusal()
+}
 
 /// An exact integer cost type whose solves the proof logs. Each cost widens
 /// to the `i128` of the proof's numbers, and the log computes in `i128`
@@ -372,7 +381,7 @@ impl LoggedCost for i128 {}
 mod sealed {
     use std::io::Write;
 
-    use campion_core::Limits;
+    use campion_core::{Lex, Limits};
 
     use super::{EncodeError, Encoding, LoggedCost, ProofError};
     use crate::exact::{Config, Inputs, Observer, Solved};
@@ -380,6 +389,10 @@ mod sealed {
     use crate::{fusion, lns};
 
     pub trait Sealed: Sized {
+        /// Returns the error that refuses this cost type, or `None` if its
+        /// solves are logged.
+        fn refusal() -> Option<ProofError>;
+
         /// Runs [`super::write_opb`] on exact costs, or refuses other ones
         /// before writing anything.
         fn write_opb(instance: &Instance<Self>, out: impl Write) -> Result<(), EncodeError>;
@@ -417,6 +430,10 @@ mod sealed {
     }
 
     impl<C: LoggedCost> Sealed for C {
+        fn refusal() -> Option<ProofError> {
+            None
+        }
+
         fn write_opb(instance: &Instance<Self>, out: impl Write) -> Result<(), EncodeError> {
             Encoding::new(instance, &[]).write(out)?;
             Ok(())
@@ -461,6 +478,10 @@ mod sealed {
     }
 
     impl Sealed for f64 {
+        fn refusal() -> Option<ProofError> {
+            Some(ProofError::InexactCosts)
+        }
+
         fn write_opb(_instance: &Instance<Self>, _out: impl Write) -> Result<(), EncodeError> {
             Err(EncodeError::InexactCosts)
         }
@@ -496,6 +517,49 @@ mod sealed {
             Err(ProofError::InexactCosts)
         }
     }
+
+    /// Lexicographic costs are exact, but their proofs follow in a later
+    /// task (D2).
+    impl<const K: usize> Sealed for Lex<K> {
+        fn refusal() -> Option<ProofError> {
+            Some(ProofError::UncertifiedCosts)
+        }
+
+        fn write_opb(_instance: &Instance<Self>, _out: impl Write) -> Result<(), EncodeError> {
+            Err(EncodeError::UncertifiedCosts)
+        }
+
+        fn solve_exact(
+            _instance: &Instance<Self>,
+            _config: Config,
+            _inputs: &Inputs,
+            _opb: impl Write,
+            _proof: impl Write,
+            _observer: &mut (impl Observer<Self> + ?Sized),
+        ) -> Result<Solved<Self>, ProofError> {
+            Err(ProofError::UncertifiedCosts)
+        }
+
+        fn solve_lns(
+            _instance: &Instance<Self>,
+            _config: lns::Config,
+            _limits: Limits,
+            _opb: impl Write,
+            _proof: impl Write,
+        ) -> Result<lns::Solved<Self>, ProofError> {
+            Err(ProofError::UncertifiedCosts)
+        }
+
+        fn solve_fusion(
+            _instance: &Instance<Self>,
+            _config: fusion::Config,
+            _limits: Limits,
+            _opb: impl Write,
+            _proof: impl Write,
+        ) -> Result<fusion::Solved<Self>, ProofError> {
+            Err(ProofError::UncertifiedCosts)
+        }
+    }
 }
 
 /// Why [`write_opb`] wrote no model.
@@ -504,9 +568,8 @@ pub enum EncodeError {
     /// The instance has `f64` costs, which are not exact, so it has no proof
     /// encoding. Nothing was written.
     InexactCosts,
-    /// The instance's cost type is exact but has no proof logging yet. No
-    /// cost type returns it now; it is kept for exact cost types whose
-    /// proofs follow later. Nothing was written.
+    /// The instance's cost type is exact but has no proof logging yet:
+    /// [`Lex`]. Nothing was written.
     UncertifiedCosts,
     /// Writing failed.
     Io(io::Error),
@@ -538,14 +601,15 @@ impl From<io::Error> for EncodeError {
 }
 
 const INEXACT_COSTS: &str = "f64 costs are not exact, so they have no proof encoding";
-const UNCERTIFIED_COSTS: &str = "these costs have no proof logging yet";
+const UNCERTIFIED_COSTS: &str = "lexicographic costs have no proof logging yet";
 
 /// Writes `instance` to `out` as an OPB model in the local-polytope encoding
 /// that the [module documentation](self) describes.
 ///
 /// # Errors
 ///
-/// Returns [`EncodeError::InexactCosts`] for `f64` costs, before writing
+/// Returns [`EncodeError::InexactCosts`] for `f64` costs and
+/// [`EncodeError::UncertifiedCosts`] for [`Lex`] costs, before writing
 /// anything, and [`EncodeError::Io`] if writing fails.
 pub fn write_opb<C: ProofCost>(instance: &Instance<C>, out: impl Write) -> Result<(), EncodeError> {
     C::write_opb(instance, out)
@@ -560,9 +624,8 @@ pub enum ProofError {
     /// The instance has `f64` costs, which are not exact. Nothing was
     /// written.
     InexactCosts,
-    /// The instance's cost type is exact but has no proof logging yet. No
-    /// cost type returns it now; it is kept for exact cost types whose
-    /// proofs follow later. Nothing was written.
+    /// The instance's cost type is exact but has no proof logging yet:
+    /// [`Lex`]. Nothing was written.
     UncertifiedCosts,
     /// The inputs allow more than one thread, while a proof logs the search
     /// of one. Nothing was written.
@@ -669,6 +732,7 @@ impl From<io::Error> for ProofError {
 /// # Errors
 ///
 /// Returns [`ProofError::InexactCosts`] for `f64` costs,
+/// [`ProofError::UncertifiedCosts`] for [`Lex`] costs,
 /// [`ProofError::Parallel`] when [`Inputs::threads`] is more than one,
 /// [`ProofError::ParallelSearch`] for a configuration that searches in
 /// parallel, [`ProofError::DeadEndElimination`] for one with dead-end
@@ -783,7 +847,8 @@ fn solve_with_proof<C: LoggedCost>(
 ///
 /// # Errors
 ///
-/// Returns [`ProofError::InexactCosts`] for `f64` costs, before writing
+/// Returns [`ProofError::InexactCosts`] for `f64` costs and
+/// [`ProofError::UncertifiedCosts`] for [`Lex`] costs, before writing
 /// anything, [`ProofError::CoefficientRange`] if a step needs a number
 /// outside the supported range, and [`ProofError::Io`] if writing fails.
 /// After an error, discard what the writers hold.
@@ -805,7 +870,8 @@ pub fn solve_lns<C: ProofCost>(
 ///
 /// # Errors
 ///
-/// Returns [`ProofError::InexactCosts`] for `f64` costs, before writing
+/// Returns [`ProofError::InexactCosts`] for `f64` costs and
+/// [`ProofError::UncertifiedCosts`] for [`Lex`] costs, before writing
 /// anything, [`ProofError::CoefficientRange`] if a step needs a number
 /// outside the supported range, and [`ProofError::Io`] if writing fails.
 /// After an error, discard what the writers hold.

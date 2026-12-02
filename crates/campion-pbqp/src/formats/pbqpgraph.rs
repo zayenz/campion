@@ -39,7 +39,7 @@
 
 use gecode_iris::{Data, Params, iris};
 
-use super::cost::CostFormat;
+use super::cost::{CostFormat, check_target};
 use super::{FileCost, FileNodes, ReadError, ReadErrorKind, data_lines, int_at, layout_error, whole_file_error, word};
 use crate::{Instance, InstanceBuilder};
 
@@ -70,6 +70,7 @@ fn read_at_scale<C: FileCost>(input: &[u8], requested_digits: Option<u32>) -> Re
     let spec = iris!(file = "formats/pbqpgraph.iris");
     let data = spec.read(input, ORIGIN, &Params::new()).map_err(layout_error)?;
 
+    check_target::<C>(CostFormat::Float)?;
     let digits = C::target_digits(CostFormat::Float, requested_digits);
     let mut records = Records {
         data: &data,

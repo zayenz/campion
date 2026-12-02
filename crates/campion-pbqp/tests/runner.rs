@@ -143,7 +143,7 @@ fn heuristic_run_after_an_rn_step_records_its_root_bound() {
     assert_eq!(record.bound, Some(CostValue::Integer(-4)));
     assert_traced(&record);
     let trace = record.trace.as_ref().unwrap();
-    assert_eq!(trace.bounds.last().map(|point| point.cost), record.bound);
+    assert_eq!(trace.bounds.last().map(|point| point.cost.clone()), record.bound);
 }
 
 #[test]
@@ -192,7 +192,7 @@ fn assert_traced<W>(record: &RunRecord<Vec<usize>, W>) {
     let trace = record.trace.as_ref().expect("the adapter records a trace");
     let cost = |point: &campion_runner::TracePoint| match point.cost {
         CostValue::Integer(cost) => cost,
-        other => panic!("{other:?}"),
+        ref other => panic!("{other:?}"),
     };
     let solutions: Vec<i128> = trace.solutions.iter().map(cost).collect();
     let bounds: Vec<i128> = trace.bounds.iter().map(cost).collect();
@@ -205,8 +205,8 @@ fn assert_traced<W>(record: &RunRecord<Vec<usize>, W>) {
         );
     }
     assert_eq!(
-        trace.solutions.last().map(|point| point.cost),
-        record.solution.as_ref().map(|solution| solution.cost)
+        trace.solutions.last().map(|point| point.cost.clone()),
+        record.solution.as_ref().map(|solution| solution.cost.clone())
     );
 }
 
@@ -324,7 +324,7 @@ fn an_exact_run_that_records_its_certificate_keeps_one_that_checks_against_the_i
     for record in records {
         let id = record.solver.id.clone();
         assert_eq!(record.solver.configuration["record_certificate"], "true", "{id}");
-        let root_bound = record.witness.as_ref().unwrap().as_ref().unwrap().root_bound;
+        let root_bound = record.witness.as_ref().unwrap().as_ref().unwrap().root_bound.clone();
         let certificate: Certificate = serde_json::from_value(stored_certificate(&record)).unwrap();
         assert_eq!(certificate.check(&instance), Ok(()), "{id}");
         assert_eq!(

@@ -188,12 +188,12 @@ fn spaced<T: Display>(values: &[T]) -> String {
 fn print_summary<A: Certificate, W>(record: &RunRecord<A, W>) {
     println!("status: {:?}", record.status);
     if let Some(solution) = &record.solution {
-        println!("cost: {}", real_cost(solution.cost, record.costs.digits));
+        println!("cost: {}", real_cost(&solution.cost, record.costs.digits));
         println!("{}", solution.certificate.summary());
     }
     // An optimum is its own bound, so only an unproven result shows one.
     if matches!(record.status, Status::Feasible | Status::Unknown)
-        && let Some(bound) = record.bound
+        && let Some(bound) = &record.bound
     {
         let side = match record.direction {
             Direction::Minimise => "lower bound",
@@ -213,8 +213,8 @@ fn exit_code(status: Status) -> ExitCode {
 
 /// Returns the real value of a recorded cost. The decimal point is placed in
 /// the text of an integer cost, because a float would round a large one.
-fn real_cost(cost: CostValue, digits: u32) -> String {
-    match cost {
+fn real_cost(cost: &CostValue, digits: u32) -> String {
+    match *cost {
         CostValue::Integer(cost) if digits > 0 => {
             let sign = if cost < 0 { "-" } else { "" };
             let digits = digits as usize;
@@ -223,9 +223,7 @@ fn real_cost(cost: CostValue, digits: u32) -> String {
             let (whole, fraction) = magnitude.split_at(magnitude.len() - digits);
             format!("{sign}{whole}.{fraction}")
         }
-        CostValue::Integer(cost) => cost.to_string(),
-        CostValue::Float(cost) => cost.to_string(),
-        CostValue::Infinite => "inf".to_owned(),
+        _ => cost.to_string(),
     }
 }
 
@@ -235,15 +233,15 @@ mod tests {
 
     #[test]
     fn real_cost_moves_the_decimal_point_exactly() {
-        assert_eq!(real_cost(CostValue::Integer(1_750_000), 6), "1.750000");
-        assert_eq!(real_cost(CostValue::Integer(-25), 3), "-0.025");
-        assert_eq!(real_cost(CostValue::Integer(42), 0), "42");
+        assert_eq!(real_cost(&CostValue::Integer(1_750_000), 6), "1.750000");
+        assert_eq!(real_cost(&CostValue::Integer(-25), 3), "-0.025");
+        assert_eq!(real_cost(&CostValue::Integer(42), 0), "42");
         assert_eq!(
-            real_cost(CostValue::Integer(i64::MAX.into()), 6),
+            real_cost(&CostValue::Integer(i64::MAX.into()), 6),
             "9223372036854.775807"
         );
         assert_eq!(
-            real_cost(CostValue::Integer(i64::MIN.into()), 6),
+            real_cost(&CostValue::Integer(i64::MIN.into()), 6),
             "-9223372036854.775808"
         );
     }

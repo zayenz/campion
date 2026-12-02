@@ -77,8 +77,12 @@ fn build_error(error: campion_pbqp::BuildError) -> PyErr {
         Refusal::OptionLabelCount { .. } => OptionLabelCountError::new_err(message),
         Refusal::CostRange => CostRangeError::new_err(message),
         // Python cannot cause these: an array's shape gives the matrix size,
-        // matrices are never addressed by id, and digits are not exposed.
-        Refusal::MatrixSize { .. } | Refusal::UnknownMatrix(_) | Refusal::Digits(_) => BuildError::new_err(message),
+        // matrices are never addressed by id, and digits and lexicographic
+        // costs are not exposed.
+        Refusal::MatrixSize { .. }
+        | Refusal::UnknownMatrix(_)
+        | Refusal::Digits(_)
+        | Refusal::ComponentRange { .. } => BuildError::new_err(message),
     }
 }
 

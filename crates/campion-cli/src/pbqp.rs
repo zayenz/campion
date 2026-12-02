@@ -6,12 +6,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use campion_core::Limits;
-use campion_pbqp::Instance;
+use campion_core::{Lex, Limits};
 use campion_pbqp::exact::ExactCost;
 use campion_pbqp::formats::{FileCost, cfn, pbqp, wcsp};
 use campion_pbqp::proof::{ProofCost, write_opb};
 use campion_pbqp::runner::{BruteForce, Exact, Fusion, Heuristic, ParallelExact, ProvedExact};
+use campion_pbqp::{Instance, lex};
 use campion_runner::{RecordedCost, read};
 use clap::error::ErrorKind;
 use clap::{Args, CommandFactory, Subcommand, ValueEnum};
@@ -31,7 +31,7 @@ pub(crate) enum Command {
 pub(crate) fn run(command: Command) -> ExitCode {
     match command {
         Command::Solve(args) => solve_pbqp(&args),
-        Command::Convert(args) => match convert_with(args.cost_type, &args.instance, &args.output) {
+        Command::Convert(args) => match convert_with(&args) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("error: {error}");
@@ -105,9 +105,12 @@ pub(crate) struct SolveArgs {
     #[arg(long)]
     record_certificate: bool,
 
-    /// Cost type: `i64` (default) or `i128`, which holds instances whose
-    /// summed costs exceed i64, up to about 1.7e38, exactly but more slowly.
-    /// Both write proofs; only `i64` has a root certificate
+    /// Cost type: `i64` (default); `i128`, which holds instances whose
+    /// summed costs exceed i64, up to about 1.7e38, exactly but more slowly;
+    /// or `lex`, which compares the costs of a `.pbqp` file with a
+    /// `cost lex W` line lexicographically, for W up to 8. `i64` and `i128`
+    /// write proofs and `lex` does not; only `i64` has a root certificate,
+    /// and the VAC algorithms need `i64` or `i128`
     #[arg(long, value_enum, default_value_t = CostType::I64)]
     cost_type: CostType,
 
@@ -127,20 +130,31 @@ pub(crate) struct ConvertArgs {
     /// holds only non-negative integer costs, with no decimal scale
     output: PathBuf,
 
-    /// Cost type to read the instance with: `i64` (default) or `i128`, which
-    /// holds instances whose summed costs exceed i64. `.wcsp` needs an upper
-    /// bound that fits i64
+    /// Cost type to read the instance with: `i64` (default); `i128`, which
+    /// holds instances whose summed costs exceed i64; or `lex`, for a
+    /// `.pbqp` file with lexicographic costs, which only `.pbqp` holds
+    /// without `--fold`. `.wcsp` needs an upper bound that fits i64
     #[arg(long, value_enum, default_value_t = CostType::I64)]
     cost_type: CostType,
+
+    /// With `--cost-type lex`, write the instance with each lexicographic
+    /// cost folded into one exact i128 cost that orders and ties complete
+    /// assignments in the same way, so that any format can hold it. The
+    /// output then reads with `--cost-type i128`, or `i64` if it fits
+    #[arg(long)]
+    fold: bool,
 }
 
-/// The exact integer cost type of a run (D2).
+/// The exact cost type of a run (D2).
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum CostType {
     #[value(name = "i64")]
     I64,
     #[value(name = "i128")]
     I128,
+    // `Lex<K>`, with K the smallest shipped size that holds the file's width.
+    #[value(name = "lex")]
+    Lex,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -201,6 +215,14 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
         return match args.cost_type {
             CostType::I64 => solve_proved::<i64>(args, opb, proof),
             CostType::I128 => solve_proved::<i128>(args, opb, proof),
+            // The adapter refuses lexicographic costs before it creates
+            // either file.
+            CostType::Lex => match lex_size(&args.instance) {
+                Ok(2) => solve_proved::<Lex<2>>(args, opb, proof),
+                Ok(4) => solve_proved::<Lex<4>>(args, opb, proof),
+                Ok(_) => solve_proved::<Lex<8>>(args, opb, proof),
+                Err(error) => error_exit(&error),
+            },
         };
     }
     if is_parallel && args.threads.is_none() {
@@ -211,7 +233,39 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
     match args.cost_type {
         CostType::I64 => solve_typed::<i64>(args),
         CostType::I128 => solve_typed::<i128>(args),
+        CostType::Lex => match lex_size(&args.instance) {
+            Ok(2) => solve_typed::<Lex<2>>(args),
+            Ok(4) => solve_typed::<Lex<4>>(args),
+            Ok(_) => solve_typed::<Lex<8>>(args),
+            Err(error) => error_exit(&error),
+        },
     }
+}
+
+/// Returns the K of the `Lex<K>` that reads `instance`: the smallest shipped
+/// size, 2, 4 or 8, that holds the width of its `cost lex` line. A file that
+/// has no such line, or cannot be opened, gives 2, and reading it then
+/// reports the problem. campion-bench chooses K by the same rule.
+fn lex_size(instance: &Path) -> Result<usize, String> {
+    let width = campion_runner::open(instance)
+        .ok()
+        .filter(|file| file.format == "pbqp")
+        .and_then(|file| pbqp::cost_width(&file.bytes));
+    match width.unwrap_or(1) {
+        1..=2 => Ok(2),
+        3..=4 => Ok(4),
+        5..=8 => Ok(8),
+        width => Err(format!(
+            "the lexicographic width {width} of {} exceeds the largest shipped size, 8",
+            instance.display()
+        )),
+    }
+}
+
+/// Prints `error` and returns the error exit code.
+fn error_exit(error: &str) -> ExitCode {
+    eprintln!("error: {error}");
+    ExitCode::from(ERROR_EXIT)
 }
 
 /// Solves with a proof, with costs of type `C`, once the arguments are
@@ -286,26 +340,55 @@ fn sequential_exact<C>(algorithm: PbqpAlgorithm) -> Option<Exact<C>> {
     })
 }
 
-/// Reads `instance` with costs of `cost_type` and writes it to `output` in
-/// the format of its extension.
-fn convert_with(cost_type: CostType, instance: &Path, output: &Path) -> Result<(), String> {
-    match cost_type {
-        CostType::I64 => convert::<i64>(instance, output),
-        CostType::I128 => convert::<i128>(instance, output),
+/// Reads the instance with costs of the chosen type and writes it to the
+/// output in the format of its extension.
+fn convert_with(args: &ConvertArgs) -> Result<(), String> {
+    let (instance, output) = (args.instance.as_path(), args.output.as_path());
+    if args.fold && args.cost_type != CostType::Lex {
+        Cli::command()
+            .error(ErrorKind::ArgumentConflict, "--fold applies only to --cost-type lex")
+            .exit();
+    }
+    match args.cost_type {
+        CostType::I64 => write(&read_as::<i64>(instance)?, output),
+        CostType::I128 => write(&read_as::<i128>(instance)?, output),
+        CostType::Lex => match lex_size(instance)? {
+            2 => convert_lex(&read_as::<Lex<2>>(instance)?, output, args.fold),
+            4 => convert_lex(&read_as::<Lex<4>>(instance)?, output, args.fold),
+            _ => convert_lex(&read_as::<Lex<8>>(instance)?, output, args.fold),
+        },
     }
 }
 
-/// Reads `instance` with `C` costs, as `solve` does, and writes it to
-/// `output` in the format of its extension.
-fn convert<C: FileCost + RecordedCost + ProofCost>(instance: &Path, output: &Path) -> Result<(), String> {
+/// Reads `instance` with `C` costs, as `solve` does.
+fn read_as<C: FileCost + RecordedCost>(instance: &Path) -> Result<Instance<C>, String> {
     // Every adapter of the family reads the same formats.
-    let instance: Instance<C> = read(&BruteForce::<C>::default(), instance).map_err(|error| error.to_string())?;
+    read(&BruteForce::<C>::default(), instance).map_err(|error| error.to_string())
+}
+
+/// Writes a lexicographic `instance` to `output`, folded into `i128` costs
+/// if `fold` is set. Only `.pbqp` holds it unfolded.
+fn convert_lex<const K: usize>(instance: &Instance<Lex<K>>, output: &Path, fold: bool) -> Result<(), String> {
+    if fold {
+        let folded = lex::fold(instance).map_err(|error| format!("cannot fold the costs: {error}"))?;
+        return write(&folded, output);
+    }
+    match output.extension().and_then(|extension| extension.to_str()) {
+        Some(extension @ ("cfn" | "wcsp" | "opb")) => {
+            Err(format!("lexicographic costs need --fold to be written as .{extension}"))
+        }
+        _ => write(instance, output),
+    }
+}
+
+/// Writes `instance` to `output` in the format of its extension.
+fn write<C: FileCost + ProofCost>(instance: &Instance<C>, output: &Path) -> Result<(), String> {
     let mut bytes = Vec::new();
     let written = match output.extension().and_then(|extension| extension.to_str()) {
-        Some("cfn") => cfn::write(&instance, &mut bytes).map_err(|error| error.to_string()),
-        Some("wcsp") => wcsp::write(&instance, &mut bytes).map_err(|error| error.to_string()),
-        Some("pbqp") => pbqp::write(&instance, &mut bytes).map_err(|error| error.to_string()),
-        Some("opb") => write_opb(&instance, &mut bytes).map_err(|error| error.to_string()),
+        Some("cfn") => cfn::write(instance, &mut bytes).map_err(|error| error.to_string()),
+        Some("wcsp") => wcsp::write(instance, &mut bytes).map_err(|error| error.to_string()),
+        Some("pbqp") => pbqp::write(instance, &mut bytes).map_err(|error| error.to_string()),
+        Some("opb") => write_opb(instance, &mut bytes).map_err(|error| error.to_string()),
         _ => Err("the output must end in .cfn, .wcsp, .pbqp or .opb".to_owned()),
     };
     let cannot_write = |reason: String| format!("cannot write {}: {reason}", output.display());

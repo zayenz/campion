@@ -120,10 +120,29 @@ impl<C: Cost> PartialEq for SpillRatio<C> {
 
 impl<C: Cost> PartialOrd for SpillRatio<C> {
     /// Spill costs are non-negative and degrees positive, so comparing the
-    /// cross products orders the ratios.
+    /// cross products orders the ratios. A lexicographic cost times a degree
+    /// can leave `i64` within the range rule, so its cross products are
+    /// compared exactly, component by component in `i128`.
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        times(self.cost, other.degree).partial_cmp(&times(other.cost, self.degree))
+        let (Some(left), Some(right)) = (self.cost.components(), other.cost.components()) else {
+            return times(self.cost, other.degree).partial_cmp(&times(other.cost, self.degree));
+        };
+        let ordering = match (self.cost.is_infinite(), other.cost.is_infinite()) {
+            (true, true) => Ordering::Equal,
+            (true, false) => Ordering::Greater,
+            (false, true) => Ordering::Less,
+            (false, false) => scaled(left, other.degree).cmp(scaled(right, self.degree)),
+        };
+        Some(ordering)
     }
+}
+
+/// Returns each component times `factor`, exactly: a component is below 2⁶³
+/// in magnitude and `factor` below 2⁶⁴, so the product fits `i128`.
+fn scaled(components: &[i64], factor: usize) -> impl Iterator<Item = i128> + '_ {
+    components
+        .iter()
+        .map(move |&component| i128::from(component) * factor as i128)
 }
 
 /// Returns `cost` added to itself `count` times, by doubling, which saturates
@@ -307,5 +326,20 @@ mod tests {
             assert_eq!(pick(RatioRule, &instance, &candidates), 0);
             assert_eq!(pick(MaxDegreeRule, &instance, &candidates), 0);
         }
+    }
+
+    #[test]
+    fn lexicographic_ratios_compare_exactly_beyond_i64() {
+        use campion_core::Lex;
+
+        let ratio = |cost: [i64; 2], degree| SpillRatio {
+            cost: Lex::new(cost),
+            degree,
+        };
+        let large = [0, 1 << 47];
+        assert!(ratio(large, 1 << 16) < ratio(large, 1 << 15));
+        assert!(ratio([1, -5], 1 << 20) > ratio(large, 1));
+        assert!(ratio([i64::MAX, 0], 1 << 20) > ratio(large, 1));
+        assert_eq!(ratio(large, 2), ratio([0, 1 << 46], 1));
     }
 }

@@ -1,7 +1,7 @@
 //! The native format through its public API: written instances read back the
 //! same, and malformed files name their line.
 
-use campion_core::Cost;
+use campion_core::{Cost, Lex};
 use campion_pbqp::formats::pbqp::{read, read_with_digits, write};
 use campion_pbqp::formats::{FileCost, ReadError, ReadErrorKind};
 use campion_pbqp::generators::{Uniform, uniform};
@@ -100,6 +100,13 @@ proptest! {
     #[test]
     fn integer_instances_round_trip(parameters in parameters(), seed: u64, labels in labels()) {
         let plain = uniform(&parameters, seed, |draw| draw).unwrap();
+        assert_round_trip(&plain);
+        assert_round_trip(&labelled(&plain, Instance::builder(), &labels));
+    }
+
+    #[test]
+    fn signed_lex_instances_round_trip(parameters in parameters(), seed: u64, labels in labels()) {
+        let plain = uniform(&parameters, seed, |draw| Lex::new([draw.signum(), -draw, draw % 7, 0])).unwrap();
         assert_round_trip(&plain);
         assert_round_trip(&labelled(&plain, Instance::builder(), &labels));
     }
@@ -626,4 +633,112 @@ fn costs_beyond_i64_read_as_i128_only() {
 
 fn node_costs_of<C: FileCost>(instance: &Instance<C>, node: usize) -> Vec<C> {
     instance.vector(instance.nodes()[node].original_costs()).to_vec()
+}
+
+/// The lexicographic fixture, of width 3.
+const LEX: &[u8] = include_bytes!("fixtures/lex.pbqp");
+
+#[test]
+fn a_lex_file_pads_into_every_wider_cost() {
+    let four: Instance<Lex<4>> = read(LEX).unwrap();
+    let eight: Instance<Lex<8>> = read(LEX).unwrap();
+    assert_eq!(
+        four.vector(four.nodes()[1].original_costs()),
+        [Lex::new([0, 0, 0, 0]), Lex::new([1, -4, 0, 0])]
+    );
+    assert_eq!(
+        eight.vector(eight.nodes()[2].original_costs()),
+        [Lex::new([0, 0, 1, 0, 0, 0, 0, 0]), Lex::new([0, 0, -1, 0, 0, 0, 0, 0])]
+    );
+    assert_eq!(four.matrix(four.edges()[0].original_matrix()).costs()[3], Lex::INFINITY);
+}
+
+#[test]
+fn a_lex_file_holds_only_the_width_its_costs_use() {
+    let mut builder = Instance::<Lex<8>>::builder();
+    builder
+        .add_node(vec![Lex::new([0, -3, 0, 0, 0, 0, 0, 0]), Lex::INFINITY])
+        .unwrap();
+    builder.add_node(vec![Lex::new([2, 0, 0, 0, 0, 0, 0, 0])]).unwrap();
+    let instance = builder.build().unwrap();
+    let file = written(&instance);
+    assert!(file.starts_with("pbqp 1\ncost lex 2\n"), "{file}");
+    assert!(file.contains("node 0 0,-3 inf\nnode 1 2,0\n"), "{file}");
+    assert_same(&instance, &read(file.as_bytes()).unwrap());
+
+    let mut builder = Instance::<Lex<4>>::builder();
+    builder.add_node(vec![Lex::new([0; 4])]).unwrap();
+    let file = written(&builder.build().unwrap());
+    assert!(
+        file.starts_with("pbqp 1\ncost lex 1\n") && file.contains("node 0 0\n"),
+        "{file}"
+    );
+}
+
+/// Returns the kind of error that reading `file` into `C` gives.
+fn lex_read_error<C: FileCost>(file: &str) -> ReadErrorKind {
+    read::<C>(file.as_bytes()).unwrap_err().kind
+}
+
+#[test]
+fn lex_and_scalar_files_refuse_each_other_with_typed_errors() {
+    let lex = str::from_utf8(LEX).unwrap();
+    assert_eq!(lex_read_error::<i64>(lex), ReadErrorKind::LexCosts { width: 3 });
+    assert_eq!(lex_read_error::<i128>(lex), ReadErrorKind::LexCosts { width: 3 });
+    assert_eq!(
+        lex_read_error::<Lex<2>>(lex),
+        ReadErrorKind::LexWidth { width: 3, capacity: 2 }
+    );
+
+    let scalar = "pbqp 1\ncost int\nnodes 1\nmatrices 0\nedges 0\nnode 0 1 2\n";
+    assert_eq!(lex_read_error::<Lex<4>>(scalar), ReadErrorKind::ScalarCosts);
+    let wcsp = include_bytes!("fixtures/tiny.wcsp");
+    let error = campion_pbqp::formats::wcsp::read::<Lex<4>>(wcsp).unwrap_err();
+    assert_eq!(error.kind, ReadErrorKind::ScalarCosts);
+}
+
+#[test]
+fn the_cost_line_decides_the_refusal_without_a_finite_cost() {
+    let infinite_lex = "pbqp 1\ncost lex 3\nnodes 1\nmatrices 0\nedges 0\nnode 0 inf\n";
+    assert_eq!(
+        lex_read_error::<i64>(infinite_lex),
+        ReadErrorKind::LexCosts { width: 3 }
+    );
+    assert_eq!(
+        lex_read_error::<Lex<2>>(infinite_lex),
+        ReadErrorKind::LexWidth { width: 3, capacity: 2 }
+    );
+    let infinite_scalar = "pbqp 1\ncost int\nnodes 1\nmatrices 0\nedges 0\nnode 0 inf\n";
+    assert_eq!(lex_read_error::<Lex<2>>(infinite_scalar), ReadErrorKind::ScalarCosts);
+    let empty_lex = "pbqp 1\ncost lex 3\nnodes 0\nmatrices 0\nedges 0\n";
+    assert_eq!(lex_read_error::<i128>(empty_lex), ReadErrorKind::LexCosts { width: 3 });
+}
+
+#[test]
+fn a_lex_cost_needs_exactly_the_width_and_a_finite_leading_component() {
+    let file = |cost: &str| format!("pbqp 1\ncost lex 3\nnodes 1\nmatrices 0\nedges 0\nnode 0 {cost}\n");
+    for cost in ["0,1", "0,1,2,3", "0,,1", "0,1,x", "1.5,0,0"] {
+        let token = cost.to_owned();
+        assert_eq!(
+            lex_read_error::<Lex<4>>(&file(cost)),
+            ReadErrorKind::InvalidCost { token },
+            "{cost}"
+        );
+    }
+    for cost in ["9223372036854775807,0,0", "0,9223372036854775808,0"] {
+        let error = lex_read_error::<Lex<4>>(&file(cost));
+        assert!(
+            matches!(error, ReadErrorKind::CostOutOfRange { .. }),
+            "{cost}: {error:?}"
+        );
+    }
+    let extreme = lex_read_error::<Lex<4>>(&file("-9223372036854775808,9223372036854775807,0"));
+    assert!(
+        matches!(
+            extreme,
+            ReadErrorKind::Build(BuildError::ComponentRange { component: 0 })
+        ),
+        "{extreme:?}"
+    );
+    assert!(read::<Lex<4>>(file("-5,7,0").as_bytes()).is_ok());
 }

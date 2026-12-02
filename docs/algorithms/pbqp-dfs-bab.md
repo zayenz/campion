@@ -39,7 +39,12 @@ rise of the lower bound to an `exact::Observer`, which can stop the solve. An
 `f64` solve is optimal under floating-point arithmetic and is never certified;
 solve with `i64` when the result must be exact, or with `i128` when the
 summed costs exceed `i64`, which is exact and writes proofs but has no root
-certificate.
+certificate. A `Lex<K>` solve compares priority vectors lexicographically. It
+is exact within the range rule of `campion_core::Lex`, and has neither proofs,
+root certificate nor VAC; proof mode refuses it with
+`ProofError::UncertifiedCosts` before writing anything. The alternating root
+DAC passes apply their relative rule to the first component where c₀
+changed.
 
 ## When to use it
 
@@ -575,7 +580,7 @@ limit below, for example `pbqp.dfs_bab_wdeg_edac(vac=root:16)`.
 
 The solve refuses VAC with `SolveError::ScaledCostRange` when a scaled cost,
 or a sum of them, leaves the range the instance builder accepts, with
-`SolveError::VacNeedsIntegerCosts` on `f64` costs, and with
+`SolveError::VacNeedsIntegerCosts` on `f64` and `Lex` costs, and with
 `SolveError::UnsupportedVac` under HBFS and its parallel forms. Restarts
 keep it.
 

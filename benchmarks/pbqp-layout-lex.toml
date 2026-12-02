@@ -1,0 +1,90 @@
+# Generated compiler-layout PBQP instances with lexicographic costs, which
+# run with `campion-bench --cost-type lex`, for the default configuration,
+# pbqp.dfs_bab_wdeg_edac.
+#
+# The instances are those of pbqp-layout.toml, from the same generator,
+# seed and parameters, whose comment describes them, with each cost kept as
+# its vector of violations and the five priorities, a `cost lex 6` line,
+# instead of folded into one number. Folding an entry here with
+# `campion pbqp convert --cost-type lex --fold` gives the full encoding of
+# the same size, so each entry pairs with one of pbqp-layout-i128.toml, and
+# the two runs compare the cost of lexicographic arithmetic with that of
+# i128. crates/campion-bench/src/manifest.rs defines the format.
+#
+# Known optima appear only where a lexicographic run and an i128 run of the
+# folded instance prove optima that agree through the fold. The optima of
+# all three fold to the i128 optima of the full encodings: 22020652,
+# 23855995090850 and 88524555916764693.
+#
+# Each sha256 pins the generator's stream and the output of the .pbqp writer,
+# as in pbqp-generated.toml. A change to either must update this file in the
+# same commit.
+
+solver = "pbqp.dfs_bab_wdeg_edac"
+time_limit_seconds = 60
+
+[[instance]]
+name = "layout-470-lex.pbqp"
+sha256 = "072a979d0dbfaeb340de112ca2332f9d141781bd126f0ac81e5813b76a8c3eeb"
+known = { optimum = "0,0,182,13,4,0" }
+
+[instance.source.layout]
+seed = 3
+layers = 13
+block = 36
+skip_percent = 4
+singleton_percent = 10
+min_options = 2
+median_options = 8
+max_options = 64
+hubs = 2
+hub_degree = 17
+tables = 47
+violation_percent = 36
+priorities = [{ max = 1, percent = 6 }, { max = 31, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }]
+order = "listed"
+encoding = "lex"
+
+[[instance]]
+name = "layout-3153-lex.pbqp"
+sha256 = "5fa6891e82e5cfebb3fdf5eaf6568db4a047bdb69b9fcf6b29d0f8650064eee7"
+known = { optimum = "0,36,1054,53,46,65" }
+
+[instance.source.layout]
+seed = 3
+layers = 7
+block = 450
+skip_percent = 5
+singleton_percent = 10
+min_options = 2
+median_options = 8
+max_options = 64
+hubs = 3
+hub_degree = 64
+tables = 600
+violation_percent = 36
+priorities = [{ max = 1, percent = 6 }, { max = 31, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }]
+order = "listed"
+encoding = "lex"
+
+[[instance]]
+name = "layout-17473-lex.pbqp"
+sha256 = "08b547ab0947c7749527f04ccd441280c5c932ee03e3dba7a430521bdedb9d61"
+known = { optimum = "0,200,8176,376,286,285" }
+
+[instance.source.layout]
+seed = 3
+layers = 26
+block = 672
+skip_percent = 3
+singleton_percent = 10
+min_options = 2
+median_options = 8
+max_options = 64
+hubs = 1
+hub_degree = 1572
+tables = 843
+violation_percent = 36
+priorities = [{ max = 1, percent = 6 }, { max = 31, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }]
+order = "listed"
+encoding = "lex"

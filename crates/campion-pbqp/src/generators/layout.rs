@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use campion_core::Cost;
+use campion_core::{Cost, Lex};
 use campion_random::SplitMix64;
 
 use crate::builder::BuildError;
@@ -192,6 +192,20 @@ pub fn layout<C: Cost + TryFrom<i128>>(
     layout_priorities(parameters, seed).fold(encoding)
 }
 
+/// Generates the instance of [`layout`] with unfolded lexicographic costs,
+/// as [`LayoutPriorities::lex`] describes.
+///
+/// # Errors
+///
+/// As for [`LayoutPriorities::lex`].
+///
+/// # Panics
+///
+/// Panics if `K` is less than the number of priorities, violations included.
+pub fn layout_lex<const K: usize>(parameters: &Layout, seed: u64) -> Result<Instance<Lex<K>>, BuildError> {
+    layout_priorities(parameters, seed).lex()
+}
+
 /// Generates the priority vectors that [`layout`] folds.
 pub fn layout_priorities(parameters: &Layout, seed: u64) -> LayoutPriorities {
     let mut random = SplitMix64::new(seed);
@@ -329,11 +343,45 @@ impl LayoutPriorities {
             }
             narrow(total)
         };
+        self.instance(fold)
+    }
 
+    /// Returns the vectors as lexicographic costs, unfolded: each priority
+    /// is a component, in order, followed by zeros up to `K`. Folding the
+    /// result with [`lex::fold`](crate::lex::fold) gives the
+    /// [`Full`](Encoding::Full) encoding's costs.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`BuildError`] if the builder refuses the instance, as when
+    /// a priority breaks the [range rule](campion_core::Lex#range-rule).
+    ///
+    /// # Panics
+    ///
+    /// Panics if `K` is less than [`priority_count`](Self::priority_count).
+    pub fn lex<const K: usize>(&self) -> Result<Instance<Lex<K>>, BuildError> {
+        assert!(
+            K >= self.priority_count,
+            "{} priorities need a lexicographic width of at least {}, not {K}",
+            self.priority_count,
+            self.priority_count
+        );
+        self.instance(|vector| {
+            let components: Vec<i64> = vector
+                .iter()
+                .map(|&value| i64::try_from(value))
+                .collect::<Result<_, _>>()
+                .map_err(|_| BuildError::CostRange)?;
+            Ok(Lex::padded(&components).expect("the width was checked"))
+        })
+    }
+
+    /// Returns the instance whose cost for each priority vector is `cost`'s.
+    fn instance<C: Cost>(&self, cost: impl Fn(&[u64]) -> Result<C, BuildError>) -> Result<Instance<C>, BuildError> {
         let mut builder = Instance::builder();
         for node in 0..self.node_count() {
             let costs = (0..self.options[node])
-                .map(|option| fold(self.unary(node, option)))
+                .map(|option| cost(self.unary(node, option)))
                 .collect::<Result<_, _>>()?;
             builder.add_node(costs)?;
         }
@@ -341,7 +389,7 @@ impl LayoutPriorities {
             let (rows, cols) = (self.options[edge.first], self.options[edge.second]);
             let costs = (0..rows)
                 .flat_map(|row| (0..cols).map(move |col| (row, col)))
-                .map(|(row, col)| fold(self.pairwise(index, row, col)))
+                .map(|(row, col)| cost(self.pairwise(index, row, col)))
                 .collect::<Result<_, _>>()?;
             let matrix = builder.add_matrix(rows, cols, costs)?;
             builder.add_edge(NodeId::new(edge.first), NodeId::new(edge.second), matrix)?;
@@ -851,6 +899,22 @@ edge 3 6 m3
             assert_same_order(allowed);
         }
         assert!(forbidden > 0);
+    }
+
+    #[test]
+    fn the_generic_fold_of_the_lex_encoding_is_the_full_encoding() {
+        let cases = tiny_cases().chain([(Layout::default(), 3)]);
+        for (parameters, seed) in cases {
+            let lex = layout_lex::<8>(&parameters, seed).unwrap();
+            let full = layout::<i128>(&parameters, Encoding::Full, seed).unwrap();
+            assert_eq!(crate::lex::fold(&lex).unwrap(), full, "seed {seed}");
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "3 priorities need a lexicographic width of at least 3, not 2")]
+    fn the_lex_encoding_needs_room_for_every_priority() {
+        let _ = layout_lex::<2>(&tiny(), 1);
     }
 
     #[test]

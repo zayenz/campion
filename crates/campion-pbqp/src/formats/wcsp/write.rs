@@ -16,6 +16,9 @@ const DEFAULT_COST: i64 = 0;
 /// The reason [`write()`] refused an instance or could not finish.
 #[derive(Debug)]
 pub enum WriteError {
+    /// The costs are lexicographic, and the format holds one number per
+    /// cost.
+    LexicographicCosts,
     /// The instance has a decimal scale, which the format cannot record.
     Scaled { digits: u32 },
     /// A finite cost is negative.
@@ -31,6 +34,7 @@ pub enum WriteError {
 impl Display for WriteError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
+            Self::LexicographicCosts => write!(formatter, "a .wcsp file cannot hold lexicographic costs"),
             Self::Scaled { digits } => write!(formatter, "a .wcsp file cannot record a scale of {digits} digits"),
             Self::NegativeCost => write!(formatter, "a .wcsp file cannot hold a negative cost"),
             Self::NotAnInteger => write!(formatter, "a .wcsp file can only hold costs that are 64-bit integers"),
@@ -59,6 +63,9 @@ impl From<io::Error> for WriteError {
 /// edge, as the [module documentation](super#writing) describes. A refused
 /// instance writes nothing.
 pub fn write<C: FileCost>(instance: &Instance<C>, out: &mut impl io::Write) -> Result<(), WriteError> {
+    if C::ZERO.components().is_some() {
+        return Err(WriteError::LexicographicCosts);
+    }
     if instance.digits() != 0 {
         return Err(WriteError::Scaled {
             digits: instance.digits(),

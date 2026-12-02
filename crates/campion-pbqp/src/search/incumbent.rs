@@ -49,7 +49,7 @@
 //!
 //! **Cost cell.** i64 and f64 costs sit in an atomic word, which D12
 //! describes. Rust has no stable 128-bit atomic, so an i128 cost sits in a
-//! `Mutex<i128>` instead. Search never reads the cost while pruning: it checks
+//! `Mutex<i128>` instead, and a [`Lex`] cost likewise in a mutex. Search never reads the cost while pruning: it checks
 //! the epoch, which stays atomic, and adopts a changed incumbent through
 //! [`best`](Incumbent::best), which locks anyway. Only an offer's early
 //! rejection reads the cost, so the cell's lock is short and taken once per
@@ -66,7 +66,7 @@ use std::fmt::Debug;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use campion_core::Cost;
+use campion_core::{Cost, Lex};
 
 // Parallel workers share one incumbent (D12).
 const _: () = {
@@ -74,6 +74,7 @@ const _: () = {
     assert_send_sync::<Incumbent<i64, usize>>();
     assert_send_sync::<Incumbent<f64, usize>>();
     assert_send_sync::<Incumbent<i128, usize>>();
+    assert_send_sync::<Incumbent<Lex<8>, usize>>();
 };
 
 /// The best known solution of a solve, shared between its workers.
@@ -148,15 +149,40 @@ impl SharedCost for i128 {
         Mutex::new(cost)
     }
 
-    // A plain value carries no invariant that a panic could break, so a
-    // poisoned cell is still read and written.
     fn load(cell: &Mutex<i128>) -> Self {
-        *cell.lock().unwrap_or_else(PoisonError::into_inner)
+        load_locked(cell)
     }
 
     fn store(cell: &Mutex<i128>, cost: Self) {
-        *cell.lock().unwrap_or_else(PoisonError::into_inner) = cost;
+        store_locked(cell, cost);
     }
+}
+
+impl<const K: usize> SharedCost for Lex<K> {
+    type Cell = Mutex<Lex<K>>;
+
+    fn cell(cost: Self) -> Mutex<Lex<K>> {
+        Mutex::new(cost)
+    }
+
+    fn load(cell: &Mutex<Lex<K>>) -> Self {
+        load_locked(cell)
+    }
+
+    fn store(cell: &Mutex<Lex<K>>, cost: Self) {
+        store_locked(cell, cost);
+    }
+}
+
+// A plain value carries no invariant that a panic could break, so a poisoned
+// cell is still read and written.
+
+fn load_locked<C: Copy>(cell: &Mutex<C>) -> C {
+    *cell.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn store_locked<C>(cell: &Mutex<C>, cost: C) {
+    *cell.lock().unwrap_or_else(PoisonError::into_inner) = cost;
 }
 
 impl<C: SharedCost, V: Ord + Clone> Incumbent<C, V> {

@@ -206,7 +206,7 @@ use std::fmt::{self, Display, Formatter};
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::ops::ControlFlow;
 
-use campion_core::{Bound, Cost, Limits, Outcome, Report, SolutionChecker};
+use campion_core::{Bound, Cost, Lex, Limits, Outcome, Report, SolutionChecker};
 
 pub use crate::certificate::{Certificate, Rejection};
 use crate::check::Violation;
@@ -233,7 +233,14 @@ pub use portfolio::{ParsePortfolioError, Portfolio, PortfolioError, Worker, Work
 /// A cost type that exact search and [local search](crate::local_search)
 /// support: `i64`, which is exact and certified; `i128`, which is exact and
 /// has proofs but no root certificate, for instances whose summed costs do
-/// not fit `i64`; and `f64`, which is neither (D2).
+/// not fit `i64`; [`Lex`], which is exact within its range rule, with
+/// neither proofs, root certificate nor VAC; and `f64`, which is not exact
+/// (D2).
+///
+/// The alternating root DAC passes of [`RootDac::Alternating`] repeat while
+/// c₀ rises by more than 0.5% of its new value, toulbar2's relative rule. A
+/// lexicographic c₀ applies the rule to the first component where the old
+/// and new c₀ differ.
 ///
 /// An f64 result is optimal under floating-point arithmetic in the
 /// normalised scale, and can be wrong in the caller's scale when costs span
@@ -244,6 +251,7 @@ pub trait ExactCost: Cost + Send + Sync + sealed::Sealed {}
 
 impl ExactCost for i64 {}
 impl ExactCost for i128 {}
+impl<const K: usize> ExactCost for Lex<K> {}
 impl ExactCost for f64 {}
 
 #[expect(
@@ -254,7 +262,7 @@ impl ExactCost for f64 {}
 mod sealed {
     use std::num::NonZeroU32;
 
-    use campion_core::{Bound, Cost};
+    use campion_core::{Bound, Cost, Lex};
 
     use super::SolveError;
     use crate::builder::BuildError;
@@ -282,9 +290,15 @@ mod sealed {
         /// Only a certified cost type has certificates.
         fn certified_bound(certificate: Certificate, offset: Self) -> Bound<Self, Certificate>;
 
-        /// Returns the cost as an f64, rounded to the nearest for i64 and
-        /// i128, for rules that only compare magnitudes.
-        fn to_f64(self) -> f64;
+        /// Whether ∞ is a finite number that sums saturate to, as `i64::MAX`
+        /// is, so that sums are exact only over non-negative terms. It gates
+        /// debug checks.
+        const SATURATES: bool;
+
+        /// Returns whether a round of alternating DAC passes that raised c₀
+        /// from `before` to `after` calls for another: whether c₀ rose by
+        /// more than 0.5% of `after`, toulbar2's rule.
+        fn rises_enough(before: Self, after: Self) -> bool;
 
         /// Returns `instance` with every finite cost multiplied by `scale`,
         /// for VAC (D15), or why it cannot.
@@ -330,8 +344,10 @@ mod sealed {
             }
         }
 
-        fn to_f64(self) -> f64 {
-            self as f64
+        const SATURATES: bool = true;
+
+        fn rises_enough(before: Self, after: Self) -> bool {
+            after > before && rises_relatively(before as f64, after as f64)
         }
 
         fn scaled(instance: &Instance<Self>, scale: NonZeroU32) -> Result<Instance<Self>, SolveError> {
@@ -369,8 +385,10 @@ mod sealed {
             unreachable!("i128 solves have no certificate")
         }
 
-        fn to_f64(self) -> f64 {
-            self as f64
+        const SATURATES: bool = true;
+
+        fn rises_enough(before: Self, after: Self) -> bool {
+            after > before && rises_relatively(before as f64, after as f64)
         }
 
         fn scaled(instance: &Instance<Self>, scale: NonZeroU32) -> Result<Instance<Self>, SolveError> {
@@ -392,6 +410,60 @@ mod sealed {
         fn unscale_bound(bound: Self, scale: NonZeroU32) -> Self {
             unscale_integer_bound(bound, scale)
         }
+    }
+
+    /// Lexicographic costs are exact, but have no root certificate and no
+    /// VAC, whose scaling and ⌈b/K⌉ have no lexicographic meaning.
+    impl<const K: usize> Sealed for Lex<K> {
+        fn root_certificate<Obs>(
+            _graph: &WorkingGraph<'_, Self, Obs>,
+            _slot: Option<&CliqueSlot<Self>>,
+        ) -> Option<Certificate> {
+            None
+        }
+
+        fn certified_bound(_certificate: Certificate, _offset: Self) -> Bound<Self, Certificate> {
+            unreachable!("lexicographic solves have no certificate")
+        }
+
+        const SATURATES: bool = true;
+
+        /// Applies the relative rule to the first component where `before`
+        /// and `after` differ, exactly in i128. With one component it is the
+        /// scalar rule.
+        fn rises_enough(before: Self, after: Self) -> bool {
+            let (before, after) = (before.to_array(), after.to_array());
+            match before.iter().zip(&after).find(|(old, new)| old != new) {
+                Some((&old, &new)) if new > old => 200 * (i128::from(new) - i128::from(old)) > i128::from(new).abs(),
+                _ => false,
+            }
+        }
+
+        fn scaled(_instance: &Instance<Self>, _scale: NonZeroU32) -> Result<Instance<Self>, SolveError> {
+            Err(SolveError::VacNeedsIntegerCosts)
+        }
+
+        fn enforce_vac<Obs: Observer<Self>>(
+            _state: &mut SearchState<'_, Self, Obs>,
+            _upper_bound: Self,
+            _stop: Stop,
+        ) -> Outcome {
+            unreachable!("lexicographic instances are never scaled for VAC")
+        }
+
+        fn scale_cutoff(_upper_bound: Self, _scale: NonZeroU32) -> Self {
+            unreachable!("lexicographic instances are never scaled for VAC")
+        }
+
+        fn unscale_bound(_bound: Self, _scale: NonZeroU32) -> Self {
+            unreachable!("lexicographic instances are never scaled for VAC")
+        }
+    }
+
+    /// Returns whether c₀ rose from `before` to `after` by more than 0.5% of
+    /// `after`, in f64.
+    fn rises_relatively(before: f64, after: f64) -> bool {
+        200.0 * (after - before) > after.abs()
     }
 
     /// Returns `instance` with every finite cost multiplied by `scale`, or
@@ -479,8 +551,10 @@ mod sealed {
             unreachable!("f64 solves have no certificate")
         }
 
-        fn to_f64(self) -> f64 {
-            self
+        const SATURATES: bool = false;
+
+        fn rises_enough(before: Self, after: Self) -> bool {
+            after > before && rises_relatively(before, after)
         }
 
         fn scaled(_instance: &Instance<Self>, _scale: NonZeroU32) -> Result<Instance<Self>, SolveError> {
@@ -754,7 +828,7 @@ pub enum Dee {
 ///   of K·(U − 1) + 1, which loses no cheaper solution. The certificate
 ///   records K; [`Certificate::bound`] is in the instance's normalised
 ///   scale and [`Certificate::check`] reads the original instance.
-/// - **Refusals.** f64 solves refuse VAC with
+/// - **Refusals.** f64 and [`Lex`] solves refuse VAC with
 ///   [`SolveError::VacNeedsIntegerCosts`], and HBFS and its parallel forms
 ///   with [`SolveError::UnsupportedVac`]. Proof mode covers VAC, but refuses
 ///   it together with RII or RM with
@@ -1617,7 +1691,7 @@ pub enum SolveError {
     /// Some finite cost times the [`Vac`] scale, or a sum of such costs,
     /// leaves the range of finite costs.
     ScaledCostRange { scale: NonZeroU32 },
-    /// The configuration asks for [`Vac`] on f64 costs.
+    /// The configuration asks for [`Vac`] on f64 or [`Lex`] costs.
     VacNeedsIntegerCosts,
     /// The configuration asks for [`Vac`] under this strategy, which does
     /// not run it.
@@ -1650,7 +1724,7 @@ impl Display for SolveError {
             Self::ScaledCostRange { scale } => {
                 write!(formatter, "the costs times {scale} leave the range of finite costs")
             }
-            Self::VacNeedsIntegerCosts => write!(formatter, "VAC needs integer costs, i64 or i128"),
+            Self::VacNeedsIntegerCosts => write!(formatter, "VAC needs i64 or i128 costs"),
             Self::UnsupportedVac(strategy) => {
                 write!(formatter, "the strategy {strategy:?} does not run VAC")
             }

@@ -14,19 +14,19 @@ use crate::{Edge, Instance, Matrix, MatrixId, Node};
 /// matrix is written inline. Edges keep their ids and their stored orientation.
 pub fn write<C: FileCost>(instance: &Instance<C>, out: &mut impl io::Write) -> io::Result<()> {
     let shared = SharedMatrices::of(instance);
-    let digits = instance.digits();
+    let scale = C::written_scale(instance);
 
     writeln!(out, "pbqp 1")?;
-    writeln!(out, "{}", C::cost_line(digits))?;
+    writeln!(out, "{}", C::cost_line(scale))?;
     writeln!(out, "nodes {}", instance.node_count())?;
     writeln!(out, "matrices {}", shared.ids.len())?;
     writeln!(out, "edges {}", instance.edge_count())?;
 
     for (index, node) in instance.nodes().iter().enumerate() {
-        write_node(index, node, instance.vector(node.original_costs()), digits, out)?;
+        write_node(index, node, instance.vector(node.original_costs()), scale, out)?;
     }
     for (number, &id) in shared.ids.iter().enumerate() {
-        write_shared_matrix(number, instance.matrix(id), digits, out)?;
+        write_shared_matrix(number, instance.matrix(id), scale, out)?;
     }
     for edge in instance.edges() {
         let matrix = edge.original_matrix();
@@ -34,7 +34,7 @@ pub fn write<C: FileCost>(instance: &Instance<C>, out: &mut impl io::Write) -> i
             Some(number) => writeln!(out, "{} m{number}", edge_start(edge))?,
             None => {
                 write!(out, "{} inline ", edge_start(edge))?;
-                write_costs(instance.matrix(matrix).costs(), digits, out)?;
+                write_costs(instance.matrix(matrix).costs(), scale, out)?;
                 writeln!(out)?;
             }
         }
@@ -74,7 +74,7 @@ fn write_node<C: FileCost>(
     index: usize,
     node: &Node,
     costs: &[C],
-    digits: u32,
+    scale: u32,
     out: &mut impl io::Write,
 ) -> io::Result<()> {
     write!(out, "node {index} ")?;
@@ -82,7 +82,7 @@ fn write_node<C: FileCost>(
         write_label(label, out)?;
         write!(out, " ")?;
     }
-    write_costs(costs, digits, out)?;
+    write_costs(costs, scale, out)?;
     for label in node.option_labels().into_iter().flatten() {
         write!(out, " ")?;
         write_label(label, out)?;
@@ -93,12 +93,12 @@ fn write_node<C: FileCost>(
 fn write_shared_matrix<C: FileCost>(
     number: usize,
     matrix: &Matrix<C>,
-    digits: u32,
+    scale: u32,
     out: &mut impl io::Write,
 ) -> io::Result<()> {
     writeln!(out, "matrix m{number} {} {}", matrix.rows(), matrix.cols())?;
     for row in matrix.costs().chunks(matrix.cols()) {
-        write_costs(row, digits, out)?;
+        write_costs(row, scale, out)?;
         writeln!(out)?;
     }
     Ok(())
@@ -109,12 +109,12 @@ fn edge_start(edge: &Edge) -> String {
 }
 
 /// Writes costs separated by spaces.
-fn write_costs<C: FileCost>(costs: &[C], digits: u32, out: &mut impl io::Write) -> io::Result<()> {
+fn write_costs<C: FileCost>(costs: &[C], scale: u32, out: &mut impl io::Write) -> io::Result<()> {
     for (index, &cost) in costs.iter().enumerate() {
         if index > 0 {
             write!(out, " ")?;
         }
-        write_cost(cost, digits, out)?;
+        write_cost(cost, scale, out)?;
     }
     Ok(())
 }

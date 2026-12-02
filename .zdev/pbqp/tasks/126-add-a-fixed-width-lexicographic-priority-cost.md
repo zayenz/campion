@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-126"
 key = "lexicographic-costs"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 blocked_by = ["pbqp-124"]
@@ -22,6 +22,12 @@ Bounded components need their own range rule. The instance builder's `checked_of
 
 None of the formats carries vectors: .pbqp, .wcsp and .cfn hold one number per entry. Design a format, for example a `cost lex K` header in the .pbqp text format, and document it with the other formats. The Loom native JSON Lines is one real example of the shape: a header with cost fields and a priority order, variable records with unary vectors, and matrix records with row-major vectors. Reading it directly is not required.
 
+User decisions of 2026-12-02:
+
+- The lexicographic layout entries go in a new benchmarks/pbqp-layout-lex.toml, run with `--cost-type lex`; benchmarks/pbqp-layout.toml stays an i64 manifest, and benchmarks/pbqp-layout-i128.toml gains layout-470-full so the two pair entry for entry.
+- The per-component range rule is a typed builder error, normalisation included. During a solve, trailing-component overflow beyond the rule's headroom is caught by a debug assertion that the property tests exercise; the docs call the headroom an engineering margin, not a proof.
+- The CLI and bench ship widths 2, 4 and 8.
+
 ## Boundaries
 
 - i64 and i128 keep their behaviour and speed.
@@ -30,13 +36,21 @@ None of the formats carries vectors: .pbqp, .wcsp and .cfn hold one number per e
 
 ## Done when
 
-- [ ] `Lex<K>` implements what the exact, heuristic, checker, format and runner paths need. Its docs state the order, ∞, the per-component range rule, which covers normalisation and intermediate cost moves, and how DFS's relative bound-improvement rule treats it.
-- [ ] Property tests on generated layout instances show lexicographic solves agree with i128 solves of the full folded encoding, with the same status and the same optimal priority vector. They cover both priority orders the layout generator offers, ties, negative trailing components, and a typed error for overflow in a trailing component.
-- [ ] The format is documented, its reader and writer round-trip, and the CLI pads to the smallest shipped K. `campion pbqp convert` refuses to write lexicographic costs into a scalar format unless folding is requested.
-- [ ] Proof mode with lexicographic costs returns a typed refusal before writing any file.
-- [ ] The layout generator emits the lexicographic encoding, benchmarks/pbqp-layout.toml gains those entries, and the task result compares lexicographic and i128 solve times on them.
+- [x] `Lex<K>` implements what the exact, heuristic, checker, format and runner paths need. Its docs state the order, ∞, the per-component range rule, which covers normalisation and intermediate cost moves, and how DFS's relative bound-improvement rule treats it.
+- [x] Property tests on generated layout instances show lexicographic solves agree with i128 solves of the full folded encoding, with the same status and the same optimal priority vector. They cover both priority orders the layout generator offers, ties, negative trailing components, and a typed error for overflow in a trailing component.
+- [x] The format is documented, its reader and writer round-trip, and the CLI pads to the smallest shipped K. `campion pbqp convert` refuses to write lexicographic costs into a scalar format unless folding is requested.
+- [x] Proof mode with lexicographic costs returns a typed refusal before writing any file.
+- [x] The layout generator emits the lexicographic encoding, a new benchmarks/pbqp-layout-lex.toml holds those entries, and the task result compares lexicographic and i128 solve times on them.
 
 ## Validation
 
 - Run `just check`.
 - Run `just bench` on the new pbqp-layout entries from a clean checkout, one run at a time, as the brief's load rule allows.
+
+## Result
+
+Added Lex<K>, a fixed-width lexicographic cost in campion-core (exact per-component arithmetic, canonical infinity, K >= 1), with a builder range rule (BuildError::ComponentRange, 2^47 per component), exact lexicographic spill ratios, rises_enough in place of to_f64, a 'cost lex W' .pbqp format with header-level cross-refusals, an exact fold to i128 (lex::fold, convert --fold), per-file CLI and per-entry bench dispatch to Lex<2>, Lex<4> or Lex<8>, CostValue::Lex records, proof and VAC refusals, the layout generator's lex encoding and benchmarks/pbqp-layout-lex.toml.
+
+Validation:
+
+- Third independent review PASS after two FAIL rounds (eight findings fixed). fmt, workspace clippy -D warnings, campion-core/pbqp/bench/cli/runner tests, workspace rustdoc -D warnings, git diff --check and zdev check pass. i64 and i128 records identical to base; Lex and i128 node counts match, Lex 2.7-5.3x slower (measured under load).

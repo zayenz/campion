@@ -15,7 +15,7 @@
 //! rather than choosing one: the trail is D17's current choice, which is to
 //! be revisited before search is built.
 
-use campion_core::Cost;
+use campion_core::{Cost, Lex};
 
 use crate::bitset::Bitset;
 use crate::model::{Instance, NodeId};
@@ -23,12 +23,21 @@ use crate::model::{Instance, NodeId};
 /// At most this many bucket bounds, which on i64 covers every finite cost.
 const MAX_BOUNDS: usize = 64;
 
+/// The largest magnitude of a component of a lexicographic bound that may
+/// still double: 2⁴⁸, the range rule's bound on a normalised entry.
+const DOUBLING_LIMIT: u64 = 2 * Lex::<1>::COMPONENT_LIMIT as u64;
+
 /// The nodes filed by bucket.
 ///
 /// Bucket 0 holds the costs below the first bound, bucket k the costs from
 /// bound k − 1 up to bound k, and the last bucket every cost from the last
 /// bound up, ∞ included. The bounds double from the least positive finite
 /// cost of the instance, so they need nothing of a cost but addition.
+///
+/// A [`Lex`] bound doubles in every component, and its leading component
+/// may never reach infinity, so the bounds stop once a component passes
+/// [`DOUBLING_LIMIT`]; no trailing component can then leave `i64`. Higher
+/// costs share the last bucket, which can cost visits but never a prune.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Buckets<C> {
     bounds: Vec<C>,
@@ -47,6 +56,9 @@ impl<C: Cost> Buckets<C> {
             let mut bound = least;
             while !bound.is_infinite() && bounds.len() < MAX_BOUNDS {
                 bounds.push(bound);
+                if !may_double(bound) {
+                    break;
+                }
                 bound = bound.plus(bound);
             }
         }
@@ -88,6 +100,16 @@ impl<C: Cost> Buckets<C> {
         }
         nodes
     }
+}
+
+/// Returns whether doubling `bound` keeps a lexicographic bound's components
+/// in range. Scalar bounds always may: infinity stops them.
+fn may_double<C: Cost>(bound: C) -> bool {
+    bound.components().is_none_or(|components| {
+        components
+            .iter()
+            .all(|component| component.unsigned_abs() <= DOUBLING_LIMIT)
+    })
 }
 
 /// Returns the least positive finite cost in the normalised tables of

@@ -10,9 +10,10 @@ use std::vec;
 use gecode_iris::{Data, Params, iris};
 
 use super::needs_escape;
-use crate::formats::cost::{CostFormat, parse_cost};
+use crate::formats::cost::{CostFormat, check_target, parse_cost};
 use crate::formats::{
-    FileCost, ReadError, ReadErrorKind, SEPARATORS, data_lines, int_at, layout_error, whole_file_error, word,
+    FileCost, LINE_BLANKS, ReadError, ReadErrorKind, SEPARATORS, data_lines, int_at, layout_error, whole_file_error,
+    word,
 };
 use crate::{Instance, InstanceBuilder, MatrixId, NodeId};
 
@@ -35,6 +36,34 @@ pub fn read<C: FileCost>(input: &[u8]) -> Result<Instance<C>, ReadError> {
     read_at_scale(input, None)
 }
 
+/// Returns the width `W` of a file whose cost line is `cost lex W`, or
+/// `None` for any other file, reading only up to its cost line. A caller
+/// that picks a [`Lex`](campion_core::Lex) width per file reads it first.
+///
+/// ```
+/// use campion_pbqp::formats::pbqp;
+///
+/// assert_eq!(pbqp::cost_width(b"# made by hand\npbqp 1\ncost lex 3\nnodes 0\n"), Some(3));
+/// assert_eq!(pbqp::cost_width(b"pbqp 1\ncost int\n"), None);
+/// ```
+pub fn cost_width(input: &[u8]) -> Option<usize> {
+    let text = String::from_utf8_lossy(input);
+    let mut lines = text
+        .lines()
+        .map(|line| line.trim_start_matches(LINE_BLANKS))
+        .filter(|line| !line.starts_with(COMMENT) && !line.trim_matches(SEPARATORS).is_empty());
+    let _version = lines.next()?;
+    match lines
+        .next()?
+        .split(SEPARATORS)
+        .filter(|token| !token.is_empty())
+        .collect::<Vec<_>>()[..]
+    {
+        ["cost", "lex", width] => width.parse().ok(),
+        _ => None,
+    }
+}
+
 /// Reads an instance, with `digits` as the scale of an `i64` target.
 ///
 /// Returns [`BuildError::Digits`](crate::BuildError::Digits) inside a
@@ -48,6 +77,7 @@ fn read_at_scale<C: FileCost>(input: &[u8], requested_digits: Option<u32>) -> Re
     let data = spec.read(input, ORIGIN, &Params::new()).map_err(layout_error)?;
 
     let format = cost_format(&data);
+    check_target::<C>(format)?;
     let digits = C::target_digits(format, requested_digits);
     let builder = C::builder(digits).map_err(whole_file_error)?;
     let mut records = Records {
@@ -67,6 +97,9 @@ fn cost_format(data: &Data) -> CostFormat {
     match word(data, "cost_type", &[]) {
         "int" => CostFormat::Int,
         "float" => CostFormat::Float,
+        "lex" => CostFormat::Lex {
+            width: count(data, "lex_width"),
+        },
         _ => CostFormat::Decimal {
             digits: int(data, "digits") as u32,
         },

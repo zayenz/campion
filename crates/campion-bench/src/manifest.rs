@@ -132,6 +132,28 @@ impl Manifest {
             nodes: self.node_limit,
         }
     }
+
+    /// Splits the manifest, in entry order, into runs of consecutive entries
+    /// with equal `keys`, one key per entry, each a manifest with the same
+    /// solver and limits.
+    pub fn into_runs<K: PartialEq>(self, keys: Vec<K>) -> Vec<(K, Self)> {
+        let mut runs: Vec<(K, Self)> = Vec::new();
+        for (key, entry) in keys.into_iter().zip(self.instances) {
+            match runs.last_mut() {
+                Some((last, run)) if *last == key => run.instances.push(entry),
+                _ => runs.push((
+                    key,
+                    Self {
+                        solver: self.solver.clone(),
+                        time_limit_seconds: self.time_limit_seconds,
+                        node_limit: self.node_limit,
+                        instances: vec![entry],
+                    },
+                )),
+            }
+        }
+        runs
+    }
 }
 
 /// One instance of a manifest.

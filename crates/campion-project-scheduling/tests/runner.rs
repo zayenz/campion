@@ -249,5 +249,5 @@ fn every_heuristic_reports_the_larger_of_lb0_and_lb1() {
         run(&ForwardBackward, &path, Limits::default()).unwrap().bound,
     ];
 
-    assert_eq!(bounds, [Some(CostValue::Integer(6)); 4]);
+    assert_eq!(bounds, [const { Some(CostValue::Integer(6)) }; 4]);
 }

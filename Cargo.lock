@@ -228,6 +228,9 @@ dependencies = [
 [[package]]
 name = "campion-core"
 version = "0.0.0"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "campion-ffi"

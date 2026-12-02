@@ -23,15 +23,16 @@ const F64_RELATIVE_TOLERANCE: f64 = 1e-9;
 /// value when they differ by at most 1e-9 relative to the larger magnitude, so
 /// that rounding in the solver's arithmetic is no contradiction. An `f64`
 /// known value is best written with at least ten significant digits, so that
-/// the value itself is not rounded beyond the tolerance.
-#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+/// the value itself is not rounded beyond the tolerance. A lexicographic cost
+/// is compared with a [`Value::Lex`] exactly, as [`Value`] describes.
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Known {
     /// The proven optimal cost.
-    Optimum(Decimal),
+    Optimum(Value),
     /// The cost of the best solution known. It is an upper bound on the optimum
     /// of a minimising problem and a lower bound on that of a maximising one.
-    BestBound(Decimal),
+    BestBound(Value),
 }
 
 impl Known {
@@ -49,17 +50,31 @@ impl Known {
     /// a bound worse than the value. A solution better than a best bound is a
     /// new best, and a run that stopped with a worse solution has only failed to
     /// reach the value. Neither is a contradiction.
+    ///
+    /// A lexicographic cost against a scalar value, or a scalar cost against
+    /// a lexicographic value, is a contradiction too.
     pub fn contradiction<A, W>(&self, record: &RunRecord<A, W>) -> Option<String> {
-        let (Self::Optimum(value) | Self::BestBound(value)) = *self;
+        let (Self::Optimum(value) | Self::BestBound(value)) = self;
         let (digits, direction) = (record.costs.digits, record.direction);
-        let badness_of = |cost| by_badness(direction, compare(cost, digits, value));
+        let compared = |cost: &CostValue| compare(cost, digits, value);
+        let mut costs = record
+            .solution
+            .iter()
+            .map(|solution| &solution.cost)
+            .chain(&record.bound);
+        if let Some(cost) = costs.find(|&cost| compared(cost).is_none()) {
+            return Some(format!(
+                "the run recorded the cost {cost}, which cannot be compared with the {self}"
+            ));
+        }
+        let badness_of = |cost: &CostValue| by_badness(direction, compared(cost).expect("the costs were compared"));
 
         if record.status == Status::Infeasible {
             return Some(format!("the run proved infeasibility, but the manifest gives {self}"));
         }
         if let Some(solution) = &record.solution {
-            let cost = real_cost(solution.cost, digits);
-            let badness = badness_of(solution.cost);
+            let cost = real_cost(&solution.cost, digits);
+            let badness = badness_of(&solution.cost);
             if record.status == Status::Optimal && badness == Ordering::Greater {
                 let worse = worse_side(direction);
                 return Some(format!("the run proved {cost} optimal, {worse} the {self}"));
@@ -69,7 +84,7 @@ impl Known {
                 return Some(format!("the run found the cost {cost}, {better} the {self}"));
             }
         }
-        if let Some(bound) = record.bound
+        if let Some(bound) = &record.bound
             && badness_of(bound) == Ordering::Greater
         {
             let (name, worse) = (bound_name(direction), worse_side(direction));
@@ -122,13 +137,26 @@ fn bound_name(direction: Direction) -> &'static str {
     }
 }
 
-/// Compares a recorded cost at the scale `digits` with a real value.
-fn compare(cost: CostValue, digits: u32, value: Decimal) -> Ordering {
-    match cost {
-        CostValue::Integer(mantissa) => Decimal { mantissa, digits }.compare(value),
-        CostValue::Float(cost) => compare_float(cost, value.to_f64()),
-        CostValue::Infinite => Ordering::Greater,
-    }
+/// Compares a recorded cost at the scale `digits` with a known value, or
+/// returns `None` if one is lexicographic and the other is not.
+fn compare(cost: &CostValue, digits: u32, value: &Value) -> Option<Ordering> {
+    Some(match (cost, value) {
+        (CostValue::Infinite, _) => Ordering::Greater,
+        (&CostValue::Integer(mantissa), &Value::Scalar(value)) => Decimal { mantissa, digits }.compare(value),
+        (&CostValue::Float(cost), Value::Scalar(value)) => compare_float(cost, value.to_f64()),
+        (CostValue::Lex(cost), Value::Lex(value)) => compare_padded(cost, value),
+        _ => return None,
+    })
+}
+
+/// Compares two lexicographic costs as if the shorter had zeros up to the
+/// length of the longer.
+fn compare_padded(cost: &[i64], value: &[i64]) -> Ordering {
+    let component = |components: &[i64], index: usize| components.get(index).copied().unwrap_or(0);
+    (0..cost.len().max(value.len()))
+        .map(|index| component(cost, index).cmp(&component(value, index)))
+        .find(|order| order.is_ne())
+        .unwrap_or(Ordering::Equal)
 }
 
 /// Compares two finite floats, which are equal within [`F64_RELATIVE_TOLERANCE`].
@@ -140,17 +168,63 @@ fn compare_float(cost: f64, value: f64) -> Ordering {
 }
 
 /// Returns the real value of a recorded cost at the scale `digits`.
-fn real_cost(cost: CostValue, digits: u32) -> String {
-    match cost {
+fn real_cost(cost: &CostValue, digits: u32) -> String {
+    match *cost {
         CostValue::Integer(mantissa) => Decimal { mantissa, digits }.to_string(),
-        CostValue::Float(cost) => cost.to_string(),
-        CostValue::Infinite => "inf".to_owned(),
+        _ => cost.to_string(),
+    }
+}
+
+/// A known cost, which a manifest writes as a TOML string: a [`Decimal`],
+/// such as `"-1.75"`, or a lexicographic cost, its integer components most
+/// important first and separated by commas, such as `"0,1,23,0,0,1"`.
+///
+/// A lexicographic value has at least two components, so that it cannot be
+/// read as a decimal. It is compared with a recorded cost as if the shorter
+/// of the two had zeros up to the length of the longer, so the value need not
+/// have the solver's K components.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum Value {
+    /// An exact real cost.
+    Scalar(Decimal),
+    /// A lexicographic cost.
+    Lex(Vec<i64>),
+}
+
+impl TryFrom<String> for Value {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, String> {
+        if !text.contains(',') {
+            return Decimal::try_from(text).map(Self::Scalar);
+        }
+        let components = text.split(',').map(|component| component.parse::<i64>());
+        let components: Vec<i64> = components
+            .collect::<Result<_, _>>()
+            .map_err(|_| format!("'{text}' is not a lexicographic cost"))?;
+        Ok(Self::Lex(components))
+    }
+}
+
+impl From<Value> for String {
+    fn from(value: Value) -> Self {
+        value.to_string()
+    }
+}
+
+impl Display for Value {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Scalar(value) => value.fmt(formatter),
+            Self::Lex(components) => CostValue::Lex(components.as_slice().into()).fmt(formatter),
+        }
     }
 }
 
 /// An exact real cost, which a manifest writes as a TOML string such as
 /// `"-1.75"`, because a TOML float would round it.
-#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Decimal {
     mantissa: i128,
@@ -238,7 +312,7 @@ impl Display for Decimal {
 mod tests {
     use std::path::Path;
 
-    use campion_core::{Bound, Direction, Limits, Outcome, Report, Solution, Statistics};
+    use campion_core::{Bound, Direction, Lex, Limits, Outcome, Report, Solution, Statistics};
     use campion_runner::{Adapter, FamilyError, RecordedCost, SolverInfo, run};
 
     use super::*;
@@ -248,7 +322,7 @@ mod tests {
     }
 
     fn order(cost: impl Into<i128>, digits: u32, value: &str) -> Ordering {
-        compare(CostValue::Integer(cost.into()), digits, decimal(value))
+        compare(&CostValue::Integer(cost.into()), digits, &Value::Scalar(decimal(value))).unwrap()
     }
 
     #[test]
@@ -308,10 +382,10 @@ mod tests {
 
     #[test]
     fn infinity_is_above_every_value() {
-        assert_eq!(
-            compare(CostValue::Infinite, 0, decimal("9223372036854775807")),
-            Ordering::Greater
-        );
+        let value = Value::Scalar(decimal("9223372036854775807"));
+        assert_eq!(compare(&CostValue::Infinite, 0, &value), Some(Ordering::Greater));
+        let value = Value::try_from("0,5".to_owned()).unwrap();
+        assert_eq!(compare(&CostValue::Infinite, 0, &value), Some(Ordering::Greater));
     }
 
     /// An adapter whose solve returns a fixed outcome at fixed digits, in a
@@ -399,14 +473,14 @@ mod tests {
         }
     }
 
-    const OPTIMUM: Known = Known::Optimum(Decimal {
+    const OPTIMUM: Known = Known::Optimum(Value::Scalar(Decimal {
         mantissa: 175,
         digits: 2,
-    });
-    const BEST_BOUND: Known = Known::BestBound(Decimal {
+    }));
+    const BEST_BOUND: Known = Known::BestBound(Value::Scalar(Decimal {
         mantissa: 175,
         digits: 2,
-    });
+    }));
 
     #[test]
     fn a_matching_run_contradicts_nothing() {
@@ -581,5 +655,57 @@ mod tests {
             assert_eq!(OPTIMUM.contradiction(&run), None, "{bound}");
             assert_eq!(BEST_BOUND.contradiction(&run), None, "{bound}");
         }
+    }
+
+    fn value(text: &str) -> Value {
+        Value::try_from(text.to_owned()).unwrap()
+    }
+
+    /// Records a minimised lexicographic outcome, which has zero digits.
+    fn lex_record(outcome: Outcome<Lex<4>, ()>) -> RunRecord<()> {
+        record_at(outcome, 0, Direction::Minimise)
+    }
+
+    #[test]
+    fn values_read_and_write_as_a_manifest_holds_them() {
+        assert_eq!(value("0,-1,23"), Value::Lex(vec![0, -1, 23]));
+        assert_eq!(value("0,-1,23").to_string(), "0,-1,23");
+        assert_eq!(value("-1.75"), Value::Scalar(decimal("-1.75")));
+        for text in ["1,", ",1", "1,x", "1.5,2", "1, 2"] {
+            assert!(Value::try_from(text.to_owned()).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_lex_cost_is_compared_with_a_value_padded_with_zeros() {
+        let run = lex_record(optimal(Lex::new([0, 1, 23, 0])));
+        assert_eq!(Known::Optimum(value("0,1,23")).contradiction(&run), None);
+        assert_eq!(Known::BestBound(value("0,1,23,0,0")).contradiction(&run), None);
+
+        let message = Known::Optimum(value("0,1,22")).contradiction(&run).unwrap();
+        assert!(
+            message.contains("proved 0,1,23,0 optimal, above the optimum 0,1,22"),
+            "{message}"
+        );
+        let message = Known::Optimum(value("0,1,23,1")).contradiction(&run).unwrap();
+        assert!(message.contains("found the cost 0,1,23,0, below"), "{message}");
+
+        let run = lex_record(feasible(Lex::new([1, 0, 0, 0]), Some(Lex::new([0, 2, 0, 0]))));
+        let message = Known::BestBound(value("0,1,9")).contradiction(&run).unwrap();
+        assert!(message.contains("lower bound 0,2,0,0"), "{message}");
+    }
+
+    #[test]
+    fn a_lex_cost_and_a_scalar_value_contradict_each_other() {
+        let run = lex_record(optimal(Lex::new([0, 1, 0, 0])));
+        let message = OPTIMUM.contradiction(&run).unwrap();
+        assert!(message.contains("0,1,0,0, which cannot be compared"), "{message}");
+
+        let run = record(feasible(175, Some(100)));
+        let message = Known::Optimum(value("1,75")).contradiction(&run).unwrap();
+        assert!(
+            message.contains("cannot be compared with the optimum 1,75"),
+            "{message}"
+        );
     }
 }

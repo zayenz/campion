@@ -68,7 +68,7 @@
 use campion_core::Solution;
 use gecode_iris::{Data, Params, iris};
 
-use super::cost::CostFormat;
+use super::cost::{CostFormat, check_target};
 use super::{FileCost, ReadError, ReadErrorKind, at, layout_error, whole_file_error, word};
 use crate::{Assignment, Instance, InstanceBuilder, NodeId};
 
@@ -82,6 +82,7 @@ pub fn read<C: FileCost>(input: &[u8]) -> Result<Instance<C>, ReadError> {
     let flow = matrix(&data, "flow");
     let distance = matrix(&data, "distance");
 
+    check_target::<C>(CostFormat::Int)?;
     let digits = C::target_digits(CostFormat::Int, None);
     let mut builder = C::builder(digits).map_err(whole_file_error)?;
     add_nodes(&mut builder, &flow, &distance)?;

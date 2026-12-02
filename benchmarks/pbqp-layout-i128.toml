@@ -5,14 +5,17 @@
 # The instances are those of pbqp-layout.toml, from the same generator,
 # seed and parameters, whose comment describes them. The full encoding folds
 # all six priorities into one cost. At 17,473 variables its worst total is
-# about 1.7e22, beyond i64, so only an i128 run reads it. The 3,153-variable
-# entry fits i64 too, and is the same file as in pbqp-layout.toml, so its
-# i128 run compares with its i64 run there. crates/campion-bench/src/manifest.rs
-# defines the format.
+# about 1.7e22, beyond i64, so only an i128 run reads it. The 470- and
+# 3,153-variable entries fit i64 too, and are the same files as in
+# pbqp-layout.toml, so their i128 runs compare with their i64 runs there.
+# Each entry folds the lexicographic entry of the same size in
+# pbqp-layout-lex.toml, so the two manifests pair entry for entry.
+# crates/campion-bench/src/manifest.rs defines the format.
 #
-# Neither entry has a known optimum. toulbar2 refuses the bound of the
-# 3,153-variable entry as too large for its costs, and that of the
-# 17,473-variable entry is larger still.
+# The 470-variable entry has the known optimum of pbqp-layout.toml. The
+# others have none: toulbar2 refuses the bound of the 3,153-variable entry
+# as too large for its costs, and that of the 17,473-variable entry is
+# larger still.
 #
 # Each sha256 pins the generator's stream and the output of the .pbqp writer,
 # as in pbqp-generated.toml. A change to either must update this file in the
@@ -20,6 +23,28 @@
 
 solver = "pbqp.dfs_bab_wdeg_edac"
 time_limit_seconds = 60
+
+[[instance]]
+name = "layout-470-full.pbqp"
+sha256 = "752d262c0b028949579e6c97e9d09398a38ead4933494e89f6d5c8c0979717d6"
+known = { optimum = "22020652" }
+
+[instance.source.layout]
+seed = 3
+layers = 13
+block = 36
+skip_percent = 4
+singleton_percent = 10
+min_options = 2
+median_options = 8
+max_options = 64
+hubs = 2
+hub_degree = 17
+tables = 47
+violation_percent = 36
+priorities = [{ max = 1, percent = 6 }, { max = 31, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }]
+order = "listed"
+encoding = "full"
 
 [[instance]]
 name = "layout-3153-full.pbqp"

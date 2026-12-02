@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use campion_core::Cost;
+use campion_core::{Cost, Lex};
 
 use crate::intern::Interner;
 use crate::metadata::MatrixMetadata;
@@ -11,6 +11,9 @@ use crate::model::{Edge, EdgeId, Instance, Matrix, MatrixId, Node, NodeId, Vecto
 /// power must fit in `i64`. `i128` instances keep the same limit, so that
 /// every reader and the bench share one scale rule.
 const MAX_DIGITS: u32 = 18;
+
+/// The limit of [`Lex`]'s range rule, which is the same for every width.
+const COMPONENT_LIMIT: i64 = Lex::<1>::COMPONENT_LIMIT;
 
 impl<C: Cost> Instance<C> {
     /// Starts an empty instance.
@@ -139,7 +142,14 @@ impl<C: Cost> InstanceBuilder<C> {
     /// Returns [`BuildError::CostRange`] unless every sum of finite costs, in
     /// either scale and in any order, stays clear of infinity and of the
     /// saturation floor. Solvers and checkers can then add costs freely.
+    ///
+    /// For [`Lex`] costs it first checks the range rule of each component
+    /// and returns [`BuildError::ComponentRange`] for the first that breaks
+    /// it, as [`Lex`] describes.
     pub fn build(mut self) -> Result<Instance<C>, BuildError> {
+        // Before any span: normalising an unsafe table could take a trailing
+        // component out of range.
+        self.check_components()?;
         let vector_spans: Vec<_> = self.vectors.items().iter().map(|costs| Span::of(costs)).collect();
         let matrix_spans: Vec<_> = self
             .matrices
@@ -175,6 +185,46 @@ impl<C: Cost> InstanceBuilder<C> {
             offset,
             digits: self.digits,
         })
+    }
+
+    /// Returns [`BuildError::ComponentRange`] for the lowest component k of
+    /// lexicographic costs whose M_k, the sum over every table use of the
+    /// table's largest finite |component k|, is above [`COMPONENT_LIMIT`].
+    /// A stored table that no node or edge uses counts once. Scalar costs
+    /// pass.
+    fn check_components(&self) -> Result<(), BuildError> {
+        if C::ZERO.components().is_none() {
+            return Ok(());
+        }
+        let vector_magnitudes: Vec<_> = self.vectors.items().iter().map(|costs| magnitudes(costs)).collect();
+        let matrix_magnitudes: Vec<_> = self
+            .matrices
+            .items()
+            .iter()
+            .map(|matrix| magnitudes(matrix.costs()))
+            .collect();
+        let mut vector_uses = vec![0_usize; vector_magnitudes.len()];
+        for node in &self.nodes {
+            vector_uses[node.original_costs.0] += 1;
+        }
+        let mut matrix_uses = vec![0_usize; matrix_magnitudes.len()];
+        for edge in &self.edges {
+            matrix_uses[edge.original_matrix.0] += 1;
+        }
+        // Normalisation shifts every stored table, so one that nothing uses
+        // counts once.
+        let tables = (vector_magnitudes.iter().zip(vector_uses)).chain(matrix_magnitudes.iter().zip(matrix_uses));
+        let mut sums: Vec<i128> = Vec::new();
+        for (table, uses) in tables {
+            sums.resize(sums.len().max(table.len()), 0);
+            for (sum, &magnitude) in sums.iter_mut().zip(table) {
+                *sum += magnitude * uses.max(1) as i128;
+            }
+        }
+        match sums.iter().position(|&sum| sum > i128::from(COMPONENT_LIMIT)) {
+            Some(component) => Err(BuildError::ComponentRange { component }),
+            None => Ok(()),
+        }
     }
 
     /// Returns the number of options of `node`.
@@ -248,6 +298,10 @@ pub enum BuildError {
     /// The finite costs are so large that a sum could reach infinity or
     /// saturate.
     CostRange,
+    /// Component `component` of [`Lex`] costs breaks the range rule: the sum
+    /// over every table use, and every unused table once, of the table's
+    /// largest finite |component| is above [`Lex::COMPONENT_LIMIT`], 2⁴⁷.
+    ComponentRange { component: usize },
     /// A decimal scale is above 18.
     Digits(u32),
 }
@@ -282,6 +336,10 @@ impl Display for BuildError {
                 node.index()
             ),
             Self::CostRange => write!(formatter, "the finite costs are too large to add up safely"),
+            Self::ComponentRange { component } => write!(
+                formatter,
+                "component {component} of the lexicographic costs sums to more than 2^47 in magnitude"
+            ),
             Self::Digits(digits) => write!(formatter, "{digits} digits is above the limit of {MAX_DIGITS}"),
         }
     }
@@ -295,6 +353,23 @@ fn reject_invalid<C: Cost>(costs: &[C]) -> Result<(), BuildError> {
     } else {
         Err(BuildError::InvalidCost)
     }
+}
+
+/// Returns the largest |component k| of the finite lexicographic `costs`,
+/// for each component k, or nothing for scalar costs.
+fn magnitudes<C: Cost>(costs: &[C]) -> Vec<i128> {
+    let mut largest = Vec::new();
+    for components in costs
+        .iter()
+        .filter(|cost| !cost.is_infinite())
+        .filter_map(|cost| cost.components())
+    {
+        largest.resize(components.len(), 0);
+        for (magnitude, &component) in largest.iter_mut().zip(components) {
+            *magnitude = (*magnitude).max(i128::from(component).abs());
+        }
+    }
+    largest
 }
 
 /// How one table's finite costs sit relative to zero.
@@ -842,5 +917,48 @@ mod tests {
             builder.set_digits(MAX_DIGITS + 1),
             Err(BuildError::Digits(MAX_DIGITS + 1))
         );
+    }
+
+    #[test]
+    fn a_trailing_component_beyond_the_limit_is_refused() {
+        let half = COMPONENT_LIMIT / 2;
+        let wide = vec![Lex::new([0, half + 1]), Lex::new([1, 0])];
+        assert_eq!(
+            nodes_only(vec![wide.clone(), wide]).unwrap_err(),
+            BuildError::ComponentRange { component: 1 }
+        );
+    }
+
+    #[test]
+    fn the_range_rule_covers_normalisation() {
+        // Each entry fits i64, but normalising by the lowest, (−1, X), would
+        // take the other to (1, −2X).
+        let x = i64::MAX / 2 + 1;
+        let costs = vec![Lex::new([-1, x]), Lex::new([0, -x])];
+        assert_eq!(
+            nodes_only(vec![costs]).unwrap_err(),
+            BuildError::ComponentRange { component: 1 }
+        );
+    }
+
+    #[test]
+    fn the_range_rule_covers_a_matrix_that_no_edge_uses() {
+        let x = i64::MAX / 2 + 1;
+        let mut builder = Instance::<Lex<2>>::builder();
+        builder.add_node(vec![Lex::ZERO]).unwrap();
+        builder
+            .add_matrix(1, 2, vec![Lex::new([-1, x]), Lex::new([0, -x])])
+            .unwrap();
+        assert_eq!(
+            builder.build().unwrap_err(),
+            BuildError::ComponentRange { component: 1 }
+        );
+    }
+
+    #[test]
+    fn lexicographic_costs_at_the_limit_build() {
+        let lowest = Lex::new([-COMPONENT_LIMIT, COMPONENT_LIMIT, -COMPONENT_LIMIT]);
+        let instance = nodes_only(vec![vec![lowest, Lex::new([0, -1, 5]), Lex::INFINITY]]).unwrap();
+        assert_eq!(instance.offset(), lowest);
     }
 }

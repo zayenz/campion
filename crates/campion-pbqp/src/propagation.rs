@@ -72,7 +72,7 @@ pub(crate) mod virtual_arc_consistency;
 
 use std::collections::VecDeque;
 
-use campion_core::Cost;
+use campion_core::{Cost, Lex};
 
 use crate::model::NodeId;
 use crate::working::{GraphChange, GraphEdge, HistoryToken, Observer, Side, WorkingGraph};
@@ -93,7 +93,7 @@ pub(crate) const DEFAULT_EPSILON: f64 = 1e-9;
 /// The `top` that a run of the [`Engine`] prunes against, for a cost type.
 pub(crate) trait PruningTop: Cost {
     /// Returns the `top` for the incumbent cost `upper_bound`, both in the
-    /// normalised scale. On i64 and i128 it is the upper bound itself. On f64 it is
+    /// normalised scale. On i64, i128 and [`Lex`] it is the upper bound itself. On f64 it is
     /// UB + ε·max(1, |UB|), so that the rounding of cost moves cannot prune an
     /// optimum; ∞ stays ∞.
     fn pruning_top(upper_bound: Self, epsilon: f64) -> Self;
@@ -106,6 +106,12 @@ impl PruningTop for i64 {
 }
 
 impl PruningTop for i128 {
+    fn pruning_top(upper_bound: Self, _epsilon: f64) -> Self {
+        upper_bound
+    }
+}
+
+impl<const K: usize> PruningTop for Lex<K> {
     fn pruning_top(upper_bound: Self, _epsilon: f64) -> Self {
         upper_bound
     }

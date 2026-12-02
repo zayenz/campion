@@ -9,7 +9,7 @@ use std::vec;
 use gecode_iris::{Data, Params, iris};
 
 use crate::formats::bound::{ExactCost, NodeCosts, Table, check_total, filled, highest_finite};
-use crate::formats::cost::CostFormat;
+use crate::formats::cost::{CostFormat, check_target};
 use crate::formats::{FileCost, ReadError, ReadErrorKind, at, layout_error, token_lines, whole_file_error, word};
 use crate::{BuildError, Instance, InstanceBuilder, MatrixId, NodeId};
 
@@ -28,6 +28,7 @@ const DIGITS: u32 = 0;
 pub fn read<C: FileCost>(input: &[u8]) -> Result<Instance<C>, ReadError> {
     let spec = iris!(file = "formats/wcsp.iris");
     let data = spec.read(input, ORIGIN, &Params::new()).map_err(layout_error)?;
+    check_target::<C>(CostFormat::Int)?;
 
     let mut lines = token_lines(input).into_iter();
     let bound_line = lines.nth(UPPER_BOUND_TOKEN);

@@ -7,7 +7,7 @@ use gecode_iris::{Data, Params, iris};
 
 use super::parse::{File, Function, Token, parse};
 use crate::formats::bound::{ExactCost, NodeCosts, Table, check_total, highest_finite};
-use crate::formats::cost::{CostFormat, INFINITY_TOKEN, exact_value, fraction_digits};
+use crate::formats::cost::{CostFormat, INFINITY_TOKEN, check_target, exact_value, fraction_digits};
 use crate::formats::{
     FileCost, LINE_BLANKS, ReadError, ReadErrorKind, SEPARATORS, layout_error, whole_file_error, word,
 };
@@ -52,6 +52,7 @@ fn read_at_scale<C: FileCost>(input: &[u8], requested_digits: Option<u32>) -> Re
     let tokens = tokens(&data, input);
     let file = parse(&tokens)?;
 
+    check_target::<C>(FORMAT)?;
     let digits = C::target_digits(FORMAT, requested_digits);
     let builder = C::builder(digits).map_err(whole_file_error)?;
     let tables = file

@@ -18,6 +18,10 @@ sections {
     let cost_type = "float"
     let digits = 0
   }
+  "cost lex {lex_width:1..64}" optional last {
+    let cost_type = "lex"
+    let digits = 0
+  }
 }
 check defined(cost_type) "a cost line must follow the version line"
 

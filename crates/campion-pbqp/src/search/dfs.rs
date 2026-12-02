@@ -761,7 +761,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                     return outcome;
                 }
             }
-            if !rises_enough(before, self.state.graph().constant()) {
+            if !C::rises_enough(before, self.state.graph().constant()) {
                 return Outcome::Stable;
             }
         }
@@ -1536,13 +1536,6 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         let bound = self.reported.map_or(bound, |reported| higher(reported, bound));
         self.view.to_original(bound)
     }
-}
-
-/// Returns whether a round of alternating DAC passes that raised c₀ from
-/// `before` to `after` calls for another: whether c₀ rose by more than 0.5%
-/// of `after`, toulbar2's rule.
-fn rises_enough<C: ExactCost>(before: C, after: C) -> bool {
-    after > before && 200.0 * (after.to_f64() - before.to_f64()) > after.to_f64().abs()
 }
 
 /// Sends `observer` the event `kind` of `worker`. It is not a method of

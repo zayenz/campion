@@ -54,6 +54,10 @@
 //! [`formats::qaplib`], which reads QAPLIB quadratic assignment instances as
 //! dense PBQP.
 //!
+//! Costs may be `i64`, `i128`, `f64` or [`Lex`](campion_core::Lex), a
+//! lexicographic vector of priorities, which [`lex::fold`] folds into one
+//! exact `i128` for the formats and proofs that need a single number.
+//!
 //! [`tree_decomposition::min_fill`] gives campion-graph's min-fill
 //! elimination order of the interaction graph, with its tree decomposition
 //! as bags of PBQP nodes.
@@ -78,6 +82,7 @@ pub mod fusion;
 pub mod generators;
 pub mod heuristic;
 mod intern;
+pub mod lex;
 pub mod lns;
 pub mod local_search;
 mod metadata;

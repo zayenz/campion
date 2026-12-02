@@ -204,35 +204,48 @@ fn an_exact_entry_can_record_its_root_certificate() {
 
 #[test]
 fn an_unknown_solver_stops_the_run_before_any_instance_is_generated() {
-    let directory = scratch("unknown-solver");
-    let entries = generated_entry(GENERATED_DIGEST, "");
-    let manifest = format!("solver = \"pbqp.missing\"\ntime_limit_seconds = 60\n{entries}");
+    for (cost_type, entries) in [
+        ("i64", generated_entry(GENERATED_DIGEST, "")),
+        ("lex", generated_entry(GENERATED_DIGEST, "")),
+        ("lex", "instance = []\n".to_owned()),
+    ] {
+        let directory = scratch("unknown-solver");
+        let manifest = format!("solver = \"pbqp.missing\"\ntime_limit_seconds = 60\n{entries}");
 
-    let output = bench_manifest(&directory, &manifest).output().unwrap();
+        let output = bench_manifest(&directory, &manifest)
+            .args(["--cost-type", cost_type])
+            .output()
+            .unwrap();
 
-    assert_eq!(output.status.code(), Some(ERROR_EXIT));
-    assert_eq!(text(&output.stdout), "");
-    let error = text(&output.stderr);
-    assert!(
-        error.contains("manifest.toml: the solver 'pbqp.missing' is unknown"),
-        "{error}"
-    );
-    assert!(!directory.join("cache").exists());
+        assert_eq!(output.status.code(), Some(ERROR_EXIT), "{cost_type}");
+        assert_eq!(text(&output.stdout), "");
+        let error = text(&output.stderr);
+        assert!(
+            error.contains("manifest.toml: the solver 'pbqp.missing' is unknown"),
+            "{error}"
+        );
+        assert!(!directory.join("cache").exists());
+    }
 }
 
 #[test]
 fn an_unknown_option_stops_the_run_before_any_instance_is_generated() {
-    let directory = scratch("unknown-option");
-    let entries = generated_entry(GENERATED_DIGEST, "options = { k = 1 }");
+    for cost_type in ["i64", "lex"] {
+        let directory = scratch("unknown-option");
+        let entries = generated_entry(GENERATED_DIGEST, "options = { k = 1 }");
 
-    let output = bench(&directory, &entries).output().unwrap();
+        let output = bench(&directory, &entries)
+            .args(["--cost-type", cost_type])
+            .output()
+            .unwrap();
 
-    assert_eq!(output.status.code(), Some(ERROR_EXIT));
-    assert_eq!(text(&output.stdout), "");
-    let error = text(&output.stderr);
-    assert!(error.contains("invalid options for generated.pbqp"), "{error}");
-    assert!(error.contains("unknown field `k`"), "{error}");
-    assert!(!directory.join("cache").exists());
+        assert_eq!(output.status.code(), Some(ERROR_EXIT), "{cost_type}");
+        assert_eq!(text(&output.stdout), "");
+        let error = text(&output.stderr);
+        assert!(error.contains("invalid options for generated.pbqp"), "{error}");
+        assert!(error.contains("unknown field `k`"), "{error}");
+        assert!(!directory.join("cache").exists());
+    }
 }
 
 /// Runs the fixture whose costs exceed i64 as one exact entry with the cost
@@ -286,6 +299,84 @@ fn an_i64_run_of_costs_beyond_i64_names_the_cost_type_option() {
     assert!(error.contains("rerun with `--cost-type i128`"), "{error}");
 }
 
+/// Runs the lexicographic fixture as one exact entry with `--cost-type lex`
+/// and the known value `known`.
+fn bench_lex(directory: &Path, known: &str) -> Output {
+    let source = copy_fixture("campion-pbqp/tests/fixtures/lex.pbqp", directory);
+    let digest = campion_runner::sha256_hex(&fs::read(&source).unwrap());
+    let entry = url_entry("lex.pbqp", &digest, &source, known);
+    let manifest = format!("solver = \"pbqp.dfs_bab_wdeg_edac\"\ntime_limit_seconds = 60\n{entry}");
+    bench_manifest(directory, &manifest)
+        .args(["--cost-type", "lex"])
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn the_lex_cost_type_runs_lexicographic_costs() {
+    let directory = scratch("cost-type-lex");
+
+    let output = bench_lex(&directory, "known = { optimum = \"0,0,7\" }");
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let records = lines(&output);
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0]["contradiction"], Value::Null);
+    assert_eq!(records[0]["known"], json!({ "optimum": "0,0,7" }));
+    assert_eq!(records[0]["run"]["costs"], json!({ "type": "lex", "digits": 0 }));
+    assert_eq!(
+        records[0]["run"]["solution"],
+        json!({ "cost": [0, 0, 7, 0], "certificate": [1, 0, 1] })
+    );
+}
+
+#[test]
+fn each_lex_entry_runs_with_the_smallest_size_for_its_width() {
+    let directory = scratch("cost-type-lex-widths");
+    let wide = copy_fixture("campion-pbqp/tests/fixtures/lex.pbqp", &directory);
+    let narrow = directory.join("narrow.pbqp");
+    fs::write(
+        &narrow,
+        "pbqp 1\ncost lex 1\nnodes 1\nmatrices 0\nedges 0\nnode 0 2 1\n",
+    )
+    .unwrap();
+    let entries: String = [("lex.pbqp", &wide), ("narrow.pbqp", &narrow), ("again.pbqp", &wide)]
+        .iter()
+        .map(|(name, source)| {
+            let digest = campion_runner::sha256_hex(&fs::read(source).unwrap());
+            url_entry(name, &digest, source, "")
+        })
+        .collect();
+    let manifest = format!("solver = \"pbqp.dfs_bab_wdeg_edac\"\ntime_limit_seconds = 60\n{entries}");
+
+    let output = bench_manifest(&directory, &manifest)
+        .args(["--cost-type", "lex"])
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let costs: Vec<Value> = lines(&output)
+        .iter()
+        .map(|record| record["run"]["solution"]["cost"].clone())
+        .collect();
+    assert_eq!(costs, [json!([0, 0, 7, 0]), json!([1, 0]), json!([0, 0, 7, 0])]);
+}
+
+#[test]
+fn a_lex_run_reports_a_contradicted_lexicographic_optimum() {
+    let directory = scratch("cost-type-lex-contradiction");
+
+    let output = bench_lex(&directory, "known = { optimum = \"0,0,6\" }");
+
+    assert_eq!(output.status.code(), Some(CONTRADICTION_EXIT));
+    let records = lines(&output);
+    let contradiction = records[0]["contradiction"].as_str().unwrap();
+    assert!(
+        contradiction.contains("proved 0,0,7,0 optimal, above the optimum 0,0,6"),
+        "{contradiction}"
+    );
+}
+
 #[test]
 fn the_i128_cost_type_is_refused_for_a_solver_outside_pbqp() {
     let directory = scratch("cost-type-graph");
@@ -296,18 +387,20 @@ fn the_i128_cost_type_is_refused_for_a_solver_outside_pbqp() {
          min_weight = -9\nmax_weight = 9\n"
     );
 
-    let output = bench_manifest(&directory, &manifest)
-        .args(["--cost-type", "i128"])
-        .output()
-        .unwrap();
+    for cost_type in ["i128", "lex"] {
+        let output = bench_manifest(&directory, &manifest)
+            .args(["--cost-type", cost_type])
+            .output()
+            .unwrap();
 
-    assert_eq!(output.status.code(), Some(ERROR_EXIT));
-    let error = text(&output.stderr);
-    assert!(
-        error.contains("`--cost-type` applies only to pbqp solvers, not 'graph.kruskal'"),
-        "{error}"
-    );
-    assert!(!directory.join("cache").exists());
+        assert_eq!(output.status.code(), Some(ERROR_EXIT));
+        let error = text(&output.stderr);
+        assert!(
+            error.contains("`--cost-type` applies only to pbqp solvers, not 'graph.kruskal'"),
+            "{error}"
+        );
+        assert!(!directory.join("cache").exists());
+    }
 }
 
 #[test]

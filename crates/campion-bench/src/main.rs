@@ -34,6 +34,7 @@ use campion_clustering::runner::{
     PointSet,
 };
 use campion_clustering::{fasterpam, gonzalez, lloyd, minibatch};
+use campion_core::Lex;
 use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
 use campion_graph::runner::{
     AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, Circulation, Dinic, EdgeIterator, Edmonds,
@@ -54,7 +55,7 @@ use campion_path_search::runner::{
     MinRatioCycle, Yen,
 };
 use campion_pbqp::exact::{self, ExactCost};
-use campion_pbqp::formats::FileCost;
+use campion_pbqp::formats::{FileCost, pbqp};
 use campion_pbqp::heuristic::beam;
 use campion_pbqp::runner::{Beam, BruteForce, Exact, Fusion, Heuristic, Lns, LocalSearch, ParallelExact, Portfolio};
 use campion_project_scheduling::runner::{Cpm, ForwardBackward, Multipass, ParallelSgs, SerialSgs, Stn};
@@ -99,20 +100,26 @@ struct Cli {
     #[arg(long, default_value = "target/bench-cache")]
     cache: PathBuf,
 
-    /// Cost type of a pbqp solver's runs: `i64` (default) or `i128`, which
+    /// Cost type of a pbqp solver's runs: `i64` (default); `i128`, which
     /// holds instances whose summed costs exceed i64, exactly but more slowly,
-    /// with no certificate yet. Other solvers refuse `i128`
+    /// with no certificate yet; or `lex`, for `.pbqp` files with a
+    /// `cost lex W` line, compared lexicographically, for W up to 8. Other
+    /// solvers refuse `i128` and `lex`
     #[arg(long, value_enum, default_value_t = CostType::I64)]
     cost_type: CostType,
 }
 
-/// The exact integer cost type of a pbqp solver's runs.
+/// The exact cost type of a pbqp solver's runs.
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum CostType {
     #[value(name = "i64")]
     I64,
     #[value(name = "i128")]
     I128,
+    // `Lex<K>`, with K the smallest shipped size that holds each entry's
+    // width, as `lex_sizes` chooses it.
+    #[value(name = "lex")]
+    Lex,
 }
 
 fn main() -> ExitCode {
@@ -135,7 +142,7 @@ fn main() -> ExitCode {
 /// To add a solver, add an arm to the `match` below, or for a PBQP solver to
 /// the one in [`run_pbqp`], that maps its id to a run of its adapter, whose
 /// [`Adapter::solver`] reports the same id. `--cost-type` picks the cost type
-/// of a PBQP run, and other solvers refuse `i128`. A solver without settings
+/// of a PBQP run, and other solvers refuse `i128` and `lex`. A solver without settings
 /// passes its adapter to [`run_fixed`]. A solver with settings
 /// passes [`run_entries`] a builder that reads an entry's [`Options`] with
 /// [`Options::parse`] into a struct with `#[serde(deny_unknown_fields)]`, which
@@ -149,10 +156,21 @@ fn main() -> ExitCode {
 fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
     let manifest = Manifest::load(&cli.manifest)?;
     let cache = Cache::new(cli.cache.clone());
+    if cli.cost_type == CostType::Lex && manifest.solver.starts_with("pbqp.") {
+        // The width of an entry is known only once it is fetched, so the
+        // solver and every entry are checked first, as the other cost types
+        // check them before fetching anything.
+        if let Some(checked) = run_pbqp::<Lex<2>>(&manifest.solver, &manifest, &mut Checking) {
+            checked?;
+            let sizes = lex_sizes(&manifest, &cache)?;
+            return run_lex(manifest.into_runs(sizes), &cache, out);
+        }
+    }
     let solver = manifest.solver.as_str();
     let pbqp = match cli.cost_type {
-        CostType::I64 => run_pbqp::<i64>(solver, &manifest, &cache, out),
-        CostType::I128 => run_pbqp::<i128>(solver, &manifest, &cache, out),
+        CostType::I64 => run_pbqp::<i64>(solver, &manifest, &mut Running { cache: &cache, out }),
+        CostType::I128 => run_pbqp::<i128>(solver, &manifest, &mut Running { cache: &cache, out }),
+        CostType::Lex => None,
     };
     if let Some(result) = pbqp {
         return result;
@@ -265,221 +283,209 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
     }
 }
 
-/// Runs a PBQP solver's manifest with cost type `C`, as [`bench()`] does for
-/// the other solvers, or returns `None` if `solver` is not a PBQP solver.
+/// Returns the K of the `Lex<K>` that runs each entry of `manifest`, after
+/// materialising them: the smallest shipped size, 2, 4 or 8, that holds the
+/// entry's `cost lex` width, so a narrower file's costs gain as few zeros as
+/// they can. A file without such a line counts as width 1, and its run then
+/// reports the problem. `campion pbqp solve` chooses K by the same rule.
+fn lex_sizes(manifest: &Manifest, cache: &Cache) -> Result<Vec<usize>, BenchError> {
+    let mut sizes = Vec::with_capacity(manifest.instances.len());
+    for entry in &manifest.instances {
+        let path = cache.instance(entry)?;
+        let width = campion_runner::open(&path)
+            .ok()
+            .filter(|file| file.format == "pbqp")
+            .and_then(|file| pbqp::cost_width(&file.bytes))
+            .unwrap_or(1);
+        sizes.push(match width {
+            0..=2 => 2,
+            3..=4 => 4,
+            5..=8 => 8,
+            _ => {
+                return Err(BenchError::Width {
+                    name: entry.name.clone(),
+                    width,
+                });
+            }
+        });
+    }
+    Ok(sizes)
+}
+
+/// Runs each of `runs`, a lexicographic PBQP manifest split by the K of
+/// [`lex_sizes`], with `Lex<K>`, and returns the contradictions of them all.
+/// A manifest of one width runs as one.
+fn run_lex(runs: Vec<(usize, Manifest)>, cache: &Cache, out: &mut impl Write) -> Result<usize, BenchError> {
+    let mut contradictions = 0;
+    for (size, manifest) in runs {
+        let solver = manifest.solver.as_str();
+        let runner = &mut Running { cache, out: &mut *out };
+        let result = match size {
+            2 => run_pbqp::<Lex<2>>(solver, &manifest, runner),
+            4 => run_pbqp::<Lex<4>>(solver, &manifest, runner),
+            _ => run_pbqp::<Lex<8>>(solver, &manifest, runner),
+        };
+        contradictions += result.expect("the solver was checked as a PBQP solver")?;
+    }
+    Ok(contradictions)
+}
+
+/// Runs a PBQP solver's manifest with cost type `C` through `runner`, as
+/// [`bench()`] does for the other solvers, or returns `None` if `solver` is
+/// not a PBQP solver.
 fn run_pbqp<C: FileCost + RecordedCost + ExactCost>(
     solver: &str,
     manifest: &Manifest,
-    cache: &Cache,
-    out: &mut impl Write,
+    runner: &mut impl EntryRunner,
 ) -> Option<Result<usize, BenchError>> {
     Some(match solver {
-        "pbqp.brute_force" => run_fixed(BruteForce::<C>::default(), manifest, cache, out),
-        "pbqp.rn_llvm" => run_fixed(Heuristic::<C>::RN_LLVM, manifest, cache, out),
-        "pbqp.rn_early_llvm" => run_fixed(Heuristic::<C>::RN_EARLY_LLVM, manifest, cache, out),
-        "pbqp.rn_early_ratio" => run_fixed(Heuristic::<C>::RN_EARLY_RATIO, manifest, cache, out),
-        "pbqp.rn_beam" => run_entries(beam_adapter::<C>, manifest, cache, out),
-        "pbqp.dfs_bab" => run_entries(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB),
-            manifest,
-            cache,
-            out,
-        ),
-        "pbqp.dfs_bab_rii" => run_entries(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_RII),
-            manifest,
-            cache,
-            out,
-        ),
-        "pbqp.dfs_bab_wdeg" => run_entries(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG),
-            manifest,
-            cache,
-            out,
-        ),
-        "pbqp.dfs_bab_fdac" => run_entries(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_FDAC),
-            manifest,
-            cache,
-            out,
-        ),
-        "pbqp.dfs_bab_edac" => run_entries(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_EDAC),
-            manifest,
-            cache,
-            out,
-        ),
-        "pbqp.dfs_bab_ratio" => run_entries(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_RATIO),
-            manifest,
-            cache,
-            out,
-        ),
-        "pbqp.dfs_bab_max_degree" => run_entries(
+        "pbqp.brute_force" => runner.run(no_options(BruteForce::<C>::default()), manifest),
+        "pbqp.rn_llvm" => runner.run(no_options(Heuristic::<C>::RN_LLVM), manifest),
+        "pbqp.rn_early_llvm" => runner.run(no_options(Heuristic::<C>::RN_EARLY_LLVM), manifest),
+        "pbqp.rn_early_ratio" => runner.run(no_options(Heuristic::<C>::RN_EARLY_RATIO), manifest),
+        "pbqp.rn_beam" => runner.run(beam_adapter::<C>, manifest),
+        "pbqp.dfs_bab" => runner.run(|options| exact_adapter(options, Exact::<C>::DFS_BAB), manifest),
+        "pbqp.dfs_bab_rii" => runner.run(|options| exact_adapter(options, Exact::<C>::DFS_BAB_RII), manifest),
+        "pbqp.dfs_bab_wdeg" => runner.run(|options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG), manifest),
+        "pbqp.dfs_bab_fdac" => runner.run(|options| exact_adapter(options, Exact::<C>::DFS_BAB_FDAC), manifest),
+        "pbqp.dfs_bab_edac" => runner.run(|options| exact_adapter(options, Exact::<C>::DFS_BAB_EDAC), manifest),
+        "pbqp.dfs_bab_ratio" => runner.run(|options| exact_adapter(options, Exact::<C>::DFS_BAB_RATIO), manifest),
+        "pbqp.dfs_bab_max_degree" => runner.run(
             |options| exact_adapter(options, Exact::<C>::DFS_BAB_MAX_DEGREE),
             manifest,
-            cache,
-            out,
         ),
-        "pbqp.dfs_bab_wdeg_fdac" => run_entries(
+        "pbqp.dfs_bab_wdeg_fdac" => runner.run(
             |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_FDAC),
             manifest,
-            cache,
-            out,
         ),
-        "pbqp.dfs_bab_wdeg_edac" => run_entries(
+        "pbqp.dfs_bab_wdeg_edac" => runner.run(
             |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC),
             manifest,
-            cache,
-            out,
         ),
-        "pbqp.dfs_bab_wdeg_fdac_rii" => run_entries(
+        "pbqp.dfs_bab_wdeg_fdac_rii" => runner.run(
             |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_FDAC_RII),
             manifest,
-            cache,
-            out,
         ),
-        "pbqp.dfs_bab_wdeg_edac_rii" => run_entries(
+        "pbqp.dfs_bab_wdeg_edac_rii" => runner.run(
             |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_RII),
             manifest,
-            cache,
-            out,
         ),
-        "pbqp.hbfs_wdeg_edac" => run_entries(
-            |options| exact_adapter(options, Exact::<C>::HBFS_WDEG_EDAC),
-            manifest,
-            cache,
-            out,
-        ),
-        "pbqp.dfs_bab_wdeg_edac_luby" => run_entries(
+        "pbqp.hbfs_wdeg_edac" => runner.run(|options| exact_adapter(options, Exact::<C>::HBFS_WDEG_EDAC), manifest),
+        "pbqp.dfs_bab_wdeg_edac_luby" => runner.run(
             |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_LUBY),
             manifest,
-            cache,
-            out,
         ),
-        "pbqp.dfs_bab_wdeg_fdac_alt" => run_entries(
+        "pbqp.dfs_bab_wdeg_fdac_alt" => runner.run(
             |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_FDAC_ALT),
             manifest,
-            cache,
-            out,
         ),
-        "pbqp.dfs_bab_wdeg_edac_alt" => run_entries(
+        "pbqp.dfs_bab_wdeg_edac_alt" => runner.run(
             |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_ALT),
             manifest,
-            cache,
-            out,
         ),
-        "pbqp.dfs_bab_wdeg_edac_dee" => run_entries(
+        "pbqp.dfs_bab_wdeg_edac_dee" => runner.run(
             |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_DEE),
             manifest,
-            cache,
-            out,
         ),
-        "pbqp.dfs_bab_wdeg_edac_dee_sns" => run_entries(
+        "pbqp.dfs_bab_wdeg_edac_dee_sns" => runner.run(
             |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_DEE_SNS),
             manifest,
-            cache,
-            out,
         ),
-        "pbqp.dfs_bab_max_degree_edac" => run_entries(
+        "pbqp.dfs_bab_max_degree_edac" => runner.run(
             |options| exact_adapter(options, Exact::<C>::DFS_BAB_MAX_DEGREE_EDAC),
             manifest,
-            cache,
-            out,
         ),
-        "pbqp.dfs_bab_edac_luby" => run_entries(
+        "pbqp.dfs_bab_edac_luby" => runner.run(
             |options| exact_adapter(options, Exact::<C>::DFS_BAB_EDAC_LUBY),
             manifest,
-            cache,
-            out,
         ),
-        "pbqp.dfs_bab_max_degree_edac_luby" => run_entries(
+        "pbqp.dfs_bab_max_degree_edac_luby" => runner.run(
             |options| exact_adapter(options, Exact::<C>::DFS_BAB_MAX_DEGREE_EDAC_LUBY),
             manifest,
-            cache,
-            out,
         ),
-        "pbqp.hbfs_edac" => run_entries(
-            |options| exact_adapter(options, Exact::<C>::HBFS_EDAC),
-            manifest,
-            cache,
-            out,
-        ),
-        "pbqp.hbfs_max_degree_edac" => run_entries(
+        "pbqp.hbfs_edac" => runner.run(|options| exact_adapter(options, Exact::<C>::HBFS_EDAC), manifest),
+        "pbqp.hbfs_max_degree_edac" => runner.run(
             |options| exact_adapter(options, Exact::<C>::HBFS_MAX_DEGREE_EDAC),
             manifest,
-            cache,
-            out,
         ),
-        "pbqp.dfs_bab_wdeg_vac_root" => run_entries(
+        "pbqp.dfs_bab_wdeg_vac_root" => runner.run(
             |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_VAC_ROOT),
             manifest,
-            cache,
-            out,
         ),
-        "pbqp.dfs_bab_wdeg_vac" => run_entries(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_VAC),
-            manifest,
-            cache,
-            out,
-        ),
-        "pbqp.dfs_bab_wdeg_edac_ls" => run_entries(
+        "pbqp.dfs_bab_wdeg_vac" => runner.run(|options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_VAC), manifest),
+        "pbqp.dfs_bab_wdeg_edac_ls" => runner.run(
             |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_LS),
             manifest,
-            cache,
-            out,
         ),
-        "pbqp.dfs_bab_wdeg_edac_lap" => run_entries(
+        "pbqp.dfs_bab_wdeg_edac_lap" => runner.run(
             |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_LAP),
             manifest,
-            cache,
-            out,
         ),
-        "pbqp.dfs_bab_wdeg_edac_subst" => run_entries(
+        "pbqp.dfs_bab_wdeg_edac_subst" => runner.run(
             |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_SUBST),
             manifest,
-            cache,
-            out,
         ),
-        "pbqp.dfs_bab_wdeg_edac_be" => run_entries(
+        "pbqp.dfs_bab_wdeg_edac_be" => runner.run(
             |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_BE),
             manifest,
-            cache,
-            out,
         ),
-        "pbqp.phbfs_wdeg_edac" => run_entries(phbfs_adapter::<C>, manifest, cache, out),
-        "pbqp.dhbfs_wdeg_edac" => run_entries(dhbfs_adapter::<C>, manifest, cache, out),
-        "pbqp.portfolio" => run_entries(portfolio_adapter::<C>, manifest, cache, out),
-        "pbqp.portfolio_primal" => run_entries(
+        "pbqp.phbfs_wdeg_edac" => runner.run(phbfs_adapter::<C>, manifest),
+        "pbqp.dhbfs_wdeg_edac" => runner.run(dhbfs_adapter::<C>, manifest),
+        "pbqp.portfolio" => runner.run(portfolio_adapter::<C>, manifest),
+        "pbqp.portfolio_primal" => runner.run(
             |options| {
                 let parsed = parallel_options(options)?;
                 Ok(Portfolio::<C>::primal(parsed.threads).record_certificate(parsed.record_certificate))
             },
             manifest,
-            cache,
-            out,
         ),
-        "pbqp.ls_descent" => run_entries(
-            |options| seeded_adapter(options, LocalSearch::<C>::descent),
-            manifest,
-            cache,
-            out,
-        ),
-        "pbqp.ls_tabu" => run_entries(
-            |options| seeded_adapter(options, LocalSearch::<C>::tabu),
-            manifest,
-            cache,
-            out,
-        ),
-        "pbqp.lns" => run_entries(|options| seeded_adapter(options, Lns::<C>::new), manifest, cache, out),
-        "pbqp.fusion" => run_entries(
-            |options| seeded_adapter(options, Fusion::<C>::new),
-            manifest,
-            cache,
-            out,
-        ),
+        "pbqp.ls_descent" => runner.run(|options| seeded_adapter(options, LocalSearch::<C>::descent), manifest),
+        "pbqp.ls_tabu" => runner.run(|options| seeded_adapter(options, LocalSearch::<C>::tabu), manifest),
+        "pbqp.lns" => runner.run(|options| seeded_adapter(options, Lns::<C>::new), manifest),
+        "pbqp.fusion" => runner.run(|options| seeded_adapter(options, Fusion::<C>::new), manifest),
         _ => return None,
     })
+}
+
+/// What [`run_pbqp`] does with the adapter builder of its solver.
+trait EntryRunner {
+    /// Runs or checks every entry of `manifest` with the adapter that `build`
+    /// makes from its options, and returns the number of contradictions.
+    fn run<A: Adapter>(
+        &mut self,
+        build: impl Fn(&Options) -> Result<A, String>,
+        manifest: &Manifest,
+    ) -> Result<usize, BenchError>;
+}
+
+/// Runs the entries, as [`run_entries`] does.
+struct Running<'a, W> {
+    cache: &'a Cache,
+    out: &'a mut W,
+}
+
+impl<W: Write> EntryRunner for Running<'_, W> {
+    fn run<A: Adapter>(
+        &mut self,
+        build: impl Fn(&Options) -> Result<A, String>,
+        manifest: &Manifest,
+    ) -> Result<usize, BenchError> {
+        run_entries(build, manifest, self.cache, self.out)
+    }
+}
+
+/// Only makes the entries' adapters and checks them as [`run_entries`] does
+/// before it fetches anything, and runs nothing.
+struct Checking;
+
+impl EntryRunner for Checking {
+    fn run<A: Adapter>(
+        &mut self,
+        build: impl Fn(&Options) -> Result<A, String>,
+        manifest: &Manifest,
+    ) -> Result<usize, BenchError> {
+        checked_adapters(build, false, manifest).map(|_| 0)
+    }
 }
 
 /// Runs every entry of the manifest with the adapter that `build` makes from
@@ -535,15 +541,7 @@ fn run_compared_entries<A: Adapter>(
     cache: &Cache,
     out: &mut impl Write,
 ) -> Result<usize, BenchError> {
-    let adapters = build_adapters(build, manifest)?;
-    if comparison.is_none()
-        && let Some(entry) = manifest.instances.iter().find(|entry| entry.ground_truth.is_some())
-    {
-        return Err(BenchError::GroundTruth {
-            name: entry.name.clone(),
-            reason: format!("{} records no k-means labels to compare with it", manifest.solver),
-        });
-    }
+    let adapters = checked_adapters(build, comparison.is_some(), manifest)?;
     let paths = manifest
         .instances
         .iter()
@@ -597,6 +595,24 @@ fn run_compared_entries<A: Adapter>(
     Ok(contradictions)
 }
 
+/// Returns each entry's adapter, as [`build_adapters`] does. Unless the
+/// solver's runs are `compared` with ground truth, an entry with ground truth
+/// is refused. Nothing is fetched.
+fn checked_adapters<A: Adapter>(
+    build: impl Fn(&Options) -> Result<A, String>,
+    compared: bool,
+    manifest: &Manifest,
+) -> Result<Vec<A>, BenchError> {
+    let adapters = build_adapters(build, manifest)?;
+    if !compared && let Some(entry) = manifest.instances.iter().find(|entry| entry.ground_truth.is_some()) {
+        return Err(BenchError::GroundTruth {
+            name: entry.name.clone(),
+            reason: format!("{} records no k-means labels to compare with it", manifest.solver),
+        });
+    }
+    Ok(adapters)
+}
+
 /// Returns the true cluster of each point of the entry's instance at `path`,
 /// after fetching the entry's ground truth, or `None` for an entry without.
 fn true_labels<A: Adapter>(
@@ -630,16 +646,21 @@ fn run_fixed<A: Adapter + Clone>(
     cache: &Cache,
     out: &mut impl Write,
 ) -> Result<usize, BenchError> {
+    run_entries(no_options(adapter), manifest, cache, out)
+}
+
+/// Returns the builder of a solver that takes no options: it refuses an
+/// entry with options and otherwise gives `adapter`.
+fn no_options<A: Clone>(adapter: A) -> impl Fn(&Options) -> Result<A, String> {
     /// The settings of a solver that has none.
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct NoOptions {}
 
-    let build = |options: &Options| {
+    move |options: &Options| {
         options.parse::<NoOptions>()?;
         Ok(adapter.clone())
-    };
-    run_entries(build, manifest, cache, out)
+    }
 }
 
 /// Builds the `pbqp.rn_beam` adapter of an entry from its options: an
@@ -1162,6 +1183,8 @@ enum BenchError {
     },
     /// The ground truth of an entry cannot be compared with its runs.
     GroundTruth { name: String, reason: String },
+    /// An entry's lexicographic costs are wider than every shipped `Lex<K>`.
+    Width { name: String, width: usize },
     /// An entry gave no run record.
     Run { name: String, source: RunError },
     /// A line could not be written.
@@ -1226,6 +1249,10 @@ impl Display for BenchError {
                 path.display()
             ),
             Self::GroundTruth { name, reason } => write!(formatter, "invalid ground truth for {name}: {reason}"),
+            Self::Width { name, width } => write!(
+                formatter,
+                "the lexicographic width {width} of {name} exceeds the largest shipped size, 8"
+            ),
             Self::Run { name, source } => write!(formatter, "cannot run {name}: {source}"),
             Self::Output(source) => write!(formatter, "cannot write a result: {source}"),
         }
@@ -1243,6 +1270,7 @@ impl Error for BenchError {
             | Self::Extract { .. }
             | Self::Generate { .. }
             | Self::GroundTruth { .. }
+            | Self::Width { .. }
             | Self::Checksum { .. }
             | Self::CachedChecksum { .. } => None,
         }

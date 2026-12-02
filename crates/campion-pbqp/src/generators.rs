@@ -34,7 +34,9 @@ use crate::model::{Instance, NodeId};
 
 mod layout;
 
-pub use layout::{Encoding, Layout, LayoutEdge, LayoutPriorities, Priority, PriorityOrder, layout, layout_priorities};
+pub use layout::{
+    Encoding, Layout, LayoutEdge, LayoutPriorities, Priority, PriorityOrder, layout, layout_lex, layout_priorities,
+};
 
 /// The parameters of [`uniform`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

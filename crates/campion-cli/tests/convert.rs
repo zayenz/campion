@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use campion_core::SolutionChecker;
+use campion_core::{Lex, SolutionChecker};
 use campion_pbqp::formats::{cfn, pbqp, wcsp};
 use campion_pbqp::proof::write_opb;
 use campion_pbqp::{Instance, NodeId};
@@ -30,8 +30,13 @@ fn convert(instance: &Path, output: &Path) -> Output {
 }
 
 fn convert_as(cost_type: &str, instance: &Path, output: &Path) -> Output {
+    convert_with(&["--cost-type", cost_type], instance, output)
+}
+
+fn convert_with(options: &[&str], instance: &Path, output: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_campion"))
-        .args(["pbqp", "convert", "--cost-type", cost_type])
+        .args(["pbqp", "convert"])
+        .args(options)
         .arg(instance)
         .arg(output)
         .output()
@@ -194,4 +199,79 @@ fn an_unknown_output_format_is_an_error() {
         error.contains("the output must end in .cfn, .wcsp, .pbqp or .opb"),
         "{error}"
     );
+}
+
+fn lex_instance() -> Instance<Lex<4>> {
+    pbqp::read(&std::fs::read(fixture("lex.pbqp")).unwrap()).unwrap()
+}
+
+#[test]
+fn lexicographic_costs_convert_to_pbqp_at_their_own_width() {
+    let target = output("lex.pbqp");
+    let result = convert_as("lex", &fixture("lex.pbqp"), &target);
+
+    assert_eq!(
+        result.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let written = std::fs::read_to_string(&target).unwrap();
+    assert!(written.starts_with("pbqp 1\ncost lex 3\n"), "{written}");
+    let written: Instance<Lex<4>> = pbqp::read(written.as_bytes()).unwrap();
+    assert_eq!(written, lex_instance());
+}
+
+#[test]
+fn lexicographic_costs_need_fold_for_another_format() {
+    for name in ["lex.wcsp", "lex.cfn", "lex.opb"] {
+        let target = output(name);
+        let _ = std::fs::remove_file(&target);
+
+        let result = convert_as("lex", &fixture("lex.pbqp"), &target);
+
+        assert_eq!(result.status.code(), Some(ERROR_EXIT));
+        let error = String::from_utf8_lossy(&result.stderr);
+        let extension = name.trim_start_matches("lex");
+        assert!(
+            error.contains(&format!("lexicographic costs need --fold to be written as {extension}")),
+            "{error}"
+        );
+        assert!(!target.exists());
+    }
+}
+
+#[test]
+fn fold_writes_the_folded_costs_in_any_format() {
+    let folded = campion_pbqp::lex::fold(&lex_instance()).unwrap();
+    for name in ["lex-folded.pbqp", "lex-folded.cfn"] {
+        let target = output(name);
+        let result = convert_with(&["--cost-type", "lex", "--fold"], &fixture("lex.pbqp"), &target);
+
+        assert_eq!(
+            result.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let mut expected = Vec::new();
+        match name.ends_with(".cfn") {
+            true => cfn::write(&folded, &mut expected).unwrap(),
+            false => pbqp::write(&folded, &mut expected).unwrap(),
+        }
+        assert_eq!(std::fs::read(&target).unwrap(), expected, "{name}");
+        // The weights are 72, 12 and 1, so the optimum 0,0,7 folds to 7.
+        let written = read(&target);
+        let scale = 10_i64.pow(written.digits());
+        assert_eq!(written.recompute_cost(&vec![1, 0, 1]), Ok(7 * scale), "{name}");
+    }
+}
+
+#[test]
+fn fold_applies_only_to_lexicographic_costs() {
+    let result = convert_with(&["--fold"], &fixture("tiny.pbqp"), &output("tiny-folded.pbqp"));
+
+    assert_eq!(result.status.code(), Some(2));
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(error.contains("--fold applies only to --cost-type lex"), "{error}");
 }

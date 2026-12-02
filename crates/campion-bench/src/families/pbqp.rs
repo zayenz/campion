@@ -3,8 +3,8 @@
 use campion_pbqp::Instance;
 use campion_pbqp::formats::{self, FileCost};
 use campion_pbqp::generators::{
-    Encoding, Grid, Isel, Layout, Pairwise, Priority, PriorityOrder, Regalloc, Uniform, grid, isel, layout, regalloc,
-    uniform,
+    Encoding, Grid, Isel, Layout, Pairwise, Priority, PriorityOrder, Regalloc, Uniform, grid, isel, layout, layout_lex,
+    regalloc, uniform,
 };
 use serde::Deserialize;
 
@@ -148,7 +148,8 @@ impl GeneratedIsel {
 /// The seed, parameters and encoding of a [`layout`] instance. Each priority
 /// after violations is `{ max = 1, percent = 6 }`, the order is
 /// `order = "listed"` or `order = "reversed"`, and the encoding is
-/// `encoding = "full"` or `encoding = "feasible"`.
+/// `encoding = "full"`, `encoding = "feasible"` or `encoding = "lex"`, which
+/// keeps the priorities as lexicographic costs, as [`layout_lex`] does.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GeneratedLayout {
@@ -185,12 +186,14 @@ enum LayoutOrder {
     Reversed,
 }
 
-/// The manifest spelling of [`Encoding`].
+/// The manifest spelling of [`Encoding`], and of the unfolded lexicographic
+/// costs of [`layout_lex`].
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum LayoutEncoding {
     Full,
     Feasible,
+    Lex,
 }
 
 impl GeneratedLayout {
@@ -199,7 +202,8 @@ impl GeneratedLayout {
     /// since the file is the instance and a run chooses its cost type when it
     /// reads it; the file of an instance that `i64` holds is the same either
     /// way. An encoding that `i128` cannot hold gives the builder's range
-    /// error as the reason.
+    /// error as the reason. The lexicographic encoding generates `Lex<8>`
+    /// costs, and the file holds the priorities' own width, whatever K is.
     pub fn generate(&self) -> Result<Vec<u8>, String> {
         let parameters = Layout {
             layers: self.layers,
@@ -229,6 +233,13 @@ impl GeneratedLayout {
         let encoding = match self.encoding {
             LayoutEncoding::Full => Encoding::Full,
             LayoutEncoding::Feasible => Encoding::Feasible,
+            LayoutEncoding::Lex => {
+                if parameters.priorities.len() >= 8 {
+                    return Err("the lexicographic encoding holds at most 7 priorities after violations".to_owned());
+                }
+                let instance = layout_lex::<8>(&parameters, self.seed).map_err(|error| error.to_string())?;
+                return Ok(pbqp_file(&instance));
+            }
         };
         let instance = layout::<i128>(&parameters, encoding, self.seed).map_err(|error| error.to_string())?;
         Ok(pbqp_file(&instance))
@@ -287,6 +298,17 @@ mod tests {
     fn the_layout_manifest_materialises_its_checksums() {
         let manifest = Manifest::load(&benchmarks().join("pbqp-layout.toml")).unwrap();
         let directory: PathBuf = env::temp_dir().join(format!("campion-bench-layout-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        for entry in &manifest.instances {
+            cache.instance(entry).unwrap();
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_lex_layout_manifest_materialises_its_checksums() {
+        let manifest = Manifest::load(&benchmarks().join("pbqp-layout-lex.toml")).unwrap();
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-layout-lex-{}", process::id()));
         let cache = Cache::new(directory.clone());
         for entry in &manifest.instances {
             cache.instance(entry).unwrap();

@@ -34,7 +34,7 @@
 
 use serde::Deserialize;
 
-use super::cost::CostFormat;
+use super::cost::{CostFormat, check_target};
 use super::{FileCost, FileNodes, ReadError, ReadErrorKind, whole_file_error};
 use crate::{Instance, InstanceBuilder};
 
@@ -69,6 +69,7 @@ struct FileEdge {
 /// `input` holds the file's bytes, already decompressed.
 pub fn read<C: FileCost>(input: &[u8]) -> Result<Instance<C>, ReadError> {
     let file: File = serde_json::from_slice(input).map_err(syntax_error)?;
+    check_target::<C>(CostFormat::Int)?;
     let mut builder = Instance::builder();
     build(&file, &mut builder).map_err(|kind| ReadError { line: None, kind })?;
     builder.build().map_err(whole_file_error)

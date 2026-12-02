@@ -130,7 +130,7 @@ pub(crate) fn solve<C: ExactCost, Obs: Observer<C>>(
     graph.backpropagate(&mut assignment);
     let value = graph.constant().plus(least);
     debug_assert!(
-        !saturates::<C>()
+        !C::SATURATES
             || graph
                 .instance()
                 .recompute_cost(&assignment)
@@ -196,12 +196,6 @@ fn narrow_order(sizes: &[usize], pairs: &[[usize; 2]], limits: BucketLimits) -> 
     Some(decomposition.order.iter().map(|node| node.index()).collect())
 }
 
-/// Returns whether `C`'s ∞ is a finite number that sums saturate to, as
-/// i64's is, so that sums are exact only over non-negative terms.
-fn saturates<C: ExactCost>() -> bool {
-    C::INFINITY.to_f64().is_finite()
-}
-
 /// A cost function over some nodes of R, by place in R.
 #[derive(Debug, Clone)]
 struct Table<C> {
@@ -254,7 +248,7 @@ impl<C: ExactCost> Elimination<C> {
     /// one live option conditioned out.
     fn fill(residual: &Residual<C>, order: Vec<usize>) -> Self {
         debug_assert!(
-            !saturates::<C>()
+            !C::SATURATES
                 || residual
                     .unary
                     .iter()

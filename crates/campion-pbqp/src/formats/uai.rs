@@ -95,7 +95,7 @@ use std::vec;
 use gecode_iris::{Data, Params, iris};
 
 use super::bound::CostSums;
-use super::cost::{CostFormat, parse_float};
+use super::cost::{CostFormat, check_target, parse_float};
 use super::{FileCost, ReadError, ReadErrorKind, at, int_at, layout_error, token_lines, whole_file_error, word};
 use crate::{Instance, InstanceBuilder, MatrixId, NodeId};
 
@@ -127,6 +127,7 @@ fn read_at_scale<C: FileCost>(input: &[u8], requested_digits: Option<u32>) -> Re
     let spec = iris!(file = "formats/uai.iris");
     let data = spec.read(input, ORIGIN, &Params::new()).map_err(layout_error)?;
 
+    check_target::<C>(CostFormat::Float)?;
     let digits = C::target_digits(CostFormat::Float, requested_digits);
     let domains = domain_sizes(&data);
     let mut lines = token_lines(input).into_iter();

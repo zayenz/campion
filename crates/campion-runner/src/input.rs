@@ -11,14 +11,22 @@ use ruzstd::decoding::StreamingDecoder;
 use crate::RunError;
 
 /// The decompressed content of an instance file.
-pub(crate) struct InstanceFile {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstanceFile {
     /// The file's extension, without any compression suffix.
-    pub(crate) format: String,
-    pub(crate) bytes: Vec<u8>,
+    pub format: String,
+    /// The decompressed bytes.
+    pub bytes: Vec<u8>,
 }
 
-/// Reads the file at `path` and decompresses it as its suffix says.
-pub(crate) fn open(path: &Path) -> Result<InstanceFile, RunError> {
+/// Reads the file at `path` and decompresses it as its suffix says, as a run
+/// does, so a caller can look at the content before choosing how to run it.
+///
+/// # Errors
+///
+/// Returns [`RunError::Open`], [`RunError::UnknownFormat`] or
+/// [`RunError::Decompress`].
+pub fn open(path: &Path) -> Result<InstanceFile, RunError> {
     let stored = fs::read(path).map_err(|source| RunError::Open {
         path: path.to_owned(),
         source,

@@ -96,7 +96,14 @@ Core holds only what every family shares:
   require them. PBQP proofs cover `i64` and `i128`; only `i64` has certificates. `i128`
   holds PBQP instances whose summed costs exceed `i64`: `campion pbqp solve`
   and `campion-bench` select it with `--cost-type i128`, and an `i64` run of
-  such an instance names that option in its range error. Families are generic over `Cost`. A `HalvableCost` sub-trait adds
+  such an instance names that option in its range error. `Lex<K>` is a
+  lexicographic cost of `K` `i64` priorities, compared in priority order,
+  for PBQP objectives that no weight may trade off: the CLI and
+  `campion-bench` select it with `--cost-type lex` at width 2, 4 or 8, the
+  smallest that holds the file's `cost lex W` line. Its instance builder
+  keeps each component's summed magnitude within 2⁴⁷, and it has neither
+  proofs, certificates nor VAC; `campion_pbqp::lex` folds it into one exact
+  `i128` for those and for other formats. Families are generic over `Cost`. A `HalvableCost` sub-trait adds
   the exact halving that blossom duals need.
 - **Solving vocabulary.** Solve status and outcome (optimal, feasible,
   infeasible, unknown), the objective's direction (minimise or maximise),
@@ -429,8 +436,9 @@ One changelog has a section per family.
   show, and `campion-bench` refuses a missing or unknown id. It sets one time
   limit and an optional node limit for its runs, and an entry gives the instance's source, its checksum
   and its known optimum or best bound. `--cost-type i128` runs a PBQP
-  manifest with `i128` costs, as `benchmarks/pbqp-layout-i128.toml` needs;
-  other solvers refuse it.
+  manifest with `i128` costs, as `benchmarks/pbqp-layout-i128.toml` needs,
+  and `--cost-type lex` one with `Lex` costs, as
+  `benchmarks/pbqp-layout-lex.toml` needs; other solvers refuse both.
 - **Sources** are a URL, one member of a `.tar.gz` archive, or a generator with
   its parameters and seed. `curl` fetches a URL. An archive source gives the
   archive's URL, its `sha256` and the member's path inside it, for sets such as
@@ -453,7 +461,9 @@ One changelog has a section per family.
   other way, with recorded costs still the objective's value. A result that
   contradicts a known value is reported, and the run exits with code 3. An
   `i64` or `i128` cost is compared with it exactly, and an `f64` cost matches it within
-  a relative tolerance of 1e-9, so that rounding is no contradiction.
+  a relative tolerance of 1e-9, so that rounding is no contradiction. A
+  lexicographic known value is its components joined by commas, such as
+  `"0,3,-2"`, compared exactly after padding with zeros.
 - **Options** are an entry's optional table of scalar settings, such as
   `options = { k = 15, seed = 1 }`, for settings that an instance file cannot
   carry. `campion-bench` builds the entry's adapter from them. Each solver

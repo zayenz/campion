@@ -223,7 +223,106 @@ fn help_documents_the_cost_type_option() {
         "{}",
         text(&output.stdout)
     );
-    assert!(text(&output.stdout).contains("`i64` (default) or `i128`"));
+    assert!(text(&output.stdout).contains("`i64` (default); `i128`"));
+    assert!(text(&output.stdout).contains("or `lex`, which compares"));
+}
+
+fn lex() -> PathBuf {
+    fixture("../campion-pbqp/tests/fixtures/lex.pbqp")
+}
+
+#[test]
+fn cost_type_lex_solves_lexicographic_costs_at_the_next_shipped_width() {
+    let output = solve(&lex(), &["--cost-type", "lex", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["costs"], json!({ "type": "lex", "digits": 0 }));
+    assert_eq!(record["status"], "optimal");
+    // A width of 3 is solved as `Lex<4>`, so the record has four components.
+    assert_eq!(
+        record["solution"],
+        json!({ "cost": [0, 0, 7, 0], "certificate": [1, 0, 1] })
+    );
+    assert_eq!(record["bound"], json!([0, 0, 7, 0]));
+
+    let output = solve(&lex(), &["--cost-type", "lex"]);
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 0,0,7,0\nassignment: 1 0 1\n"
+    );
+}
+
+#[test]
+fn a_lexicographic_width_beyond_eight_is_an_error() {
+    let path = output("nine.pbqp");
+    let file = "pbqp 1\ncost lex 9\nnodes 1\nmatrices 0\nedges 0\nnode 0 0,0,0,0,0,0,0,0,1\n";
+    std::fs::write(&path, file).unwrap();
+
+    let output = solve(&path, &["--cost-type", "lex"]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(
+        error.contains("width 9") && error.contains("exceeds the largest shipped size, 8"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_scalar_run_of_lexicographic_costs_names_the_cost_type_option() {
+    let output = solve(&lex(), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(
+        error.contains("lexicographic costs of width 3, not scalar ones; rerun with `--cost-type lex`"),
+        "{error}"
+    );
+
+    let output = solve(&tiny(), &["--cost-type", "lex"]);
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert!(
+        text(&output.stderr).contains("not scalar costs"),
+        "{}",
+        text(&output.stderr)
+    );
+}
+
+#[test]
+fn a_lexicographic_proof_run_is_refused_before_it_creates_a_file() {
+    let (opb, proof) = (output("lex.opb"), output("lex.pbp"));
+    let _ = std::fs::remove_file(&opb);
+    let _ = std::fs::remove_file(&proof);
+
+    let output = solve(
+        &lex(),
+        &[
+            "--cost-type",
+            "lex",
+            "--opb",
+            opb.to_str().unwrap(),
+            "--proof",
+            proof.to_str().unwrap(),
+        ],
+    );
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(
+        error.contains("lexicographic costs have no proof logging yet"),
+        "{error}"
+    );
+    assert!(!opb.exists() && !proof.exists());
+}
+
+#[test]
+fn vac_refuses_lexicographic_costs() {
+    let output = solve(&lex(), &["--cost-type", "lex", "--algorithm", "dfs-bab-wdeg-vac"]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(error.contains("VAC needs i64 or i128 costs"), "{error}");
 }
 
 #[test]

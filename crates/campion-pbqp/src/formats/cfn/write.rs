@@ -21,6 +21,9 @@ const RESERVED: &str = "/#[]{}:,\"";
 /// The reason [`write()`] refused an instance or could not finish.
 #[derive(Debug)]
 pub enum WriteError {
+    /// The costs are lexicographic, and the format holds one number per
+    /// cost.
+    LexicographicCosts,
     /// A node or option label is not a name that the format can hold.
     Label { label: String },
     /// Two nodes, or two options of a node, have the same label.
@@ -34,6 +37,7 @@ pub enum WriteError {
 impl Display for WriteError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
+            Self::LexicographicCosts => write!(formatter, "a .cfn file cannot hold lexicographic costs"),
             Self::Label { label } => write!(formatter, "a .cfn file cannot hold the name '{label}'"),
             Self::DuplicateLabel { label } => write!(formatter, "a .cfn file needs '{label}' to be unique"),
             Self::CostRange => write!(formatter, "the costs are too wide for a .cfn upper bound"),
@@ -67,6 +71,9 @@ struct FileFunction {
 /// edge, as the [module documentation](super#writing) describes. A refused
 /// instance writes nothing.
 pub fn write<C: FileCost>(instance: &Instance<C>, out: &mut impl io::Write) -> Result<(), WriteError> {
+    if C::ZERO.components().is_some() {
+        return Err(WriteError::LexicographicCosts);
+    }
     let variables = variables(instance)?;
     let functions = functions(instance);
     let upper_bound = upper_bound(&functions)?;

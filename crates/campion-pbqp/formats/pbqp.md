@@ -48,6 +48,7 @@ The cost line says how costs are written:
 | `cost int` | Integers, such as `-3` |
 | `cost decimal D` | Decimals with at most `D` fraction digits, such as `1.25`. `D` is from 0 to 18. |
 | `cost float` | Floating-point numbers, such as `1.5e-3` |
+| `cost lex W` | Lexicographic costs of `W` integer components, such as `0,-3,1`. `W` is from 1 to 64. |
 
 `nodes N`, `matrices M` and `edges E` give the number of records of each kind.
 Each count is at most 2147483647. The file must hold exactly that many.
@@ -58,6 +59,26 @@ Each count is at most 2147483647. The file must hold exactly that many.
 is no other spelling of infinity, and `-inf` and `nan` are errors.
 
 A finite cost must match the grammar of the cost line. Costs may be negative.
+
+### Lexicographic costs
+
+Under `cost lex W`, a finite cost is one token of exactly `W` integers separated
+by commas, with no spaces, such as `0,-3,1`. Each component is an `i64`, and
+the first is the most important: one cost is below another when it is lower at
+the first component where the two differ. A first component of
+9223372036854775807, `i64::MAX`, would be infinite, so it is an error, and `inf`
+is the only infinite cost.
+
+```text
+pbqp 1
+cost lex 2
+nodes 2
+matrices 0
+edges 1
+node 0 0,5 1,-2
+node 1 0,0 inf
+edge 0 1 inline 0,0 0,1 2,0 0,0
+```
 
 ## Nodes
 
@@ -119,7 +140,8 @@ comments may come before any `line`.
 ```ebnf
 file      = version, cost line, counts, { node }, { matrix }, { edge } ;
 version   = "pbqp", blank, "1", eol ;
-cost line = "cost", blank, ( "int" | "decimal", blank, digits | "float" ), eol ;
+cost line = "cost", blank, ( "int" | "decimal", blank, digits | "float"
+            | "lex", blank, digits ), eol ;
 counts    = "nodes", blank, digits, eol,
             "matrices", blank, digits, eol,
             "edges", blank, digits, eol ;
@@ -133,10 +155,12 @@ edge      = "edge", blank, digits, blank, digits, blank,
             ( name | "inline", costs ), eol ;
 costs     = blank, cost, { blank, cost } ;
 
-cost      = "inf" | exact | float ;
+cost      = "inf" | exact | float | lex ;
 exact     = [ sign ], digits, [ ".", digits ] ;
 float     = [ sign ], ( digits, [ ".", [ digits ] ] | ".", digits ),
             [ ( "e" | "E" ), [ sign ], digits ] ;
+lex       = integer, { ",", integer } ;
+integer   = [ sign ], digits ;
 sign      = "+" | "-" ;
 digits    = digit, { digit } ;
 label     = '"', { label char | "\", hex, hex }, '"' ;
@@ -145,8 +169,8 @@ label char = ? a character that needs no escape ? ;
 eol       = [ blank ], [ CR ], LF ;
 ```
 
-`exact` applies under `cost int` and `cost decimal`, and `float` applies under
-`cost float`. `cost int` allows no fraction, and `cost decimal D` allows at most
+`exact` applies under `cost int` and `cost decimal`, `float` applies under
+`cost float`, and `lex`, with exactly `W` integers, under `cost lex W`. `cost int` allows no fraction, and `cost decimal D` allows at most
 `D` fraction digits.
 
 ## Reading into a cost type
@@ -169,9 +193,18 @@ fewer than 6 digits keeps its values and moves to 6 digits. A file written with
 more than 6 digits needs the caller to choose the count to read exactly, and
 without that a cost that needs more than 6 fraction digits is an error.
 
+A `Lex<K>` reader reads only `cost lex W` files with `W` at most `K`, and pads
+each cost with zeros up to `K` components. Its instance has no digits. A scalar
+reader refuses a `cost lex` file, and a `Lex<K>` reader a scalar one, each with
+a typed error. The instance builder also refuses a lexicographic instance whose
+components are too large: for each component, the sum over the node vectors
+and edge matrices of each table's largest finite magnitude must be at most 2⁴⁷.
+
 A writer picks the cost line from the instance: `cost int` for an `i64` instance
-with no digits, `cost decimal D` for one with `D` digits, and `cost float` for an
-`f64` instance.
+with no digits, `cost decimal D` for one with `D` digits, `cost float` for an
+`f64` instance, and `cost lex W` for a `Lex<K>` instance, where `W` is the
+smallest width, at least 1, that holds every finite cost's nonzero components.
+The file therefore does not depend on `K`.
 
 ## Compressed files
 

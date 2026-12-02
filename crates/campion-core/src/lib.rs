@@ -2,7 +2,8 @@
 //! Inference, Optimisation and Networks.
 //!
 //! Every problem family builds on the vocabulary in this crate: [`Cost`] for
-//! additive costs with an explicit infinity, [`HalvableCost`] for those that blossom
+//! additive costs with an explicit infinity, [`Lex`] for costs of several
+//! priorities, [`HalvableCost`] for those that blossom
 //! duals can halve, [`Direction`] for which way a problem's objective runs, [`Report`]
 //! and [`Limits`] for what a solve returns, with its [`Bound`] and dual witness, and how
 //! far it may run, and [`SolutionChecker`] for checking a claimed solution against its
@@ -13,7 +14,7 @@ mod cost;
 mod solve;
 
 pub use check::{CheckError, SolutionChecker};
-pub use cost::{Cost, HalvableCost};
+pub use cost::{Cost, HalvableCost, Lex};
 pub use solve::{Bound, Direction, Limits, Outcome, Report, Solution, Statistics, Status};
 
 /// Returns the Campion version.

@@ -1,5 +1,9 @@
 use std::fmt::Debug;
 
+mod lex;
+
+pub use lex::Lex;
+
 /// An ordered, additive cost with an explicit infinity.
 ///
 /// Infinity marks a forbidden choice. It absorbs every other cost, and there
@@ -17,7 +21,8 @@ use std::fmt::Debug;
 ///
 /// `i64` is the primary exact cost type and represents infinity as
 /// `i64::MAX`. `i128` is a second exact type, chosen explicitly for costs too
-/// large for `i64`, with infinity as `i128::MAX`. `f64` uses IEEE infinity.
+/// large for `i64`, with infinity as `i128::MAX`. [`Lex`] compares several
+/// `i64` priorities in order. `f64` uses IEEE infinity.
 ///
 /// Callers compare costs with the ordinary operators. The order is total on
 /// [valid](Cost::is_valid) costs, because `plus` and `minus` never turn valid
@@ -87,6 +92,20 @@ pub trait Cost: Copy + PartialOrd + Debug {
         } else {
             self.minus(a.plus(b))
         }
+    }
+
+    /// Returns the components of a [lexicographic](Lex) cost, most important
+    /// first, or `None` for a scalar cost.
+    ///
+    /// ```
+    /// use campion_core::{Cost, Lex};
+    ///
+    /// assert_eq!(Lex::new([2, -1]).components(), Some(&[2, -1][..]));
+    /// assert_eq!(5_i64.components(), None);
+    /// ```
+    #[inline]
+    fn components(&self) -> Option<&[i64]> {
+        None
     }
 }
 
@@ -297,7 +316,7 @@ mod tests {
 
     /// Checks the rules that every cost type shares. `finite` holds negative,
     /// zero and positive costs.
-    fn assert_shared_rules<C: Cost>(finite: &[C]) {
+    pub(super) fn assert_shared_rules<C: Cost>(finite: &[C]) {
         for &cost in finite {
             assert!(cost.is_valid());
             assert!(!cost.is_infinite());

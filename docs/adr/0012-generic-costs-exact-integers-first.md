@@ -16,7 +16,9 @@ Core defines a `Cost` trait: ordered, additive, with an explicit infinity and
 defined overflow behaviour. It is implemented for exact integers (`i64`, and
 later `i128` or arbitrary precision) and `f64`. Families are generic over
 `Cost`. Exact integers are the primary choice. The bindings expose fixed
-instantiations, such as `i64` and `f64`.
+instantiations, such as `i64` and `f64`. A fixed-width lexicographic cost,
+`Lex<K>` of `K` `i64` components, later joined them as an exact cost without
+proofs, for PBQP objectives whose priorities no weight may trade off.
 
 ## Consequences
 

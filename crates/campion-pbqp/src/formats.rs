@@ -11,12 +11,23 @@
 //!
 //! # Integer targets
 //!
-//! Every reader takes `i64`, `i128` or `f64` costs. Where a format's
+//! Every reader takes `i64`, `i128` or `f64` costs, and the [`pbqp`] reader
+//! also [`Lex`](campion_core::Lex) costs. Where a format's
 //! documentation describes an `i64` target, an `i128` target follows the same
 //! rules: the same scale, the same limit of 18 fraction digits and the same
 //! ∞ token, with the wider range. A cost that does not fit the target gives
 //! [`CostOutOfRange`](ReadErrorKind::CostOutOfRange), and costs that add up
 //! beyond it give a [`BuildError::CostRange`].
+//!
+//! # Lexicographic targets
+//!
+//! Only [`pbqp`] files hold [`Lex`](campion_core::Lex) costs, under a
+//! `cost lex W` line that `formats/pbqp.md` of this crate specifies. Every
+//! reader checks the target before it reads a cost: a `Lex` target refuses
+//! any other file with [`ScalarCosts`](ReadErrorKind::ScalarCosts) and a
+//! wider one with [`LexWidth`](ReadErrorKind::LexWidth), and a scalar target
+//! refuses a `cost lex` file with [`LexCosts`](ReadErrorKind::LexCosts). The [`wcsp`]
+//! and [`cfn`] writers refuse `Lex` costs.
 //!
 //! The writers of [`pbqp`] and [`cfn`] write `i128` costs. The [`wcsp`] writer
 //! writes `i128` costs whose upper bound fits `i64`, since toulbar2 reads
@@ -98,6 +109,15 @@ pub enum ReadErrorKind {
     TotalReachesBound { bound: i128, total: i128 },
     /// A file asks to maximise, and the model only minimises.
     Maximisation,
+    /// The file holds lexicographic costs of this width, and the target
+    /// cost type is scalar.
+    LexCosts { width: usize },
+    /// The file holds scalar costs, and the target is lexicographic, which
+    /// only a `cost lex` `.pbqp` file fills.
+    ScalarCosts,
+    /// The file's lexicographic costs have more components than the target
+    /// holds.
+    LexWidth { width: usize, capacity: usize },
     /// The model refused the instance.
     Build(BuildError),
 }
@@ -139,6 +159,20 @@ impl Display for ReadErrorKind {
                 )
             }
             Self::Maximisation => write!(formatter, "a maximisation problem cannot keep its costs in the model"),
+            Self::LexCosts { width } => {
+                write!(
+                    formatter,
+                    "the file holds lexicographic costs of width {width}, not scalar ones"
+                )
+            }
+            Self::ScalarCosts => write!(
+                formatter,
+                "lexicographic costs need a .pbqp file with a `cost lex` line, not scalar costs"
+            ),
+            Self::LexWidth { width, capacity } => write!(
+                formatter,
+                "lexicographic costs of width {width} do not fit {capacity} components"
+            ),
             Self::Build(error) => write!(formatter, "{error}"),
         }
     }

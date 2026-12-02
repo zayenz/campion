@@ -22,7 +22,7 @@ use serde::Serialize;
 mod input;
 mod record;
 
-pub use input::instance_format;
+pub use input::{InstanceFile, instance_format, open};
 pub use record::{
     CostScale, CostValue, InstanceIdentity, RecordedCost, RecordedSolution, RunRecord, SCHEMA_VERSION, SolverInfo,
     Trace, TracePoint, Tracer, sha256_hex,
