@@ -1,10 +1,9 @@
 # Connected communities by Leiden
 
-Maturity: experimental, on its way to preview. The module is `campion_network::leiden`,
-which is its final path, and its id in run records and `algorithms.toml` is
-`network.leiden`. A later task records its benchmark results and promotes it. The crate
-is not published yet, and the facade reaches it as `campion::network::leiden` with the
-`network` feature, which is on by default. It has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_network::leiden`, which is its final path, and its
+id in run records and `algorithms.toml` is `network.leiden`. The facade reaches it as
+`campion::network::leiden`, with the `network` feature, which is on by default. It has no
+Python or C++ interface yet.
 
 ## What it does
 
@@ -244,5 +243,19 @@ NetworkX 3.7, was:
 | `planted-partition-20x250-3.dimacs` | 0.791219 | 0.791219 |
 
 Every community of Campion's partitions was connected. These are a comparison, not a
-requirement: on other graphs or seeds either may find the higher modularity. The
-measured run times belong to the task that promotes Leiden.
+requirement: on other graphs or seeds either may find the higher modularity.
+
+## Measured results
+
+These figures come from `benchmarks/network-leiden.toml`, which has a 60-second time limit.
+They were measured at commit `0f7c0bb6` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS, with no contradiction. The cost is the modularity scaled
+by 4m², and the time is that of the solve alone, from one run of each entry. To reproduce
+them, run the commands under [Benchmarks](#benchmarks) from a clean checkout. The output
+is evidence, so it is not committed.
+
+| Instance | Communities | Cost | Microseconds |
+|---|---:|---:|---:|
+| `planted-partition-4x8-1.dimacs` | 4 | 9934 | 104.417 |
+| `planted-partition-10x50-2.dimacs` | 10 | 29227380 | 1,622.125 |
+| `planted-partition-20x250-3.dimacs` | 20 | 4386515150 | 21,253.333 |
