@@ -35,7 +35,9 @@
 //! optimal result they also give the least cost of an assignment that uses each pair,
 //! as [Forced-pair costs](#forced-pair-costs) describes. [`bottleneck_assignment`]
 //! minimises the largest pair cost instead of the total, as
-//! [Bottleneck assignment](#bottleneck-assignment) describes.
+//! [Bottleneck assignment](#bottleneck-assignment) describes, and
+//! [`k_best_assignments`] lists the k cheapest assignments, as
+//! [K-best assignments](#k-best-assignments) describes.
 //!
 //! # The algorithm
 //!
@@ -217,6 +219,67 @@
 //! - R. Burkard, M. Dell'Amico and S. Martello, Assignment Problems, SIAM, 2009,
 //!   chapter 6.
 //!
+//! # K-best assignments
+//!
+//! [`k_best_assignments`] lists the k cheapest distinct assignments of a [`Graph`], in
+//! non-decreasing order of cost. Coverage, sides, infinite costs and self-loops mean what
+//! they mean above. Two assignments are distinct when their sets of edges differ, so
+//! assignments that differ only in which of a pair's parallel edges they use are listed
+//! apart. If fewer than k exist, the list holds them all. If none exists, the outcome is
+//! infeasible, whatever k is, with a violator that [`Instance::check_violator`] accepts,
+//! and with no node on the smaller side the one assignment is empty.
+//!
+//! The search is Murty's. A subproblem forces some edges and forbids others. Its costs
+//! are those of the instance with each forbidden edge infinite, and each other edge at an
+//! end of a forced edge infinite, parallel edges included, so its complete assignments are
+//! exactly those of the instance that use every forced edge and no forbidden one. Once the
+//! optimal assignment of a subproblem is listed, write e_1 to e_n for its edges that the
+//! subproblem does not force, in ascending id order. Child t forbids e_t and forces e_1 to
+//! e_(t−1). The children share no assignment, and together they hold every assignment of
+//! the parent but the listed one, because another one lacks some e_t, and the first such t
+//! names its child.
+//!
+//! A child enters the queue with a lower bound, and is solved only when it comes first. A
+//! child's assignment gives e_t's end on the smaller side another edge, which avoids the
+//! ends on the larger side of e_1 to e_(t−1), so it costs at least the least
+//! [forced cost](#forced-pair-costs) in the parent of such an edge, and for the first child
+//! that bound is exact. So the parent's forced-pair costs bound all its children at once,
+//! and a solved candidate is listed only when no candidate in the queue can cost less. On
+//! equal keys a solved candidate comes before a bounded one, and then the earlier one first,
+//! so the order of equal costs is deterministic but follows the search.
+//!
+//! A child's costs only rise from its parent's, so, as Miller, Stone and Cox do, it is
+//! solved from the matching and potentials of its parent's assignment, as a
+//! [re-solve](#workspaces-and-reoptimisation) solves from the last result. Forbidding e_t
+//! frees its pair, so one search usually completes the assignment. A forbidden edge whose
+//! pair keeps a parallel edge of the same cost frees nothing, and the result takes that
+//! edge. Listing an assignment restores its matching and potentials onto its subproblem,
+//! which runs no search, and computes the forced-pair costs that bound its children.
+//!
+//! For r nodes on the smaller side, n nodes and m edges, each listed assignment costs
+//! O(r(m + r²)) for its forced-pair costs and the bounds of its children, of which there
+//! are at most r, and each child solved costs O(m) plus its searches, so the whole takes
+//! O(kr(m + r²)) time, which is O(kN³) on a dense square graph of N nodes a side. The queue
+//! holds at most kr candidates, each with at most r forced edges and k forbidden ones, and
+//! a solved one also with one potential per node, so memory is O(kr(n + k)).
+//!
+//! [`Instance::check_k_best`] confirms that a list holds complete assignments, distinct as
+//! sets of edges, in non-decreasing order of correctly summed cost. It does **not** prove
+//! that they are the k cheapest, or that a shorter list holds every assignment. The
+//! listed assignments together with each remaining child's bound would form such a
+//! certificate, but that is design inference that no checker confirms yet, so the tests
+//! compare the costs with the brute-force oracle instead.
+//!
+//! Each cost is summed in ascending id order and is exact with `i64`. Every subproblem only
+//! raises costs to infinity, so the [range](#range) check of the instance covers it, but
+//! nothing bounds the sum of k costs. With `f64` the costs can round, as a solve's can,
+//! so the list can be out of order or miss an assignment, and the result is advisory.
+//!
+//! - K. G. Murty, An algorithm for ranking all the assignments in order of increasing cost,
+//!   Operations Research 16(3), 1968.
+//! - M. L. Miller, H. S. Stone and I. J. Cox, Optimizing Murty's ranked assignment method,
+//!   IEEE Transactions on Aerospace and Electronic Systems 33(3), 1997.
+//!
 //! # Range
 //!
 //! [`Cost::plus`] saturates, so entry refuses costs that could reach the end of the
@@ -282,11 +345,13 @@ use crate::{EdgeId, Graph, NodeId, Sides, SidesError, View};
 mod bottleneck;
 mod check;
 mod forced;
+mod k_best;
 mod search;
 mod workspace;
 
 pub use bottleneck::{BottleneckAssignment, bottleneck_assignment};
-pub use check::Violation;
+pub use check::{KBestViolation, Violation};
+pub use k_best::{CostedAssignment, k_best_assignments};
 pub use workspace::{AssignmentStatus, AssignmentWorkspace, DenseAssignmentWorkspace, UnknownNode};
 
 /// Why a complete assignment's total cannot overflow.
@@ -447,13 +512,32 @@ impl<'a, C: Cost> Instance<'a, C> {
     }
 
     /// Returns the pair of an edge with these ends, on either side.
-    fn pair_of(&self, [first, second]: [NodeId; 2], cost: C) -> Pair<C> {
-        let ends = if self.is_on_smaller_side(first) {
+    fn pair_of(&self, ends: [NodeId; 2], cost: C) -> Pair<C> {
+        Pair {
+            ends: self.oriented(ends),
+            cost,
+        }
+    }
+
+    /// Returns the ends of an edge that crosses the sides, the end on the smaller side
+    /// first.
+    fn oriented(&self, [first, second]: [NodeId; 2]) -> [NodeId; 2] {
+        if self.is_on_smaller_side(first) {
             [first, second]
         } else {
             [second, first]
-        };
-        Pair { ends, cost }
+        }
+    }
+
+    /// Returns this instance with `costs` in place of its own, without the checks of
+    /// [`new`](Self::new). Each cost must be the instance's own or infinite, as in a
+    /// subproblem that forbids edges, so those checks still hold.
+    fn with_costs<'b>(&self, costs: &'b [C]) -> Instance<'b, C>
+    where
+        'a: 'b,
+    {
+        debug_assert_eq!(costs.len(), self.costs.len());
+        Instance { costs, ..*self }
     }
 }
 

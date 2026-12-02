@@ -14,7 +14,7 @@
 //! The adapters read DIMACS files, whatever the file's extension: `p edge` for the
 //! forests, the matchings, [`StoerWagner`], [`Gusfield`], [`BatageljZaversnik`] and
 //! [`GreedyColouring`], [`EdgeIterator`] and [`MaximumCardinalitySearch`], `p asn` for
-//! [`ShortestAugmentingPath`] and [`BottleneckThreshold`], `p max` for [`Dinic`] and [`PushRelabel`] and `p sp` for [`Tarjan`],
+//! [`ShortestAugmentingPath`], [`BottleneckThreshold`] and [`Murty`], `p max` for [`Dinic`] and [`PushRelabel`] and `p sp` for [`Tarjan`],
 //! [`MinimumArborescence`] and [`LengauerTarjan`], [`Hierholzer`] reads `p edge` files as
 //! graphs and `p sp` files as digraphs, ignoring their weights, [`HaoOrlin`] reads `p sp`
 //! files as digraphs whose weights are capacities and `p edge` files as graphs, and
@@ -51,7 +51,8 @@
 //! [`MaximumCardinalitySearch`], whose certificate holds a perfect elimination
 //! order and then the nodes of a maximum clique, counting nodes from zero, and
 //! [`GreedyElimination`], whose certificate is the elimination order, counting nodes from
-//! zero.
+//! zero, and [`Murty`], whose certificate lists each assignment in order of cost, as its
+//! number of edges and then its edge ids, so the assignments 0 2 and 1 2 give 2 0 2 2 1 2.
 //!
 //! The forest adapters report the forest's weight as the cost. [`HopcroftKarp`] and
 //! [`Edmonds`] report the matching's size, the problem's objective value, although
@@ -64,8 +65,11 @@
 //! minimises it. An infinite cost makes its edge absent there too, and weights out of [range](crate::matching#range) are an error, which the runner
 //! reports as a failed solve. Costs are `i64`, so its results are exact. Its mode is in
 //! the record's solver configuration. [`ShortestAugmentingPath`] reports the
-//! assignment's cost, and [`BottleneckThreshold`] its largest pair cost, and for both an
-//! arc with an infinite cost is absent. [`Dinic`] and
+//! assignment's cost, [`BottleneckThreshold`] its largest pair cost, and [`Murty`] the
+//! sum of the costs of its k assignments, a summary, whose overflow is an error, which
+//! the runner reports as a failed solve. For all three an arc with an infinite cost is
+//! absent. Murty's k is 10 by default, since a manifest has no solver parameters, and is
+//! in the record's solver configuration. Fewer than k assignments are optimal too. [`Dinic`] and
 //! [`PushRelabel`] report the flow's value, and an arc with an infinite capacity may not
 //! be cut. The selection rule of [`PushRelabel`] is in the record's solver configuration. [`StoerWagner`]
 //! and [`HaoOrlin`] report the cut's value, and an edge with an infinite cost may not be
@@ -115,8 +119,8 @@
 //! spanning forest, an empty matching, a cut tree, strongly connected components, core
 //! numbers, colourings, triangle counts, truss numbers, tree decompositions and dominator
 //! trees always exist, so they
-//! never report infeasible. [`ShortestAugmentingPath`] and [`BottleneckThreshold`] do
-//! when no assignment covers the smaller side, [`WeightedBlossom::MinimumPerfect`] when no perfect matching
+//! never report infeasible. [`ShortestAugmentingPath`], [`BottleneckThreshold`] and
+//! [`Murty`] do when no assignment covers the smaller side, [`WeightedBlossom::MinimumPerfect`] when no perfect matching
 //! exists, [`Dinic`] and [`PushRelabel`] when a path of infinite arcs joins the terminals, and [`StoerWagner`]
 //! when infinite edges connect all the nodes, [`HaoOrlin`] when infinite arcs lead from
 //! every node to every other, [`MinimumArborescence`] when the root
@@ -169,6 +173,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "graph.weighted_blossom",
     "graph.assignment",
     "graph.bottleneck_assignment",
+    "graph.k_best_assignment",
     "graph.dinic",
     "graph.push_relabel",
     "graph.stoer_wagner",

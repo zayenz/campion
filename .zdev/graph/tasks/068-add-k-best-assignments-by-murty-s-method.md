@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-068"
 key = "k-best-assignment"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -21,15 +21,26 @@ A5 in the [roadmap note](../../_notes/roadmap-2026-11.md), section 2, in `campio
 
 ## Done when
 
-- [ ] A checker confirms that the returned assignments are complete, distinct and in non-decreasing order of correctly summed cost, and refuses deliberately wrong lists.
-- [ ] On small generated instances the k costs equal the k smallest found by brute-force enumeration, ties included.
-- [ ] Asking for more assignments than exist returns all of them.
-- [ ] A property test shows that permuting the input edges leaves the list of costs unchanged.
-- [ ] `campion graph k-best-assignment` works on a `p asn` file. An adapter, a command, a manifest of its own, a documentation page and a `benchmarks/crosscheck.py` case exist.
-- [ ] A sparse instance with unequal-cost parallel edges lists the assignments that differ only in the chosen parallel edge separately.
+- [x] A checker confirms that the returned assignments are complete, distinct and in non-decreasing order of correctly summed cost, and refuses deliberately wrong lists.
+- [x] On small generated instances the k costs equal the k smallest found by brute-force enumeration, ties included.
+- [x] Asking for more assignments than exist returns all of them.
+- [x] A property test shows that permuting the input edges leaves the list of costs unchanged.
+- [x] `campion graph k-best-assignment` works on a `p asn` file. An adapter, a command, a manifest of its own, a documentation page and a `benchmarks/crosscheck.py` case exist.
+- [x] A sparse instance with unequal-cost parallel edges lists the assignments that differ only in the chosen parallel edge separately.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on `benchmarks/graph-k-best-assignment.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to the promotion task.
 - Run `just crosscheck`.
+
+## Result
+
+Add k-best assignment enumeration by Murty's partition search, with a k-best checker, brute-force oracle, Murty runner adapter, campion graph k-best-assignment command, benchmark manifest, crosscheck case and docs
+
+Validation:
+
+- just rust: fmt, clippy, workspace tests, clustering-experimental clippy and tests, and rustdoc passed
+- just bench on benchmarks/graph-k-best-assignment.toml: all four instances optimal, no contradictions
+- just crosscheck: 0 mismatches; four k-best instances agree with SciPy
+- Independent verification against snapshot W3b696b64bb6e46da passed with no findings

@@ -4,8 +4,8 @@
 
 - Total: 94
 - Ready: 10
-- Blocked: 6
-- Done: 78
+- Blocked: 5
+- Done: 79
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -76,8 +76,8 @@
 | [graph-065](tasks/065-compute-forced-pair-assignment-costs.md) | Compute forced-pair assignment costs | done | graph-064 |
 | [graph-066](tasks/066-add-harder-assignment-instances-and-measure-jv-initialisatio.md) | Add harder assignment instances and measure JV initialisation | done | graph-064 |
 | [graph-067](tasks/067-add-bottleneck-assignment.md) | Add bottleneck assignment | done | — |
-| [graph-068](tasks/068-add-k-best-assignments-by-murty-s-method.md) | Add k-best assignments by Murty's method | ready | graph-065 |
-| [graph-069](tasks/069-promote-bottleneck-and-k-best-assignment-to-preview.md) | Promote bottleneck and k-best assignment to preview | blocked | graph-066, graph-067, graph-068 |
+| [graph-068](tasks/068-add-k-best-assignments-by-murty-s-method.md) | Add k-best assignments by Murty's method | done | graph-065 |
+| [graph-069](tasks/069-promote-bottleneck-and-k-best-assignment-to-preview.md) | Promote bottleneck and k-best assignment to preview | ready | graph-066, graph-067, graph-068 |
 | [graph-070](tasks/070-reach-the-assignment-extensions-from-python.md) | Reach the assignment extensions from Python | blocked | graph-069 |
 | [graph-071](tasks/071-reach-the-assignment-extensions-from-c.md) | Reach the assignment extensions from C++ | blocked | graph-069 |
 | [graph-072](tasks/072-test-planarity-with-an-embedding-or-a-kuratowski-witness.md) | Test planarity with an embedding or a Kuratowski witness | ready | graph-037 |

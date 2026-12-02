@@ -33,6 +33,12 @@ the bottleneck, the recorded cost, with a threshold search: a binary search over
 distinct finite costs for the least one at which SciPy's `maximum_bipartite_matching` of
 the pairs that cost no more covers the smaller side.
 
+For `graph.k_best_assignment` it runs `campion graph k-best-assignment` with its default k
+and compares the cost of the first assignment that the certificate lists, summed from the
+arc costs of the `p asn` file read with Iris and campion-graph's own reader spec, with
+SciPy's `min_weight_full_bipartite_matching`, as for `graph.assignment`. SciPy has no k-best
+assignment, so the later costs rest on the brute-force oracle of the Rust tests.
+
 For `graph.push_relabel` it runs `campion graph max-flow --algorithm push-relabel`, with
 and without `--fifo`, and compares each flow value with NetworkX's `maximum_flow_value`, as
 for `graph.dinic`.
@@ -203,6 +209,7 @@ CACHE = Path("target/bench-cache")
 MIN_COST_SPEC = Path("crates/campion-graph/formats/min.iris")
 EDGE_SPEC = Path("crates/campion-graph/formats/edge.iris")
 SHORTEST_PATH_SPEC = Path("crates/campion-graph/formats/sp.iris")
+ASSIGNMENT_SPEC = Path("crates/campion-graph/formats/asn.iris")
 CNF_SPEC = Path("crates/campion-graph/formats/dimacs-cnf.iris")
 RATIO_SPEC = Path("crates/campion-path-search/formats/ratio.iris")
 PAGERANK_TOLERANCE = 1e-10
@@ -407,6 +414,21 @@ def assignment(path: Path) -> int:
     chosen_rows, chosen_columns = min_weight_full_bipartite_matching(matrix)
     total = sum(cheapest[left[r], right[c]] for r, c in zip(chosen_rows, chosen_columns, strict=True))
     return int(total)
+
+
+def arc_costs(path: Path) -> list[int]:
+    """Reads each arc's cost from a `p asn` file with Iris, in file order. A row whose
+    `first` is 0 is an `n` line, which has no arc."""
+    data = iris.Spec.load(ASSIGNMENT_SPEC).read(read_text(path).encode(), origin=str(path))
+    return [cost for first, cost in zip(data.ints("first"), data.ints("cost"), strict=True) if first != 0]
+
+
+def first_listed_cost(record: dict[str, Any], path: Path) -> int:
+    """Returns the cost of the first assignment of a k-best certificate, which lists each
+    assignment's edge count and then its edge ids."""
+    listed = certificate(record)
+    costs = arc_costs(path)
+    return sum(costs[edge] for edge in listed[1 : 1 + listed[0]])
 
 
 @cache
@@ -1306,6 +1328,9 @@ def checks(binary: str, solver: str, path: Path, options: dict[str, Any]) -> Ite
         case "graph.bottleneck_assignment":
             record = campion(binary, "bottleneck-assignment", path)
             yield "bottleneck assignment", cost(record), bottleneck_assignment(path)
+        case "graph.k_best_assignment":
+            record = campion(binary, "k-best-assignment", path)
+            yield "first of the k best assignments", first_listed_cost(record, path), assignment(path)
         case "graph.dinic":
             yield "max flow", cost(campion(binary, "max-flow", path)), max_flow(path)
         case "graph.push_relabel":

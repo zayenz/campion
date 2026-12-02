@@ -64,6 +64,45 @@ pub fn bottleneck_assignment_cost<C: Cost>(
     Ok(least_bottleneck(&choices, 0, None))
 }
 
+/// Finds the costs of the `k` cheapest distinct assignments of `graph`, in ascending
+/// order, with the meaning of [`assignment::k_best_assignments`], by trying every way to
+/// give the nodes of the smaller side distinct partners along distinct edges. Parallel
+/// edges are distinct choices, so assignments that differ only in one count apart.
+/// Returns all of them if fewer than `k` exist, and none if no complete assignment
+/// exists.
+///
+/// ```
+/// use campion_graph::{Graph, Sides, brute_force};
+///
+/// // Edges 0 and 1 join the same pair at different costs.
+/// let graph = Graph::from_edges(3, &[0, 0, 0], &[1, 1, 2])?;
+/// let sides = Sides::new(&graph, vec![false, true, true])?;
+///
+/// assert_eq!(brute_force::k_best_assignment_costs(&graph, &sides, &[5_i64, 1, 3], 5), Ok(vec![1, 3, 5]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// Each total is a plain sum in the order of the smaller side, so with `f64` it can
+/// differ from the solver's by rounding.
+///
+/// Returns [`BruteForceError::TooManyNodes`] without searching if either side has
+/// more than [`MAX_ASSIGNMENT_NODES`] nodes.
+pub fn k_best_assignment_costs<C: Cost>(
+    graph: &Graph,
+    sides: &Sides,
+    costs: &[C],
+    k: usize,
+) -> Result<Vec<C>, BruteForceError> {
+    let instance = assignment::Instance::new(graph, sides, costs)?;
+    let [_, larger] = instance.side_sizes();
+    if larger > MAX_ASSIGNMENT_NODES {
+        return Err(BruteForceError::TooManyNodes { nodes: larger });
+    }
+    let mut lowest = Vec::new();
+    collect_lowest_totals(&edge_choices(&instance), 0, C::ZERO, k, &mut lowest);
+    Ok(lowest)
+}
+
 fn lowest_assignment_cost<C: Cost>(model: &impl Model<C>) -> Result<Option<C>, BruteForceError> {
     Ok(cheapest_completion(&searchable_choices(model)?, 0, C::ZERO))
 }
@@ -136,4 +175,39 @@ fn least_bottleneck<C: Cost>(rows: &[Vec<Option<C>>], used: u32, largest: Option
         }
     }
     least
+}
+
+/// Returns, per node of the smaller side, the position of the other end and the cost of
+/// each of its pairs, parallel edges apart.
+fn edge_choices<C: Cost>(model: &impl Model<C>) -> Vec<Vec<(usize, C)>> {
+    let (rows, columns): (Vec<NodeId>, Vec<NodeId>) = (0..model.node_count())
+        .map(NodeId::new)
+        .partition(|&node| model.is_on_smaller_side(node));
+    let position = |side: &[NodeId], node| side.binary_search(&node).expect("every end is on its side");
+
+    let mut choices = vec![Vec::new(); rows.len()];
+    for pair in model.pairs() {
+        let [row, column] = pair.ends;
+        choices[position(&rows, row)].push((position(&columns, column), pair.cost));
+    }
+    choices
+}
+
+/// Adds to `lowest`, which it keeps sorted and no longer than `k`, the `total` of each
+/// way to give each of `rows` a column outside `used`. At most [`MAX_ASSIGNMENT_NODES`]
+/// columns fit the bits of `used`, and the recursion is no deeper than the rows.
+fn collect_lowest_totals<C: Cost>(rows: &[Vec<(usize, C)>], used: u32, total: C, k: usize, lowest: &mut Vec<C>) {
+    let Some((row, rest)) = rows.split_first() else {
+        if lowest.len() < k || lowest.last().is_some_and(|&highest| total < highest) {
+            let position = lowest.partition_point(|&cost| cost <= total);
+            lowest.insert(position, total);
+            lowest.truncate(k);
+        }
+        return;
+    };
+    for &(column, cost) in row {
+        if used & 1 << column == 0 {
+            collect_lowest_totals(rest, used | 1 << column, total.plus(cost), k, lowest);
+        }
+    }
 }

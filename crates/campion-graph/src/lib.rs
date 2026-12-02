@@ -163,7 +163,9 @@
 //!
 //! [`assignment::bottleneck_assignment`] finds an assignment whose largest pair cost is
 //! least, by a threshold search over Hopcroft-Karp matchings, and a Hall violator below
-//! that cost certifies it.
+//! that cost certifies it. [`assignment::k_best_assignments`] lists the k cheapest
+//! distinct assignments by Murty's partitioning, solving each subproblem from its parent's
+//! matching and potentials.
 //!
 //! [`flow::maximum_flow`] finds a maximum flow by Dinitz's algorithm, on a [`Digraph`]
 //! or a [`Graph`], with the minimum cuts closest to each terminal.

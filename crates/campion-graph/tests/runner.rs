@@ -22,7 +22,9 @@
 //! `tiny-asn.dimacs` has a parallel arc, so edges 0 and 1 are the cheapest pairs of
 //! its only assignment, for a cost of 3. `bottleneck-asn.dimacs` has two assignments:
 //! edges 0 and 1, which cost least in total, and edges 2 and 3, whose largest cost of 3
-//! is the bottleneck.
+//! is the bottleneck. `k-best-asn.dimacs` has three assignments: edges 0 and 2 for 3, and
+//! for 6 both edges 1 and 2, which differ from the first only in a parallel arc, and edges
+//! 3 and 4.
 //!
 //! `flow-max.dimacs` saturates every arc for a flow of 5, and `tiny-max.dimacs` has an
 //! infinite arc from its source to its sink.
@@ -56,8 +58,8 @@ use campion_graph::formats::edge;
 use campion_graph::runner::{
     AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, BruteForce, Circulation, Dinic, EdgeIterator, Edmonds,
     FilterKruskal, GlobalCutFile, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp,
-    Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Prim, PushRelabel, ShortestAugmentingPath,
-    StoerWagner, Tarjan, WangCheng, WeightedBlossom,
+    Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Murty, Prim, PushRelabel,
+    ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_graph::spanning::Instance;
 use campion_graph::{
@@ -72,6 +74,7 @@ const BIPARTITE_BYTES: &[u8] = include_bytes!("fixtures/tiny-bipartite.dimacs");
 const BLOSSOM_BYTES: &[u8] = include_bytes!("fixtures/tiny-blossom.dimacs");
 const ASSIGNMENT_BYTES: &[u8] = include_bytes!("fixtures/tiny-asn.dimacs");
 const BOTTLENECK_BYTES: &[u8] = include_bytes!("fixtures/bottleneck-asn.dimacs");
+const K_BEST_BYTES: &[u8] = include_bytes!("fixtures/k-best-asn.dimacs");
 const FLOW_BYTES: &[u8] = include_bytes!("fixtures/flow-max.dimacs");
 const CUT_BYTES: &[u8] = include_bytes!("fixtures/cut-edge.dimacs");
 const DIRECTED_CUT_BYTES: &[u8] = include_bytes!("fixtures/cut-sp.dimacs");
@@ -433,6 +436,51 @@ fn an_infeasible_bottleneck_assignment_has_no_solution() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-cli/tests/fixtures/infeasible-asn.dimacs");
 
     let record = run(&BottleneckThreshold, &fixture, Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Infeasible);
+    assert_eq!(record.solution, None);
+}
+
+#[test]
+fn the_k_best_adapter_records_the_sum_of_the_costs_and_every_assignment() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/k-best-asn.dimacs");
+
+    let record = run(&Murty::default(), &fixture, Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.k_best_assignment");
+    assert_eq!(record.solver.configuration["k"], "10");
+    assert_eq!(record.status, Status::Optimal);
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(15));
+    assert_eq!(solution.certificate, [2, 0, 2, 2, 1, 2, 2, 3, 4]);
+
+    let read = Murty::default().read("anything", K_BEST_BYTES).unwrap();
+    let instance = assignment::Instance::new(&read.graph, &read.sides, &read.costs).unwrap();
+    let claimed: Vec<Vec<EdgeId>> = solution
+        .certificate
+        .chunks(3)
+        .map(|chunk| chunk[1..].iter().map(|&id| EdgeId::new(id as u32)).collect())
+        .collect();
+    assert_eq!(instance.check_k_best(&claimed), Ok(vec![3, 6, 6]));
+}
+
+#[test]
+fn the_k_best_adapter_lists_only_k_assignments() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/k-best-asn.dimacs");
+
+    let record = run(&Murty { k: 2 }, &fixture, Limits::default()).unwrap();
+
+    assert_eq!(record.solver.configuration["k"], "2");
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(9));
+    assert_eq!(solution.certificate, [2, 0, 2, 2, 1, 2]);
+}
+
+#[test]
+fn an_infeasible_k_best_assignment_has_no_solution() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-cli/tests/fixtures/infeasible-asn.dimacs");
+
+    let record = run(&Murty::default(), &fixture, Limits::default()).unwrap();
 
     assert_eq!(record.status, Status::Infeasible);
     assert_eq!(record.solution, None);

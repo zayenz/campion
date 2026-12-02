@@ -31,6 +31,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [Euler trails and circuits](graph-euler.md)
 - [Filter-Kruskal's minimum spanning forest](graph-filter-kruskal.md)
 - [Hopcroft-Karp maximum bipartite matching](graph-hopcroft-karp.md)
+- [k-best assignments](graph-k-best-assignment.md)
 - [k-truss decomposition](graph-k-truss.md)
 - [Kruskal's minimum spanning forest](graph-kruskal.md)
 - [Prim's minimum spanning forest](graph-prim.md)

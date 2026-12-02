@@ -9,7 +9,7 @@ use campion_graph::formats::pace_td::{self, GraphDecomposition};
 use campion_graph::runner::{
     AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, Circulation, Dinic, EdgeIterator, Edmonds,
     FilterKruskal, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp, Kruskal,
-    LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Prim, PushRelabel, ShortestAugmentingPath,
+    LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Murty, Prim, PushRelabel, ShortestAugmentingPath,
     StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_graph::{NodeId, Ratio, SimpleGraph, triangles};
@@ -37,6 +37,9 @@ pub(crate) enum Command {
     /// Find an assignment whose largest pair cost is least
     #[command(after_help = EXIT_CODES)]
     BottleneckAssignment(AssignmentArgs),
+    /// Find the k cheapest distinct assignments, in order of cost
+    #[command(after_help = EXIT_CODES)]
+    KBestAssignment(KBestAssignmentArgs),
     /// Find a maximum flow
     #[command(after_help = EXIT_CODES)]
     MaxFlow(MaxFlowArgs),
@@ -112,6 +115,7 @@ pub(crate) fn run(command: Command) -> ExitCode {
         },
         Command::Assignment(args) => solve(&ShortestAugmentingPath, &args.instance, args.json),
         Command::BottleneckAssignment(args) => solve(&BottleneckThreshold, &args.instance, args.json),
+        Command::KBestAssignment(args) => solve(&Murty { k: args.k }, &args.instance, args.json),
         Command::MaxFlow(args) => match (args.algorithm, args.fifo) {
             (MaxFlowAlgorithm::Dinic, false) => solve(&Dinic, &args.instance, args.json),
             (MaxFlowAlgorithm::Dinic, true) => Cli::command()
@@ -233,6 +237,25 @@ pub(crate) struct MatchingArgs {
 pub(crate) struct AssignmentArgs {
     /// The DIMACS `p asn` file, which may be compressed as `.gz`, `.xz` or `.zst`
     instance: PathBuf,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
+pub(crate) struct KBestAssignmentArgs {
+    /// The DIMACS `p asn` file, which may be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// How many assignments to find, at least one. Fewer assignments give them all
+    #[arg(
+        short,
+        long,
+        default_value_t = Murty::DEFAULT_K,
+        value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..)
+    )]
+    k: usize,
 
     /// Print the JSON run record instead of a summary
     #[arg(long)]

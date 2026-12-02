@@ -4,12 +4,12 @@
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
-use std::iter::zip;
+use std::iter::{self, zip};
 
 use campion_core::Cost;
 
 use super::forced::DetourSearch;
-use super::search::{Choices, Search, refill};
+use super::search::{Basis, Choices, Search, refill};
 use super::{Assignment, AssignmentOutcome, DenseAssignment, DenseInstance, IN_RANGE, Instance, Model};
 use crate::spanning::checked_total;
 use crate::{EdgeId, NodeId};
@@ -142,6 +142,30 @@ impl<C: Cost> AssignmentWorkspace<C> {
         let rows = changed.iter().filter(is_row).map(position);
         let is_complete = self.search.reoptimise(&choices, columns, rows);
         Ok(self.record_result(instance, is_complete))
+    }
+
+    /// Returns the matching and potentials of the last optimal result, which
+    /// [`reoptimise_from`](Self::reoptimise_from) can start from later.
+    pub(super) fn basis(&self) -> Basis<C> {
+        self.search.basis()
+    }
+
+    /// Solves `instance` again from `basis` instead of from the last result, as
+    /// [`reoptimise`](Self::reoptimise) does with nothing in `changed`. `basis` must be
+    /// optimal for an instance with the graph and sides of the last solve, and `instance`
+    /// may only raise its costs, as a subproblem that forbids some of its edges does. A
+    /// basis restored onto its own instance runs no search.
+    pub(super) fn reoptimise_from(&mut self, instance: &Instance<'_, C>, basis: &Basis<C>) -> AssignmentStatus {
+        debug_assert!(self.partition.is_partition_of(instance));
+        self.search.restore(basis);
+        let choices = SparseChoices {
+            instance: *instance,
+            partition: &self.partition,
+        };
+        // The search must run before the result is recorded, because a matched edge of
+        // `basis` may now be infinite, which the total would not survive.
+        let is_complete = self.search.reoptimise(&choices, iter::empty(), iter::empty());
+        self.record_result(instance, is_complete)
     }
 
     /// Computes, per edge, the least cost of a complete assignment that uses it, which

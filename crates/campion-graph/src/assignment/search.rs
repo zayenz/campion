@@ -203,6 +203,31 @@ impl<C: Cost> Search<C> {
         self.augment_free_rows(choices)
     }
 
+    /// Returns a copy of the matching and the potentials, which
+    /// [`restore`](Self::restore) puts back.
+    pub fn basis(&self) -> Basis<C> {
+        Basis {
+            column_of_row: self.column_of_row.clone(),
+            row_potentials: self.row_potentials.clone(),
+            column_potentials: self.column_potentials.clone(),
+        }
+    }
+
+    /// Replaces the matching and the potentials with `basis`, which must have the sizes
+    /// of the last [`reset`](Self::reset). It copies into the buffers, so it allocates
+    /// nothing.
+    pub fn restore(&mut self, basis: &Basis<C>) {
+        self.column_of_row.copy_from_slice(&basis.column_of_row);
+        self.row_potentials.copy_from_slice(&basis.row_potentials);
+        self.column_potentials.copy_from_slice(&basis.column_potentials);
+        self.row_of_column.fill(None);
+        for (row, &column) in self.column_of_row.iter().enumerate() {
+            if let Some(column) = column {
+                self.row_of_column[column as usize] = Some(row as u32);
+            }
+        }
+    }
+
     pub fn row_potentials(&self) -> &[C] {
         &self.row_potentials
     }
@@ -577,6 +602,15 @@ impl<C: Cost> Search<C> {
         self.violator.extend(matched.chain([start as u32]));
         self.violator.sort_unstable();
     }
+}
+
+/// A matching and its potentials, kept apart from a [`Search`] so that a later
+/// re-solve can start from them.
+#[derive(Debug, Clone)]
+pub(super) struct Basis<C> {
+    column_of_row: Vec<Option<u32>>,
+    row_potentials: Vec<C>,
+    column_potentials: Vec<C>,
 }
 
 /// Where augmenting row reduction places a row.

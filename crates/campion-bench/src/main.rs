@@ -39,7 +39,7 @@ use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
 use campion_graph::runner::{
     AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, Circulation, Dinic, EdgeIterator, Edmonds,
     FilterKruskal, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp, Kruskal,
-    LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Prim, PushRelabel, ShortestAugmentingPath,
+    LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Murty, Prim, PushRelabel, ShortestAugmentingPath,
     StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_machine_scheduling::runner::{
@@ -190,6 +190,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "graph.weighted_blossom" => run_fixed(WeightedBlossom::default(), &manifest, &cache, out),
         "graph.assignment" => run_fixed(ShortestAugmentingPath, &manifest, &cache, out),
         "graph.bottleneck_assignment" => run_fixed(BottleneckThreshold, &manifest, &cache, out),
+        "graph.k_best_assignment" => run_fixed(Murty::default(), &manifest, &cache, out),
         "graph.dinic" => run_fixed(Dinic, &manifest, &cache, out),
         "graph.push_relabel" => run_fixed(PushRelabel::default(), &manifest, &cache, out),
         "graph.stoer_wagner" => run_fixed(StoerWagner, &manifest, &cache, out),

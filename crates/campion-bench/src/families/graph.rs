@@ -528,8 +528,8 @@ mod tests {
     use campion_graph::runner::{
         AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, Circulation, Dinic, EdgeIterator, Edmonds,
         FilterKruskal, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp, Kruskal,
-        LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Prim, PushRelabel, ShortestAugmentingPath,
-        StoerWagner, Tarjan, WangCheng, WeightedBlossom,
+        LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Murty, Prim, PushRelabel,
+        ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
     };
     use campion_graph::spanning::Instance;
     use campion_graph::{
@@ -938,6 +938,72 @@ mod tests {
         }
         assert!(oracle_checks > 0 && checker_checks > 0);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_k_best_assignment_manifest_holds_checked_results() {
+        let name = "graph-k-best-assignment";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        let adapter = Murty::default();
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let (mut oracle_checks, mut checker_checks) = (0, 0);
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(sum) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this graph to the file, as in the bottleneck test.
+            let generated = match &entry.source {
+                Source::RandomAssignment(generator) => generator.assignment(),
+                Source::GeometricAssignment(generator) => generator.assignment(),
+                _ => panic!("{} is not generated", entry.name),
+            };
+            let asn::Assignment { graph, sides, costs } = generated.unwrap();
+            let instance = assignment::Instance::new(&graph, &sides, &costs).unwrap();
+            let found = instance
+                .check_k_best(&listed_assignments(&solution.certificate))
+                .unwrap();
+            assert_eq!(found.len(), adapter.k, "{}", entry.name);
+            assert_eq!(i128::from(found.iter().sum::<i64>()), sum, "{}", entry.name);
+            let AssignmentOutcome::Optimal(least) = assignment::minimum_assignment(&graph, &sides, &costs).unwrap()
+            else {
+                panic!("{} is infeasible", entry.name);
+            };
+            assert_eq!(found[0], least.cost, "{}", entry.name);
+
+            match brute_force::k_best_assignment_costs(&graph, &sides, &costs, adapter.k) {
+                Ok(oracle) => {
+                    assert_eq!(oracle, found, "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyNodes { .. }) => checker_checks += 1,
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0 && checker_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Splits a k-best certificate, each assignment's edge count and then its edge ids,
+    /// into the assignments.
+    fn listed_assignments(certificate: &[usize]) -> Vec<Vec<EdgeId>> {
+        let mut assignments = Vec::new();
+        let mut rest = certificate;
+        while let Some((&count, tail)) = rest.split_first() {
+            let (ids, after) = tail.split_at(count);
+            assignments.push(ids.iter().map(|&id| EdgeId::new(id as u32)).collect());
+            rest = after;
+        }
+        assignments
     }
 
     #[test]

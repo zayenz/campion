@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::iter;
@@ -124,6 +125,54 @@ impl<C: Cost> Instance<'_, C> {
         let cheaper = self.pairs().filter(|pair| pair.cost < bottleneck);
         confirm_violator(self, violator, cheaper)?;
         Ok(bottleneck)
+    }
+
+    /// Checks that `assignments` are complete assignments, distinct as sets of edges and
+    /// in non-decreasing order of cost, and returns their costs, each summed in ascending
+    /// id order as the solver sums it. This does **not** prove them the cheapest, as the
+    /// [module documentation](super#k-best-assignments) says. With `f64` the order is
+    /// that of the rounded sums.
+    ///
+    /// ```
+    /// use campion_graph::assignment::{Instance, KBestViolation};
+    /// use campion_graph::{EdgeId, Graph, Sides};
+    ///
+    /// // Edges 0 and 1 join the same pair at different costs.
+    /// let graph = Graph::from_edges(2, &[0, 0], &[1, 1])?;
+    /// let sides = Sides::new(&graph, vec![false, true])?;
+    /// let costs = [1_i64, 4];
+    /// let instance = Instance::new(&graph, &sides, &costs)?;
+    ///
+    /// let (cheap, dear) = (vec![EdgeId::new(0)], vec![EdgeId::new(1)]);
+    /// assert_eq!(instance.check_k_best(&[cheap.clone(), dear.clone()]), Ok(vec![1, 4]));
+    /// assert_eq!(
+    ///     instance.check_k_best(&[dear, cheap]),
+    ///     Err(KBestViolation::Descending { position: 1 }),
+    /// );
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn check_k_best(&self, assignments: &[Vec<EdgeId>]) -> Result<Vec<C>, KBestViolation> {
+        let mut costs: Vec<C> = Vec::with_capacity(assignments.len());
+        let mut positions: BTreeMap<Vec<EdgeId>, usize> = BTreeMap::new();
+        for (position, edges) in assignments.iter().enumerate() {
+            let cost = self
+                .recompute_cost(edges)
+                .map_err(|violation| KBestViolation::Assignment { position, violation })?;
+            let mut set = edges.clone();
+            set.sort_unstable();
+            if let Some(&first) = positions.get(&set) {
+                return Err(KBestViolation::Repeated {
+                    first,
+                    second: position,
+                });
+            }
+            if costs.last().is_some_and(|&previous| cost < previous) {
+                return Err(KBestViolation::Descending { position });
+            }
+            positions.insert(set, position);
+            costs.push(cost);
+        }
+        Ok(costs)
     }
 
     /// Returns the pairs of `edges` in ascending id order, if each is usable.
@@ -444,3 +493,38 @@ impl Display for Violation {
 }
 
 impl Error for Violation {}
+
+/// The reason a list is not one of distinct complete assignments in non-decreasing
+/// order of cost, which [`Instance::check_k_best`] gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KBestViolation {
+    /// The entry at this position of the list is not a complete assignment.
+    Assignment { position: usize, violation: Violation },
+    /// The entries at these positions have the same edges.
+    Repeated { first: usize, second: usize },
+    /// The entry at this position costs less than the one before it.
+    Descending { position: usize },
+}
+
+impl Display for KBestViolation {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Assignment { position, violation } => write!(formatter, "assignment {position}: {violation}"),
+            Self::Repeated { first, second } => {
+                write!(formatter, "assignments {first} and {second} have the same edges")
+            }
+            Self::Descending { position } => {
+                write!(formatter, "assignment {position} costs less than the one before it")
+            }
+        }
+    }
+}
+
+impl Error for KBestViolation {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Assignment { violation, .. } => Some(violation),
+            Self::Repeated { .. } | Self::Descending { .. } => None,
+        }
+    }
+}

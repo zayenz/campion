@@ -1,0 +1,86 @@
+# Generated bipartite graphs with costs for the k-best assignment solver.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# A manifest has no solver parameters, so every run finds the solver's default of
+# k = 10 assignments, and each optimum is the sum of their ten costs, the summary that
+# the run records. Three entries have uniform costs from 0 to 1,000,000: 8 x 8,
+# 110 x 100 and 300 x 300. The second has more left nodes than right, so its smaller
+# side is the right side. The fourth is a geometric 300 x 300 entry, whose costs are
+# the rounded distances between random points in a square. Each solve computes
+# forced-pair costs once per listed assignment, so the graphs are far smaller than
+# those of graph-assignment.toml, to keep the manifest's debug test quick.
+#
+# The 8 x 8 optimum comes from the oracle, campion_graph::brute_force, which tries
+# every assignment. The others are too large for it, so they are the solver's own
+# results accepted by its checker, which confirms complete, distinct assignments in
+# order of cost, and the manifest test confirms that the first costs as much as the
+# least-cost solver's result. They catch regressions.
+#
+# Each sha256 pins the generator's stream and the output of the `p asn` writer. A
+# change to either must update this file in the same commit, and earlier results
+# are then not comparable.
+#
+# Every instance is feasible, because a known optimum treats infeasible as a
+# contradiction. A new seed must keep it so: the geometric graph's seed is 6
+# because seed 5 gives no complete assignment at this size. The recorded run belongs
+# to the task that promotes the assignment stage.
+
+solver = "graph.k_best_assignment"
+time_limit_seconds = 60
+
+[[instance]]
+name = "k-best-8-1.dimacs"
+sha256 = "c2ba881d8e23e5ec391adf64abdda90116b337b42b6dfb65c922b57b82ffda0c"
+known = { optimum = "31205958" }
+
+[instance.source.random_assignment]
+seed = 1
+cost_seed = 31
+left = 8
+right = 8
+edges = 30
+min_cost = 0
+max_cost = 1000000
+
+[[instance]]
+name = "k-best-110-1.dimacs"
+sha256 = "d65d0b28487a5a4bee2f33be36a2e2a03b5c0481e67453d1aaa742f05f37be62"
+known = { optimum = "129614731" }
+
+[instance.source.random_assignment]
+seed = 1
+cost_seed = 31
+left = 110
+right = 100
+edges = 1200
+min_cost = 0
+max_cost = 1000000
+
+[[instance]]
+name = "k-best-300-1.dimacs"
+sha256 = "674a1e14b7dea698a1058947edb313466a276cb1b6102fd2a89c95c1715f2e35"
+known = { optimum = "360048758" }
+
+[instance.source.random_assignment]
+seed = 1
+cost_seed = 31
+left = 300
+right = 300
+edges = 4200
+min_cost = 0
+max_cost = 1000000
+
+[[instance]]
+name = "k-best-geometric-300-1.dimacs"
+sha256 = "25f0e6bc278982ad629b82bdca6b45f1892d5b0876a226f757b45a5c78b05914"
+known = { optimum = "625964246" }
+
+[instance.source.geometric_assignment]
+seed = 6
+point_seed = 7
+left = 300
+right = 300
+edges = 4200
+side = 1000000

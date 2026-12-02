@@ -241,6 +241,13 @@ maturity = "experimental"
 source = "Garfinkel, An improved algorithm for the bottleneck assignment problem, 1971; Burkard, Dell'Amico and Martello, Assignment Problems, 2009, chapter 6"
 
 [[algorithm]]
+id = "graph.k_best_assignment"
+family = "graph"
+module = "campion_graph::assignment"
+maturity = "experimental"
+source = "Murty, An algorithm for ranking all the assignments in order of increasing cost, 1968; re-solving from the parent's potentials after Miller, Stone and Cox, Optimizing Murty's ranked assignment method, 1997"
+
+[[algorithm]]
 id = "graph.edmonds"
 family = "graph"
 module = "campion_graph::matching"

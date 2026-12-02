@@ -1,6 +1,7 @@
 //! Runs `campion graph spanning-forest`, `campion graph bipartite-matching`,
 //! `campion graph matching`, `campion graph assignment`,
-//! `campion graph bottleneck-assignment`, `campion graph max-flow`,
+//! `campion graph bottleneck-assignment`, `campion graph k-best-assignment`,
+//! `campion graph max-flow`,
 //! `campion graph global-min-cut`, `campion graph cut-tree`, `campion graph scc`,
 //! `campion graph arborescence`, `campion graph dominators`, `campion graph two-sat`,
 //! `campion graph euler`, `campion graph circulation`, `campion graph statistics`,
@@ -91,6 +92,10 @@ fn assignment(instance: &Path, options: &[&str]) -> Output {
 
 fn bottleneck_assignment(instance: &Path, options: &[&str]) -> Output {
     graph_command("bottleneck-assignment", instance, options)
+}
+
+fn k_best_assignment(instance: &Path, options: &[&str]) -> Output {
+    graph_command("k-best-assignment", instance, options)
 }
 
 fn max_flow(instance: &Path, options: &[&str]) -> Output {
@@ -485,6 +490,54 @@ fn a_bottleneck_assignment_json_option_prints_its_id() {
 #[test]
 fn an_infeasible_bottleneck_assignment_has_its_own_exit_code() {
     let output = bottleneck_assignment(&fixture("tests/fixtures/infeasible-asn.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert_eq!(text(&output.stdout), "status: Infeasible\n");
+}
+
+/// The fixture's assignments cost 3, 6 and 6, and the second differs from the first
+/// only in a parallel arc.
+#[test]
+fn a_k_best_assignment_reports_the_sum_of_the_costs_and_every_assignment() {
+    let output = k_best_assignment(&fixture("../campion-graph/tests/fixtures/k-best-asn.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 15\nassignment: 2 0 2 2 1 2 2 3 4\n"
+    );
+}
+
+#[test]
+fn a_k_best_assignment_json_option_prints_its_id_and_k() {
+    let output = k_best_assignment(
+        &fixture("../campion-graph/tests/fixtures/k-best-asn.dimacs"),
+        &["--json", "-k", "2"],
+    );
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.k_best_assignment");
+    assert_eq!(record["solver"]["configuration"]["k"], "2");
+    assert_eq!(
+        record["solution"],
+        json!({ "cost": 9, "certificate": [2, 0, 2, 2, 1, 2] })
+    );
+}
+
+#[test]
+fn a_k_best_assignment_needs_k_of_at_least_one() {
+    let output = k_best_assignment(
+        &fixture("../campion-graph/tests/fixtures/k-best-asn.dimacs"),
+        &["--k", "0"],
+    );
+
+    assert_eq!(output.status.code(), Some(USAGE_EXIT));
+}
+
+#[test]
+fn an_infeasible_k_best_assignment_has_its_own_exit_code() {
+    let output = k_best_assignment(&fixture("tests/fixtures/infeasible-asn.dimacs"), &[]);
 
     assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
     assert_eq!(text(&output.stdout), "status: Infeasible\n");
