@@ -81,6 +81,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 
 - [Activity selection](machine-activity-selection.md)
 - [The assignment reduction for R‖ΣCj](machine-assignment.md)
+- [Carlier's branch and bound](machine-carlier.md)
 - [Graham's list scheduling](machine-list.md)
 - [Jackson's EDD rule](machine-edd.md)
 - [Jackson's preemptive schedule](machine-jps.md)

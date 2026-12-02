@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use campion_machine_scheduling::runner::{
-    ActivitySelection, Assignment, BruteForce, Edd, IntervalPartitioning, Jps, Lawler, LawlerMoore, List, Lpt,
+    ActivitySelection, Assignment, BruteForce, Carlier, Edd, IntervalPartitioning, Jps, Lawler, LawlerMoore, List, Lpt,
     McNaughton, MooreHodgson, Smith, Spt, WeightedIntervals,
 };
 use clap::{Args, Subcommand, ValueEnum};
@@ -34,6 +34,7 @@ pub(crate) fn run(command: Command) -> ExitCode {
             MachineAlgorithm::Lawler => solve(&Lawler, &args.instance, args.json),
             MachineAlgorithm::Mcnaughton => solve(&McNaughton, &args.instance, args.json),
             MachineAlgorithm::Jps => solve(&Jps, &args.instance, args.json),
+            MachineAlgorithm::Carlier => solve(&Carlier, &args.instance, args.json),
             MachineAlgorithm::List => solve(&List, &args.instance, args.json),
             MachineAlgorithm::Lpt => solve(&Lpt, &args.instance, args.json),
             MachineAlgorithm::Spt => solve(&Spt, &args.instance, args.json),
@@ -59,7 +60,8 @@ pub(crate) struct MachineSolveArgs {
     /// have more than 2^26 cells. McNaughton's rule solves P|pmtn|Cmax, printing each piece
     /// as job:start-end@machine, and SPT solves P||sum Cj. Jackson's preemptive schedule
     /// solves 1|rj,pmtn|Lmax, printing its pieces in time order and recording as the witness
-    /// a set of jobs whose bound min r + sum p - max d equals the maximum lateness. List scheduling and LPT
+    /// a set of jobs whose bound min r + sum p - max d equals the maximum lateness. Carlier's
+    /// branch and bound solves 1|rj|Lmax without preemption. List scheduling and LPT
     /// approximate P||Cmax within 2 - 1/m and 4/3 - 1/(3m) and report a feasible schedule
     /// with a lower bound. The assignment reduction solves R||sum Cj, recording its
     /// potentials as the witness, and refuses a cost matrix of more than 2^24 cells.
@@ -82,6 +84,7 @@ enum MachineAlgorithm {
     Lawler,
     Mcnaughton,
     Jps,
+    Carlier,
     List,
     Lpt,
     Spt,

@@ -44,6 +44,14 @@
 //! An instance outside its class is a [`ClassError`], which the runner reports
 //! as a failed solve.
 //!
+//! [`Carlier`] honours [`Limits`] and counts each node of its branch and bound
+//! that it evaluates. It proves its schedule optimal unless the limits stop
+//! the search, when it reports the best schedule as feasible with a lower
+//! bound below its maximum lateness. An instance outside its class, or with
+//! times too large for its search, is a
+//! [`SolveError`](carlier::SolveError), which the runner reports as a failed
+//! solve.
+//!
 //! [`Assignment`] also ignores [`Limits`] and visits no nodes. It proves its
 //! schedule optimal with [`SlotPotentials`] as the run record's witness. An
 //! instance outside its class, or too large or with costs too large for its
@@ -78,7 +86,7 @@ use serde::Serialize;
 use crate::formats::{intervals, machine};
 use crate::intervals::{IntervalId, IntervalInstance};
 use crate::{
-    Approximation, ClassError, Instance, Schedule, Sequence, activity_selection, assignment, brute_force, edd,
+    Approximation, ClassError, Instance, Schedule, Sequence, activity_selection, assignment, brute_force, carlier, edd,
     interval_partitioning, jps, lawler, lawler_moore, list, lpt, mcnaughton, moore_hodgson, smith, spt,
     weighted_intervals,
 };
@@ -94,6 +102,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "machine.lawler",
     "machine.mcnaughton",
     "machine.jps",
+    "machine.carlier",
     "machine.list",
     "machine.lpt",
     "machine.spt",
@@ -362,6 +371,42 @@ impl Adapter for Jps {
             solution: Solution::new(stretches(&result.schedule), result.value).expect("the cost is finite"),
             witness: result.witness.iter().map(|job| job.index()).collect(),
         })?)
+    }
+}
+
+/// Runs [`carlier::solve`] on native machine-scheduling files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Carlier;
+
+impl Adapter for Carlier {
+    type Instance = Instance;
+    type Cost = i64;
+    type Assignment = Vec<Placement>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("machine.carlier")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Instance, FamilyError> {
+        Ok(machine::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &Instance) -> u32 {
+        0
+    }
+
+    fn solve(&self, instance: &Instance, limits: Limits) -> Result<Report<i64, Vec<Placement>>, FamilyError> {
+        let report = carlier::solve(instance, limits)?;
+        Ok(Report {
+            // Carlier's schedule has one piece per job, in job order.
+            outcome: report.outcome.map_assignment(|schedule| placements(&schedule)),
+            statistics: report.statistics,
+        })
     }
 }
 

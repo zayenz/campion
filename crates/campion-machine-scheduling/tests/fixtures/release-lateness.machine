@@ -1,0 +1,16 @@
+# Three jobs with release dates on one machine without preemption, minimising
+# the maximum lateness. Schrage's schedule starts job 0 (due 100) at 0, which
+# makes job 1 (released at 1, due 0) complete at 11, 11 late. Keeping the
+# machine idle until 1 runs job 1 over [1, 2), job 2 (released at 3, due 6)
+# over [3, 5) and job 0 over [5, 15), so job 1 is only 2 late, and alone it
+# needs 1 + 1 - 0 = 2.
+machine-scheduling 3 3 0 0
+machines single
+objective lmax
+preemption no
+job 0 0 1 10
+job 1 1 1 1
+job 2 3 1 2
+due 0 100
+due 1 0
+due 2 6

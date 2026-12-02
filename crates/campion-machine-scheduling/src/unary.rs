@@ -1,21 +1,19 @@
 //! Building blocks for one machine that runs one job at a time, which a
 //! solver embeds in its own loop.
 //!
+//! Both workspaces here are caller-owned: once their buffers have grown to the
+//! number of jobs, another solve of no more jobs allocates nothing, and their
+//! results are a function of their inputs alone.
+//!
 //! [`JpsWorkspace`] computes Jackson's preemptive schedule for
 //! 1|rj,pmtn|Lmax over plain slices of release dates, processing times and
-//! due dates. It is a caller-owned workspace: once its buffers have grown to
-//! the number of jobs, another solve of no more jobs allocates nothing. Its
-//! results are a function of the slices alone.
+//! due dates.
 //!
 //! Besides the schedule and its maximum lateness Lmax, the workspace returns
 //! a witness Ω, a set of jobs whose bound min r(Ω) + p(Ω) − max d(Ω) equals
 //! Lmax. Every schedule of Ω, preemptive or not, has a lateness at least that
 //! bound, so the witness proves the schedule optimal and is the reason why no
 //! schedule of the jobs does better.
-//!
-//! The workspace only computes the schedule and its witness. Rules that narrow
-//! the time windows of jobs, such as edge finding, belong to a constraint
-//! solver instead.
 //!
 //! ```
 //! use campion_machine_scheduling::JobId;
@@ -35,6 +33,39 @@
 //! assert_eq!(workspace.witness(), [JobId::new(2)]);
 //! # Ok::<(), campion_machine_scheduling::unary::JpsError>(())
 //! ```
+//!
+//! [`CarlierWorkspace`] runs Carlier's branch and bound for 1|rj,qj|Cmax over
+//! slices of heads, processing times and tails: each job starts at its head or
+//! later, and the makespan is max (S_j + p_j + q_j). The tails q_j = −d_j make
+//! it 1|rj|Lmax. It honours a node and time budget, so a solver such as
+//! shifting bottleneck can call it once per machine with the budget it has
+//! left.
+//!
+//! ```
+//! use campion_core::Limits;
+//! use campion_machine_scheduling::JobId;
+//! use campion_machine_scheduling::unary::CarlierWorkspace;
+//!
+//! // Job 0 is due at 100 and job 1, released at 1, at 0, so the tails are
+//! // −100 and 0 and the makespan is the maximum lateness.
+//! let heads = [0, 1];
+//! let processing_times = [10, 1];
+//! let tails = [-100, 0];
+//! let mut workspace = CarlierWorkspace::new();
+//! workspace.solve(&heads, &processing_times, &tails, Limits::default())?;
+//!
+//! // Schrage's schedule starts job 0 at 0, so job 1 completes at 11. Waiting
+//! // for job 1 completes it at 2 and job 0 at 12, 88 early.
+//! assert_eq!(workspace.sequence(), [JobId::new(1), JobId::new(0)]);
+//! assert_eq!(workspace.starts(), [2, 1]);
+//! assert_eq!(workspace.makespan(), Some(2));
+//! assert!(workspace.is_optimal());
+//! # Ok::<(), campion_machine_scheduling::unary::CarlierError>(())
+//! ```
+//!
+//! The workspaces only compute schedules, bounds and witnesses. Rules that
+//! narrow the time windows of jobs, such as edge finding, belong to a
+//! constraint solver instead.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -42,6 +73,10 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use crate::model::{JobId, MachineId, Piece};
+
+mod carlier;
+
+pub use carlier::{CarlierError, CarlierWorkspace};
 
 /// The buffers and the result of Jackson's preemptive schedule on one
 /// machine.

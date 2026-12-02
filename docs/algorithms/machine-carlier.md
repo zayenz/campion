@@ -1,0 +1,189 @@
+# Carlier's branch and bound
+
+Maturity: experimental, on its way to preview. The modules are
+`campion_machine_scheduling::carlier` for the model and `campion_machine_scheduling::unary`
+for the embeddable workspace, which are their final paths, and its id in run records and
+`algorithms.toml` is `machine.carlier`. A later task records its benchmark results and
+promotes it with the other machine-scheduling algorithms. The facade reaches it as
+`campion::machine_scheduling::carlier` with the `machine-scheduling` feature, which is not a
+default feature. It has no Python or C++ interface yet.
+
+## What it does
+
+Carlier's branch and bound solves 1|rj|Lmax: jobs with release dates r_j, processing times
+p_j and due dates d_j on one machine, which runs one job at a time without preemption,
+minimising the maximum lateness max (C_j − d_j). The problem is strongly NP-hard, but the
+search proves the benchmark instances of up to 10,000 jobs optimal in well under a second.
+
+The search works on the equivalent heads-and-tails form 1|rj,qj|Cmax: job j starts at its
+head r_j or later, and after it completes it needs its tail q_j, so the makespan is
+max (S_j + p_j + q_j). The tails q_j = −d_j make the makespan the maximum lateness.
+
+It comes in two forms:
+
+- `unary::CarlierWorkspace::solve` takes three slices of heads, processing times and tails,
+  one entry per job, and `Limits`. Times may be negative. It is deterministic and, once its
+  buffers have grown to the size of a search, free of allocation, so shifting bottleneck
+  can call it once per machine with the node budget it has left. After a solve, `sequence`
+  gives the jobs of the best schedule in the order the machine runs them, `starts` each
+  job's start, `makespan` the makespan with the caller's heads and tails, or `None` without
+  jobs, `lower_bound` a lower bound on the optimum, `is_optimal` whether the search closed
+  every node, and `statistics` the nodes it evaluated and the time it took.
+- `carlier::solve` takes a `campion_machine_scheduling::Instance` and `Limits`, and returns
+  a `Report` whose schedule has one piece per job, in job order, with the maximum lateness
+  as its cost, 0 without jobs.
+
+The search computes schedules and bounds only. Rules that narrow time windows, such as edge
+finding, not-first/not-last and detectable precedences, belong to a constraint solver such
+as vallmo.
+
+## The algorithm
+
+Each node of the search holds heads and tails, the caller's raised by the decisions on the
+path from the root, and is evaluated in four steps (Carlier 1982):
+
+1. Jackson's preemptive schedule of the node, computed by `unary::JpsWorkspace` with the
+   negated tails as due dates, bounds every schedule below the node from below. A node whose
+   bound reaches the best makespan found is closed.
+2. Schrage's schedule gives a schedule of the node: whenever the machine is free, it starts
+   the released job of largest tail, the lowest id among equal tails, and if no job is
+   released it waits for the next one. Its starts respect the caller's heads, since a node
+   only raises heads, so its makespan with the caller's tails is a real schedule's, and it
+   becomes the best schedule if it beats it.
+3. Let p be the last job of Schrage's schedule that attains its makespan under the node's
+   tails, and its block the jobs that run without idle time up to p. If no job of the block
+   before p has a smaller tail than p, the block's bound min r + Σp + min q equals the
+   makespan, the schedule is optimal for the node, and the node is closed.
+4. Otherwise let c be the last such job and J the jobs after c up to p. Every schedule
+   better than Schrage's runs c before all of J or after all of J. One child puts c after
+   J, raising its head to min r(J) + p(J); the other puts it before J, raising its tail to
+   p(J) + min q(J). Each child's bound is the largest of the node's bound, the bound of J,
+   the bound of J with c and the single bound r_c + p_c + q_c, all with the child's heads
+   and tails.
+
+The search goes depth first, into the child of lower bound first, and into the child that
+puts c after J among equal bounds. It keeps one copy of the heads and tails and an undo
+trail of the values each decision replaced, so a node is a decision and a bound, not a copy
+of the jobs. A node takes O(n log n) time for n jobs.
+
+## Limits
+
+The workspace and the model solver honour `Limits`. Each evaluated node counts as one
+search node, and the root, with Schrage's schedule of the caller's jobs, is always
+evaluated, so every solve returns a schedule. A pending node whose bound already reaches
+the best makespan is dropped without counting. When the node or time limit is reached
+before every node is closed, the result is the best schedule with the lower bound
+min(best makespan, smallest bound of a pending node), which is below the makespan, so the
+outcome is `Feasible` and never `Optimal`. Under a node limit the result is the same on
+every run.
+
+## Outcomes and errors
+
+There is no α|β|γ dispatcher, so `carlier::solve` checks its own class and returns
+`SolveError::OutsideClass` with a `ClassError` naming the first reason it finds:
+
+- `MachineEnvironment` for anything but `Machines::Single`;
+- `Precedences` if the instance has precedences;
+- `Objective` with the required and the found objective for anything but
+  `Objective::MaxLateness`;
+- `Preemption` if the instance allows preemption, which `machine.jps` solves.
+
+It returns `SolveError::TimeRange` if the release dates, due dates and processing times
+are too large for the search, as below.
+
+`CarlierWorkspace::solve` returns a `CarlierError` for slices it cannot search safely:
+
+- `LengthMismatch` with the three lengths unless the slices have one entry per job each;
+- `NegativeProcessingTime` with the job and its time;
+- `TimeRange` if 4·(max |r_j| + max |q_j| + Σ p_j) is above `i64::MAX`. A pushed node keeps
+  r_j + p_j + q_j of each job below the root's makespan, so every raised head and tail,
+  every schedule time and every bound of the search stays within that range.
+
+After an error the workspace holds the result of no jobs.
+
+## Tests
+
+- On generated instances of up to eight jobs, the schedule passes the instance's checker
+  and its maximum lateness equals the brute-force oracle's, with the outcome `Optimal`.
+- On instances of up to seven jobs with heads and tails on both sides of zero, through the
+  slices, the makespan equals the least makespan over every job order, and the starts
+  respect the heads and the sequence.
+- On an instance where Schrage's schedule is 11 late and the optimum 2, and on generated
+  instances, the search branches; a node limit of one keeps Schrage's schedule as `Feasible`
+  with a bound at most the oracle's optimum.
+- A warm workspace gives the same result as a fresh one, and a counting-allocator test
+  shows that it repeats a solve that branches without allocating.
+- An instance on identical or uniform machines, with a precedence, with another objective
+  or with preemption gets its `ClassError`, due dates that are too large get `TimeRange`,
+  and slices of mismatched lengths, with a negative processing time, or with values that
+  could overflow get their `CarlierError`.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- machine solve crates/campion-machine-scheduling/tests/fixtures/release-lateness.machine --algorithm carlier
+```
+
+```text
+status: Optimal
+cost: 2
+assignment: 5@0 1@0 3@0
+```
+
+`campion machine solve` reads Campion's native machine-scheduling format, which
+`crates/campion-machine-scheduling/formats/machine.md` specifies, and which may be
+compressed as `.gz`, `.xz` or `.zst`. The `cost` line gives the maximum lateness and the
+`assignment` line each job's start as `start@machine`, in job order. `--algorithm` is
+required; `--help` lists the other algorithms. The command runs without limits.
+
+`--json` prints the run record instead of the summary, with each placement as an object of
+`machine` and `start`, and `statistics.nodes` the nodes the search evaluated, here 3.
+`--help` lists the exit codes. A file that cannot be read and an instance outside the class
+print an error and exit with code 1.
+
+## Rust
+
+The crate is not published yet, so depend on it by path, or on the facade with the
+`machine-scheduling` feature.
+
+```rust
+use campion_core::Limits;
+use campion_machine_scheduling::JobId;
+use campion_machine_scheduling::unary::CarlierWorkspace;
+
+let mut workspace = CarlierWorkspace::new();
+workspace.solve(&[0, 1], &[10, 1], &[-100, 0], Limits::default())?;
+assert_eq!(workspace.makespan(), Some(2));
+assert_eq!(workspace.sequence(), [JobId::new(1), JobId::new(0)]);
+// A node budget stops the search, here after the root, with Schrage's schedule.
+let budget = Limits { nodes: Some(1), ..Limits::default() };
+workspace.solve(&[0, 1], &[10, 1], &[-100, 0], budget)?;
+assert_eq!(workspace.makespan(), Some(11));
+assert_eq!(workspace.lower_bound(), Some(2));
+assert!(!workspace.is_optimal());
+```
+
+## Benchmarks
+
+`benchmarks/machine-carlier.toml` holds four instances from
+`campion_machine_scheduling::generators::generate`: 8, 100, 1,000 and 10,000 jobs on one
+machine without preemption, with processing times up to 100, release dates up to about
+half the expected total work and due dates up to a little more than it. Each optimum is
+the solver's own proven result at the commit that added it, with status `Optimal` and the
+bound equal to the cost. The manifest test solves each instance again, checks the schedule
+with the instance's checker, confirms the 8-job optimum with the brute-force oracle and
+compares the result with the run record. Results are not committed. The task that promotes
+machine scheduling records the figures here. To run them:
+
+```sh
+just bench benchmarks/machine-carlier.toml > target/machine-carlier.jsonl
+```
+
+## References
+
+- J. Carlier, The one-machine sequencing problem, European Journal of Operational Research
+  11(1), 1982.
+- L. Schrage, Obtaining optimal solutions to resource constrained network scheduling
+  problems, unpublished manuscript, 1971: the schedule Carlier uses as an upper bound
+  (cited after Carlier, *Unverified*).
+- P. Brucker, Scheduling Algorithms, Springer: the single-machine chapter, on 1|rj|Lmax.

@@ -1,5 +1,5 @@
-//! Runs the brute-force, Smith, EDD, McNaughton, JPS, list scheduling, SPT and
-//! assignment adapters on native machine-scheduling files, and the activity
+//! Runs the brute-force, Smith, EDD, McNaughton, JPS, Carlier, list
+//! scheduling, SPT and assignment adapters on native machine-scheduling files, and the activity
 //! selection, weighted interval and interval partitioning adapters on native
 //! fixed-interval files.
 
@@ -10,8 +10,8 @@ use campion_machine_scheduling::activity_selection::NonUnitWeight;
 use campion_machine_scheduling::brute_force::BruteForceError;
 use campion_machine_scheduling::intervals::IntervalId;
 use campion_machine_scheduling::runner::{
-    ActivitySelection, Assignment, BruteForce, Edd, IntervalPartitioning, Jps, List, McNaughton, Placement, Smith, Spt,
-    Stretch, WeightedIntervals,
+    ActivitySelection, Assignment, BruteForce, Carlier, Edd, IntervalPartitioning, Jps, List, McNaughton, Placement,
+    Smith, Spt, Stretch, WeightedIntervals,
 };
 use campion_machine_scheduling::{ClassError, Objective};
 use campion_runner::{CostValue, RecordedSolution, RunError, run};
@@ -166,6 +166,37 @@ fn jps_records_the_optimum_the_pieces_in_time_order_and_the_witness() {
         })
     );
     assert_eq!(record.witness, Some(vec![2]));
+}
+
+#[test]
+fn carlier_records_the_optimum_the_placements_and_its_nodes() {
+    let record = run(&Carlier, &fixture("release-lateness.machine"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "machine.carlier");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.statistics.nodes, 3);
+    let certificate = [5, 1, 3].map(|start| Placement { machine: 0, start }).to_vec();
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(2),
+            certificate,
+        })
+    );
+}
+
+#[test]
+fn carlier_stopped_by_a_node_limit_records_schrage_s_schedule_with_a_bound() {
+    let limits = Limits {
+        nodes: Some(1),
+        ..Limits::default()
+    };
+    let record = run(&Carlier, &fixture("release-lateness.machine"), limits).unwrap();
+
+    assert_eq!(record.status, Status::Feasible);
+    assert_eq!(record.statistics.nodes, 1);
+    assert_eq!(record.solution.unwrap().cost, CostValue::Integer(11));
+    assert_eq!(record.bound, Some(CostValue::Integer(2)));
 }
 
 #[test]

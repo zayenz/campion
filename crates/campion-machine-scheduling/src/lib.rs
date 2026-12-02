@@ -74,6 +74,13 @@
 //! schedule as a workspace over plain slices, which a solver embeds in its own
 //! loop without allocating.
 //!
+//! [`carlier`] solves 1|rj|Lmax, without preemption, by Carlier's branch and
+//! bound. It honours [`Limits`](campion_core::Limits) and returns a
+//! [`Report`](campion_core::Report) whose schedule is optimal unless the
+//! limits stopped the search, or a
+//! [`SolveError`](carlier::SolveError). The [`unary`] module holds the search
+//! as a workspace over heads, processing times and tails.
+//!
 //! The identical-machine rules also accept one machine. The exact ones return
 //! a [`ParallelSchedule`], the heuristics an [`Approximation`] with a lower
 //! bound, and each a [`ClassError`] for an instance outside its class:
@@ -113,6 +120,7 @@ pub mod activity_selection;
 pub mod assignment;
 pub mod brute_force;
 mod builder;
+pub mod carlier;
 mod check;
 mod class;
 pub mod edd;

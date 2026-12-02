@@ -141,6 +141,17 @@ fn jps_prints_the_largest_lateness_and_the_pieces_in_time_order() {
 }
 
 #[test]
+fn carlier_prints_the_largest_lateness_and_the_placements() {
+    let output = solve(&fixture("release-lateness.machine"), "carlier", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 2\nassignment: 5@0 1@0 3@0\n"
+    );
+}
+
+#[test]
 fn list_and_lpt_print_a_feasible_makespan_with_the_lower_bound() {
     for algorithm in ["list", "lpt"] {
         let output = solve(&fixture("identical-makespan.machine"), algorithm, &["--json"]);

@@ -157,6 +157,7 @@ checked_modules!(
     campion_machine_scheduling::brute_force,
     campion_machine_scheduling::activity_selection,
     campion_machine_scheduling::assignment,
+    campion_machine_scheduling::carlier,
     campion_machine_scheduling::edd,
     campion_machine_scheduling::interval_partitioning,
     campion_machine_scheduling::jps,

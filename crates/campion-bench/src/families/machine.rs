@@ -227,16 +227,17 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::process;
 
-    use campion_core::{Solution, SolutionChecker};
+    use campion_core::{Limits, Solution, SolutionChecker, Status};
     use campion_graph::assignment::DenseInstance;
     use campion_machine_scheduling::intervals::IntervalId;
     use campion_machine_scheduling::runner::{
-        ActivitySelection, Assignment, Edd, IntervalPartitioning, Jps, Lawler, LawlerMoore, List, Lpt, McNaughton,
-        MooreHodgson, Placement, Smith, Spt, Stretch, WeightedIntervals,
+        ActivitySelection, Assignment, Carlier, Edd, IntervalPartitioning, Jps, Lawler, LawlerMoore, List, Lpt,
+        McNaughton, MooreHodgson, Placement, Smith, Spt, Stretch, WeightedIntervals,
     };
     use campion_machine_scheduling::{
-        JobId, Piece, Schedule, Sequence, activity_selection, assignment, edd, interval_partitioning, jps, lawler,
-        lawler_moore, list, lpt, mcnaughton, moore_hodgson, smith, spt, weighted_intervals,
+        JobId, Piece, Schedule, Sequence, activity_selection, assignment, brute_force, carlier, edd,
+        interval_partitioning, jps, lawler, lawler_moore, list, lpt, mcnaughton, moore_hodgson, smith, spt,
+        weighted_intervals,
     };
     use campion_runner::{Adapter, CostValue, RunRecord, run};
 
@@ -343,6 +344,60 @@ mod tests {
             assert_eq!(solution.certificate, stretches(&result.schedule), "{}", entry.name);
             let witness: Vec<usize> = result.witness.iter().map(|job| job.index()).collect();
             assert_eq!(record.witness, Some(witness), "{}", entry.name);
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// The most jobs of an entry that the manifest test also solves with the brute-force
+    /// oracle.
+    const ORACLE_JOBS: usize = 8;
+
+    /// Runs Carlier's branch and bound on each entry of its manifest, solves each instance
+    /// again, checks the schedule, confirms the optimum of small entries with the
+    /// brute-force oracle and compares the result with the run record.
+    #[test]
+    fn the_carlier_manifest_holds_checked_results() {
+        let name = "machine-carlier";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, Carlier.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&Carlier, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(record.status, Status::Optimal, "{}", entry.name);
+
+            let Source::SingleMachine(generator) = &entry.source else {
+                panic!("{} is not generated on one machine", entry.name);
+            };
+            let instance = generator.instance().unwrap();
+            let report = carlier::solve(&instance, manifest.limits()).unwrap();
+            let result = report.outcome.solution().unwrap();
+            let checked = Solution::new(result.assignment().clone(), result.cost()).unwrap();
+            assert_eq!(instance.check(&checked), Ok(()), "{}", entry.name);
+            if instance.job_count() <= ORACLE_JOBS {
+                let oracle = brute_force::solve(&instance, Limits::default()).unwrap();
+                assert_eq!(oracle.outcome.status(), Status::Optimal, "{}", entry.name);
+                assert_eq!(
+                    oracle.outcome.solution().unwrap().cost(),
+                    result.cost(),
+                    "{}",
+                    entry.name
+                );
+            }
+
+            let solution = record.solution.unwrap();
+            assert_eq!(
+                solution.cost,
+                CostValue::Integer(result.cost().into()),
+                "{}",
+                entry.name
+            );
+            assert_eq!(solution.certificate, placements(result.assignment()), "{}", entry.name);
         }
         fs::remove_dir_all(directory).unwrap();
     }

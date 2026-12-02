@@ -724,6 +724,13 @@ maturity = "experimental"
 source = "Horn, Some simple scheduling algorithms, Naval Research Logistics Quarterly 21(1), 1974, and Carlier, The one-machine sequencing problem, EJOR 11(1), 1982: Jackson's preemptive schedule for 1|rj,pmtn|Lmax"
 
 [[algorithm]]
+id = "machine.carlier"
+family = "machine-scheduling"
+module = "campion_machine_scheduling::carlier"
+maturity = "experimental"
+source = "Carlier, The one-machine sequencing problem, EJOR 11(1), 1982: branch and bound for 1|rj|Lmax with Schrage's schedule as the upper bound and Jackson's preemptive schedule as the lower bound"
+
+[[algorithm]]
 id = "machine.list"
 family = "machine-scheduling"
 module = "campion_machine_scheduling::list"
