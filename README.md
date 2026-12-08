@@ -33,6 +33,7 @@ family, and each page states its maturity.
 | `crates/campion-flow` | Minimum-cost flow on `campion-graph` digraphs |
 | `crates/campion-geometry` | 2-D points, boxes and segments with exact predicates |
 | `crates/campion-graph` | Graph data structures and graph algorithms |
+| `crates/campion-linear` | Exact integer linear algebra: fraction-free Gauss-Jordan elimination |
 | `crates/campion-machine-scheduling` | Single-machine, parallel-machine and fixed-interval scheduling (unpublished) |
 | `crates/campion-network` | Network analysis on `campion-graph` graphs: the diameter, eccentricities, closeness, betweenness, PageRank, eigenvector and Katz centrality, HITS, and Louvain and Leiden communities so far |
 | `crates/campion-path-search` | Shortest paths on `campion-graph` graphs |

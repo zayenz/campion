@@ -3,10 +3,10 @@
 # Tasks: linear
 
 - Total: 1
-- Ready: 1
+- Ready: 0
 - Blocked: 0
-- Done: 0
+- Done: 1
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
-| [linear-001](tasks/001-add-campion-linear-with-fraction-free-integer-elimination.md) | Add campion-linear with fraction-free integer elimination | ready | — |
+| [linear-001](tasks/001-add-campion-linear-with-fraction-free-integer-elimination.md) | Add campion-linear with fraction-free integer elimination | done | — |

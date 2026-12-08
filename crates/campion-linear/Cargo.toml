@@ -1,0 +1,20 @@
+[package]
+name = "campion-linear"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Exact integer linear algebra for Campion: fraction-free Gauss-Jordan elimination"
+readme = "../../README.md"
+
+[dev-dependencies]
+campion-random = { path = "../campion-random" }
+campion-testkit = { path = "../campion-testkit" }
+num-bigint = "0.4"
+num-rational = "0.4"
+num-traits = "0.2"
+proptest = "1"
+
+[lints]
+workspace = true

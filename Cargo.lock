@@ -291,6 +291,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "campion-linear"
+version = "0.0.0"
+dependencies = [
+ "campion-random",
+ "campion-testkit",
+ "num-bigint",
+ "num-rational",
+ "num-traits",
+ "proptest",
+]
+
+[[package]]
 name = "campion-machine-scheduling"
 version = "0.0.0"
 dependencies = [

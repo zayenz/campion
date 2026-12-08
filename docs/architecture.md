@@ -53,6 +53,7 @@ The first solver is for Partitioned Boolean Quadratic Programming (PBQP).
 | `campion-proof` | foundation | VeriPB proof logging | yes |
 | `campion-random` | foundation | The seeded SplitMix64 generator of every family's instance generators | yes |
 | `campion-geometry` | foundation | 2-D points, boxes and segments with exact predicates, and an R-tree ([geometry](geometry.md)) | yes |
+| `campion-linear` | foundation | Exact integer linear algebra: fraction-free Gauss-Jordan elimination | yes |
 | `campion-pbqp` | family | The PBQP model, formats and solvers | yes |
 | `campion-path-search` | family | Shortest and longest paths on `campion-graph` graphs | yes |
 | `campion-flow` | family | Minimum-cost flow, transportation and b-matching | yes |
@@ -245,6 +246,7 @@ workspace returns its answer with no witness.
 | `TriangleWorkspace` | `campion-graph` | Not applicable | Gap |
 | `TrussWorkspace` | `campion-graph` | Not applicable | Peeling order (`order`, `check_decomposition`) |
 | `BfsWorkspace` | `campion-graph` | Not applicable | Gap |
+| `EliminationWorkspace` | `campion-linear` | Gap: no multipliers for a rational inconsistency | Not applicable |
 | `DijkstraWorkspace` | `campion-path-search` | Negative edge, as an error | Distances and parents (`check_shortest_paths`) |
 | `QueryWorkspace` (contraction hierarchy) | `campion-path-search` | Gap for an unreachable target | Gap: `check_query` reruns Dijkstra |
 | `AStarWorkspace`, `BidirectionalWorkspace` | `campion-path-search` | Gap for an unreachable target | Gap: `check_query` reruns Dijkstra |
@@ -556,6 +558,7 @@ crates/
   campion-proof/
   campion-random/
   campion-geometry/
+  campion-linear/
   campion-pbqp/
     formats/            Iris reader specs
   campion-path-search/

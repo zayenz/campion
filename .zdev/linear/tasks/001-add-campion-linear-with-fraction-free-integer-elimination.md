@@ -3,7 +3,7 @@ schema_version = 1
 id = "linear-001"
 key = "elimination"
 area = "linear"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -27,13 +27,26 @@ Requested by vallmo's presolve `equations` slice; the area brief `.zdev/linear/b
 
 ## Done when
 
-- [ ] `crates/campion-linear` is a workspace member, documented in `docs/architecture.md`'s crate table as a foundation crate, with crate docs and a doctest showing elimination of a small system.
-- [ ] The reduced rows have the brief's shape (unique pivots first with positive coefficients, free columns otherwise, gcd-normalised, sorted sparse), and the workspace gives the same results as the free function when reused across systems of different sizes.
-- [ ] Unit and seeded property tests cover the brief's Testing section: integer solution sets inside a small box match the input's, reported inconsistencies are confirmed independently, and overflow is reported rather than wrapped.
-- [ ] A seeded day-7-shaped system of about 750 variables and 650 equations reduces in well under a second in a release-mode or ordinary test run, and the measured time is recorded in the task result.
+- [x] `crates/campion-linear` is a workspace member, documented in `docs/architecture.md`'s crate table as a foundation crate, with crate docs and a doctest showing elimination of a small system.
+- [x] The reduced rows have the brief's shape (unique pivots first with positive coefficients, free columns otherwise, gcd-normalised, sorted sparse), and the workspace gives the same results as the free function when reused across systems of different sizes.
+- [x] Unit and seeded property tests cover the brief's Testing section: integer solution sets inside a small box match the input's, reported inconsistencies are confirmed independently, and overflow is reported rather than wrapped.
+- [x] A seeded day-7-shaped system of about 750 variables and 650 equations reduces in well under a second in a release-mode or ordinary test run, and the measured time is recorded in the task result.
 
 ## Validation
 
 - `just check`
 - `zdev check --format json`
 - `git diff --check`
+
+## Result
+
+New foundation crate campion-linear: a sparse reusable System and fraction-free Gauss-Jordan elimination in checked i128 (free eliminate and EliminationWorkspace), returning reduced rows in canonical primitive RREF, NoRationalSolution, NoIntegerSolution or Overflow; no allocation once warmed. Day-7-shaped 660x750 system: 70 ms debug, 6 ms release on Apple M1 Max.
+
+Validation:
+
+- cargo test -p campion-linear
+- just rust
+- just python
+- just cpp (fresh cmake_build; plain target/cmake caches a removed macOS SDK)
+- zdev check --format json
+- git diff --check
