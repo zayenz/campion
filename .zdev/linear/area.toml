@@ -1,0 +1,6 @@
+schema_version = 1
+tag = "linear"
+title = "Integer linear algebra"
+objective = "A foundation crate, campion-linear, gives exact integer linear algebra for vallmo's presolve, starting with fraction-free Gauss-Jordan elimination."
+mode = "trunk"
+lifecycle = "open"
