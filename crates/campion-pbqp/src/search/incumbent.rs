@@ -1,4 +1,4 @@
-//! The shared incumbent: the best known cost and its assignment (D12, D19).
+//! The shared incumbent: the best known cost and its assignment.
 //!
 //! Every solve shares one [`Incumbent`] between its workers, even when there
 //! is only one. Solutions arrive through [`offer`](Incumbent::offer). Pruning
@@ -13,7 +13,7 @@
 //! incumbent, and offers each solution it finds before it uses that cost as a
 //! bound. The incumbent then never costs more than any bound in use, so an
 //! exhausted search proves it optimal. A private bound that was never offered
-//! must not prune (portfolio lessons §1). This type trusts the cost an offer
+//! must not prune. This type trusts the cost an offer
 //! carries: the PBQP caller evaluates the assignment against the original
 //! instance first, which keeps this type free of PBQP types.
 //!
@@ -35,7 +35,7 @@
 //! holding the lock stores, after the swap. A lock-free read therefore never
 //! runs ahead of the stored solution: a later [`best`](Incumbent::best)
 //! returns that solution or a newer one. The locked cost never rises, so the
-//! atomic cost never rises either: the `fetch_min` semantics of D12. A stale
+//! atomic cost never rises either (monotonic `fetch_min` semantics). A stale
 //! read sees an earlier, higher cost, which prunes less but never wrongly. A
 //! `fetch_min` before taking the lock would publish a cost whose assignment
 //! is not stored yet.
@@ -43,12 +43,12 @@
 //! **Ties.** An offer at the stored cost replaces the assignment exactly when
 //! its assignment is lexicographically smaller, and keeps the stored cost.
 //! The kept assignment is then the least among the cheapest offers, whatever
-//! order they arrive in, which deterministic mode needs (D18). The rule is
+//! order they arrive in, which deterministic mode needs. The rule is
 //! always on: an equal-cost offer takes the lock, but a strategy rarely makes
 //! one, because it prunes against the incumbent.
 //!
-//! **Cost cell.** i64 and f64 costs sit in an atomic word, which D12
-//! describes. Rust has no stable 128-bit atomic, so an i128 cost sits in a
+//! **Cost cell.** i64 and f64 costs sit in an atomic word. Rust has no stable
+//! 128-bit atomic, so an i128 cost sits in a
 //! `Mutex<i128>` instead, and a [`Lex`] cost likewise in a mutex. Search never reads the cost while pruning: it checks
 //! the epoch, which stays atomic, and adopts a changed incumbent through
 //! [`best`](Incumbent::best), which locks anyway. Only an offer's early
@@ -59,8 +59,8 @@
 //! after the swap, and readers lock only the cell, so the locks cannot
 //! deadlock.
 //!
-//! Costs are compared exactly; the f64 tolerance of open question 8 applies to
-//! bounds, not here.
+//! Costs are compared exactly; the f64 pruning tolerance applies to bounds,
+//! not here.
 
 use std::fmt::Debug;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -68,7 +68,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use campion_core::{Cost, Lex};
 
-// Parallel workers share one incumbent (D12).
+// Parallel workers share one incumbent.
 const _: () = {
     const fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<Incumbent<i64, usize>>();

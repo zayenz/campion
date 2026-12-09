@@ -1,17 +1,17 @@
 //! The board of one solve: items that its portfolio workers publish for each
-//! other (D12, brief question 16).
+//! other.
 //!
 //! The board is append-only and belongs to one solve, so an item never
 //! reaches a solve under other assumptions. A reader keeps a cursor into it,
 //! reads only the items after the cursor that others published, and learns
 //! that nothing is new from one atomic load. Like the incumbent, the board
-//! trusts its items and is free of PBQP types (D17); what an item means and
+//! trusts its items and is free of PBQP types; what an item means and
 //! when it holds is the publisher's and the reader's business.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-// Parallel workers share one board (D12).
+// Parallel workers share one board.
 const _: () = {
     const fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<Board<(usize, i64)>>();

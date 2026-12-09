@@ -39,7 +39,7 @@ const LAPS: [Config; 5] = [
     },
 ];
 
-/// A flat register-allocation instance, as in pbqp-085's checks: option 0
+/// A flat register-allocation instance: option 0
 /// spills at a cost of 1 to 4, then the node's registers in ascending order,
 /// each at its register's cost of 0 or 1 unless the node perturbs it, and an
 /// edge forbidding equal registers between interfering nodes.
@@ -140,7 +140,7 @@ fn root_bound(instance: &Instance<i64>, config: Config) -> Option<i64> {
 }
 
 /// Checks that every slot configuration proves the brute-force optimum with
-/// repeatable node counts (D18), that its root claims nothing brute force
+/// repeatable node counts, that its root claims nothing brute force
 /// contradicts, and that its root certificate checks and bounds every
 /// finite assignment within the options it covers.
 fn check(instance: &Instance<i64>) -> Result<(), TestCaseError> {

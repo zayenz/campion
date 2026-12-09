@@ -1,4 +1,4 @@
-//! The search state that exact search strategies explore (D17).
+//! The search state that exact search strategies explore.
 //!
 //! A [`SearchState`] owns a working graph, its propagation engine and the
 //! graph's private trail. Strategies change it only through its interface:
@@ -9,7 +9,7 @@
 //! marks.
 //!
 //! **Status.** Propagation ends [`Outcome::Stable`], [`Outcome::Failed`] or
-//! [`Outcome::Partial`] (state-restoration.md §5.1). A failure names the edge
+//! [`Outcome::Partial`]. A failure names the edge
 //! that the engine's last edge step worked on, which conflict-weighted node
 //! ordering blames; the blame is a search statistic and never enters the
 //! state, its trail, its checkpoints or a fork.
@@ -45,7 +45,7 @@
 //!
 //! **Fork.** [`fork`](SearchState::fork) returns a complete, independent state
 //! without history, the snapshot primitive of frontier search and work
-//! stealing (state-restoration.md §5.4). Like a checkpoint, it needs a stable
+//! stealing. Like a checkpoint, it needs a stable
 //! or failed state. The fork keeps the path, the status and the cutoff, gets
 //! its own graph and engine, and is bound explicitly to its worker and
 //! observer. It has no checkpoints, and rejects its parent's as theirs reject
@@ -57,7 +57,7 @@
 //!
 //! **Restrictions.** A portfolio worker takes in a removal that a peer shared
 //! as a [`Restriction`]: option o of node n is removed, which holds at every
-//! upper bound up to its guard's cutoff (D12, brief question 16).
+//! upper bound up to its guard's cutoff.
 //! [`adopt`](SearchState::adopt) only queues it. The state imposes the queued
 //! restrictions that its graph lacks, with a `Shared` reason, at the start of
 //! [`propagate`](SearchState::propagate) and after the target decisions of
@@ -83,12 +83,12 @@
 //! cannot recover the levels of the search it repeats, so it also starts a
 //! new local history at depth 0 and claims no levels; a checkpoint it keeps
 //! still undoes to its own level. Levels compare only within one state, as
-//! checkpoints do (state-restoration.md §5.6).
+//! checkpoints do.
 //!
 //! **Root reset.** [`drop_root_history`](SearchState::drop_root_history)
 //! drops the trail of a stable state at its root, which DFS does right after
-//! root propagation, so that search never carries a history it will not undo
-//! (state-restoration.md §5.3). The graph's state is unchanged, and the
+//! root propagation, so that search never carries a history it will not undo.
+//! The graph's state is unchanged, and the
 //! observer has already received every event up to it. The state gets a new
 //! history token, keeps its engine's trust in its residual supports, drops its
 //! checkpoints and starts a new local history. The point of the reset becomes
@@ -99,7 +99,7 @@
 //! **Move journal.** With [`Settings::move_journal`], the state lists the Δ
 //! and unary → c₀ moves since each checkpoint
 //! ([`moves_since`](SearchState::moves_since)), the moves a per-node proof
-//! logs (D19). The journal is separate from the trail and the change feed,
+//! logs. The journal is separate from the trail and the change feed,
 //! undo takes moves back with the trail, and a root reset returns the moves
 //! up to it. Without the setting no journal is kept.
 //!
@@ -107,14 +107,13 @@
 //! [`Explanation`](crate::working::Explanation) of what it rests on, ordered
 //! by its [`InferenceId`](crate::working::InferenceId), and the guard of its
 //! step: the cutoff it was derived under and whether it rests on the
-//! assumptions. Learning is later research (D17). A future full-path nogood
+//! assumptions. Learning is later research. A future full-path nogood
 //! holds only under the state's assumptions and at cutoffs at or below the
-//! one it was derived under, so it must carry both as guards (D12,
-//! state-restoration.md §5.6).
+//! one it was derived under, so it must carry both as guards.
 //!
 //! **Clique slot.** With [`select_clique_slot`](SearchState::select_clique_slot)
 //! at the stable root, the state keeps the LAP clique bound of
-//! [`clique_slot`], a redundant global slot beside c₀ (D16), which
+//! [`clique_slot`], a redundant global slot beside c₀, which
 //! [`evaluate_clique_slot`](SearchState::evaluate_clique_slot) reads at each
 //! stable search node. Its matrices and workspaces are warm-start hints,
 //! rebuilt from the current residuals at each evaluation, so undo and replay
@@ -170,7 +169,7 @@ use crate::working::{
     CostMove, DecisionId, GraphEdge, Mark, NoObserver, Observer, Reason, Scope, WorkerId, WorkingGraph,
 };
 
-// Parallel workers each own a search state (D12).
+// Parallel workers each own a search state.
 const _: () = {
     const fn assert_send<T: Send>() {}
     assert_send::<SearchState<'static, i64>>();
@@ -314,7 +313,7 @@ pub(crate) struct Restriction<C> {
 struct Restrictions<C> {
     /// The adopted restrictions, oldest first.
     adopted: Vec<Restriction<C>>,
-    /// The node and option of each adopted restriction, sorted (D18).
+    /// The node and option of each adopted restriction, sorted.
     keys: Vec<(NodeId, usize)>,
     /// How many of `adopted`, a prefix, the graph holds.
     in_force: usize,
@@ -395,7 +394,7 @@ struct Record<C> {
 }
 
 /// The working graph, engine and decisions of one search, with checkpoints
-/// into its history (D17, state-restoration.md §5.4).
+/// into its history.
 pub(crate) struct SearchState<'a, C, Obs = NoObserver> {
     graph: WorkingGraph<'a, C, Obs>,
     engine: Engine<C>,
@@ -685,7 +684,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     }
 
     /// Returns the Δ and unary → c₀ moves made since `checkpoint`, oldest
-    /// first, from the move journal (D19).
+    /// first, from the move journal.
     #[cfg_attr(not(test), expect(dead_code, reason = "a proof logger (S6) is its first consumer"))]
     pub(crate) fn moves_since(&self, checkpoint: &Checkpoint) -> Result<&[CostMove<C>], StateError<C>> {
         let index = self.record_index(checkpoint)?;

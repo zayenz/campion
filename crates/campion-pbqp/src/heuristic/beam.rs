@@ -1,4 +1,4 @@
-//! Beam RN: a beam of early-decision RN runs, `pbqp.rn_beam` (D10, D17).
+//! Beam RN: a beam of early-decision RN runs, `pbqp.rn_beam`.
 //!
 //! Each entry of the beam is an early-decision RN run with LLVM's selection
 //! rule, as `pbqp.rn_early_llvm` makes it. A layer is one RN step:
@@ -24,8 +24,8 @@
 //!
 //! Each kept child gets a working graph of its own by cloning: a fork of its
 //! parent's graph and engine, or, for the last kept child of a parent, the
-//! parent's own graph. A forked engine propagates as its parent's would
-//! (D18), so the result does not depend on which child forks.
+//! parent's own graph. A forked engine propagates as its parent's would,
+//! so the result does not depend on which child forks.
 //!
 //! The result is the cheapest assignment by the original tables, the first
 //! one found on a tie. Dropping a child because the beam is full proves

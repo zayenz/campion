@@ -1,4 +1,4 @@
-//! Exact solving by branch and bound (D5, D7, D17).
+//! Exact solving by branch and bound.
 //!
 //! [`solve`] seeds an upper bound with the RN heuristic, which
 //! [`Config::local_search`] can improve by local search, or with a warm
@@ -55,7 +55,7 @@
 //! ```
 //!
 //! **The incumbent.** A solve shares its best solution through an incumbent,
-//! even when it runs alone (D12). The search offers each solution it finds,
+//! even when it runs alone. The search offers each solution it finds,
 //! priced by the checker, and prunes only with the bound it reads back, so
 //! an exhausted search proves the incumbent optimal. The reported solution is
 //! always the incumbent's.
@@ -77,7 +77,7 @@
 //! multiplied by K, and pruning and c₀ use K times the normalised scale;
 //! [`Vac`] describes how bounds come back.
 //!
-//! **f64 results are not exact** (D2). An f64 solve computes in the
+//! **f64 results are not exact**. An f64 solve computes in the
 //! normalised scale, and its `Optimal`, its pruning and its lower bounds hold
 //! under that floating-point arithmetic. When costs span more than f64
 //! precision, normalisation and cost moves can round away the difference
@@ -95,7 +95,7 @@
 //! optimum only when the two are equal. A portfolio's witness is the root
 //! bound of the worker whose root bound is highest.
 //!
-//! Only i64 solves carry one (D2). It is `None` for f64, when a limit stops
+//! Only i64 solves carry one. It is `None` for f64, when a limit stops
 //! the search before the root propagates, when the root fails, which with an
 //! upper bound can leave a c₀ beyond the optimum, and when RII or RM created
 //! an edge during the root's propagation. The certificate is taken at the
@@ -112,7 +112,7 @@
 //!
 //! [`solve_portfolio`] runs several workers, each searching the whole tree
 //! under its own [`Config`] or running a primal search, on threads that share
-//! the incumbent and the limits (D12). A [`Portfolio`] is an ordered list of
+//! the incumbent and the limits. A [`Portfolio`] is an ordered list of
 //! [`Worker`]s, each with the smallest thread count that includes it. [`Inputs::threads`] selects
 //! the workers whose smallest count is at most it, in order, and at most that
 //! many. [`Portfolio::default`] is the benchmark id `pbqp.portfolio`, and
@@ -234,8 +234,7 @@ pub use portfolio::{ParsePortfolioError, Portfolio, PortfolioError, Worker, Work
 /// support: `i64`, which is exact and certified; `i128`, which is exact and
 /// has proofs but no root certificate, for instances whose summed costs do
 /// not fit `i64`; [`Lex`], which is exact within its range rule, with
-/// neither proofs, root certificate nor VAC; and `f64`, which is not exact
-/// (D2).
+/// neither proofs, root certificate nor VAC; and `f64`, which is not exact.
 ///
 /// The alternating root DAC passes of [`RootDac::Alternating`] repeat while
 /// c₀ rises by more than 0.5% of its new value, toulbar2's relative rule. A
@@ -301,7 +300,7 @@ mod sealed {
         fn rises_enough(before: Self, after: Self) -> bool;
 
         /// Returns `instance` with every finite cost multiplied by `scale`,
-        /// for VAC (D15), or why it cannot.
+        /// for VAC, or why it cannot.
         fn scaled(instance: &Instance<Self>, scale: NonZeroU32) -> Result<Instance<Self>, SolveError>;
 
         /// Runs VAC on the stable `state` with `upper_bound`, in the state's
@@ -371,7 +370,7 @@ mod sealed {
         }
     }
 
-    /// i128 is exact and has proofs, but no root certificate (D2). VAC and
+    /// i128 is exact and has proofs, but no root certificate. VAC and
     /// its scaling work as on i64.
     impl Sealed for i128 {
         fn root_certificate<Obs>(
@@ -605,7 +604,7 @@ pub enum Order {
     ///   until the next failure.
     /// - **dom/wdeg.** Otherwise it picks the candidate with the smallest
     ///   ratio of live options to the summed weights of its live edges. Ties
-    ///   go to the lowest node id (D18). A candidate without live edges has
+    ///   go to the lowest node id. A candidate without live edges has
     ///   no weight and ranks after every other.
     /// - **Weights.** Each edge starts at weight 1 and gains 1 for each
     ///   failure blamed on it. A failure is a branch whose propagation fails.
@@ -735,7 +734,7 @@ pub enum RootDac {
     /// and no option turns off.
     ///
     /// - **Why it helps.** The cost moves of FDAC and EDAC are not monotone,
-    ///   so their fixpoints depend on the order of the moves (D16). A pass
+    ///   so their fixpoints depend on the order of the moves. A pass
     ///   in the reverse order moves cost to where the next ascending pass
     ///   can collect more of it into c₀. Either order alone gives a weaker
     ///   bound on the instances measured.
@@ -772,7 +771,7 @@ pub enum RootDac {
 ///   the nodes whose options or costs changed and their neighbours.
 /// - **f64.** The comparisons are exact, with no tolerance. On f64 a removal
 ///   can lose at most the rounding error of the reparametrised costs, within
-///   what an f64 result means (D2).
+///   what an f64 result means.
 /// - **Proofs.** [`proof::solve_exact`](crate::proof::solve_exact) logs each
 ///   removal as a dominance step in depth-first search without restarts,
 ///   RII or RM, and refuses DEE otherwise.
@@ -870,7 +869,7 @@ pub enum Strategy {
     ///   nodes have failed, where luby is 1, 1, 2, 1, 1, 2, 4, … A failed
     ///   search node is a branch whose propagation fails, the count that
     ///   [`Order::WeightedDegree`] learns from. Counting failures rather than
-    ///   time keeps runs deterministic (D18).
+    ///   time keeps runs deterministic.
     /// - **What carries over.** The incumbent, which the value order prefers,
     ///   and the ordering's learned state, dom/wdeg weights and the last
     ///   conflict. Nothing else does: the open nodes of a run are dropped.
@@ -963,7 +962,7 @@ pub enum Strategy {
     ParallelHbfs,
     /// [`Hbfs`](Self::Hbfs) on up to [`Inputs::threads`] worker threads in
     /// bulk-synchronous rounds, whose result does not depend on the thread
-    /// count or on timing (D18).
+    /// count or on timing.
     ///
     /// - **Rounds.** The calling thread is a master that owns the open list,
     ///   as under [`ParallelHbfs`](Self::ParallelHbfs). Each round it sends
@@ -976,7 +975,7 @@ pub enum Strategy {
     ///   round before left, whichever thread runs it. Weights blamed on edges
     ///   that reductions created during a task are dropped at its end.
     /// - **Upper bound.** A task prunes with the incumbent of its round's
-    ///   start, tightened only by its own solutions (D18).
+    ///   start, tightened only by its own solutions.
     /// - **Barrier.** After every task of a round has returned, the master
     ///   takes their results in task order: it offers each solution to the
     ///   incumbent, which keeps the cheapest, ties to the lexicographically
@@ -1039,7 +1038,7 @@ impl Strategy {
 ///   nodes. It stops early once the solve must stop: at a limit, or when it
 ///   is stopped. Its
 ///   random draws come from a generator seeded with 0, so the seed repeats
-///   with the same inputs (D18).
+///   with the same inputs.
 /// - **Proofs.** In proof mode each offered solution is logged with `soli`,
 ///   as RN's is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1079,7 +1078,7 @@ pub struct Config {
     /// on a scaled instance, under DFS or Luby restarts on i64 or i128 only.
     pub vac: Option<Vac>,
     /// Whether the search keeps the LAP clique bound for the colouring core,
-    /// a redundant global slot beside c₀ in the Δ state (D16), under DFS or
+    /// a redundant global slot beside c₀ in the Δ state, under DFS or
     /// Luby restarts.
     ///
     /// - **Cliques.** Once, at the stable root after its EDAC and any VAC,
@@ -1169,7 +1168,7 @@ pub struct Config {
     ///   (EDAC, any check of every pair, VAC, improving substitutions and
     ///   the LAP clique bound), and only if the root would branch. The
     ///   elimination runs along π and recovers the optimum in reverse,
-    ///   the lowest live option on a tie (D18). The solution, priced by the
+    ///   the lowest live option on a tie. The solution, priced by the
     ///   checker, is offered if it beats the incumbent, and the search ends
     ///   at the root with one search node.
     /// - **Otherwise.** Above the threshold, and when a limit, a stop request
@@ -1523,7 +1522,7 @@ impl Config {
             .map(|&(config, _)| config)
     }
 
-    /// The registry of named configurations and their ids (D6), in the order
+    /// The registry of named configurations and their ids, in the order
     /// that [`Portfolio`]'s text form prefers them. New entries go at the end,
     /// so that printed portfolios keep their text.
     pub(crate) const NAMED: [(Self, &'static str); 30] = [
@@ -1560,7 +1559,7 @@ impl Config {
     ];
 }
 
-/// What a caller gives one solve besides the instance (D7).
+/// What a caller gives one solve besides the instance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inputs {
     /// Decisions that hold for the whole solve. The result is the optimum
@@ -1746,7 +1745,7 @@ impl Display for SolveError {
 
 impl Error for SolveError {}
 
-/// Receives the progress of an anytime solve (D7): each improving solution
+/// Receives the progress of an anytime solve: each improving solution
 /// and each rise of the lower bound, in the caller's scale.
 ///
 /// A method that returns [`ControlFlow::Break`] stops the solve before its
@@ -1756,7 +1755,7 @@ impl Error for SolveError {}
 ///
 /// [`solve_observed`] takes the observer as a type parameter, so its calls
 /// are statically dispatched, and a `&mut dyn Observer<C>` serves callers
-/// that pick the observer at run time, such as the bindings (D6).
+/// that pick the observer at run time, such as the bindings.
 pub trait Observer<C> {
     /// The solve found a solution cheaper than every one it reported before.
     /// A warm start is never reported.
@@ -1960,8 +1959,8 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, P: Observer<C> + 
 /// unless there is a warm start, then the search of `config` within the
 /// limits of `control`, as `worker`. The search runs on `scaled`, the
 /// [`scaled_instance`] of `config`, if it has one. With `board`, a DFS, Luby
-/// or HBFS search shares closed regions with the other workers of the solve
-/// (brief question 16); parallel strategies ignore it.
+/// or HBFS search shares closed regions with the other workers of the solve;
+/// parallel strategies ignore it.
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is a separate service of the search; a struct would only regroup them"
@@ -2009,7 +2008,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
     let threads = inputs.threads;
     let discrepancy_limit = inputs.discrepancy_limit;
     let assumptions = &inputs.assumptions;
-    // Static dispatch on the ordering (D6).
+    // Static dispatch on the ordering.
     let view = &mut view;
     match config.order {
         Order::Rule(Selection::Llvm) => search(
@@ -2071,7 +2070,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
     }
 }
 
-/// Runs the search of `strategy`, with static dispatch on it (D6), on up to
+/// Runs the search of `strategy`, with static dispatch on it, on up to
 /// `threads` threads under a parallel strategy and on the calling thread
 /// otherwise, within `discrepancy_limit` under DFS and Luby restarts, the
 /// only strategies that validation lets take one, sharing through `board`

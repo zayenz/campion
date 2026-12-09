@@ -225,7 +225,7 @@ impl From<Assumption> for Decision {
 }
 
 /// Calls Python's `on_solution` and `on_bound` from a solve that runs without
-/// the GIL, taking the GIL for each call (D6). The first exception stops the
+/// the GIL, taking the GIL for each call. The first exception stops the
 /// solve and is kept for the caller to raise.
 struct Callbacks {
     on_solution: Option<Py<PyAny>>,

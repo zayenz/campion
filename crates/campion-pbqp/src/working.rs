@@ -5,7 +5,7 @@
 //! matrix. On top of that it keeps what search changes: live options as one
 //! bitset per node, adjacency lists from which an edge can be disconnected in
 //! O(1), the reparametrisation (Δ, the reparametrised unary costs and c₀), and
-//! the edges that reductions create (D4). Every change goes on a packed trail,
+//! the edges that reductions create. Every change goes on a packed trail,
 //! so [`WorkingGraph::undo_to`] returns the graph exactly to a [`Mark`],
 //! releasing created edges in LIFO order. Reductions eliminate nodes onto a
 //! stack, which the trail also restores, and [`WorkingGraph::backpropagate`]
@@ -13,32 +13,32 @@
 //!
 //! [`WorkingGraph::drop_history`] drops the trail once its changes are
 //! delivered, so that search does not carry the history of the root it never
-//! undoes (state-restoration.md §5.3). Marks from before it are rejected.
+//! undoes. Marks from before it are rejected.
 //! An optional move journal, separate from the trail and the change feed,
-//! lists the cost moves since a mark (D19).
+//! lists the cost moves since a mark.
 //!
 //! [`WorkingGraph::fork`] copies the graph without its history for another
-//! worker (D17). The fork owns every changeable field and its own handles to
+//! worker. The fork owns every changeable field and its own handles to
 //! the created edges, whose immutable records it shares, so neither graph's
 //! changes, undo or drop reach the other.
 //!
 //! The propagation engine does not read the trail. It learns what changed
 //! from a forward change feed, which undo does not write, and trusts what it
-//! cached only under the graph's history token (D17).
+//! cached only under the graph's history token.
 //!
 //! The EPT kernel is the only writer of costs, domains, edges and the
-//! elimination stack (D16). Its cost moves preserve the cost of every complete
+//! elimination stack. Its cost moves preserve the cost of every complete
 //! assignment within the domains: c₀ plus the reparametrised unary and edge
 //! costs equals the sum from the instance's normalised tables plus the
 //! matrices of the created edges. Creating an edge is the one write that is
 //! not an EPT: it adds its matrix to every assignment's cost, so a reduction
 //! pairs it with an elimination that takes the same cost out. At most one live
 //! edge joins a pair of nodes. Each kernel write emits a typed [`Event`] to the
-//! graph's [`Observer`] (D19).
+//! graph's [`Observer`].
 //!
 //! Every removal of an option gets the next [`InferenceId`], which undo never
 //! hands out again, and its event carries an [`Explanation`] of what it rests
-//! on (D17, state-restoration.md §5.6). The kernel builds explanations only
+//! on. The kernel builds explanations only
 //! for an active observer. An explanation borrows its evidence from the graph,
 //! and an observer that keeps it takes owned handles to the evidence. Evidence
 //! outlives the graph state: setup edge indices are never reused, and each
@@ -91,7 +91,7 @@ pub(crate) use events::{Recorded, Recorder};
 pub(crate) use explanation::{DecisionId, EdgeEvidence, Explanation, InferenceId, Reason, Scope, Support};
 pub(crate) use feed::{EdgeGeneration, GraphChange, HistoryToken};
 
-// Parallel workers each own a working graph (D12).
+// Parallel workers each own a working graph.
 const _: () = {
     const fn assert_send<T: Send>() {}
     assert_send::<WorkingGraph<'static, i64>>();
@@ -286,7 +286,7 @@ impl<C: Cost, O: Orientation> ReparametrisedLine<'_, C, O> {
     /// i64, however large the two Δ entries that cancel in it; a true value
     /// beyond that range saturates, as [`Cost::minus_sum`] says. On f64 the
     /// cost is rounded as f64 arithmetic rounds, so it is not exact in
-    /// general (D2).
+    /// general.
     ///
     /// # Panics
     ///
@@ -368,7 +368,7 @@ pub(crate) struct WorkingGraph<'a, C, Obs = NoObserver> {
     merged: Arc<MergedEdges<C>>,
     /// The edges that reductions created, oldest first, which follow the
     /// setup edges among the edge ids. This list is the graph's own handles
-    /// to the created edges, which undo releases in LIFO order (D4). The
+    /// to the created edges, which undo releases in LIFO order. The
     /// records themselves are immutable and shared with forks, so each lives
     /// as long as some graph holds it.
     created: Vec<Arc<CreatedEdge<C>>>,
@@ -381,7 +381,7 @@ pub(crate) struct WorkingGraph<'a, C, Obs = NoObserver> {
     slots: Vec<Option<[usize; 2]>>,
     /// Δ of every edge at its first and at its second endpoint, one finite
     /// entry per option of that endpoint, in one array so that a copy of the
-    /// graph is cheap (D17). `delta_spans` locates each edge's entries.
+    /// graph is cheap. `delta_spans` locates each edge's entries.
     deltas: Vec<C>,
     /// Where the entries of each edge lie in `deltas`.
     delta_spans: Vec<DeltaSpan>,
@@ -540,8 +540,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     }
 
     /// Returns an independent copy of the graph without history, for
-    /// `worker`, which sends its events to `observer` (state-restoration.md
-    /// §5.4).
+    /// `worker`, which sends its events to `observer`.
     ///
     /// The fork owns copies of everything that changes, including the
     /// elimination stack, the Δ of disconnected edges that backpropagation
@@ -644,8 +643,8 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         }
     }
 
-    /// Returns the instance edges whose costs `edge` carries, in id order
-    /// (D19). The sources of a setup edge have its endpoints. An edge that a
+    /// Returns the instance edges whose costs `edge` carries, in id order.
+    /// The sources of a setup edge have its endpoints. An edge that a
     /// reduction created carries the sources of the edges it replaced, whose
     /// endpoints can differ from its own.
     pub(crate) fn sources(&self, edge: GraphEdge) -> &[EdgeId] {
@@ -1042,7 +1041,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     }
 
     /// Starts the move journal, which then lists every cost move until undo
-    /// takes it back or history is dropped (D19).
+    /// takes it back or history is dropped.
     ///
     /// # Panics
     ///
@@ -1055,7 +1054,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
 
     /// Returns the cost moves made since `mark`, oldest first: the changes of
     /// Δ, and of the amounts moved into c₀, that a certificate or proof of
-    /// the work since the mark needs (D19). Returns `None` if the move journal
+    /// the work since the mark needs. Returns `None` if the move journal
     /// is disabled.
     ///
     /// # Panics
@@ -1349,7 +1348,7 @@ impl<C, Obs> WorkingGraph<'_, C, Obs> {
 impl<Obs> WorkingGraph<'_, i64, Obs> {
     /// Returns the Δ-certificate of c₀ over the live options: Δ of every
     /// setup edge, connected or not, the amount moved from each node into c₀,
-    /// and the domains (D9).
+    /// and the domains.
     ///
     /// It proves c₀ when every reparametrised cost over the live options is
     /// non-negative, which the propagators keep. Returns `None` once a
@@ -1753,7 +1752,7 @@ fn merge_parallel_edges<C: Cost>(instance: &Instance<C>) -> MergedEdges<C> {
 /// Returns the edges of each node pair, ordered by the pair's first edge.
 fn group_parallel_edges<C: Cost>(instance: &Instance<C>) -> Vec<Vec<EdgeId>> {
     let mut groups: Vec<Vec<EdgeId>> = Vec::new();
-    // A BTreeMap keeps solver setup free of hash order (D18).
+    // A BTreeMap keeps solver setup free of hash order.
     let mut group_of_pair = BTreeMap::new();
     for (index, edge) in instance.edges().iter().enumerate() {
         let group = *group_of_pair.entry((edge.first, edge.second)).or_insert_with(|| {

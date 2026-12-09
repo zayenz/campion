@@ -16,11 +16,11 @@ chosen by measurement on the pairwise and compiler tracks:
   Otherwise it picks the node with the fewest live options per unit of
   weight on its live edges (dom/wdeg), where an edge gains weight each time
   propagation fails on it. See
-  [Weighted-degree ordering](pbqp-dfs-bab.md#weighted-degree-ordering).
+  [Weighted-degree ordering](pbqp-exact-techniques.md#weighted-degree-ordering).
 - **Lower bound.** Each search node enforces EDAC in place of AC*, with a
   budget of 10,000 existential repairs per propagation run. EDAC moves cost
   between nodes through their edges, so it raises the lower bound where AC*
-  cannot. See [EDAC](pbqp-dfs-bab.md#edac).
+  cannot. See [EDAC](pbqp-exact-techniques.md#edac).
 
 Everything else is as in `pbqp.dfs_bab`: binary branching, the value order
 that prefers the incumbent's option, the `pbqp.rn_llvm` seed or a warm
@@ -75,14 +75,11 @@ Both report the lower bound in the result, but not the certificate.
 
 ## Measured results
 
-This configuration's figures come from the rerun pbqp-049, measured from a
-clean checkout of campion commit `42cebf0` and recorded in
-`.zdev/pbqp/background/toulbar2-gap.md` §5 ("After the speed-ups"). The
-`pbqp.dfs_bab` and toulbar2 figures come from the default-configuration
-study, pbqp-045, whose solver code is that of commit `39c7edf`. The machine
-was an Apple M1 Max with 64 GB of memory running macOS 27.0.1, each run in a
-fresh process with a 60-second limit, one run at a time. toulbar2 was
-pytoulbar2 1.4.0.1.
+This configuration's figures were measured from a clean checkout of campion
+commit `42cebf0`; the `pbqp.dfs_bab` and toulbar2 figures come from the
+configuration comparison at commit `39c7edf`. The machine was an Apple M1
+Max with 64 GB of memory running macOS 27.0.1, each run in a fresh process
+with a 60-second limit, one run at a time. toulbar2 was pytoulbar2 1.4.0.1.
 
 The pairwise track is `benchmarks/pbqp-gap.toml`,
 `benchmarks/pbqp-dfs-bab.toml` and `benchmarks/pbqp-mid.toml`, 43 instances.
@@ -96,30 +93,26 @@ and 120 s otherwise:
 | `pbqp.dfs_bab` | 33/43 | 28.47 | 25/30 | 20.11 |
 
 Averaged over the two tracks, this configuration has a PAR2 score of
-10.64 s against 24.29 s for `pbqp.dfs_bab`. The study pbqp-045 compared ten
-configurations of ordering, consistency and RII at `39c7edf`, where this
-configuration scored 11.58 s and its variant with RII during search 11.57 s,
-a difference under the study's 1% tie margin, so RII stays off. Since then
-two speed-ups cut the time per node without changing node counts, and this
-configuration now proves every pairwise instance, `CELAR6-SUB1` in 41 s. Every
-configuration proved the same 25 compiler instances, so the compiler track
-did not separate them; on the five it leaves, the lower bound stays at the
-root bound.
+10.64 s against 24.29 s for `pbqp.dfs_bab`. Across ten configurations of
+ordering, consistency and RII at `39c7edf`, this configuration scored
+11.58 s and its variant with RII during search 11.57 s, within the 1% tie
+margin, so RII stays off. At `42cebf0` this configuration proves every
+pairwise instance, `CELAR6-SUB1` in 41 s. Every configuration proved the
+same 25 compiler instances, so the compiler track did not separate them; on
+the five it leaves, the lower bound stays at the root bound.
 
-The S3 strategy study, pbqp-062, kept this configuration as the sequential
-default. It measured DFS, DFS with Luby restarts and HBFS under LLVM's rule,
-max degree and dom/wdeg, all with EDAC, from snapshot commit `388f73b`
-(campion `0f6b7d5` plus the study's ids and script), on runs whose
-one-minute load stayed at most 10 on the 10 cores
-(`.zdev/pbqp/background/toulbar2-gap.md` §7). This configuration proved
-43 of 43 pairwise and 25 of 30 compiler instances with a PAR2 of 0.52 s and
-20.06 s, a PAR2 score of 10.29 s. `pbqp.hbfs_wdeg_edac` proved the same
-instances with 10.38 s, under the 1% tie margin, and the tie goes to DFS.
-The study of the alternating root, pbqp-115, measured from commit
-`68a5258` under load, kept it again; see
+A later comparison of search strategies — DFS, DFS with Luby restarts and
+HBFS under LLVM's rule, max degree and dom/wdeg, all with EDAC — measured at
+snapshot commit `388f73b` (campion `0f6b7d5` plus benchmark ids and driver)
+with one-minute load at most 10 on the 10 cores, kept this configuration as
+the sequential default: it proved 43/43 pairwise and 25/30 compiler
+instances with a PAR2 of 0.52 s and 20.06 s (mean 10.29 s), against
+10.38 s for `pbqp.hbfs_wdeg_edac` (within the 1% tie margin, where ties go
+to DFS). A further comparison against alternating root DAC at commit
+`68a5258` kept it again; see
 [`pbqp.dfs_bab_wdeg_edac_alt`](pbqp-dfs-bab-wdeg-edac-alt.md).
 
-To reproduce, build in release and run the study's script for this
+To reproduce, build in release and run the study script for this
 configuration, and cross-check the mid-sized instances with toulbar2:
 
 ```sh

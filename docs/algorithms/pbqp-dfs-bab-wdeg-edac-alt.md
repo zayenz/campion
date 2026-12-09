@@ -24,7 +24,7 @@ valid lower bound. The search below the root keeps ascending order, as in
 toulbar2 runs the same rounds before every search, in
 `Solver::preprocessing`, and no option turns them off. They are the main
 reason toulbar2's EDAC root bound was higher than Campion's. See
-[Alternating DAC orders at the root](pbqp-dfs-bab.md#alternating-dac-orders-at-the-root).
+[Alternating DAC orders at the root](pbqp-exact-techniques.md#alternating-dac-orders-at-the-root).
 
 Everything else is as in `pbqp.dfs_bab_wdeg_edac`: dom/wdeg with
 last-conflict, EDAC with a budget of 10,000 existential repairs per
@@ -77,7 +77,8 @@ configurations back to back on each track manifest, alternating which went
 first. The machine was shared. The one-minute load average before and after
 each run was 7.8–115, above the 10 cores in every round. Only the second
 round's pairwise runs stayed near 10 (8.3–10.8; the default's first run
-started at 10.77). The seconds are therefore measured under load. The table gives the median over the three rounds.
+started at 10.77). The seconds are therefore measured under load. The table
+gives the median over the three rounds.
 
 | Configuration | Pairwise proved | Pairwise PAR2 (s) | Compiler proved | Compiler PAR2 (s) |
 |---|---:|---:|---:|---:|
@@ -98,10 +99,9 @@ prunes the tree: `grid-9x9-1` takes 135 nodes instead of 1,053 and 82% fewer
 instructions, and `example` 481 nodes instead of 915. They cost most on
 small instances: `CELAR7-SUB0` takes 362 nodes instead of 320.
 
-At the root, the bound is never below that of `pbqp.dfs_bab_wdeg_edac`. On
-the 14 instances of the persistency study with a nonzero root bound, it
-equals or passes toulbar2's EDAC root on six and is at most 1.6% below it on
-the rest; `.zdev/pbqp/background/toulbar2-gap.md` §6 has the table.
+At the root, the bound is never below that of `pbqp.dfs_bab_wdeg_edac`.
+Across 14 benchmark instances with a nonzero root bound, it equals or passes
+toulbar2's EDAC root on six and is at most 1.6% below it on the rest.
 
 To reproduce, derive manifests for both configurations from the track
 manifests and run each pair back to back, then cross-check the gap
@@ -115,10 +115,9 @@ just crosscheck-toulbar2 benchmarks/pbqp-gap-edac-alt.toml
 ```
 
 `pbqp-study run` runs one configuration over all tracks before the next;
-the figures above came from a scratch script that alternated per manifest
-and recorded the load around each run. The output is evidence, so it is not
-committed. `.zdev/pbqp/background/toulbar2-gap.md` §6 has every round's
-figures and loads.
+the figures above came from a driver that alternated per manifest and
+recorded the load around each run. The output is evidence, so it is not
+committed.
 
 ## Gap to toulbar2
 

@@ -1,20 +1,18 @@
-//! The open nodes of a frontier search and the paths that lead to them
-//! (D17).
+//! The open nodes of a frontier search and the paths that lead to them.
 //!
 //! A [`PathStore`] keeps decision paths as a tree of entries, each pointing
 //! at its parent, so open nodes that share a prefix share its entries. An
 //! [`OpenList`] keeps the open nodes in best-first order. Neither knows what a
 //! decision is, so they hold no PBQP types and can move to a shared crate
-//! without changes (D17, Location).
+//! without changes.
 //!
 //! [`StoredPrefixes`] moves the open branches of a suspended dive into both,
 //! so sequential and parallel hybrid best-first search store them alike.
 //!
-//! D17's open-node record also names an auxiliary key, such as discrepancies
-//! or a rank, and an optional state snapshot. Hybrid best-first search uses
-//! neither, since it restores by replay alone (state-restoration.md §8), so
-//! they join [`OpenNode`] with the first strategy that needs them: LDS or
-//! beams.
+//! Auxiliary keys (such as discrepancies or a rank) and optional state
+//! snapshots are omitted here because hybrid best-first search restores by
+//! replay alone; they belong on [`OpenNode`] only when a strategy such as LDS
+//! or beam search needs them.
 
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;

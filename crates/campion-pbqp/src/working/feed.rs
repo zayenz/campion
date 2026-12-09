@@ -1,5 +1,5 @@
 //! The change feed of a working graph, from which the propagation engine
-//! learns what changed (D17; state-restoration.md §5.1).
+//! learns what changed.
 //!
 //! Each kernel write that changes domains, edges or edge costs also appends a
 //! [`GraphChange`] to the feed. The engine reads the pending changes oldest

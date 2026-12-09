@@ -1,4 +1,4 @@
-//! The packed undo trail of a working graph (D17; state-restoration.md §5.3).
+//! The packed undo trail of a working graph.
 //!
 //! Each change is one 8-byte header. The values a cost move overwrote go on a
 //! separate value stack, two per move, and the adjacency positions of a

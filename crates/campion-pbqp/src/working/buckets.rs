@@ -1,4 +1,4 @@
-//! The bucket index of a working graph, which unary projection reads (D16).
+//! The bucket index of a working graph, which unary projection reads.
 //!
 //! Each node is filed in the bucket of its largest live reparametrised unary
 //! cost, or in a higher one. When c₀ rises or the upper bound falls, unary projection can
@@ -9,11 +9,10 @@
 //! The index summarises the costs of the graph, so it must be restored with
 //! them by whatever restores the graph; an index kept outside the graph would
 //! go stale after a restoration, miss prunes and make results depend on what
-//! ran before (D18). The working graph therefore owns it, and its changes go
+//! ran before. The working graph therefore owns it, and its changes go
 //! on the graph's trail like every other change, so `undo_to` restores it and
 //! `Clone` copies it. The index follows the graph's restoration mechanism
-//! rather than choosing one: the trail is D17's current choice, which is to
-//! be revisited before search is built.
+//! rather than choosing one, following the graph's trail.
 
 use campion_core::{Cost, Lex};
 

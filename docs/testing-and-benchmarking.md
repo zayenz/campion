@@ -1,0 +1,136 @@
+# Testing and benchmarking
+
+Campion splits verification into fast self-contained checks that run on every
+change and heavier external cross-checks, proof checks, and benchmarks that run
+on demand. See [ADR 0008](adr/0008-tiered-testing.md) and
+[ADR 0009](adr/0009-benchmark-manifests.md) for the rationale.
+
+## Testing tiers
+
+`campion-testkit` (unpublished) holds the differential-testing harness, proptest
+helpers, seeded random-number conventions, and certificate checks shared across
+families. Each family supplies its own brute-force oracle and instance
+generators (behind the `generators` feature, drawing from `campion-random`).
+
+### Tier 1: every CI run
+
+`just check` runs formatting, lints, unit tests, property tests against family
+oracles, doc builds, and binding tests across Rust, Python, and C++:
+
+- `just rust` — `cargo fmt`, Clippy, workspace tests, experimental clustering
+  CLI/bench checks, and `cargo doc` with `-D warnings`.
+- `just python` — builds `campion._campion` with maturin, then runs `ruff`,
+  `ty`, and `pytest`.
+- `just cpp` — checks Diplomat headers, builds via CMake, runs CTest,
+  `clang-format`, `clang-tidy`, and tests the prebuilt C++ archive without Rust
+  on `PATH`.
+
+### Tier 2: opt-in cross-checks and proof verification
+
+Tier 2 commands compare Campion against external reference solvers or check
+generated VeriPB proofs. Each installs only the optional dependency group or
+tool it needs:
+
+| Command | Reference tool | What it checks |
+|---|---|---|
+| `just crosscheck` | NetworkX, SciPy, OR-Tools, scikit-learn (`crosscheck` group) | Graph, network, path-search, and min-cost flow manifests; generated clustering instances (Lloyd, Hamerly, mini-batch, DBSCAN, and hierarchical linkages) |
+| `just crosscheck-toulbar2` | toulbar2 (`toulbar2` group) | Exact PBQP solver against toulbar2 on generated and public manifests, printing solve times of both |
+| `just crosscheck-stable-matching` | Python `matching` (`stable-matching` group) | Gale-Shapley and stable roommates manifests (incomplete-list roommates live in a separate manifest because `matching` rejects them) |
+| `just crosscheck-emeans` | Faiss `NumpyEmeans` (`emeans` group) | Experimental e-means on SIFT and DEEP subsets by median nearest-final-centroid SSE over seeds |
+| `just veripb` | VeriPB 3.0.2 (installed to `target/tools`) | OPB encodings of PBQP fixtures and `campion-proof` / `campion-clique` proof tests |
+| `just proof-check` | VeriPB 3.0.2 | Runs the proof-logging PBQP solvers on `benchmarks/pbqp-proof.toml` (with and without proof mode) and reports solve times, proof sizes, and VeriPB verdicts |
+
+## Benchmarking
+
+Benchmarks are not part of ordinary CI.
+
+- **Microbenchmarks** live in each crate's `benches/` directory and use `divan`.
+- **Solver benchmarks** run through `campion-bench`, which drives solvers
+  through `campion-runner` over instance sets declared in TOML manifests under
+  `benchmarks/`.
+
+Run a manifest from a clean checkout and redirect its JSON-lines output into an
+ignored directory such as `target/`:
+
+```sh
+just bench                                            # benchmarks/pbqp-generated.toml
+just bench benchmarks/graph-kruskal.toml > target/graph-kruskal.jsonl
+just bench benchmarks/pbqp-layout-i128.toml --cost-type i128 > target/pbqp-i128.jsonl
+just bench benchmarks/pbqp-layout-lex.toml --cost-type lex > target/pbqp-lex.jsonl
+```
+
+### Manifest structure
+
+Each manifest targets one solver and one budget:
+
+- **`solver`** (required): the solver id used in run records (for example
+  `graph.kruskal`). `campion-bench` refuses a missing or unknown id before
+  fetching any files.
+- **Limits**: one time limit and an optional node limit applied to every entry.
+- **`--cost-type`**: selects `i128` or `lex` for PBQP manifests that need wider
+  or lexicographic costs; non-PBQP solvers refuse both flags.
+
+### Instance sources and cache
+
+Each entry specifies a `name`, a source, a `sha256`, and a known optimum or best
+bound:
+
+- **URL source**: fetched with `curl`.
+- **Archive source**: a `.tar.gz` URL, the archive's `sha256`, and the member
+  path inside it (used for corpora such as PSPLIB). The archive is cached once
+  under its checksum and verified before extraction. The extracted member is
+  stored under the entry's `name`, whose suffixes determine format and
+  compression.
+- **Generator source**: a family generator with its parameters and seed.
+
+Instances are fetched or materialised into `target/bench-cache` by default and
+are never committed (only tiny test fixtures live in git). A file enters the
+cache only after its checksum matches.
+
+### Checksums
+
+Checksums cover the file as fetched, extracted, or generated — before
+decompression — so they match upstream checksums and are checked before any
+reader runs. An archive source has two checksums: one for the archive as
+fetched and one for the extracted member. A run record's `sha256` covers the
+decompressed bytes instead, so the two differ for compressed files.
+
+For generated entries, the checksum pins both the generator stream and the
+format writer's output. Changing either requires updating the affected manifests
+and known values in the same commit, and earlier benchmark results are no longer
+comparable.
+
+### Known values and contradictions
+
+Known values are decimal strings holding the exact cost, because TOML floats
+would round them:
+
+- `optimum` is the exact optimal value; `best_bound` is the cost of the best
+  known solution (an upper bound when minimising, a lower bound when maximising).
+- The run record's objective direction determines how checks run; recorded costs
+  always store the objective value itself.
+- `i64` and `i128` costs are compared exactly; `f64` costs match within a
+  relative tolerance of `1e-9`; lexicographic costs are comma-separated
+  components such as `"0,3,-2"` compared exactly after zero-padding.
+- A result that contradicts a known value is flagged in the JSON line and exits
+  with code 3.
+
+### Entry options and ground truth
+
+- **`options`**: an optional table of scalar settings that an instance file
+  cannot carry (such as `options = { k = 15, seed = 1 }`). Each solver declares
+  the keys it accepts; an unknown key or mistyped value aborts the run before
+  any instance is fetched or solved.
+- **`ground_truth`**: an optional URL and `sha256` for clustering benchmarks,
+  pointing to a labels file or a centroids file (where each point belongs to its
+  nearest centroid, as in Fränti's datasets). Only the k-means solvers accept it
+  and add an `agreement` object with ARI and NMI to their bench records. Ground
+  truth that does not match the instance aborts the run before the first solve.
+
+### Results
+
+`campion-bench` writes one JSON line per entry to stdout, wrapping the run
+record with the entry name, known value, options, any contradiction, git commit,
+and hardware details. Results are evidence, not source, so they stay out of the
+repository. Algorithm documentation pages record measured figures with their
+commit hash and the manifest that reproduces them.

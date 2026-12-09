@@ -1,7 +1,7 @@
 """Cross-checks Campion's exact PBQP solver against toulbar2.
 
-This is an opt-in Tier 2 check in docs/architecture.md, and the differential test of D9
-in the brief of .zdev/pbqp. For every instance of the manifests it is given, it runs
+This is an opt-in Tier 2 differential check in docs/testing-and-benchmarking.md.
+For every instance of the manifests it is given, it runs
 `campion-bench`, which solves the instance with the manifest's solver and time limit,
 converts the instance with `campion pbqp convert`, and solves that with toulbar2
 through `pytoulbar2` under the same limit. The conversion writes `.cfn`, which holds

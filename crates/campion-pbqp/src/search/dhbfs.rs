@@ -1,5 +1,5 @@
 //! Deterministic parallel hybrid best-first search in bulk-synchronous
-//! rounds (D12, D18; open question 14).
+//! rounds.
 //!
 //! [`run`] makes the calling thread a master that owns the [`Pool`] of open
 //! regions, as in [`phbfs`](super::phbfs), but it hands out work in rounds.

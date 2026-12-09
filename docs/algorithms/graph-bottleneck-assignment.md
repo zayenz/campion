@@ -56,7 +56,7 @@ comparisons touch the costs, so the result is exact with `f64` too.
 
 Entry builds an `assignment::Instance`, so it refuses what the least-cost solver refuses:
 a wrong number of costs, NaN or negative infinity, sides that do not fit, and costs past
-the [range](graph-assignment.md#range) of that solver, as `AssignmentError`. No cost is
+the [range](graph-assignment.md#range-and-errors) of that solver, as `AssignmentError`. No cost is
 summed here, but one instance then serves both solvers and their checkers.
 
 The algorithm runs to completion, so it ignores `Limits`. Through the runner its outcome

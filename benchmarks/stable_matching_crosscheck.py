@@ -1,7 +1,7 @@
 """Cross-checks Campion's Gale-Shapley and stable roommates commands against the Python
 `matching` package (MIT licence).
 
-This is an opt-in Tier 2 check in docs/architecture.md. For every instance of
+This is an opt-in Tier 2 check in docs/testing-and-benchmarking.md. For every instance of
 benchmarks/stable-matching-gale-shapley.toml and benchmarks/stable-matching-roommates.toml it
 runs `campion stable-matching two-sided <file> --json` or `campion stable-matching roommates
 <file> --json` and reads the file with Iris and campion-stable-matching's own spec.

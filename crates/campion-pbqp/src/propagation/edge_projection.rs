@@ -20,7 +20,7 @@
 //! directional and existential projection, which extend unary costs into
 //! edges, and from the caller. A revision then looks again only at the
 //! options whose residue is pending. The residues are
-//! hints and are not trailed (D16): after an undo they may be wrong, so the
+//! hints and are not trailed: after an undo they may be wrong, so the
 //! engine trusts them only under the graph's history token of its last
 //! fixpoint, and otherwise has the class check every residue it revises
 //! before trusting it again. Only a removal or an extension can take away a
@@ -30,7 +30,7 @@
 //!
 //! Undo can release a created edge and a later reduction can create another
 //! at its index, so each endpoint record belongs to the edge generation it was
-//! set up for (D17).
+//! set up for.
 
 use campion_core::Cost;
 
@@ -162,7 +162,7 @@ impl<C: Cost> EdgeProjection<C> {
     /// new edge's creation, passed on later, sets up its endpoints and queues
     /// a revision of every option, so the mark is skipped. Acting on it would
     /// queue the endpoint early, and after an undo the queue order, and with
-    /// it the result, would depend on what ran before (D18).
+    /// it the result, would depend on what ran before.
     fn mark_pending<Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>, index: usize, option: usize) {
         if self.is_set_up(graph, index) {
             self.endpoints[index].pending.insert(option);

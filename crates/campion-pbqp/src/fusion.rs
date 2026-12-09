@@ -1,21 +1,21 @@
 //! Fusion moves (Lempitsky, Rother, Roth and Blake, 2010) done as large
-//! neighbourhood search over a pool of solutions (D10).
+//! neighbourhood search over a pool of solutions.
 //!
 //! [`solve`] keeps a pool of solutions and repeatedly fuses two of them: it
-//! restricts every node to the two options the solutions give it, through D7
+//! restricts every node to the two options the solutions give it, through
 //! assumptions, and runs the exact repair of [LNS](crate::lns) on what is
 //! left, under a node cap. No QPBO step is needed: the exact solver searches
 //! the restricted instance directly.
 //!
 //! **Pool.** The pool holds at most 8 solutions of finite cost, all with
-//! different assignments, in the incumbent order of D18: by cost, then by
+//! different assignments, in incumbent order: by cost, then by
 //! lexicographic assignment. Its first solution is the incumbent.
 //!
 //! **Sources.** The pool starts with the solutions of, in this order,
 //! `pbqp.rn_llvm`, descent and tabu search
 //! ([`local_search::Method`]), each seeded with [`Config::seed`] and under a
 //! budget of 10,000 moves, and beam RN ([`heuristic::beam`]) of width 4. A
-//! wider beam costs too much on the largest compiler instances (pbqp-075),
+//! wider beam costs too much on the largest compiler instances,
 //! and beam RN, like RN, reads no limits. When the pool has no pair left to
 //! fuse, a *refill* runs local search again, from a random start rather than
 //! RN's assignment, since searches from RN's assignment tend to return the
@@ -76,7 +76,7 @@
 //! the move budget of local search shrink to the nodes left.
 //!
 //! **Determinism.** The pair draws come from the generator that the seed
-//! seeds, and local search from its own generators seeded as above (D18).
+//! seeds, and local search from its own generators seeded as above.
 //! Every part counts its work in nodes or moves, so the same instance, seed
 //! and node limit give the same solutions, statistics and fusions on every
 //! run. A time limit stops the search at a point that depends on the machine.

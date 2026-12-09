@@ -6,8 +6,7 @@
 //! [`Reason::Bound`], then moves its least live reparametrised unary cost
 //! into c₀, an EPT that raises the lower bound. At its fixpoint every node
 //! has a live option of zero unary cost and none that reaches `top`, the
-//! property Larrosa & Schiex 2004 call NC* (Definition 17) and the brief
-//! calls NC.
+//! property Larrosa & Schiex 2004 call NC* (Definition 17).
 //!
 //! A node is revisited when it loses an option or an edge moves cost into
 //! one of its unary costs. A rise in c₀ or a lower `top` can prune at nodes

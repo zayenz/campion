@@ -998,7 +998,7 @@ fn read<C: FileCost + RecordedCost>(format: &str, bytes: &[u8]) -> Result<Instan
 }
 
 /// The costs of an instance do not fit the chosen cost type: a cost, or a sum
-/// of costs over an assignment, reaches the end of its range (D2). The
+/// of costs over an assignment, reaches the end of its range. The
 /// message names the selector of a wider type, if there is one.
 #[derive(Debug)]
 pub struct CostRangeError {

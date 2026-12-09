@@ -2,8 +2,7 @@
 //! [`crate::reduction`].
 //!
 //! R0, RE and RI always run. RII and RM run as the class's [`Rules`] allow:
-//! the heuristic runs both, and search runs neither by default (D16, brief
-//! open question 13).
+//! the heuristic runs both, and search runs neither by default.
 
 use campion_core::Cost;
 

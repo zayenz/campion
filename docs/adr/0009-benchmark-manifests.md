@@ -7,7 +7,7 @@ Accepted, 2026-11-04.
 ## Context
 
 Solvers must be benchmarked reproducibly on standard instance sets without
-committing large corpora ([Benchmarking](../architecture.md#benchmarking)).
+committing large corpora ([Benchmarking](../testing-and-benchmarking.md#benchmarking)).
 
 ## Decision
 

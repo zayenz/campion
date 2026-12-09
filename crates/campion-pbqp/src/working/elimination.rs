@@ -107,7 +107,7 @@ impl<C: Cost, Obs: Observer<C>> WorkingGraph<'_, C, Obs> {
     /// eliminated nodes are overwritten. Each eliminated node takes the live
     /// option with the lowest reparametrised unary cost plus the
     /// reparametrised costs of the edges it used, given the options of their
-    /// neighbours, and the lowest such option on a tie (D18). The result stays
+    /// neighbours, and the lowest such option on a tie. The result stays
     /// within the domains, and costs c₀ plus the cost of the other nodes'
     /// options under the live edges, so it is optimal when they are. That
     /// holds only while every elimination is a reduction: a late-decision RN

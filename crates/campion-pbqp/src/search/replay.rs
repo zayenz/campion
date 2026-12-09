@@ -1,5 +1,4 @@
-//! Batched replay of a saved path, guarded by retreat
-//! (state-restoration.md §5.4).
+//! Batched replay of a saved path, guarded by retreat.
 
 use super::{Decision, Outcome, SearchState, StateError, Status};
 use crate::propagation::{Engine, PruningTop, Stop};

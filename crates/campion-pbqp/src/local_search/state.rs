@@ -1,5 +1,5 @@
 //! The incremental state of local search: an assignment, the gain of every
-//! option of every node against it, and its total score (D10).
+//! option of every node against it, and its total score.
 
 use std::fmt::Debug;
 use std::ops::{Add, Sub};
@@ -113,7 +113,7 @@ impl<const K: usize> Sub for LexSum<K> {
     }
 }
 
-/// An f64 sum rounds as f64 arithmetic does (D2).
+/// An f64 sum rounds as f64 arithmetic does.
 impl GainCost for f64 {
     type Sum = f64;
 

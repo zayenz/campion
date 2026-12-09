@@ -1,5 +1,5 @@
 //! Primal workers of a portfolio: local search, LNS and fusion, which share
-//! the incumbent and the control with branch and bound (D10, D12).
+//! the incumbent and the control with branch and bound.
 //!
 //! A primal worker offers each solution it reports to the shared incumbent,
 //! which prices it with the checker, and reads the incumbent back at its own
@@ -116,7 +116,7 @@ pub(crate) fn run<C: ExactCost, O: SearchObserver<C>>(
 /// those searches ignore. The incumbent prices it with the checker, and an
 /// accepted improvement reaches `observer` as a search event. Bounds are
 /// dropped: they hold for searches that ignore the assumptions, and only
-/// complete search proves (D12).
+/// complete search proves.
 pub(crate) struct Offer<'v, 'a, C: ExactCost, O> {
     pub(crate) view: &'v mut IncumbentView<'a, C>,
     pub(crate) worker: WorkerId,

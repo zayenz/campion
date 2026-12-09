@@ -42,7 +42,7 @@
 //!
 //! **Recovery.** The messages stay until recovery. For v in reverse π order,
 //! every member of Sᵥ has its option, and v takes the option of least sum of
-//! its bucket's functions, the lowest live option on a tie (D18). Each sum
+//! its bucket's functions, the lowest live option on a tie. Each sum
 //! adds the same terms in the same order as the elimination did, so the
 //! options cost exactly v*. The nodes with one live option take it, and
 //! backpropagation completes the eliminated nodes.

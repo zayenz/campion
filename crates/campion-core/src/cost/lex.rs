@@ -1,7 +1,7 @@
 use super::Cost;
 
 /// A lexicographic cost: `K` priorities, each an `i64`, compared in priority
-/// order (D2).
+/// order.
 ///
 /// Component 0 is the most important. One cost is below another when it is
 /// lower at the first component where the two differ, so no weight can trade

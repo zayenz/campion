@@ -1,4 +1,4 @@
-//! Decisions, the constraints that search paths hold (D17).
+//! Decisions, the constraints that search paths hold.
 
 use campion_core::Cost;
 

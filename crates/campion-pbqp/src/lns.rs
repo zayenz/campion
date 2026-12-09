@@ -1,4 +1,4 @@
-//! Large neighbourhood search through assumptions (D10): the unified
+//! Large neighbourhood search through assumptions: the unified
 //! decomposition-guided variable neighbourhood search (UDGVNS) of Ouali,
 //! Allouche, de Givry, Loudni, Lebbah, Loukil and Boizumault (2020), which
 //! toulbar2 runs as `-vns`.
@@ -30,7 +30,7 @@
 //! id. At k_max the neighbourhood is every movable node.
 //!
 //! **Repairs.** A repair assumes the incumbent's option at every movable node
-//! outside the neighbourhood (D7) and solves the rest by
+//! outside the neighbourhood and solves the rest by
 //! [`crate::exact::Config::DFS_BAB_WDEG_EDAC`] without an RN seed, with the
 //! incumbent as its warm start, so that it prunes against the incumbent's
 //! cost, and with the discrepancy limit L
@@ -40,7 +40,7 @@
 //! neighbourhood without branching. A repair improves when it ends with a
 //! solution cheaper than the incumbent, which then replaces the incumbent. A
 //! solution of equal cost with a lexicographically smaller assignment also
-//! replaces it (D18), but is not an improvement and is not reported to the
+//! replaces it, but is not an improvement and is not reported to the
 //! observer.
 //!
 //! **Growth.** These are toulbar2's defaults. k starts at k_min = 4 and L at
@@ -86,7 +86,7 @@
 //! the budget.
 //!
 //! **Determinism.** One `SplitMix64` that [`Config::seed`] seeds draws the
-//! cluster order and the neighbourhoods (D18), and descent draws from its
+//! cluster order and the neighbourhoods, and descent draws from its
 //! own generator with the same seed. The repairs are deterministic and count
 //! their work in nodes, so the same instance, seed and node limit give the
 //! same solutions, statistics and repairs on every run. A time limit stops
@@ -388,7 +388,7 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
                 .as_ref()
                 .is_none_or(|incumbent| solution.cost() < incumbent.cost())
         });
-        // D18: an equal-cost, lexicographically smaller solution replaces the
+        // An equal-cost, lexicographically smaller solution replaces the
         // incumbent silently; it is not an improvement and was not reported.
         let replaces = found.as_ref().is_some_and(|solution| {
             self.incumbent

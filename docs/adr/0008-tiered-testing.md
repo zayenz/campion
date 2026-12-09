@@ -8,7 +8,7 @@ Accepted, 2026-11-04.
 
 Algorithms must be tested against reference results, and some reference
 solvers are external programs that are too slow or too heavy for every CI run
-([Testing](../architecture.md#testing)).
+([Testing tiers](../testing-and-benchmarking.md#testing-tiers)).
 
 ## Decision
 

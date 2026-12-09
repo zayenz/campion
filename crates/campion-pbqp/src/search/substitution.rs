@@ -57,7 +57,7 @@
 //! with one option per live option of R. A separate search state runs the
 //! search's own soft arc consistency on it without reductions or dead-end
 //! elimination, without an upper bound, then on integer VACε on the instance
-//! scaled by K = 1000 (D16). Only removals could break the reading below,
+//! scaled by K = 1000. Only removals could break the reading below,
 //! and none happens; the pass gives up if one does. The difference state
 //! never touches the search's Δ state. Its reparametrisation gives, for
 //! every x,
@@ -103,7 +103,7 @@
 //! c₀^ḡ lies between 0 and −offset, so B is exact, and the test compares c̃^ḡ
 //! with −B without forming another sum; a negation that saturates only moves
 //! more options to K. The active rule compares costs with zero only. On f64
-//! the differences round, as dead-end elimination's comparisons do (D2).
+//! the differences round, as dead-end elimination's comparisons do.
 //!
 //! **Certificate.** On i64, when the root has a certificate, the pass returns
 //! a [`SubstitutionCertificate`] of the root certificate before the pass, N,
@@ -124,7 +124,7 @@ use crate::model::{Instance, NodeId};
 use crate::propagation::{Classes, Stop};
 use crate::working::{AtFirst, NoObserver, Observer, Reason, Side, WorkerId, WorkingGraph};
 
-/// K, the factor of the difference instance that VACε runs on (D16).
+/// K, the factor of the difference instance that VACε runs on.
 const VAC_SCALE: NonZeroU32 = Vac::ROOT.scale;
 
 /// What one run of the pass did. Search needs only the removals in the

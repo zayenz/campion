@@ -145,7 +145,7 @@ pub(crate) struct ConvertArgs {
     fold: bool,
 }
 
-/// The exact cost type of a run (D2).
+/// The exact cost type of a run.
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum CostType {
     #[value(name = "i64")]

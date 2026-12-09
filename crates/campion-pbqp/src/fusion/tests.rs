@@ -85,7 +85,7 @@ fn check_solve<C: ExactCost>(instance: &Instance<C>, config: Config, nodes: u64)
     prop_assert!(observed.bounds.is_empty());
     let solution = report.outcome.solution();
     // The result has the last reported cost; an unreported tie may have
-    // replaced the assignment with a lexicographically smaller one (D18).
+    // replaced the assignment with a lexicographically smaller one.
     let last = observed.solutions.last();
     prop_assert_eq!(solution.map(Solution::cost), last.map(|(cost, _)| *cost));
     if let (Some(solution), Some((_, reported))) = (solution, last) {

@@ -1,5 +1,5 @@
 //! The `red` introduction of the literals and marginals of a clause pair or
-//! a z-set, which the model leaves out (D19), the marginals of every literal
+//! a z-set, which the model leaves out, the marginals of every literal
 //! set, and the clauses that RII's steps take from them.
 //!
 //! A clause pair is introduced when a D first needs its marginals: before

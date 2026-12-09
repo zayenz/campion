@@ -2,8 +2,7 @@
 
 Maturity: preview. The module is `campion_pbqp::fusion`, reached through the
 facade as `campion::pbqp::fusion`, and its id in run records is
-`pbqp.fusion`. It is the standalone heuristic that the S4 primal study chose
-for promotion.
+`pbqp.fusion`.
 
 ## What it does
 
@@ -76,15 +75,14 @@ Config::Fusion, time_limit)`, which uses seed 0 and no node limit.
 
 ## Measured results
 
-Measured in the S4 primal study (pbqp-077) on an Apple M1 Max with 10
-cores, from a detached worktree at campion commit `6bc2f24`, built with the
-default release profile. Each run had a 60-second limit and seed 0, and
-every record was clean. The pairwise track is
-`benchmarks/pbqp-{gap,dfs-bab,mid}.toml`, whose 42 feasible instances have
-a reference value, and the compiler track is `benchmarks/pbqp-compiler.toml`
-with 30 instances. The primal integral is in seconds, averaged over each
-track's instances; a run that never reaches the reference counts as 120
-seconds for its time to it.
+Measured on an Apple M1 Max with 10 cores, from a detached worktree at
+campion commit `6bc2f24`, built with the default release profile. Each run
+had a 60-second limit and seed 0, and every record was clean. The pairwise
+track is `benchmarks/pbqp-{gap,dfs-bab,mid}.toml`, whose 42 feasible
+instances have a reference value, and the compiler track is
+`benchmarks/pbqp-compiler.toml` with 30 instances. The primal integral is in
+seconds, averaged over each track's instances; a run that never reaches the
+reference counts as 120 seconds for its time to it.
 
 **Every run was measured under load**: one-minute load averages of 11–184 on
 the 10 cores. Seconds are inflated and noisy, and the margins below are
@@ -105,10 +103,10 @@ within that noise.
 | compiler (30) | `pbqp.rn_beam` | 7.1198 | 28.02 | 23/30 |
 | compiler (30) | `pbqp.rn_llvm` | 0.3399 | 4.25 | 29/30 |
 
-The study ranks standalone heuristics by their primal score, the primal
-integral averaged over the two tracks, then by time to best-known. Fusion
-ranks first with 0.0566, ahead of descent with 0.0656 and LNS with 0.1319.
-Against RN it improves both figures on both tracks.
+Ranking standalone heuristics by their primal score (the primal integral
+averaged over the two tracks) and then by time to best-known, fusion ranks
+first with 0.0566, ahead of descent with 0.0656 and LNS with 0.1319. Against
+RN it improves both figures on both tracks.
 
 **The choice rests on margins that load could flip.** Fusion's lead over
 LNS comes from the compiler integral alone, and most of that gap is the
@@ -117,9 +115,9 @@ arrival time of the same RN solution on `sqlite3VdbeExec.1` and
 184 during the LNS run. LNS leads on every count that does not depend on
 load: it reaches the reference on all 72 instances, while fusion's refill
 rule stops it on `cap131` at 7948427, 0.18% above the optimum. In an earlier
-run with a compiler load of about 10 (pbqp-098, commit `5819803`), LNS was
-ahead on the compiler integral, 0.0916 against 0.0997. A load-free rerun of
-the compiler segments of fusion and LNS may therefore choose LNS instead.
+run at commit `5819803` with a compiler load of about 10, LNS was ahead on
+the compiler integral, 0.0916 against 0.0997. A load-free rerun of the
+compiler segments of fusion and LNS may therefore choose LNS instead.
 
 On `sqlite3GenerateConstraintChecks` fusion ends at 1009.076000, below the
 manifest's best bound of 1060.469030, where RN alone stays.

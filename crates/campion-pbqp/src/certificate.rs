@@ -1,4 +1,4 @@
-//! Δ-certificates of i64 lower bounds, and their check (D9).
+//! Δ-certificates of i64 lower bounds, and their check.
 //!
 //! A certificate is a reparametrisation of an instance's normalised tables:
 //! Δ for each edge endpoint and the amount uᵢ moved from each node into c₀.
@@ -9,7 +9,7 @@
 //! covers only the live options; the reasons recorded when options were
 //! removed justify the removals.
 //!
-//! **Cliques.** A certificate of a search with the LAP clique slot (D16) also
+//! **Cliques.** A certificate of a search with the LAP clique slot also
 //! holds, per clique of the slot, its nodes, its resources and its integral
 //! LAP duals: a potential u′ᵢ per node, which may be negative, and a
 //! potential v_r ≤ 0 per resource. A resource is a set of options at distinct
@@ -23,10 +23,10 @@
 //!
 //! [`Certificate::check`] reads only the instance and the certificate and
 //! sums in i128, so a solver mistake cannot hide in it and no sum can
-//! overflow. Certificates are i64 only (D2).
+//! overflow. Certificates are i64 only.
 //!
 //! **Scale.** A certificate of a search on the instance scaled by K for root
-//! VAC (D15) reparametrises K times the normalised tables, and its raw bound
+//! VAC reparametrises K times the normalised tables, and its raw bound
 //! is in that scale. Every assignment's normalised cost x is an integer
 //! with K·x at least the raw bound, so x is at least the raw bound over K,
 //! rounded up, which [`Certificate::bound`] returns.
@@ -58,7 +58,7 @@ pub(crate) use substitution::SubstitutionRejection;
 pub(crate) use substitution::{SubstitutionCertificate, zero_closure};
 
 /// A claimed lower bound and the reparametrisation that proves it over the
-/// live options (D9).
+/// live options.
 ///
 /// [`check`](Self::check) confirms it from the instance alone, so it needs no
 /// trust in the solver that produced it. With the `runner` feature it

@@ -5,7 +5,7 @@
 # ///
 """Solves each instance of a PBQP manifest with the proof-logging solvers and checks every proof with VeriPB.
 
-This is an opt-in Tier 2 check in docs/architecture.md. It runs `campion-bench` on the
+This is an opt-in Tier 2 check in docs/testing-and-benchmarking.md. It runs `campion-bench` on the
 manifest, which fetches or generates each instance into target/bench-cache. Then, for each
 instance and each solver that logs proofs, whatever the manifest's `solver`, it solves the
 instance twice with `campion pbqp solve` under the manifest's time limit: once plainly and

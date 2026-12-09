@@ -4,9 +4,8 @@ Maturity: preview. The module is `campion_pbqp::exact`, reached through the
 facade as `campion::pbqp::exact`, and its id in run records is
 `pbqp.phbfs_wdeg_edac`, the configuration `exact::Config::PHBFS_WDEG_EDAC`
 run with `Inputs::threads` set to the thread count, which run records keep
-as `threads`. It is the parallel configuration that the S3 speedup study
-chose for promotion. The default algorithm of `campion pbqp solve` and of
-Python's `campion.pbqp.solve` stays the sequential
+as `threads`. The default algorithm of `campion pbqp solve` and of Python's
+`campion.pbqp.solve` stays the sequential
 [`pbqp.dfs_bab_wdeg_edac`](pbqp-dfs-bab-wdeg-edac.md).
 
 ## What it does
@@ -45,8 +44,8 @@ of open nodes (`exact::Strategy::ParallelHbfs`; Beldjilali et al. 2022).
   configuration, even on one thread, and a portfolio refuses it as a worker.
 
 The seed, the warm start, assumptions, the reductions R0, RE and RI and
-certificates for `i64` results are as in `pbqp.dfs_bab_wdeg_edac`. The
-[depth-first branch-and-bound page](pbqp-dfs-bab.md#hybrid-best-first-search)
+certificates for `i64` results are as in `pbqp.dfs_bab_wdeg_edac`.
+[Hybrid best-first search](pbqp-exact-techniques.md#hybrid-best-first-search)
 describes sequential HBFS, and the rustdoc of `exact::Strategy::ParallelHbfs`
 states the master's rules.
 
@@ -99,17 +98,17 @@ Both report the lower bound in the result, but not the certificate.
 
 ## Measured results
 
-Measured in the S3 speedup study (pbqp-067) on 22 November 2026, on an Apple
-M1 Max with 64 GB and 10 cores (8 performance, 2 efficiency) running macOS
-27.0.1. The code was snapshot commit `6de1ddf`, campion `9a48053` plus the
-study script and manifests, run from a clean detached worktree, so every
-record was clean, and built with the default release profile. Each run had
-a 60-second limit, in a fresh process, one run at a time. The pairwise track
-is `benchmarks/pbqp-{gap,dfs-bab,mid}.toml`, 43 instances, and the compiler
-track `benchmarks/pbqp-compiler.toml`, 30 instances. PAR2 is the mean of each
-run's seconds when it proved its result and 120 s otherwise. Time to
+Measured on 22 November 2026 on an Apple M1 Max with 64 GB and 10 cores
+(8 performance, 2 efficiency) running macOS 27.0.1. The code was snapshot
+commit `6de1ddf` (campion `9a48053` plus benchmark driver and manifests),
+run from a clean detached worktree, so every record was clean, and built
+with the default release profile. Each run had a 60-second limit, in a fresh
+process, one run at a time. The pairwise track is
+`benchmarks/pbqp-{gap,dfs-bab,mid}.toml`, 43 instances, and the compiler
+track `benchmarks/pbqp-compiler.toml`, 30 instances. PAR2 is the mean of
+each run's seconds when it proved its result and 120 s otherwise. Time to
 optimality sums the seconds over the instances that every configuration in
-the study proved: 43 pairwise and 25 compiler instances.
+the comparison proved: 43 pairwise and 25 compiler instances.
 
 **Every run was measured under load**: one-minute load averages of 44–273 on
 the 10 cores. Under that load, the same search took 7% less time in one
@@ -133,9 +132,9 @@ against 430 k for sequential HBFS. Peak memory grows with the threads, from
 52 MB to 122 MB on the pairwise track and from 1.0 GB to 1.8 GB on the
 compiler track, where the largest instances set it.
 
-By the brief's rule, instances proved and then PAR2 averaged over the
-tracks, with a margin under 1% counted as a tie that goes to the
-configuration with fewer features, the parallel configurations rank:
+Ranking by instances proved and then mean PAR2 across both tracks — with a
+margin under 1% treated as a tie in favour of fewer features — the parallel
+configurations rank:
 
 | Configuration | Proved score | PAR2 score (s) | Above the best |
 |---|---:|---:|---:|
@@ -147,7 +146,7 @@ configuration with fewer features, the parallel configurations rank:
 
 The sequential default scores 0.9167 and 10.32 s. Parallel HBFS ranks first
 at eight threads and ties at four, and the thread count is a setting of
-the id, so the study chose `pbqp.phbfs_wdeg_edac`.
+the id, so `pbqp.phbfs_wdeg_edac` is the promoted parallel configuration.
 
 **The choice rests on margins that load could flip.** Deterministic HBFS is
 1.5% and 2.4% behind, within the noise, and faster on the pairwise track at
@@ -156,9 +155,8 @@ which has fewer features. A load-free rerun of both HBFS modes at four and
 eight threads could revisit the choice. The portfolio is out on evidence
 that load does not change: it multiplies nodes, 2.36 M pairwise at eight
 threads against 357 k, without lowering time to optimality. Its figures
-predate the shared closed regions that the default portfolio has used since
-pbqp-120. Parallel HBFS neither publishes nor adopts those regions, so its
-own figures stand.
+predate shared closed regions for the default portfolio; parallel HBFS
+neither publishes nor adopts those regions, so its own figures stand.
 
 To reproduce, build `campion-bench` in release and run the study at each
 thread count:

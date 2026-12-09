@@ -1,5 +1,5 @@
-//! Hybrid best-first search on a [`SearchState`](super::SearchState) (D12,
-//! D17; Allouche et al. 2015, Beldjilali et al. 2022, Algorithm 1).
+//! Hybrid best-first search on a [`SearchState`](super::SearchState)
+//! (Allouche et al. 2015, Beldjilali et al. 2022, Algorithm 1).
 //!
 //! [`run`] interleaves best-first selection with depth-first dives. Each dive
 //! is a [`Dfs`] limited to Z backtracks. When it would backtrack once more,
@@ -9,8 +9,7 @@
 //! depth and then to the node suspended last, and dives below it.
 //!
 //! **Restoration.** An open node is rebuilt by batched replay of its path from
-//! the root, with no snapshot cache (brief question 6, state-restoration.md
-//! §8). Its bound becomes the larger of the stored bound and the replayed
+//! the root, with no snapshot cache. Its bound becomes the larger of the stored bound and the replayed
 //! c₀.
 //!
 //! **Z.** Z starts at 1. After each dive, it doubles while the decisions

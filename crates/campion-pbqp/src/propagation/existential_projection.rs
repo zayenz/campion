@@ -37,7 +37,7 @@
 //! supports](super::full_supports), for both endpoints of each edge, which
 //! belong to the edge generation they were found on. So a created edge,
 //! including one at the index of an edge that undo released, needs nothing
-//! more (D17). The class never removes an option, so it never wipes out.
+//! more. The class never removes an option, so it never wipes out.
 
 use campion_core::Cost;
 

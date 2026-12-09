@@ -6,8 +6,8 @@
 //! cost is never below θ. If arc consistency wipes out a domain of
 //! Bool_θ(P), some sequence of EPTs raises c₀ by λ > 0, and a stage applies
 //! it. In integer costs with θ = 1, Bool_θ(P) is Bool(P) of the paper and ε
-//! is one cost unit. Exact search runs VAC only on an instance scaled by K
-//! (D15), so ε is 1/K in the caller's scale.
+//! is one cost unit. Exact search runs VAC only on an instance scaled by K,
+//! so ε is 1/K in the caller's scale.
 //!
 //! **A stage** walks the thresholds from the highest down. At each it runs
 //! three passes, as the paper's Algorithm 1 does:
@@ -41,7 +41,7 @@
 //! projected out of them, so every reparametrised cost stays at least zero.
 //!
 //! **Determinism.** Nodes go in id order, options ascending, the queue is
-//! FIFO and requests are kept in ordered maps (D18).
+//! FIFO and requests are kept in ordered maps.
 //!
 //! VAC needs floor division and integer thresholds, so it runs on the exact
 //! integer types, i64 and i128, through [`IntegerCost`]; the engine's classes
@@ -70,7 +70,7 @@ const ITERATIONS_PER_THRESHOLD: u32 = 1000;
 /// 11 there, and the cap bounds the rest.
 pub(crate) const STAGES: u32 = 32;
 
-/// An exact integer cost type, which VAC and its scaling (D15) need: i64 and
+/// An exact integer cost type, which VAC and its scaling need: i64 and
 /// i128. Its methods are the inherent integer methods of the same name.
 pub(crate) trait IntegerCost:
     PruningTop

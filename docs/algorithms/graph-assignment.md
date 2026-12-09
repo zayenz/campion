@@ -24,6 +24,8 @@ There are two forms of input:
 Either way the result is an `AssignmentOutcome`, which is `Optimal` or `Infeasible`.
 Any `Cost` type serves, and costs may be negative.
 
+### Workspaces and reoptimisation
+
 `assignment::AssignmentWorkspace` and `assignment::DenseAssignmentWorkspace` are the
 same solves for a caller that repeats them. Once a solve has warmed one up, it
 allocates nothing for an instance no larger than one it has seen, and a result
@@ -38,6 +40,8 @@ changed often runs a single search, which `searches` counts. It gives the cost o
 solve from scratch, with potentials that `check_potentials` accepts, and its range is
 the one below with M taken over every instance since the last solve from scratch. The
 `assignment` module documentation gives the full contract.
+
+### Forced-pair costs
 
 Their `compute_forced_costs` gives, from an optimal result, the forced cost of every
 pair: the least cost of a complete assignment that uses it. `forced_costs` returns a

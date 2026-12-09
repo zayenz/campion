@@ -98,7 +98,7 @@ pub(crate) fn repair<C: ExactCost, O: Observer<C> + ?Sized>(
     }
 }
 
-/// Returns whether `first` precedes `second` in the incumbent order of D18:
+/// Returns whether `first` precedes `second` in canonical incumbent order:
 /// a lower cost, or an equal cost and a lexicographically smaller assignment.
 pub(crate) fn precedes<C: ExactCost>(first: &Solution<C, Assignment>, second: &Solution<C, Assignment>) -> bool {
     first.cost() < second.cost() || (first.cost() == second.cost() && first.assignment() < second.assignment())

@@ -1,4 +1,4 @@
-//! The propagation engine, the one scheduler of the crate's propagators (D16).
+//! The propagation engine, the one scheduler of the crate's propagators.
 //!
 //! Propagators are grouped into classes, which the [`Engine`] runs in a fixed
 //! priority order, cheapest first:
@@ -23,7 +23,7 @@
 //! Classes are named for what their propagators do. The two projections
 //! together enforce what the soft-constraint literature calls AC*, and unary
 //! projection alone enforces NC*, the NC with an upper bound of Larrosa &
-//! Schiex 2004 (Definition 17), which the brief calls NC. With directional
+//! Schiex 2004 (Definition 17). With directional
 //! projection as well they enforce FDAC*, AC* together with directional arc
 //! consistency (Larrosa & Schiex 2003), and with existential projection too,
 //! EDAC* (Larrosa, de Givry, Heras & Zytnicki 2005). Dead-end elimination
@@ -41,9 +41,9 @@
 //! Like Gecode's propagators, these only remove options or move costs by
 //! EPTs, so the order they run in can change the result but not its
 //! soundness. The order is still fixed, so the same input gives the same
-//! state (D18). The queues are FIFO, existential projection's candidates
+//! state. The queues are FIFO, existential projection's candidates
 //! among them, except that directional projection revises the latest queued
-//! node first, as D16 allows for DAC. Running to a fixpoint is a [`Stop`]
+//! node first for DAC waves. Running to a fixpoint is a [`Stop`]
 //! policy, not a requirement: a run that stops earlier leaves a sound, if
 //! weaker, state. A class may also give up its own queued work for the rest
 //! of a run when its budget runs out, as existential projection does; the
@@ -51,7 +51,7 @@
 //!
 //! Every write goes through the kernel of [`WorkingGraph`], and the engine
 //! learns about changes from the graph's forward change feed, which undo does
-//! not write (D17). A class handles the consequences of its own writes itself
+//! not write. A class handles the consequences of its own writes itself
 //! and is told only of the others' writes and of the caller's, as Gecode does
 //! not notify a propagator of its own changes.
 //!
@@ -86,8 +86,7 @@ use reductions::Reductions;
 pub(crate) use reductions::Rules;
 use unary_projection::UnaryProjection;
 
-/// The default tolerance of f64 pruning against the upper bound (brief, open
-/// question 8).
+/// The default tolerance of f64 pruning against the upper bound.
 pub(crate) const DEFAULT_EPSILON: f64 = 1e-9;
 
 /// The `top` that a run of the [`Engine`] prunes against, for a cost type.
@@ -190,7 +189,7 @@ pub(crate) enum Stop {
     /// When no class has queued work.
     AtFixpoint,
     /// After this many steps, or at the fixpoint if that comes first. A step
-    /// runs one propagator, so the budget counts work, not time (D18).
+    /// runs one propagator, so the budget counts work, not time.
     #[cfg_attr(
         not(test),
         expect(dead_code, reason = "search strategies will bound propagation by a budget")
@@ -230,7 +229,7 @@ pub(crate) enum Propagated {
 /// edge projection checks every support it revises before trusting it. The
 /// residual full supports need no token, as every use checks them. With
 /// these rules the hints never change a result: the same graph and the same
-/// arguments give the same state, whatever ran before (D18).
+/// arguments give the same state, whatever ran before.
 pub(crate) struct Engine<C> {
     // The classes in priority order, cheapest first.
     hard: Option<HardPropagation>,
@@ -317,7 +316,7 @@ impl<C: Cost> Engine<C> {
     /// state `graph` copies. It also keeps directional and existential
     /// projection's residual full supports, which every use checks, so they
     /// need no trust. With that, the fork propagates as its parent
-    /// would, even on f64 (D18). [`Engine::new`] would instead rerun every
+    /// would, even on f64. [`Engine::new`] would instead rerun every
     /// propagator in id order.
     pub(crate) fn fork<Obs: Observer<C>, Fob: Observer<C>>(
         &self,

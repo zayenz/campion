@@ -457,7 +457,7 @@ fn check_open_nodes<C: Copy + PartialOrd + std::fmt::Debug>(events: &[RecordedSe
 }
 
 /// Checks that every configuration proves the brute-force optimum, and that
-/// a second run repeats the result and node count (D18).
+/// a second run repeats the result and node count.
 fn check_optimum<C: ExactCost>(instance: &Instance<C>) -> Result<(), TestCaseError> {
     let expected = optimum(instance);
     for config in CONFIGS {

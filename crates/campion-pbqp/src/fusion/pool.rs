@@ -31,7 +31,8 @@ pub(super) enum Entry {
     Fusion { inputs: [u64; 2], exhausted: bool },
 }
 
-/// Distinct solutions in the incumbent order of D18, and the pairs of them
+/// Distinct solutions in canonical incumbent order (cost, then lexicographic
+/// assignment), and the pairs of them
 /// that were fused.
 #[derive(Debug)]
 pub(super) struct Pool<C> {

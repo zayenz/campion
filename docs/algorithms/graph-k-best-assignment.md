@@ -80,7 +80,7 @@ of equal cost.
 Each cost is exact with `i64`. Entry builds an `assignment::Instance`, so it refuses what
 the least-cost solver refuses, as `AssignmentError`: a wrong number of costs, NaN or
 negative infinity, sides that do not fit, and costs past the
-[range](graph-assignment.md#range) of that solver. A subproblem only raises costs to
+[range](graph-assignment.md#range-and-errors) of that solver. A subproblem only raises costs to
 infinity, so that check covers every subproblem. With `f64` the costs can round, as they
 can in a single solve, so the result is advisory.
 

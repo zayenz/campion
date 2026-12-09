@@ -1,4 +1,4 @@
-//! The work pool of parallel hybrid best-first search (D12, D17).
+//! The work pool of parallel hybrid best-first search.
 //!
 //! A [`Pool`] holds the open list of the search: the regions not yet
 //! explored, each as a path in a [`PathStore`] and a lower bound, and the
@@ -6,19 +6,18 @@
 //! the path and bound of the region of least bound, explores below it, and
 //! returns a [`Probe`]: the branches it left open, the bound of anything it
 //! abandoned and the cutoff it ended under. Like the [frontier](super::frontier),
-//! the pool knows nothing of what a decision is, so it holds no PBQP types
-//! (D17, Location).
+//! the pool knows nothing of what a decision is, so it holds no PBQP types.
 //!
 //! **Termination.** A lease is outstanding from [`take`](Pool::take) until
 //! [`merge`](Pool::merge) or [`requeue`](Pool::requeue) returns it, and
 //! `merge` queues the probe's open branches in the same call that ends the
 //! lease. So when nothing is queued and no lease is outstanding, every region
 //! is closed: no region can be in flight between a worker and the pool, the
-//! defect of Gecode's parallel engine (portfolio lessons §1).
+//! defect of Gecode's parallel engine.
 //!
 //! **Bounds.** A region of bound b explored under cutoff u holds nothing
-//! cheaper than min(b, u), since search pruned below it with u
-//! (state-restoration.md §5.5). The pool keeps the least cutoff it has seen,
+//! cheaper than min(b, u), since search pruned below it with u. The pool
+//! keeps the least cutoff it has seen,
 //! from probes and from closing the queue, which caps every region at once.
 //! Each cutoff is the cost of a real incumbent, so the cap never falls below
 //! the optimum. [`bound`](Pool::bound) is the least of that cutoff, the bound

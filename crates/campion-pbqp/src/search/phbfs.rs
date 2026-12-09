@@ -1,4 +1,4 @@
-//! Parallel hybrid best-first search (D12; Beldjilali et al. 2022).
+//! Parallel hybrid best-first search (Beldjilali et al. 2022).
 //!
 //! [`run`] makes the calling thread a master that owns the [`Pool`] of open
 //! regions and the caller's observer, and spawns workers that each own a

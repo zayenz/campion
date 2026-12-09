@@ -1,4 +1,4 @@
-//! The node orderings of exact search (D17): the stateless selection rules,
+//! The node orderings of exact search: the stateless selection rules,
 //! and dom/wdeg with last-conflict, which learns from the search's failures.
 //!
 //! [`WeightedDegree`] keeps its edge weights and last conflict in the search,
@@ -105,7 +105,7 @@ impl WeightedDegree {
         mut candidates: Vec<NodeId>,
     ) -> Option<NodeId> {
         // Scanning in id order and keeping the first of equal ratios sends
-        // ties to the lowest id (D18).
+        // ties to the lowest id.
         candidates.sort_unstable();
         let mut best: Option<(NodeId, DomOverWdeg)> = None;
         for node in candidates {

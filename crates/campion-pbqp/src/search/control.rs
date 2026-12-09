@@ -1,6 +1,6 @@
-//! The limits and stop signal that every worker of one solve shares (D12).
+//! The limits and stop signal that every worker of one solve shares.
 //!
-//! **Summed limits** (portfolio lessons §1). The node limit holds for the
+//! **Summed limits**. The node limit holds for the
 //! search nodes of all workers together, and the time limit is one wall-clock
 //! limit from the solve's start. A worker checks both before each search
 //! node, so workers that are each inside a node when the sum reaches the

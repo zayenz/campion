@@ -33,7 +33,7 @@
 //! cost types. A tuple with C̃(b, t) = ∞ is never admissible, even when
 //! `top` is ∞, so the subtraction never meets ∞. A sum that saturates makes
 //! Δ or U ∞, which fails its test. On f64 a removal can lose at most the
-//! rounding error of the reparametrised costs (D2).
+//! rounding error of the reparametrised costs.
 //!
 //! **The pairs.** A check of node i looks at its restricted pairs (DEEr,
 //! Algorithm 2 of the paper): a is the lowest option of least c̃ᵢ and b the
@@ -55,7 +55,7 @@
 //! weaker but deterministic. A check that removes an option queues the
 //! node's neighbours. The class only removes options, so it ends on any cost
 //! type without a budget, and it keeps no hints, so forks and undo need
-//! nothing (D18).
+//! nothing.
 
 use campion_core::Cost;
 

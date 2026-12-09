@@ -119,7 +119,7 @@ const BOUNDED_SUMS: &str = "the builder bounds every sum of finite costs";
 /// A tuple pair has one `y` variable per finite entry, with marginals. A
 /// clause pair, whose finite entries all cost the same, has one clause per
 /// forbidden entry instead, and its common cost goes to the objective's
-/// constant (D19).
+/// constant.
 pub(crate) struct NodePair<'a, C> {
     /// The lowest id among the edges, which names the `y` variables.
     pub(crate) id: EdgeId,
@@ -184,8 +184,8 @@ impl<C: LoggedCost> NodePair<'_, C> {
     }
 
     /// Returns the normalisation shift of the summed table: the sum of each
-    /// edge's shift, its lowest finite cost if that is negative, else 0
-    /// (D3). Its magnitude is at most the instance's offset's, which the
+    /// edge's shift, its lowest finite cost if that is negative, else 0.
+    /// Its magnitude is at most the instance's offset's, which the
     /// builder keeps below ∞.
     pub(crate) fn shift(&self) -> i128 {
         self.matrices.iter().map(|matrix| shift(matrix.costs())).sum()
@@ -224,7 +224,7 @@ impl<C: LoggedCost> NodePair<'_, C> {
 }
 
 /// Returns what normalisation subtracts from a table: its lowest finite cost
-/// if that is negative, otherwise 0 (D3).
+/// if that is negative, otherwise 0.
 pub(crate) fn shift<C: LoggedCost>(costs: &[C]) -> i128 {
     let lowest = costs.iter().copied().filter(|cost| !cost.is_infinite()).min();
     lowest.map_or(0, |lowest| lowest.into().min(0))

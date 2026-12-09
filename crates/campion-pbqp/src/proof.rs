@@ -55,7 +55,7 @@
 //! graph edges, so a proof step can name a solver edge's marginals.
 //!
 //! A pair whose summed table has finite entries that all cost the same, its
-//! common cost, is a *clause pair*, and the model writes it as clauses (D19).
+//! common cost, is a *clause pair*, and the model writes it as clauses.
 //! A pair without finite entries is a clause pair with common cost 0. Every
 //! other pair is a *tuple pair*, with `y` variables and marginals. On the
 //! compiler track every pair costs 0 or ∞, so every pair is a clause pair.
@@ -519,7 +519,7 @@ mod sealed {
     }
 
     /// Lexicographic costs are exact, but their proofs follow in a later
-    /// task (D2).
+    /// task.
     impl<const K: usize> Sealed for Lex<K> {
         fn refusal() -> Option<ProofError> {
             Some(ProofError::UncertifiedCosts)

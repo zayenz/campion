@@ -21,10 +21,10 @@
 //! every scan: if b is live and its full cost, computed as the scan computes
 //! it, is not above zero, then P(a) ≤ 0 and the scan is skipped. A failed
 //! check leaves the answer to the scan. Residues are hints and are not
-//! trailed or cleared (D16), so after undo or any other change a stale one
+//! trailed or cleared, so after undo or any other change a stale one
 //! simply fails its check. All residues of an endpoint are dropped when its
-//! edge index holds a new edge generation (D17). Since every answer is the
-//! one a scan would give, residues change no result, on i64 or f64 (D18).
+//! edge index holds a new edge generation. Since every answer is the
+//! one a scan would give, residues change no result, on i64 or f64.
 
 use campion_core::Cost;
 

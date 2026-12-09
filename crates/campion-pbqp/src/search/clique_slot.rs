@@ -1,5 +1,5 @@
 //! The LAP clique bound for the colouring core: a redundant global slot in the
-//! Δ state (D16), which [`Config::lap`](crate::exact::Config::lap) turns on.
+//! Δ state, which [`Config::lap`](crate::exact::Config::lap) turns on.
 //!
 //! The slot reads the residual unary costs c̃ that the Δ state leaves over the
 //! live options and adds `Σ_Q LAP_Q(c̃)` to c₀ as a bound, summed over a
@@ -11,7 +11,7 @@
 //!
 //! - Two nodes are ∞ neighbours when their summed matrix has an ∞ entry.
 //! - Register fragments are the union-find components of the options joined
-//!   by an ∞ entry that is the only ∞ in its row and its column (pbqp-085).
+//!   by an ∞ entry that is the only ∞ in its row and its column.
 //! - Within a clique, a fragment's root-live options form a *resource* when
 //!   they lie at distinct clique nodes, number at least two, and every two of
 //!   them are an ∞ pair. Fragments are disjoint, so no option lies in two

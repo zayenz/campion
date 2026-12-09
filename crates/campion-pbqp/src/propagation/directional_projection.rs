@@ -16,19 +16,18 @@
 //! [`full_supports`](super::full_supports), which existential projection
 //! shares. At the fixpoint of this class and both projections, every live
 //! option at the earlier endpoint of each edge has a full support: the
-//! property Larrosa & Schiex 2003 call FDAC* (AC* together with DAC), here
-//! with NC* as the brief's NC.
+//! property Larrosa & Schiex 2003 call FDAC* (AC* together with DAC).
 //!
 //! A node is queued when it loses an option, when one of its unary costs
 //! rises, and when an extension or a created edge reaches it as the later
 //! endpoint of an edge. A created edge, including one at the index of an edge
 //! that undo released, takes part like any other: the class's only per-edge
 //! records are its [residual full supports](super::full_supports), which
-//! belong to the edge generation they were found on (D17). They are kept per
+//! belong to the edge generation they were found on. They are kept per
 //! endpoint, so each order keeps its own.
 //!
 //! **Waves.** The queue pops the latest queued node in the order first, as
-//! toulbar2 does, an exception to the FIFO queues of D16. Revising j queues
+//! toulbar2 does, instead of the FIFO queues used by the other classes. Revising j queues
 //! only earlier nodes, so the nodes this class revises fall in order, in a
 //! wave. A node at or after the last one revised in the current wave starts
 //! a new wave only if, since the wave began, an option was removed, an edge
@@ -46,7 +45,7 @@
 //! after the current one. The rule then drops that node, and the result is a
 //! weaker state: NC* and AC* hold as on i64, and the full supports hold except
 //! where only such roundings broke them. It is still a fixpoint of the engine,
-//! and the same input gives the same state (D18). The argument depends only on
+//! and the same input gives the same state. The argument depends only on
 //! the positions of the nodes in the order, so it holds for either order.
 //!
 //! The class never removes an option, so it never wipes out.

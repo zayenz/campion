@@ -1,5 +1,5 @@
 //! The typed events that the EPT kernel of a [`WorkingGraph`](super::WorkingGraph)
-//! emits, and the observer that receives them (D19).
+//! emits, and the observer that receives them.
 //!
 //! The observer is a type parameter of the working graph, so calls to it are
 //! statically dispatched. The default, [`NoObserver`], is zero-sized, does
@@ -17,7 +17,7 @@ use crate::bitset::Bitset;
 use crate::model::Matrix;
 use crate::model::NodeId;
 
-/// Identifies the worker whose working graph emitted an event (D12).
+/// Identifies the worker whose working graph emitted an event.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct WorkerId(pub(crate) usize);
 
@@ -52,7 +52,7 @@ pub(crate) struct Event<'e, C> {
     pub(crate) worker: WorkerId,
     /// Whether the write recomputes a state that search reached before, as
     /// replaying a path does, so that statistics and proofs do not count it
-    /// as new exploration (state-restoration.md §5.4).
+    /// as new exploration.
     pub(crate) is_recomputation: bool,
     pub(crate) kind: EventKind<'e, C>,
 }

@@ -1,4 +1,4 @@
-//! Portfolios of exact and primal workers that share one incumbent (D12);
+//! Portfolios of exact and primal workers that share one incumbent;
 //! see [Portfolios](super#portfolios).
 //!
 //! [`run`] is the one mechanism behind every exact solve: a plain
@@ -34,7 +34,7 @@ mod text;
 pub use text::ParsePortfolioError;
 
 /// What a [`Worker`] runs: complete search under an exact configuration, or
-/// a primal search that only offers solutions (D12).
+/// a primal search that only offers solutions.
 ///
 /// A primal worker runs until the solve stops, without limits of its own,
 /// and shares the incumbent: see [Portfolios](super#portfolios).
@@ -103,7 +103,7 @@ impl Worker {
     }
 }
 
-/// An ordered list of workers, from which a thread count selects (D12), and
+/// An ordered list of workers, from which a thread count selects, and
 /// whether its exact workers share the root regions they close.
 ///
 /// It has a text form, which [`Display`] prints and
@@ -132,7 +132,7 @@ pub enum PortfolioError {
     ParallelWorker { index: usize },
     /// `threads` threads would select a primal worker first, while the
     /// first worker of a selection runs on the calling thread and must be
-    /// able to prove (D12).
+    /// able to prove.
     FirstWorkerNotComplete { threads: NonZeroUsize },
 }
 

@@ -1,9 +1,8 @@
 //! The rules that choose the node of an RN step, which exact search also uses
-//! as variable orderings (D10, D17).
+//! as variable orderings.
 //!
 //! A rule reads the working graph and picks one of the candidates it is given.
-//! It never depends on the order of the candidates: ties go to the lowest id
-//! (D18).
+//! It never depends on the order of the candidates: ties go to the lowest id.
 
 use std::cmp::Ordering;
 

@@ -1144,7 +1144,7 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
 }
 
 /// Writes D₀, objective minus the normalised costs ≥ offset, and returns its
-/// id (D3).
+/// id.
 ///
 /// Each node with a negative shift s adds |s| times its `at_most`
 /// exactly-one, which gives s·Σx ≥ s. Each tuple pair with a negative shift

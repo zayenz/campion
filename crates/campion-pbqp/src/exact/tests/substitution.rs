@@ -46,7 +46,7 @@ const SUBSTS: [Config; 7] = [
 ];
 
 /// Checks that every configuration with the pass proves the brute-force
-/// optimum with repeatable node counts (D18), that its root claims nothing
+/// optimum with repeatable node counts, that its root claims nothing
 /// brute force contradicts, and that its root certificate, if it has one,
 /// checks and bounds every finite assignment.
 fn check(instance: &Instance<i64>) -> Result<(), TestCaseError> {

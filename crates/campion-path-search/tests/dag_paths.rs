@@ -178,8 +178,7 @@ proptest! {
         prop_assert_eq!(longest.lengths, lengths_of_negated(&oracle));
     }
 
-    /// Longest paths agree with Bellman-Ford on the negated weights, which is the
-    /// cross-check of the brief.
+    /// Longest paths agree with Bellman-Ford on the negated weights.
     #[test]
     fn a_larger_dag_agrees_with_bellman_ford(case in dag_case(40, signed_weight())) {
         let (graph, weights) = case.digraph();

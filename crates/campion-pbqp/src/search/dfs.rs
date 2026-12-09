@@ -1,4 +1,4 @@
-//! Depth-first branch and bound on a [`SearchState`] (D5, D17).
+//! Depth-first branch and bound on a [`SearchState`].
 //!
 //! [`run`] explores a tree of search nodes with an explicit stack, so a deep
 //! binary tree cannot overflow the call stack. Each search node propagates
@@ -8,7 +8,7 @@
 //! it. Each node on the stack holds one checkpoint and its remaining
 //! branches, each with the lower bound of its region.
 //!
-//! **Offer before you prune** (D12, portfolio lessons §1). The search keeps no
+//! **Offer before you prune**. The search keeps no
 //! private bound. It offers every solution to the shared incumbent, with its
 //! cost from the checker, and prunes only with the bound it reads back from
 //! the incumbent, adopting a changed incumbent by its epoch. The reported
@@ -16,7 +16,7 @@
 //! optimal even when another worker improved it.
 //!
 //! **Partial outcomes.** A search node whose propagation stops on a budget can
-//! only be undone (state-restoration.md §5.1), so the search abandons its
+//! only be undone, so the search abandons its
 //! region. The region's bound joins the reported lower bound, and the search
 //! no longer claims `Optimal` or `Infeasible`.
 //!
@@ -57,7 +57,7 @@
 //! stops, leaves the root to branch as it would without it. Restarts and
 //! replay never run it again.
 //!
-//! **Sharing** (D12, brief question 16). In a portfolio, the search may take
+//! **Sharing**. In a portfolio, the search may take
 //! part in a [`Board`] of its solve ([`Dfs::share`]). A publishing search
 //! offers the region of each `Assign` branch on its right spine when the
 //! region closes: the spine is the root and each node below it whose path
@@ -244,7 +244,7 @@ pub(crate) struct SharedRemoval<C> {
 /// between them in one place: the upper bound is the cost minus the
 /// instance's offset, and a lower bound plus the offset is in the caller's
 /// scale. On i64 both are exact. On f64 the two scales can round apart, which
-/// the pruning tolerance absorbs (open question 8).
+/// the pruning tolerance absorbs.
 ///
 /// A search on an instance scaled by K for root VAC prices solutions on the
 /// original instance, which the view holds, and converts through K as well:
@@ -942,7 +942,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     /// region is abandoned if propagation stops.
     ///
     /// Replay may reach a weaker c₀ than the stored bound, and the larger of
-    /// the two holds (state-restoration.md §5.5), so it becomes the floor of
+    /// the two holds, so it becomes the floor of
     /// every branch below.
     pub(super) fn restore(&mut self, root: &Checkpoint, path: &[Decision], bound: C) {
         debug_assert!(self.stack.is_empty(), "a restore starts a new dive");
@@ -1255,7 +1255,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             .map(|option| (option, self.state.child_bound(node, option)))
             .collect();
         // The sort is stable and the domain ascending, so ties keep the lower
-        // option first (D18).
+        // option first.
         values.sort_by(|(option, bound), (other, other_bound)| {
             let is_other = |option| Some(option) != preferred;
             is_other(*option).cmp(&is_other(*other)).then_with(|| {

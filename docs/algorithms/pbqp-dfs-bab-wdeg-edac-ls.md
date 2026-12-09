@@ -3,8 +3,7 @@
 Maturity: preview. The module is `campion_pbqp::exact`, reached through the
 facade as `campion::pbqp::exact`, and its id in run records is
 `pbqp.dfs_bab_wdeg_edac_ls`, the configuration
-`exact::Config::DFS_BAB_WDEG_EDAC_LS`. It is the exact configuration that the
-S4 primal study chose for promotion. The default algorithm of
+`exact::Config::DFS_BAB_WDEG_EDAC_LS`. The default algorithm of
 `campion pbqp solve` and of Python's `campion.pbqp.solve` stays
 [`pbqp.dfs_bab_wdeg_edac`](pbqp-dfs-bab-wdeg-edac.md).
 
@@ -79,14 +78,14 @@ on their own are still experimental.
 
 ## Measured results
 
-Measured in the S4 primal study (pbqp-077) on an Apple M1 Max with 10
-cores, from a detached worktree at campion commit `6bc2f24`, built with the
-default release profile. Each run had a 60-second limit, and every record
-was clean. The pairwise track is `benchmarks/pbqp-{gap,dfs-bab,mid}.toml`,
-43 instances, 42 of them with a reference value, and the compiler track is
-`benchmarks/pbqp-compiler.toml`, 30 instances. PAR2 is the mean of each
-run's seconds when it proved its result and 120 s otherwise. The primal
-integral is in seconds, averaged over the instances with a reference.
+Measured on an Apple M1 Max with 10 cores, from a detached worktree at
+campion commit `6bc2f24`, built with the default release profile. Each run
+had a 60-second limit, and every record was clean. The pairwise track is
+`benchmarks/pbqp-{gap,dfs-bab,mid}.toml`, 43 instances, 42 of them with a
+reference value, and the compiler track is `benchmarks/pbqp-compiler.toml`,
+30 instances. PAR2 is the mean of each run's seconds when it proved its
+result and 120 s otherwise. The primal integral is in seconds, averaged over
+the instances with a reference.
 
 **Every run was measured under load**: one-minute load averages of 11–184 on
 the 10 cores. Seconds are inflated and noisy, and the margins below are
@@ -106,16 +105,16 @@ within that noise.
 | compiler (30) | `pbqp.dfs_bab_wdeg_edac_ls` | 0.1057 | 0.11 |
 | compiler (30) | `pbqp.dfs_bab_wdeg_edac` | 0.3202 | 0.34 |
 
-By the brief's rule, instances proved and then PAR2 averaged over the
-tracks, with a margin under 1% counted as a tie that goes to the
-configuration with fewer features, it ranks first. The primal portfolio,
-on four threads, is 1.1% behind and the default 1.6%.
+Ranking by instances proved and then mean PAR2 across both tracks — with a
+margin under 1% treated as a tie in favour of fewer features — this
+configuration ranks first. The primal portfolio, on four threads, is 1.1%
+behind and the default 1.6%.
 
-**The choice rests on margins that load could flip.** Both margins are
-past the 1% tie margin but within the 7% noise measured on identical work
-under load in pbqp-067. Had load pushed the default within 1%, the tie
-would have gone to the default, which has fewer features. The gains that do
-not depend on load are these:
+**The choice rests on margins that load could flip.** Both margins are past
+the 1% tie margin but within the 7% run-to-run wall-time noise observed on
+identical work under heavy load. Had load pushed the default within 1%, the
+tie would have gone to the default, which has fewer features. The gains that
+do not depend on load are these:
 
 - It proves the same 43 pairwise instances with 311,170 nodes against
   357,222.

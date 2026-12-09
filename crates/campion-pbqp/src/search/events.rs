@@ -1,4 +1,4 @@
-//! The events of exact search, and the observer that receives them (D19).
+//! The events of exact search, and the observer that receives them.
 //!
 //! Search events are separate from the kernel's [`Event`](crate::working::Event)s,
 //! so an observer of the search, such as a callback adapter, does not receive

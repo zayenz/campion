@@ -1,0 +1,145 @@
+# Family conventions and embedding
+
+This document states the rules shared by problem-family crates, the contract for
+embeddable solver workspaces, the existing deviations from those rules, and the
+cross-family design points still open.
+
+## Family crate layout
+
+A family crate is named `campion-<problem>` (for example `campion-pbqp`). It
+contains:
+
+- the model and its builder API;
+- its solvers, one module each, with concrete idiomatic APIs that use
+  `campion-core` vocabulary (there is no generic `Solver` trait);
+- solution checking for its model;
+- readers for text instance formats through Iris, and hand-written writers;
+- an exhaustive brute-force oracle for small instances;
+- instance generators;
+- its `campion-runner` adapter;
+- speculative algorithms in an `experimental` module, when it has any.
+
+### Cargo features
+
+A family crate declares only the features that gate code in that crate:
+
+| Feature | Enables | Default |
+|---|---|---|
+| `formats` | Iris readers and hand-written writers | yes |
+| `runner` | The `campion-runner` adapter | no |
+| `generators` | Instance generators shared by tests and benchmarks | no |
+| `proof` | Proof logging through `campion-proof` | no |
+| `experimental` | The `experimental` module | no |
+
+## Family API conventions
+
+New family crates and solvers follow these rules:
+
+- **Entry points.** A solver module exposes a free `solve(&instance, ...)`.
+  Where a family covers several distinct problems, a descriptive verb replaces
+  `solve`, such as `flow::maximum_flow` in `campion-graph` or
+  `dijkstra::shortest_paths` in `campion-path-search`.
+- **Workspaces.** An embeddable algorithm also provides an `XWorkspace` type
+  whose solving method uses the same verb, such as `FlowWorkspace::maximum_flow`
+  beside `flow::maximum_flow` and `SspWorkspace::solve` beside `ssp::solve`.
+- **Polynomial algorithms** run to completion and take no `Limits`. They return
+  a family outcome enum whose variants carry their certificates, such as
+  `FlowOutcome` in `campion-flow`.
+- **Search and heuristic solvers** take `Limits` and return `campion_core::Report`.
+- **Checks** are methods `model.check_<certificate>()` on the model beside its
+  `SolutionChecker` implementation, such as `Instance::check_cut` for maximum flow.
+- **Settings** live in a struct named `Options`.
+- **Solver ids** follow `<family>.<algorithm>` (for example `flow.ssp`), where
+  `<family>` is the crate name without `campion-`.
+
+## Embedding in other solvers
+
+Algorithms meant for reuse inside another solver's inner loop — such as
+matching, flows, linear elimination, and PBQP bounds inside vallmo propagators —
+expose embeddable APIs:
+
+- reusable workspaces with no heap allocation per call once warmed up;
+- incremental updates where the algorithm supports them;
+- deterministic results;
+- no global mutable state;
+- a witness for each answer that a host can check or turn into an explanation,
+  such as an infeasibility cut or optimality duals, because a
+  lazy-clause-generation host needs an explanation for every inference.
+
+### Existing workspaces and witnesses
+
+A **Gap** marks a workspace that currently returns its answer without a witness
+or independent checker.
+
+| Workspace | Crate | Infeasibility witness | Optimality witness |
+|---|---|---|---|
+| `MatchingWorkspace` (Hopcroft-Karp) | `campion-graph` | Hall set of a free node (`hall_set`, `check_hall_set`) | König cover (`cover`, `check_cover`) |
+| `GeneralMatchingWorkspace` (Edmonds) | `campion-graph` | Not applicable | Gallai-Edmonds barrier (`barrier`, `check_barrier`) |
+| `WeightedMatchingWorkspace` (blossom) | `campion-graph` | Not applicable | Duals (`duals`, currently allocates) and, for maximum cardinality, a barrier |
+| `AssignmentWorkspace`, `DenseAssignmentWorkspace` | `campion-graph` | Violator set (`violator`, `check_violator`) | Potentials (`check_potentials`) |
+| `FlowWorkspace` (Dinic) | `campion-graph` | Path of infinite arcs (`infinite_path`, `check_path`) | Minimum cuts (`closest_to_source`, `closest_to_sink`, `check_cut`) |
+| `PushRelabelWorkspace` | `campion-graph` | Path of infinite arcs (`infinite_path`, `check_path`) | Minimum cuts (`closest_to_source`, `closest_to_sink`, `check_cut`) |
+| `SccWorkspace` | `campion-graph` | Cycle against a topological order (`cycle`, `check_cycle`) | Gap for the components |
+| `DecompositionWorkspace` (Dulmage-Mendelsohn) | `campion-graph` | Not applicable | Gap |
+| `TriangleWorkspace` | `campion-graph` | Not applicable | Gap |
+| `TrussWorkspace` | `campion-graph` | Not applicable | Peeling order (`order`, `check_decomposition`) |
+| `BfsWorkspace` | `campion-graph` | Not applicable | Gap |
+| `EliminationWorkspace` | `campion-linear` | Gap: no multipliers for a rational inconsistency | Not applicable |
+| `DijkstraWorkspace` | `campion-path-search` | Negative edge, returned as an error | Distances and parents (`check_shortest_paths`) |
+| `QueryWorkspace` (contraction hierarchy) | `campion-path-search` | Gap for an unreachable target | Gap: `check_query` reruns Dijkstra |
+| `AStarWorkspace`, `BidirectionalWorkspace` | `campion-path-search` | Gap for an unreachable target | Gap: `check_query` reruns Dijkstra |
+| `DifferenceConstraints` | `campion-path-search` | Negative cycle through the rejected constraint (`Addition::Rejected`) | Feasible potentials (`potentials`) |
+| `SspWorkspace` | `campion-flow` | Infeasible cut (`check_infeasible`); negative cycle when unbounded (`check_unbounded`) | Potentials (`check_optimal`) |
+| `PageRankWorkspace` | `campion-network` | Not applicable | Residual error bound (`pagerank::check`) |
+| `KatzWorkspace` | `campion-network` | Not applicable | Residual error bound (`katz::check`) |
+| `EigenvectorWorkspace` | `campion-network` | Not applicable | Gap: residual reported, no check |
+| `DiameterWorkspace` | `campion-network` | Not applicable | Bound log, or a search from every node of a digraph (`diameter::check`) |
+| `EccentricityWorkspace` | `campion-network` | Not applicable | Gap: no check |
+| `ClosenessWorkspace` | `campion-network` | Not applicable | Gap: no check |
+| `BetweennessWorkspace` | `campion-network` | Not applicable | Gap: no check |
+| `HitsWorkspace` | `campion-network` | Not applicable | Residuals of both eigen-equations (`hits::check`) |
+| `LouvainWorkspace` | `campion-network` | Not applicable | Not applicable (heuristic; tests check post-conditions) |
+| `LeidenWorkspace` | `campion-network` | Not applicable | Not applicable (heuristic; tests check post-conditions) |
+
+## Known deviations
+
+Early families were written before these conventions were recorded. These
+deviations remain in the codebase:
+
+- **Settings naming:** `campion-pbqp::heuristic` and `campion-pbqp::exact` name
+  their settings `Config`. In `campion-network`, `pagerank`, `katz`,
+  `eigenvector` and `hits` name theirs `PageRankOptions`, `KatzOptions`,
+  `EigenvectorOptions` and `HitsOptions`.
+- **Free check functions:** `cpm::check` and `stn::check` in
+  `campion-project-scheduling`, `pagerank::check`, `katz::check`,
+  `diameter::check` and `hits::check` in `campion-network`, and
+  `contraction_hierarchy::check_query` in `campion-path-search` are free
+  functions rather than methods on the instance or model.
+- **Solver id prefixes:** in `algorithms.toml`, `campion-stable-matching` uses
+  `stable.*`, `campion-project-scheduling` uses `project.*`, and
+  `campion-machine-scheduling` uses `machine.*`.
+- **Shadowed `Outcome`:** `campion-flow::bipartite::Outcome` shadows
+  `campion_core::Outcome`.
+- **Fixed cost type:** `campion-graph::closure` is fixed to `i64` instead of
+  generic over `Cost`.
+- **Heuristics without `Limits`:** `campion-network::louvain` and
+  `campion-network::leiden` run to completion without taking `Limits` and return
+  `Communities` with an exact `i128` quality; their runner adapters report
+  `Feasible`. Leiden's refinement draws with `f64` `exp`, so a seed repeats on
+  one platform but not necessarily across platforms.
+
+## Open design points
+
+- **What `Limits::nodes` counts in a heuristic.** Scheduling counts one tabu
+  iteration as one node so a node budget reproduces runs. Clustering keeps
+  iteration caps in each algorithm's `Options` (such as
+  `lloyd::Options::max_iterations`) and does not reinterpret `Limits::nodes`,
+  though its run records still report completed iterations in
+  `statistics.nodes`.
+- **Cancellation.** `campion-core` lists cancellation in its solving vocabulary,
+  but `Limits` currently holds only `time` and `nodes` and no solver supports
+  external cancellation yet.
+- **Parallelism policy.** [ADR 0015](adr/0015-parallelism-policy.md) lists five
+  unresolved differences between clustering (opt-in `parallel` feature on rayon,
+  always bit-identical to serial) and PBQP (always-built `std::thread::scope`
+  workers, explicit thread count, separate deterministic mode).

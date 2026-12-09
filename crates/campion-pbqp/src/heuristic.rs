@@ -1,4 +1,4 @@
-//! The RN heuristic: LLVM's PBQP solver and its early-decision variants (D10).
+//! The RN heuristic: LLVM's PBQP solver and its early-decision variants.
 //!
 //! [`solve`] applies the reductions R0, RE, RI, RII and RM until none applies.
 //! While nodes remain, it then takes an RN step, a heuristic decision at the
@@ -89,7 +89,7 @@ pub enum Selection {
 }
 
 /// A configuration of [`solve`]. Ties in the selection rules go to the lowest
-/// node id, so a configuration gives the same result on every run (D18).
+/// node id, so a configuration gives the same result on every run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Config {
     /// When each RN step chooses its node's option.
@@ -135,7 +135,7 @@ impl Config {
             .map(|&(config, _)| config)
     }
 
-    /// The registry of named configurations and their ids (D6).
+    /// The registry of named configurations and their ids.
     const NAMED: [(Self, &'static str); 3] = [
         (Self::RN_LLVM, "pbqp.rn_llvm"),
         (Self::RN_EARLY_LLVM, "pbqp.rn_early_llvm"),
@@ -333,7 +333,7 @@ fn decide_early_as<C: Cost>(
 }
 
 /// Returns the live option a of `node` of least [`early_scores`], the lowest
-/// option on a tie (D18).
+/// option on a tie.
 ///
 /// # Panics
 ///
@@ -379,7 +379,7 @@ fn early_scores<'g, C: Cost>(graph: &'g WorkingGraph<'_, C>, node: NodeId) -> im
         .map(move |option| (option, score(option)))
 }
 
-/// Returns the live edges of `node`, ordered by neighbour (D18).
+/// Returns the live edges of `node`, ordered by neighbour.
 fn adjacent_by_neighbour<C: Cost>(graph: &WorkingGraph<'_, C>, node: NodeId) -> Box<[Adjacent]> {
     let mut entries: Box<[Adjacent]> = graph.adjacent(node).into();
     entries.sort_by_key(|entry| entry.neighbour);

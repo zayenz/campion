@@ -52,7 +52,7 @@ const BES: [Config; 10] = [
 
 /// Checks that each configuration in `configs` proves the brute-force
 /// optimum, or infeasibility, at the root alone, with a solution that the
-/// checker accepts within the domains, and repeats its result (D18).
+/// checker accepts within the domains, and repeats its result.
 fn check_optimum<C: ExactCost>(instance: &Instance<C>, configs: &[Config]) -> Result<Vec<Solved<C>>, TestCaseError> {
     let expected = optimum(instance);
     let mut solves = Vec::new();

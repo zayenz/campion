@@ -8,71 +8,83 @@
 
 # Campion
 
-Campion is a Rust library for developing combinatorial algorithms and solvers,
-with Python and C++ bindings. The name is a meadow flower and a backronym:
+Campion is a Rust library for combinatorial algorithms and solvers, with Python
+and C++ bindings. The name is a meadow flower and a backronym:
 **C**ombinatorial **A**lgorithms, **M**odels, **P**roofs, **I**nference,
 **O**ptimisation and **N**etworks.
 
-Campion covers combinatorial optimisation, graphs and inference, and later
-proofs. The first family is Partitioned Boolean Quadratic Programming (PBQP).
+Campion is at an early stage (`0.0.0`, unpublished) and has no stable API yet.
+Every algorithm's maturity is tracked in [`algorithms.toml`](algorithms.toml),
+and the [documentation index](docs/README.md) is the starting point for reading
+the repository.
 
-Campion is at an early stage and has no stable API yet. The
-[algorithm index](docs/algorithms/README.md) lists every algorithm page by
-family, and each page states its maturity.
+## Problem families
 
-## Layout
+| Crate | Scope | Algorithm pages |
+|---|---|---|
+| `crates/campion-pbqp` | Partitioned Boolean Quadratic Programming (exact, heuristic, local search, fusion, proofs) | [PBQP](docs/algorithms/README.md#pbqp) |
+| `crates/campion-graph` | Immutable graphs/digraphs and polynomial graph algorithms (spanning trees, flows, cuts, matching, assignment, connectivity, decompositions) | [Graphs](docs/algorithms/README.md#graphs) |
+| `crates/campion-path-search` | Shortest and longest paths, contraction hierarchies, and minimum mean/ratio cycles | [Path search](docs/algorithms/README.md#path-search) |
+| `crates/campion-flow` | Minimum-cost flow, transportation, b-matching, and Chinese postman | [Minimum-cost flow](docs/algorithms/README.md#minimum-cost-flow) |
+| `crates/campion-network` | Distances, centralities (PageRank, eigenvector, Katz, HITS, betweenness, closeness), and Louvain/Leiden communities | [Network analysis](docs/algorithms/README.md#network-analysis) |
+| `crates/campion-clique` | Maximum clique, maximum independent set, and minimum vertex cover | [Clique, independent set and vertex cover](docs/algorithms/README.md#clique-independent-set-and-vertex-cover) |
+| `crates/campion-clustering` | k-means (Lloyd, Hamerly, mini-batch, 1-D exact), k-medoids, k-center, DBSCAN, and hierarchical linkage | [Clustering](docs/algorithms/README.md#clustering) |
+| `crates/campion-project-scheduling` | Critical path method (CPM), simple temporal networks (STN), and RCPSP | [Project scheduling](docs/algorithms/README.md#project-scheduling) |
+| `crates/campion-machine-scheduling` | Single-machine, parallel-machine, and fixed-interval scheduling (experimental) | [Machine scheduling](docs/algorithms/README.md#machine-scheduling) |
+| `crates/campion-stable-matching` | Stable marriage, hospitals/residents, optimal stable marriage, and stable roommates | [Stable matching](docs/algorithms/README.md#stable-matching) |
 
-| Path | Contents |
-| --- | --- |
-| `crates/campion` | Facade that re-exports each family behind a Cargo feature |
-| `crates/campion-bench` | The `campion-bench` benchmark harness |
-| `crates/campion-cli` | The `campion` binary |
-| `crates/campion-clique` | Maximum clique, independent set and vertex cover |
-| `crates/campion-clustering` | k-means, k-medoids, k-center, DBSCAN and hierarchical clustering of points |
-| `crates/campion-core` | Rust core library |
-| `crates/campion-flow` | Minimum-cost flow on `campion-graph` digraphs |
-| `crates/campion-geometry` | 2-D points, boxes and segments with exact predicates |
-| `crates/campion-graph` | Graph data structures and graph algorithms |
+## Foundations, tools and bindings
+
+| Path | Role |
+|---|---|
+| `crates/campion-core` | Shared vocabulary: `Cost`, `Lex`, `Outcome`, `Limits`, `SolutionChecker` |
+| `crates/campion-geometry` | Exact 2-D predicates (points, boxes, segments) and packed R-tree ([guide](docs/geometry.md)) |
 | `crates/campion-linear` | Exact integer linear algebra: fraction-free Gauss-Jordan elimination |
-| `crates/campion-machine-scheduling` | Single-machine, parallel-machine and fixed-interval scheduling (unpublished) |
-| `crates/campion-network` | Network analysis on `campion-graph` graphs: the diameter, eccentricities, closeness, betweenness, PageRank, eigenvector and Katz centrality, HITS, and Louvain and Leiden communities so far |
-| `crates/campion-path-search` | Shortest paths on `campion-graph` graphs |
-| `crates/campion-pbqp` | PBQP model and builder |
-| `crates/campion-project-scheduling` | CPM, temporal networks and RCPSP |
-| `crates/campion-proof` | VeriPB proof logging: OPB models and proof steps |
-| `crates/campion-random` | The seeded random number generator of the instance generators |
-| `crates/campion-runner` | Uniform solver runner and JSON run record |
-| `crates/campion-stable-matching` | Stable marriage, hospitals/residents and roommates |
-| `crates/campion-testkit` | Unpublished test helpers shared by the families |
-| `bindings/python` | PyO3 extension (`campion-python`) and the typed `campion` Python package |
-| `bindings/cpp` | Diplomat bridge (`campion-ffi`), generated header-only C++ API and CMake project |
-| `benchmarks/` | Instance manifests for `campion-bench` |
-| `docs/` | [Architecture](docs/architecture.md), [decision records](docs/adr/README.md) and algorithm pages in `docs/algorithms/` |
-| `.zdev/` | zdev areas, briefs and tasks; `zdev status` lists them |
-| `assets/` | Logo, icons and social preview |
-| `site/` | The reference page at [zayenz.se/campion](https://zayenz.se/campion/) |
+| `crates/campion-proof` | VeriPB 3.0 OPB model and proof-step writers |
+| `crates/campion-random` | Seeded `SplitMix64` generator shared by instance generators |
+| `crates/campion` | Facade re-exporting each family behind a Cargo feature |
+| `crates/campion-runner` | Uniform solver adapter trait and versioned JSON run record |
+| `crates/campion-cli` | The `campion` command-line tool |
+| `crates/campion-bench` | Benchmark runner over TOML manifests in `benchmarks/` |
+| `crates/campion-testkit` | Shared differential-testing and proptest helpers (development only) |
+| `bindings/python` | PyO3 extension (`campion._campion`) and typed `campion` package ([README](bindings/python/README.md)) |
+| `bindings/cpp` | Diplomat bridge (`campion-ffi`), C++23 headers, and CMake package ([README](bindings/cpp/README.md)) |
+
+## Documentation
+
+- [Documentation index](docs/README.md) — entry point to all guides and format specs
+- [Architecture](docs/architecture.md) — crate layers, bindings, maturity gates, proofs, and vallmo boundary
+- [Family conventions & embedding](docs/conventions.md) — API rules, embeddable workspaces, and witnesses
+- [Testing & benchmarking](docs/testing-and-benchmarking.md) — Tier 1/2 checks, VeriPB, and `campion-bench` manifests
+- [Algorithm index](docs/algorithms/README.md) — every algorithm page with CLI, Rust, Python, and C++ examples
+- [Architecture decision records](docs/adr/README.md) — short records for workspace decisions
+
+Other directories: `benchmarks/` holds TOML instance manifests and Tier 2
+cross-check scripts; `assets/` holds the logo and icons; `site/` holds the
+reference landing page at [zayenz.se/campion](https://zayenz.se/campion/);
+`.zdev/` holds durable planning areas and tasks (`zdev status`).
 
 ## Development
 
-Development needs Rust 1.88 or newer, [uv](https://docs.astral.sh/uv/),
-[just](https://just.systems/), CMake 3.22 or newer and a C++23 compiler. uv
-installs the pinned Python tools, including clang-format and clang-tidy.
+Development requires Rust 1.88 or newer, [uv](https://docs.astral.sh/uv/),
+[just](https://just.systems/), CMake 3.22 or newer, and a C++23 compiler. `uv`
+installs the pinned Python tools, including `clang-format` and `clang-tidy`.
 
 ```sh
-just check        # everything CI checks
-just rust         # cargo fmt, Clippy, tests and docs
-just python       # build the extension in place, then ruff, ty and pytest
-just cpp          # CMake build, CTest, clang-format, clang-tidy, header check and archive test
-just cpp-archive  # build the prebuilt C++ archive for this host in target/archive
-just fmt          # format Rust, Python and C++ sources
+just check        # everything CI checks (Rust, Python, C++)
+just rust         # cargo fmt, Clippy, tests, and docs
+just python       # build the PyO3 extension, then ruff, ty, and pytest
+just cpp          # CMake build, CTest, clang-format, clang-tidy, header check, and archive test
+just cpp-archive  # build a prebuilt C++ archive for this host in target/archive
+just fmt          # format Rust, Python, and C++ sources
 ```
 
-The C++ headers in `bindings/cpp/include/campion` are generated by Diplomat
-from the `campion-ffi` bridge in `bindings/cpp/src`. Run `just ffi-generate` after changing the bridge.
+After changing the C++ bridge in `bindings/cpp/src`, run `just ffi-generate` to
+regenerate the committed Diplomat headers in `bindings/cpp/include/campion`.
 
-C++ projects can add the `bindings/cpp` directory with `add_subdirectory` and link
-`Campion::campion`. That route needs Rust. Without Rust, unpack a prebuilt archive,
-add it to `CMAKE_PREFIX_PATH` and call `find_package(Campion)` to get the same target.
+C++ projects can embed `bindings/cpp` with `add_subdirectory` (requires Rust) or
+unpack a prebuilt archive, add it to `CMAKE_PREFIX_PATH`, and call
+`find_package(Campion)` to link `Campion::campion` without Rust.
 
 ## License
 

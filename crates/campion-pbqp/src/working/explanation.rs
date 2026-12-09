@@ -1,7 +1,6 @@
 //! Why an option was removed: the [`Reason`] that a propagator passes to
 //! [`WorkingGraph::remove_option`](super::WorkingGraph::remove_option), and
-//! the [`Explanation`] that the removal's event carries (D17,
-//! state-restoration.md §5.6).
+//! the [`Explanation`] that the removal's event carries.
 //!
 //! An explanation names what a removal rests on, so that a levelled
 //! implication log can attach later; nothing here learns. Each removal gets
@@ -61,7 +60,7 @@ pub(crate) enum Reason<C> {
 }
 
 /// Names one decision or assumption that search applied, so that the removals
-/// it made directly can be told apart from those of others (D17).
+/// it made directly can be told apart from those of others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct DecisionId(u64);
 
@@ -221,8 +220,7 @@ impl<C: Clone + 'static> Explanation<'_, C> {
 
 /// The guard of one step: it holds only at pruning tops at or below
 /// `cutoff`, in the normalised scale, and, if `is_assumed`, only under the
-/// search's assumptions. A step derived under top t holds at every top ≤ t
-/// (D12).
+/// search's assumptions. A step derived under top t holds at every top ≤ t.
 ///
 /// A removal's full guard joins the guards of its own step and of the steps
 /// of all its antecedents, transitively: the lowest cutoff, and assumed if

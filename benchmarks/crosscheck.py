@@ -1,7 +1,7 @@
 """Cross-checks Campion's graph, network, path-search, flow and clustering commands against
 NetworkX, SciPy, OR-tools and scikit-learn.
 
-This is the opt-in Tier 2 check in docs/architecture.md. For every instance that a
+This is the opt-in Tier 2 check in docs/testing-and-benchmarking.md. For every instance that a
 benchmarks/graph-*.toml, benchmarks/network-*.toml or benchmarks/path-search-*.toml
 manifest names, it runs `campion graph <problem> <file> --json`,
 `campion network <measure> <file> --json` or `campion path-search <command> <file> --json`,

@@ -66,7 +66,7 @@
 //! finite. Since σ(s, v) ≤ σ(s, w) when v precedes w on a shortest path, finite counts give
 //! finite values.
 //!
-//! The values are `f64`, as the brief accepts, computed from the counts in a fixed order:
+//! The values are `f64`, computed from the counts in a fixed order:
 //! each source's dependencies are summed over successors in ascending id order, and the
 //! sources run in ascending id order. Every term is positive, so relative errors add up
 //! along a chain of dependencies. Each dependency δ(v) = Σ σ(v)/σ(w) · (1 + δ(w)) gains at

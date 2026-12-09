@@ -8,9 +8,9 @@ work is ordered and divided.
 
 ## Objective
 
-Carry out steps 1 to 3 of the architecture's
-[build order](../../docs/architecture.md#build-order). Step 4, stronger PBQP
-solvers, belongs to the `pbqp` area.
+Carry out steps 1 to 3 of the initial build order (core, PBQP, bindings,
+CLI, and benchmarking; see [docs/architecture.md](../../docs/architecture.md)).
+Step 4, stronger PBQP solvers, belongs to the `pbqp` area.
 
 Observable success:
 

@@ -1,4 +1,4 @@
-//! Local search on gain vectors (D10): descent with restarts, and tabu search.
+//! Local search on gain vectors: descent with restarts, and tabu search.
 //!
 //! [`solve`] improves the RN heuristic's solution by the method that
 //! [`Config::method`] names. [`Method::Descent`] is iterated conditional
@@ -80,12 +80,11 @@
 //! ends.
 //!
 //! **Determinism.** The solve draws from one `SplitMix64` that
-//! [`Config::seed`] seeds (D18), so the same instance, configuration and move
+//! [`Config::seed`] seeds, so the same instance, configuration and move
 //! limit give the same moves, solutions and outcome on every run. A time
 //! limit stops it at a point that depends on the machine. Only a strictly
 //! lower score replaces the best assignment. The incumbent, the solution the
-//! outcome reports, breaks ties by (cost, lexicographic assignment) as D18
-//! requires: an assignment that a descent ends at or a turn of tabu search
+//! outcome reports, breaks ties by (cost, lexicographic assignment): an assignment that a descent ends at or a turn of tabu search
 //! passes, at the incumbent's cost and lexicographically smaller, replaces
 //! it, without moving the best assignment or telling the observer.
 //!
@@ -368,7 +367,7 @@ enum Ending {
 
 /// The solution a search reports: the last one it told the observer of, or
 /// an assignment of the same cost from the checker that is lexicographically
-/// smaller, the incumbent tie-break of D18.
+/// smaller (canonical incumbent tie-breaking).
 struct Incumbent<C> {
     solution: Option<Solution<C, Assignment>>,
 }
