@@ -10,8 +10,8 @@ use campion_core::Outcome;
 use campion_proof::{ConstraintId, Image, Literal, Pol, ProofWriter};
 
 use super::residuals::Mark;
-use super::search::{Frame, Held, Scope, refutation};
-use super::{LoggedSolution, RootEnd, State, checked};
+use super::search::{BranchBounds, Frame, Held, Nogood, Scope, clauses, refutation};
+use super::{LoggedSolution, RootEnd, State, checked, require_order};
 use crate::model::Assignment;
 use crate::proof::{LoggedCost, ProofError, Variable};
 use crate::search::Decision;
@@ -98,7 +98,10 @@ struct Parked<C> {
     /// rest on.
     clauses: Vec<ConstraintId>,
     /// The clauses of its closed and pruned children.
-    nogoods: Vec<ConstraintId>,
+    nogoods: Vec<Nogood>,
+    /// The bounds of its branches, which the order checks read, `None`
+    /// when nothing checks them.
+    bounds: Option<BranchBounds>,
     /// The hints that refute every option of the node it branched on.
     exactly_one: Vec<ConstraintId>,
     /// Its branches in the open list.
@@ -125,6 +128,9 @@ struct Walked {
     bound_step: ConstraintId,
     /// The parked children still to walk.
     pending: Vec<ParkedId>,
+    /// The decisions of the children that the walk enters, whose clauses
+    /// the node's refutation rests on.
+    entered: Vec<Decision>,
     /// The clauses of the walked children.
     refuted: Vec<ConstraintId>,
 }
@@ -244,6 +250,9 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
     fn park_frame(&mut self, frame: Frame<C>) -> Result<(), ProofError> {
         self.undo_to(frame.mark);
         let exactly_one = self.exactly_one_hints(frame.branched);
+        let bounds = (C::CHECKS_ORDER || cfg!(debug_assertions))
+            .then(|| self.branch_bounds(frame.branched, frame.constant))
+            .transpose()?;
         let frontier = self.frontier.as_mut().expect("only HBFS parks");
         let is_first = self.frames.is_empty();
         let is_root = is_first && frontier.dive.is_none();
@@ -274,6 +283,7 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
             derivation,
             clauses: scope.clauses,
             nogoods: frame.nogoods,
+            bounds,
             exactly_one,
             open: frame.suspended,
             in_progress: usize::from(frontier.pending.is_some()),
@@ -334,27 +344,34 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
         node.is_discarded = true;
     }
 
-    /// Keeps the clause `refuted` of a child of the parked node `id`, and
+    /// Keeps the clause `nogood` of a child of the parked node `id`, and
     /// closes the node if that was its last branch: its clause ¬P follows
     /// from its children's clauses and exactly-one alone. The closes cascade
     /// towards the root, whose clause ends the proof.
-    pub(super) fn hand_to_parked(&mut self, mut id: ParkedId, mut refuted: ConstraintId) -> Result<(), ProofError> {
+    pub(super) fn hand_to_parked(&mut self, mut id: ParkedId, mut nogood: Nogood) -> Result<(), ProofError> {
         loop {
             let frontier = self.frontier.as_mut().expect("only HBFS parks");
             let node = frontier.node_mut(id);
-            node.nogoods.push(refuted);
+            node.nogoods.push(nogood);
             node.in_progress -= 1;
             if !node.is_closed() {
                 return Ok(());
             }
             let path = frontier.path(id);
             let node = frontier.remove(id);
-            let hints: Vec<ConstraintId> = node.nogoods.iter().chain(&node.exactly_one).copied().collect();
-            refuted = self.proof.rup_hinted(refutation(&path), 1, hints)?;
-            self.proof.delete(node.clauses.into_iter().chain(node.nogoods))?;
-            match node.parent {
-                Some(parent) => id = parent,
-                None => {
+            let hints: Vec<ConstraintId> = clauses(&node.nogoods).chain(node.exactly_one.iter().copied()).collect();
+            let refuted = self.proof.rup_hinted(refutation(&path), 1, hints)?;
+            self.proof
+                .delete(node.clauses.into_iter().chain(clauses(&node.nogoods)))?;
+            match (node.parent, node.decision) {
+                (Some(parent), Some(decision)) => {
+                    id = parent;
+                    nogood = Nogood {
+                        decision,
+                        clause: refuted,
+                    };
+                }
+                _ => {
                     self.end_proof(refuted);
                     return Ok(());
                 }
@@ -379,6 +396,11 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
             vec![self.floor_clause(top)?]
         } else {
             let solution = self.solution_at(top);
+            require_order::<C>("a pruned branch's bound reached the top", || {
+                let frame = self.frames.last().expect("a pruned branch leaves an open node");
+                let bounds = self.branch_bounds(frame.branched, frame.constant)?;
+                bounds.reaches(decision, self.scaled_top(solution)?)
+            })?;
             let frame = self.frames.last_mut().expect("a pruned branch leaves an open node");
             let mut hints = vec![frame.scope.derive_bound_step(&mut self.proof, solution, self.scale)?];
             if let Decision::Remove { node, .. } = decision {
@@ -392,7 +414,10 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
             .last_mut()
             .expect("a pruned branch leaves an open node")
             .nogoods
-            .push(refuted);
+            .push(Nogood {
+                decision,
+                clause: refuted,
+            });
         Ok(())
     }
 
@@ -406,8 +431,15 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
             return Ok(clause);
         }
         let solution = self.solution_at(top);
+        let base = self.frames.first().expect("the dive's base is open");
+        let base_reaches = base.constant >= top;
+        if base_reaches {
+            require_order::<C>("the dive base's c₀ reached the top", || {
+                Ok(self.encoding.try_scalar(base.constant)? >= self.scaled_top(solution)?)
+            })?;
+        }
         let base = self.frames.first_mut().expect("the dive's base is open");
-        let (hints, temporary) = if base.constant >= top {
+        let (hints, temporary) = if base_reaches {
             (
                 vec![base.scope.derive_bound_step(&mut self.proof, solution, self.scale)?],
                 Vec::new(),
@@ -469,6 +501,15 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
             if node.constant < top && bound < top {
                 continue;
             }
+            let decision_reaches = node.constant < top;
+            require_order::<C>("an ancestor's c₀ or its child's bound reached the top", || {
+                let folded_top = self.scaled_top(solution)?;
+                if !decision_reaches {
+                    return Ok(self.encoding.try_scalar(node.constant)? >= folded_top);
+                }
+                let bounds = node.bounds.as_ref().expect("checked nodes keep their bounds");
+                bounds.reaches(decision.expect("a child has a decision"), folded_top)
+            })?;
             let bound_step = self.proof.pol(&Pol::from(derived.id).plus(solution.id))?;
             let mut hints = vec![bound_step];
             if node.constant < top
@@ -497,7 +538,17 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
                 let RootEnd::Bound { lower: root, .. } = self.end else {
                     return Ok(());
                 };
-                let Some(lower) = outcome.bound().map(Into::into).filter(|&lower| lower > root) else {
+                // A lexicographic bound folds to no bound that the walk's
+                // checks could rest on, so the proof keeps the root's bound,
+                // as the module documentation says.
+                if C::CHECKS_ORDER {
+                    return Ok(());
+                }
+                let lower = outcome
+                    .bound()
+                    .map(|bound| self.encoding.try_scalar(bound))
+                    .transpose()?;
+                let Some(lower) = lower.filter(|&lower| lower > root) else {
                     return Ok(());
                 };
                 debug_assert!(self.node.is_none(), "a search stops between nodes");
@@ -568,6 +619,7 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
     ) -> Result<ConstraintId, ProofError> {
         let frontier = self.frontier.take().expect("only HBFS parks");
         let proof = &mut self.proof;
+        let encoding = self.encoding;
         let root = frontier.root.expect("the root is parked");
         let root_derived = frontier.root_derived();
         let mut path = Vec::new();
@@ -575,26 +627,31 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
                      id: ParkedId,
                      parent: ConstraintId,
                      path: &[Decision]|
-         -> io::Result<Result<Walked, ConstraintId>> {
+         -> Result<Result<Walked, ConstraintId>, ProofError> {
             let node = frontier.node(id);
             let derived = derive_again(proof, &node.derivation, parent, root_derived)?;
             let bound_step = proof.pol(&Pol::from(derived.id).plus(bound))?;
-            if node.constant.into() >= top {
+            if encoding.try_scalar(node.constant)? >= top {
                 let refuted = proof.rup_hinted(guarded(path, guard), 1, [bound_step])?;
                 proof.delete(iter::once(bound_step).chain(derived.owned_id()))?;
                 return Ok(Err(refuted));
             }
-            let pending = node
-                .children
-                .iter()
-                .map(|&(_, child)| child)
-                .filter(|&child| frontier.node(child).bound.is_some_and(|bound| bound.into() < top))
-                .collect();
+            let mut pending = Vec::new();
+            let mut entered = Vec::new();
+            for &(decision, child) in &node.children {
+                if let Some(bound) = frontier.node(child).bound
+                    && encoding.try_scalar(bound)? < top
+                {
+                    pending.push(child);
+                    entered.push(decision);
+                }
+            }
             Ok(Ok(Walked {
                 id,
                 derived,
                 bound_step,
                 pending,
+                entered,
                 refuted: Vec::new(),
             }))
         };
@@ -618,15 +675,25 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
             }
             let walked = stack.pop().expect("the walk ends at the root");
             let node = frontier.node(walked.id);
+            require_order::<C>("the walk refutes every branch of a walked node", || {
+                let bounds = node.bounds.as_ref().expect("checked nodes keep their bounds");
+                let covered: Vec<Decision> = node
+                    .nogoods
+                    .iter()
+                    .map(|nogood| nogood.decision)
+                    .chain(walked.entered.iter().copied())
+                    .collect();
+                bounds.are_refuted(top, &covered)
+            })?;
             let hints = iter::once(walked.bound_step)
-                .chain(node.nogoods.iter().copied())
+                .chain(clauses(&node.nogoods))
                 .chain(walked.refuted)
                 .chain(node.exactly_one.iter().copied());
             let refuted = proof.rup_hinted(guarded(&path, guard), 1, hints)?;
             let done = iter::once(walked.bound_step)
                 .chain(walked.derived.owned_id())
                 .chain(node.clauses.iter().copied())
-                .chain(node.nogoods.iter().copied());
+                .chain(clauses(&node.nogoods));
             proof.delete(done)?;
             match stack.last_mut() {
                 Some(parent) => {

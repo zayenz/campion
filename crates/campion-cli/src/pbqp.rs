@@ -93,7 +93,11 @@ pub(crate) struct SolveArgs {
     /// logs every solution found and the search. A finished solve proves its
     /// result; a stopped one proves the root's lower bound, or under
     /// `hbfs-wdeg-edac` the lower bound it reports. Only the sequential
-    /// branch-and-bound algorithms write proofs.
+    /// branch-and-bound algorithms write proofs. With `--cost-type lex`, the
+    /// model folds each cost into one integer with weights of the proof's
+    /// own, which can differ from `convert --fold`'s, a stopped solve proves
+    /// the root's bound under every algorithm, and a step whose order the
+    /// fold does not keep stops the solve with an error.
     /// Both files are removed if the solve fails
     #[arg(long, value_name = "PATH", requires = "opb")]
     proof: Option<PathBuf>,
@@ -108,9 +112,8 @@ pub(crate) struct SolveArgs {
     /// Cost type: `i64` (default); `i128`, which holds instances whose
     /// summed costs exceed i64, up to about 1.7e38, exactly but more slowly;
     /// or `lex`, which compares the costs of a `.pbqp` file with a
-    /// `cost lex W` line lexicographically, for W up to 8. `i64` and `i128`
-    /// write proofs and `lex` does not; only `i64` has a root certificate,
-    /// and the VAC algorithms need `i64` or `i128`
+    /// `cost lex W` line lexicographically, for W up to 8. Only `i64` has a
+    /// root certificate, and the VAC algorithms need `i64` or `i128`
     #[arg(long, value_enum, default_value_t = CostType::I64)]
     cost_type: CostType,
 
@@ -215,8 +218,8 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
         return match args.cost_type {
             CostType::I64 => solve_proved::<i64>(args, opb, proof),
             CostType::I128 => solve_proved::<i128>(args, opb, proof),
-            // The adapter refuses lexicographic costs before it creates
-            // either file.
+            // The adapter refuses a lexicographic instance whose proof fold
+            // leaves i128 before it creates either file.
             CostType::Lex => match lex_size(&args.instance) {
                 Ok(2) => solve_proved::<Lex<2>>(args, opb, proof),
                 Ok(4) => solve_proved::<Lex<4>>(args, opb, proof),

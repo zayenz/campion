@@ -20,6 +20,10 @@
 //! assert_eq!(Fold::of(&instance)?.cost(Lex::new([1, -1]))?, 12);
 //! # Ok::<(), campion_pbqp::BuildError>(())
 //! ```
+//!
+//! Proofs of lexicographic solves fold their costs in the same way, but with
+//! weights of their own, which can be larger than [`fold`]'s, as the
+//! documentation of the `proof` module describes.
 
 use campion_core::{Cost, Lex};
 
@@ -64,7 +68,45 @@ impl<const K: usize> Fold<K> {
     ///
     /// Returns [`BuildError::CostRange`] if a weight leaves `i128`.
     pub fn of(instance: &Instance<Lex<K>>) -> Result<Self, BuildError> {
-        let spreads = spreads(instance);
+        Self::with_spreads(spreads(instance, false))
+    }
+
+    /// Returns the fold of `instance`'s costs whose spreads count each
+    /// table's range together with 0: from the lower of its smallest finite
+    /// component and 0 to the higher of its largest and 0. A table's entries
+    /// then differ from 0 by no more than the spread, as they differ from each
+    /// other, so an entry that is lexicographically above 0 folds above 0.
+    ///
+    /// Proofs of lexicographic solves use this fold, so that every
+    /// normalised cost folds to at least 0: their model's costs and their
+    /// bounds are its folds. Its weights are at least those of [`of`](Self::of).
+    ///
+    /// ```
+    /// use campion_core::Lex;
+    /// use campion_pbqp::Instance;
+    /// use campion_pbqp::lex::Fold;
+    ///
+    /// // Both entries are above 0, but [1, -9] folds below 0 under weights
+    /// // that cover only the table's own range.
+    /// let mut builder = Instance::<Lex<2>>::builder();
+    /// builder.add_node(vec![Lex::new([1, -9]), Lex::new([1, -7])])?;
+    /// let instance = builder.build()?;
+    ///
+    /// assert_eq!(Fold::of(&instance)?.cost(Lex::new([1, -9]))?, -6);
+    /// assert_eq!(Fold::covering(&instance)?.cost(Lex::new([1, -9]))?, 1);
+    /// # Ok::<(), campion_pbqp::BuildError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BuildError::CostRange`] if a weight leaves `i128`.
+    #[cfg(feature = "proof")]
+    pub fn covering(instance: &Instance<Lex<K>>) -> Result<Self, BuildError> {
+        Self::with_spreads(spreads(instance, true))
+    }
+
+    /// Returns the fold whose component k has spread `spreads[k]`.
+    fn with_spreads(spreads: [i128; K]) -> Result<Self, BuildError> {
         let mut weights = [0; K];
         let mut lower: i128 = 0;
         for (weight, &spread) in weights.iter_mut().zip(&spreads).rev() {
@@ -123,8 +165,9 @@ impl<const K: usize> Fold<K> {
 }
 
 /// Returns the spread of each component of `instance`, as [`Fold`] defines
-/// it. Each term is below 2⁶⁴, so the sums stay far inside `i128`.
-fn spreads<const K: usize>(instance: &Instance<Lex<K>>) -> [i128; K] {
+/// it, with each table's range widened to include 0 if `includes_zero`. Each
+/// term is below 2⁶⁴, so the sums stay far inside `i128`.
+fn spreads<const K: usize>(instance: &Instance<Lex<K>>, includes_zero: bool) -> [i128; K] {
     let vectors = instance
         .nodes()
         .iter()
@@ -139,12 +182,15 @@ fn spreads<const K: usize>(instance: &Instance<Lex<K>>) -> [i128; K] {
         let Some(first) = finite.next() else {
             continue;
         };
-        let (lowest, highest) = finite.fold((first, first), |(lowest, highest), cost| {
-            (
-                std::array::from_fn(|k| lowest[k].min(cost[k])),
-                std::array::from_fn(|k| highest[k].max(cost[k])),
-            )
-        });
+        let seed = if includes_zero { [0; K] } else { first };
+        let (lowest, highest) = std::iter::once(first)
+            .chain(finite)
+            .fold((seed, seed), |(lowest, highest), cost| {
+                (
+                    std::array::from_fn(|k| lowest[k].min(cost[k])),
+                    std::array::from_fn(|k| highest[k].max(cost[k])),
+                )
+            });
         for (spread, (low, high)) in spreads.iter_mut().zip(lowest.into_iter().zip(highest)) {
             *spread += i128::from(high) - i128::from(low);
         }

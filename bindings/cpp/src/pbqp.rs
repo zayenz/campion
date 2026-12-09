@@ -75,7 +75,9 @@ impl From<ProofError> for ffi::SolveError {
     fn from(error: ProofError) -> Self {
         match error {
             ProofError::InexactCosts => Self::InexactCosts,
-            ProofError::UncertifiedCosts => unreachable!("the C++ bridge offers i64 and f64 costs only"),
+            ProofError::FoldRange | ProofError::FoldReach => {
+                unreachable!("the C++ bridge offers i64 and f64 costs only")
+            }
             ProofError::CoefficientRange => {
                 unreachable!("the steps of an i64 proof stay far inside i128")
             }

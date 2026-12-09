@@ -9,11 +9,12 @@
 mod mutation;
 mod proof_check;
 
-use campion_core::{Bound, Cost, Limits, Outcome, SolutionChecker};
+use campion_core::{Bound, Cost, Lex, Limits, Outcome, SolutionChecker};
 use campion_pbqp::exact::{self, Branching, Config, Decision, Inputs, SolveError, Solved};
 use campion_pbqp::generators::{Regalloc, Uniform, regalloc, uniform};
 use campion_pbqp::heuristic;
-use campion_pbqp::proof::{ProofCost, ProofError, solve_exact, solve_fusion, solve_lns};
+use campion_pbqp::lex::Fold;
+use campion_pbqp::proof::{ProofCost, ProofError, solve_exact, solve_fusion, solve_lns, write_opb};
 use campion_pbqp::{Assignment, Instance, NodeId};
 use campion_pbqp::{fusion, lns};
 use campion_testkit::property_config;
@@ -1455,4 +1456,263 @@ fn a_clause_pair_is_introduced_by_its_first_cost_move() {
     let agreeing = two_node_pair([vec![0, 1], vec![1, 0]], vec![0, FORBIDDEN, FORBIDDEN, 0], None);
 
     assert_clause_pair_introduced(&agreeing, &[Config::DFS_BAB_FDAC, Config::DFS_BAB_EDAC]);
+}
+
+/// The configurations of the proofs of lexicographic solves: binary and
+/// d-way, with RII and RM, restarting, every HBFS configuration of the
+/// integer tests, and dead-end elimination, binary and d-way.
+const LEX_CONFIGS: [Config; 13] = [
+    Config::DFS_BAB,
+    d_way(Config::DFS_BAB),
+    with_rm(Config::DFS_BAB_RII),
+    with_rm(Config::DFS_BAB_WDEG_EDAC_RII),
+    luby(unseeded(Config::DFS_BAB_WDEG_EDAC)),
+    HBFS_CONFIGS[0],
+    HBFS_CONFIGS[1],
+    HBFS_CONFIGS[2],
+    HBFS_CONFIGS[3],
+    HBFS_CONFIGS[4],
+    Config::DFS_BAB_WDEG_EDAC_DEE,
+    d_way(unseeded(Config::DFS_BAB_WDEG_EDAC_DEE)),
+    dee(unseeded(Config::DFS_BAB)),
+];
+
+const LEX_PARAMETERS: Uniform = Uniform {
+    nodes: 6,
+    max_options: 3,
+    edge_percent: 50,
+    forbidden_percent: 15,
+    max_magnitude: 9,
+};
+
+/// Uniform instances whose draw d costs [d div 4, d mod 4 − 2], with a
+/// negative trailing component.
+fn lex2_instances() -> impl Iterator<Item = Instance<Lex<2>>> {
+    (0..10).map(|seed| {
+        uniform(&LEX_PARAMETERS, seed, |d| {
+            Lex::new([d.div_euclid(4), d.rem_euclid(4) - 2])
+        })
+        .unwrap()
+    })
+}
+
+/// Uniform instances whose draw d costs [d div 6, −(d mod 3), d mod 6 − 3],
+/// with a negative middle component.
+fn lex3_instances() -> impl Iterator<Item = Instance<Lex<3>>> {
+    (0..10).map(|seed| {
+        uniform(&LEX_PARAMETERS, seed, |d| {
+            Lex::new([d.div_euclid(6), -d.rem_euclid(3), d.rem_euclid(6) - 3])
+        })
+        .unwrap()
+    })
+}
+
+fn lex_fixture() -> Instance<Lex<4>> {
+    campion_pbqp::formats::pbqp::read(include_bytes!("fixtures/lex.pbqp")).unwrap()
+}
+
+/// What the replays of lexicographic proofs covered.
+#[derive(Default)]
+struct LexCoverage {
+    stops: usize,
+    dominance: usize,
+}
+
+/// Checks that the proof of each lexicographic solve of [`LEX_CONFIGS`],
+/// with and without an assumption and a warm start, finished and stopped
+/// after 0 or 2 nodes, and of a solve under a discrepancy limit, replays
+/// and concludes the fold of what the solve found: the proof's fold of the
+/// brute-force optimum for a finished solve, and of the incumbent with a
+/// lower bound at most that for a stopped one.
+fn check_lex_proofs<const K: usize>(name: &str, instance: &Instance<Lex<K>>, coverage: &mut LexCoverage) {
+    let fold = Fold::covering(instance).unwrap();
+    let folded = |cost: Lex<K>| fold.cost(cost).unwrap();
+    let last = NodeId::new(instance.node_count() - 1);
+    let removal = vec![Decision::Remove { node: last, option: 0 }];
+    let warm_start = all_assignments(instance)
+        .into_iter()
+        .find(|assignment| instance.recompute_cost(assignment).is_ok());
+    let inputs = [
+        Inputs::default(),
+        Inputs {
+            assumptions: removal,
+            ..Inputs::default()
+        },
+        Inputs {
+            warm_start,
+            ..Inputs::default()
+        },
+    ];
+    let runs = LEX_CONFIGS
+        .iter()
+        .flat_map(|&config| inputs.iter().map(move |inputs| (config, inputs.clone())))
+        .flat_map(|(config, inputs)| {
+            [None, Some(0), Some(2)].map(|nodes| {
+                let limits = Limits {
+                    nodes,
+                    ..Limits::default()
+                };
+                (
+                    config,
+                    Inputs {
+                        limits,
+                        ..inputs.clone()
+                    },
+                )
+            })
+        })
+        .chain(iter::once((
+            unseeded(Config::DFS_BAB),
+            Inputs {
+                discrepancy_limit: Some(1),
+                ..Inputs::default()
+            },
+        )));
+    for (config, inputs) in runs {
+        let (solved, opb, proof) = solve_logged(instance, config, &inputs);
+        let (lower, upper) = proof_check::check(&opb, &proof)
+            .unwrap_or_else(|error| panic!("{name}, {config:?}, {inputs:?}: {error}\n{opb}\n{proof}"));
+        let outcome = &solved.report.outcome;
+        let incumbent = outcome.solution().map(|solution| solution.cost());
+        assert_eq!(upper, incumbent.map(folded), "{name}, {config:?}, {inputs:?}");
+        match outcome {
+            Outcome::Optimal { .. } | Outcome::Infeasible => {
+                assert_eq!(
+                    incumbent,
+                    optimum(instance, &inputs.assumptions),
+                    "{name}, {config:?}, {inputs:?}"
+                );
+                assert_eq!(lower, upper, "{name}, {config:?}, {inputs:?}");
+            }
+            Outcome::Feasible { .. } | Outcome::Unknown { .. } => {
+                coverage.stops += 1;
+                let lower = lower.expect("a stopped solve proves a finite lower bound");
+                assert!(
+                    upper.is_none_or(|upper| lower <= upper),
+                    "{name}, {config:?}, {inputs:?}"
+                );
+            }
+        }
+        if config.dee != exact::Dee::Off {
+            coverage.dominance += proof.lines().filter(|line| line.starts_with("red ")).count();
+        }
+    }
+}
+
+#[test]
+fn lexicographic_solves_replay_and_conclude_the_folded_optimum() {
+    let mut coverage = LexCoverage::default();
+    for (seed, instance) in lex2_instances().enumerate() {
+        check_lex_proofs(&format!("lex2-{seed}"), &instance, &mut coverage);
+    }
+    for (seed, instance) in lex3_instances().enumerate() {
+        check_lex_proofs(&format!("lex3-{seed}"), &instance, &mut coverage);
+    }
+    check_lex_proofs("fixture", &lex_fixture(), &mut coverage);
+    assert!(coverage.stops > 0, "no solve stopped");
+    assert!(coverage.dominance > 0, "dead-end elimination logged no dominance");
+}
+
+#[test]
+fn the_lexicographic_model_is_the_folded_model() {
+    fn assert_folded<const K: usize>(instance: &Instance<Lex<K>>) {
+        let folded = Fold::covering(instance).unwrap().instance(instance).unwrap();
+        let (mut lex_opb, mut folded_opb) = (Vec::new(), Vec::new());
+        write_opb(instance, &mut lex_opb).unwrap();
+        write_opb(&folded, &mut folded_opb).unwrap();
+        assert_eq!(
+            String::from_utf8(lex_opb).unwrap(),
+            String::from_utf8(folded_opb).unwrap()
+        );
+    }
+    lex2_instances().for_each(|instance| assert_folded(&instance));
+    lex3_instances().for_each(|instance| assert_folded(&instance));
+    assert_folded(&lex_fixture());
+    assert_folded(&entries_above_zero_that_fold_below_it());
+}
+
+/// Two nodes whose every table is above 0 lexicographically, so that the
+/// builder shifts none, but whose entries [1, −100] and [1, −30] fold below
+/// 0 under [`Fold::of`]'s weights, which cover only each table's range.
+fn entries_above_zero_that_fold_below_it() -> Instance<Lex<2>> {
+    let mut builder = Instance::builder();
+    let first = builder.add_node(vec![Lex::new([1, -100]), Lex::new([1, -90])]).unwrap();
+    let second = builder.add_node(vec![Lex::ZERO, Lex::new([2, -50])]).unwrap();
+    let costs = [[0, 0], [1, -30], [1, -20], [0, 5]].map(Lex::new).to_vec();
+    let matrix = builder.add_matrix(2, 2, costs).unwrap();
+    builder.add_edge(first, second, matrix).unwrap();
+    builder.build().unwrap()
+}
+
+#[test]
+fn proofs_of_entries_that_fold_below_zero_under_the_convert_weights_replay() {
+    let instance = entries_above_zero_that_fold_below_it();
+    let convert = Fold::of(&instance).unwrap();
+    assert!(convert.cost(Lex::new([1, -100])).unwrap() < 0);
+    let fold = Fold::covering(&instance).unwrap();
+    let offset = fold.cost(instance.offset()).unwrap();
+    let optimum = optimum(&instance, &[]).map(|cost| fold.cost(cost).unwrap());
+    for nodes in [None, Some(0)] {
+        let limits = Limits {
+            nodes,
+            ..Limits::default()
+        };
+        let (mut opb, mut proof) = (Vec::new(), Vec::new());
+        let inputs = Inputs {
+            limits,
+            ..Inputs::default()
+        };
+        let solved = solve_exact(&instance, Config::DFS_BAB_WDEG_EDAC, &inputs, &mut opb, &mut proof).unwrap();
+        let incumbent = solved
+            .report
+            .outcome
+            .solution()
+            .map(|solution| fold.cost(solution.cost()).unwrap());
+        let (lower, upper) = replay(opb, proof);
+        assert_eq!(upper, incumbent, "{nodes:?}");
+        if nodes.is_none() {
+            assert_eq!((lower, upper), (optimum, optimum));
+        }
+
+        let (mut opb, mut proof) = (Vec::new(), Vec::new());
+        let solved = solve_lns(&instance, lns::Config { seed: 1 }, limits, &mut opb, &mut proof).unwrap();
+        let incumbent = solved
+            .report
+            .outcome
+            .solution()
+            .map(|solution| fold.cost(solution.cost()).unwrap());
+        assert_eq!(replay(opb, proof), (Some(offset), incumbent), "{nodes:?}");
+
+        let (mut opb, mut proof) = (Vec::new(), Vec::new());
+        let solved = solve_fusion(&instance, fusion::Config { seed: 1 }, limits, &mut opb, &mut proof).unwrap();
+        let incumbent = solved
+            .report
+            .outcome
+            .solution()
+            .map(|solution| fold.cost(solution.cost()).unwrap());
+        assert_eq!(replay(opb, proof), (Some(offset), incumbent), "{nodes:?}");
+    }
+}
+
+/// Replays `proof` against the model `opb` and returns the bounds it proves.
+fn replay(opb: Vec<u8>, proof: Vec<u8>) -> (Option<i128>, Option<i128>) {
+    let (opb, proof) = (String::from_utf8(opb).unwrap(), String::from_utf8(proof).unwrap());
+    proof_check::check(&opb, &proof).unwrap_or_else(|error| panic!("{error}\n{opb}\n{proof}"))
+}
+
+#[test]
+fn lexicographic_proofs_refuse_vac_before_writing() {
+    let (mut opb, mut proof) = (Vec::new(), Vec::new());
+    let error = solve_exact(
+        &lex_fixture(),
+        Config::DFS_BAB_WDEG_VAC,
+        &Inputs::default(),
+        &mut opb,
+        &mut proof,
+    );
+    assert!(
+        matches!(error, Err(ProofError::Solve(SolveError::VacNeedsIntegerCosts))),
+        "{error:?}"
+    );
+    assert!(opb.is_empty() && proof.is_empty());
 }

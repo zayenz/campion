@@ -260,17 +260,22 @@ fn vac_refuses_lexicographic_costs() {
     }
 }
 
+/// Each component spreads by 2⁴⁶, so the proof's first weight would be
+/// near 2¹³⁸.
 #[test]
-fn proofs_refuse_lexicographic_costs_before_writing() {
-    let instance = lex_instance();
+fn proofs_refuse_a_fold_out_of_range_before_writing() {
+    let wide = Lex::new([1 << 46; 4]);
+    let mut builder = Instance::builder();
+    builder.add_node(vec![Lex::ZERO, wide]).unwrap();
+    let instance = builder.build().unwrap();
     let (mut opb, mut log) = (Vec::new(), Vec::new());
     let error = proof::solve_exact(&instance, Config::DFS_BAB, &Inputs::default(), &mut opb, &mut log).unwrap_err();
-    assert!(matches!(error, ProofError::UncertifiedCosts), "{error:?}");
+    assert!(matches!(error, ProofError::FoldRange), "{error:?}");
     let error = proof::solve_lns(&instance, lns::Config { seed: 1 }, BUDGET, &mut opb, &mut log).unwrap_err();
-    assert!(matches!(error, ProofError::UncertifiedCosts), "{error:?}");
+    assert!(matches!(error, ProofError::FoldRange), "{error:?}");
     let error = proof::solve_fusion(&instance, fusion::Config { seed: 1 }, BUDGET, &mut opb, &mut log).unwrap_err();
-    assert!(matches!(error, ProofError::UncertifiedCosts), "{error:?}");
+    assert!(matches!(error, ProofError::FoldRange), "{error:?}");
     let error = proof::write_opb(&instance, &mut opb).unwrap_err();
-    assert!(matches!(error, EncodeError::UncertifiedCosts), "{error:?}");
+    assert!(matches!(error, EncodeError::FoldRange), "{error:?}");
     assert!(opb.is_empty() && log.is_empty());
 }

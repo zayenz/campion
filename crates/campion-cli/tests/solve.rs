@@ -290,13 +290,42 @@ fn a_scalar_run_of_lexicographic_costs_names_the_cost_type_option() {
 }
 
 #[test]
-fn a_lexicographic_proof_run_is_refused_before_it_creates_a_file() {
+fn a_lexicographic_proof_run_writes_the_folded_model_and_its_proof() {
     let (opb, proof) = (output("lex.opb"), output("lex.pbp"));
+    let paths = [opb.to_str().unwrap(), proof.to_str().unwrap()];
+
+    let output = solve(&lex(), &["--cost-type", "lex", "--opb", paths[0], "--proof", paths[1]]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(
+        text(&output.stdout).contains("cost: 0,0,7,0\n"),
+        "{}",
+        text(&output.stdout)
+    );
+    // The proof's weights are 72, 12, 1 and 1, so [0, 0, 7, 0] folds to 7.
+    let model = std::fs::read_to_string(&opb).unwrap();
+    assert!(model.contains("\nmin: 12 x0_0 5 x0_1 24 x1_1 "), "{model}");
+    let proof = std::fs::read_to_string(&proof).unwrap();
+    assert!(
+        proof.contains("\nconclusion BOUNDS 7 : ") && proof.ends_with(" 7 ;\nend pseudo-Boolean proof ;\n"),
+        "{proof}"
+    );
+}
+
+#[test]
+fn a_lexicographic_proof_run_whose_fold_leaves_i128_is_refused_before_it_creates_a_file() {
+    // Three components that each spread by 2⁴⁷ over the two nodes take the
+    // proof's first weight times its spread near 2¹⁴¹.
+    let instance = output("wide-lex.pbqp");
+    let wide = "70368744177664,70368744177664,70368744177664";
+    let file = format!("pbqp 1\ncost lex 3\nnodes 2\nmatrices 0\nedges 0\nnode 0 0,0,0 {wide}\nnode 1 0,0,0 {wide}\n");
+    std::fs::write(&instance, file).unwrap();
+    let (opb, proof) = (output("wide-lex.opb"), output("wide-lex.pbp"));
     let _ = std::fs::remove_file(&opb);
     let _ = std::fs::remove_file(&proof);
 
     let output = solve(
-        &lex(),
+        &instance,
         &[
             "--cost-type",
             "lex",
@@ -310,7 +339,7 @@ fn a_lexicographic_proof_run_is_refused_before_it_creates_a_file() {
     assert_eq!(output.status.code(), Some(ERROR_EXIT));
     let error = text(&output.stderr);
     assert!(
-        error.contains("lexicographic costs have no proof logging yet"),
+        error.contains("the proof's fold of the lexicographic costs into one integer leaves i128"),
         "{error}"
     );
     assert!(!opb.exists() && !proof.exists());

@@ -55,7 +55,7 @@ use std::iter;
 use campion_proof::{ConstraintId, Image, Literal, Pol, ProofGoal};
 
 use super::search::refutation;
-use super::{State, checked};
+use super::{State, checked, order_failure};
 use crate::model::NodeId;
 use crate::proof::encoding::Equality;
 use crate::proof::{LoggedCost, ProofError, Variable};
@@ -426,7 +426,9 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
     ///
     /// # Panics
     ///
-    /// Panics if an open partner forbids a, which DEE's test rules out.
+    /// Panics if an open partner forbids a, which DEE's test rules out, unless
+    /// the costs are lexicographic: their fold may open a partner that the
+    /// test closed, and that stops the log with [`ProofError::FoldReach`].
     fn swap_multipliers(
         &self,
         removal: Removal,
@@ -443,9 +445,11 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
                     if !self.is_open(removal, set, partner, t, constant, top)? {
                         continue;
                     }
-                    let witness = self
-                        .entry_cost(set, removal.node, removal.witness, t)
-                        .expect("an open partner of the removed option is finite with the witness");
+                    let witness = self.entry_cost(set, removal.node, removal.witness, t).ok_or_else(|| {
+                        order_failure::<C>(format_args!(
+                            "an open partner of the removed option is finite with the witness"
+                        ))
+                    })?;
                     let removed = self
                         .entry_cost(set, removal.node, removal.removed, t)
                         .expect("an open partner is finite with the removed option");
@@ -576,7 +580,7 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
             self.residuals.kernel_option(partner, t)?,
             self.residuals.entry(set, entry)?.unwrap_or(0),
         ])?;
-        Ok(cost < top.into())
+        Ok(cost < self.encoding.try_scalar(top)?)
     }
 
     /// Pushes the constraints that `role` adds to the combination, with
@@ -799,7 +803,9 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
     /// # Panics
     ///
     /// Panics unless every such literal is false and the rest leaves the
-    /// combination below its degree.
+    /// combination below its degree, or returns [`ProofError::FoldReach`]
+    /// instead for lexicographic costs, whose fold may not keep the order
+    /// that DEE's test relied on.
     fn refutation_hints(
         &self,
         removal: Removal,
@@ -816,17 +822,21 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
                         hints.extend(reasons);
                     }
                 }
-                Value::Unknown => assert!(
-                    coefficient <= 0,
-                    "dead-end elimination's certificate leaves {variable} unbounded"
-                ),
+                Value::Unknown => {
+                    if coefficient > 0 {
+                        return Err(order_failure::<C>(format_args!(
+                            "dead-end elimination's certificate leaves {variable} unbounded"
+                        )));
+                    }
+                }
             }
         }
-        assert!(
-            value < combination.degree,
-            "dead-end elimination's certificate leaves {value} against {}",
-            combination.degree
-        );
+        if value >= combination.degree {
+            return Err(order_failure::<C>(format_args!(
+                "dead-end elimination's certificate leaves {value} against {}",
+                combination.degree
+            )));
+        }
         Ok(hints.into_iter().collect())
     }
 
@@ -899,7 +909,7 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
         Some(if pair.is_clause_pair() {
             0
         } else {
-            pair.cost(row, col).into()
+            self.encoding.scalar(pair.cost(row, col))
         })
     }
 
@@ -908,7 +918,11 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
     fn option_cost(&self, node: NodeId, option: usize) -> i128 {
         let instance = self.encoding.instance;
         let cost = instance.vector(instance.nodes()[node.index()].original_costs())[option];
-        if cost.is_infinite() { 0 } else { cost.into() }
+        if cost.is_infinite() {
+            0
+        } else {
+            self.encoding.scalar(cost)
+        }
     }
 
     fn domain_size(&self, node: NodeId) -> usize {

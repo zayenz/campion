@@ -150,7 +150,7 @@ impl Triangle {
 }
 
 /// What deriving a triangle's facts reads and writes.
-pub(super) struct Context<'s, 'e, W: Write, C> {
+pub(super) struct Context<'s, 'e, W: Write, C: LoggedCost> {
     pub(super) proof: &'s mut ProofWriter<W>,
     pub(super) encoding: &'e Encoding<'e, C>,
     pub(super) sets: &'s LiteralSets,

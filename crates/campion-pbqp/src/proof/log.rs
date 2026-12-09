@@ -162,7 +162,7 @@ mod triangle;
 /// The first error it meets, a write that failed or a step whose numbers
 /// leave the supported range, stops the log and asks the search to stop;
 /// [`finish`](Self::finish) returns it.
-pub(crate) struct ProofLog<'a, W: Write, C> {
+pub(crate) struct ProofLog<'a, W: Write, C: LoggedCost> {
     state: RefCell<State<'a, W, C>>,
 }
 
@@ -189,7 +189,7 @@ impl<'a, W: Write, C: LoggedCost> ProofLog<'a, W, C> {
     /// LNS each improving solution.
     pub(crate) fn log_solution(&self, assignment: &[usize], cost: C) {
         let mut state = self.state.borrow_mut();
-        state.attempt(|state| state.log_solution(cost, assignment).map_err(ProofError::Io));
+        state.attempt(|state| state.log_solution(cost, assignment));
     }
 
     /// Writes the conclusion of the solve that ended with `outcome` and
@@ -252,7 +252,7 @@ struct LoggedSolution {
     id: ConstraintId,
 }
 
-struct State<'a, W: Write, C> {
+struct State<'a, W: Write, C: LoggedCost> {
     encoding: &'a Encoding<'a, C>,
     proof: ProofWriter<W>,
     offset: i128,
@@ -318,7 +318,7 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
         let node_shifts: Vec<i128> = instance
             .nodes()
             .iter()
-            .map(|node| shift(instance.vector(node.original_costs())))
+            .map(|node| encoding.scalar(shift(instance.vector(node.original_costs()))))
             .collect();
         let sets = LiteralSets::new(encoding);
         let mut introduced = Introduced::new(encoding);
@@ -347,7 +347,7 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
         Ok(Self {
             encoding,
             proof,
-            offset: instance.offset().into(),
+            offset: encoding.scalar(instance.offset()),
             scale,
             normalisation,
             sets,
@@ -402,7 +402,11 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
                 ..
             } => {
                 if let Phase::Root { constant: root } = self.phase {
-                    debug_assert_eq!(constant.into(), root, "the log follows c₀");
+                    debug_assert_eq!(
+                        self.encoding.try_scalar(constant).ok(),
+                        Some(root),
+                        "the log follows c₀"
+                    );
                 }
                 self.log_removal(node, option, &explanation, constant, unary)?;
             }
@@ -490,12 +494,7 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
     /// empties the residuals of the triples' `y`, leaves each triple literal
     /// a non-negative one, and raises each z_bc's to the matrix's cost.
     fn take_in_created_edge(&mut self, triangle: &Triangle, matrix: &Matrix<C>) -> Result<(), ProofError> {
-        let cancellations = self
-            .residuals
-            .cancellations(self.moves.touched(), &self.deaths, &mut self.trail)?;
-        for (multiplied, amount) in cancellations {
-            self.moves.add(multiplied, amount)?;
-        }
+        self.clean_up()?;
         let surpluses = self.surpluses(triangle, matrix)?;
         self.raise_dead_entries(triangle, &surpluses)?;
         let roles = triangle.roles;
@@ -513,10 +512,9 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
         let mut terms = Vec::new();
         let mut entries = Vec::new();
         for (a, &raise) in raises.iter().enumerate() {
-            debug_assert!(
-                self.deaths.get(i, a).is_some() || self.residuals.option(i, a).is_ok_and(|residual| raise <= residual),
-                "r̂ keeps a live option's residual non-negative"
-            );
+            require_order::<C>("r̂ keeps a live option's residual non-negative", || {
+                Ok(self.deaths.get(i, a).is_some() || raise <= self.residuals.option(i, a)?)
+            })?;
             for b in (0..dj).filter(|&b| triangle.eq2(a, b).is_some()) {
                 let (set, at) = (roles.to_first.set, roles.to_first.entry(a, b));
                 let residual = self.triple_entry(set, at)?;
@@ -585,8 +583,8 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
             }
             let cost = matrix.cost(b, c);
             if !cost.is_infinite() {
-                let surplus = checked::sub(cost.into(), residual)?;
-                debug_assert!(surplus >= 0, "the matrix's cost is at least the residual of z");
+                let surplus = checked::sub(self.encoding.try_scalar(cost)?, residual)?;
+                require_order::<C>("the matrix's cost is at least the residual of z", || Ok(surplus >= 0))?;
                 surpluses[b * dk + c] = Some(surplus);
             } else if self.deaths.entry(roles.between, (b, c)).is_none() {
                 let hints = self.entry_death_hints(triangle, [b, c]);
@@ -731,20 +729,23 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
                 option,
             }
         };
+        let scalar = |amount| self.encoding.try_scalar(amount);
         Ok(match cost_move {
-            CostMove::UnaryProjected { node, amount } => (Multiplied::ExactlyOne { node: node.index() }, amount.into()),
+            CostMove::UnaryProjected { node, amount } => {
+                (Multiplied::ExactlyOne { node: node.index() }, scalar(amount)?)
+            }
             CostMove::EdgeProjected {
                 edge,
                 side,
                 option,
                 amount,
-            } => (marginal(edge, side, option), amount.into()),
+            } => (marginal(edge, side, option), scalar(amount)?),
             CostMove::EdgeExtended {
                 edge,
                 side,
                 option,
                 amount,
-            } => (marginal(edge, side, option), checked::neg(amount.into())?),
+            } => (marginal(edge, side, option), checked::neg(scalar(amount)?)?),
         })
     }
 
@@ -762,7 +763,6 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
         constant: C,
         unary: C,
     ) -> Result<(), ProofError> {
-        let bound = constant.plus(unary);
         // The model's unit removes a forbidden option, for whatever reason
         // the kernel removes it.
         if self.deaths.get(node, option).is_some() {
@@ -770,7 +770,13 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
         }
         let death = match explanation {
             Explanation::Bound { top } => {
-                debug_assert!(bound >= *top, "the bound reached the top");
+                require_order::<C>("the bound reached the top", || {
+                    if unary.is_infinite() {
+                        return Ok(true);
+                    }
+                    let bound = checked::add(self.encoding.try_scalar(constant)?, self.encoding.try_scalar(unary)?)?;
+                    Ok(bound >= self.encoding.try_scalar(*top)?)
+                })?;
                 let solution = self.solution_at(*top);
                 let bound_step = self.derive_bound_step(solution)?;
                 Death::Clause(self.log_removal_clause(node, option, vec![bound_step])?)
@@ -791,7 +797,8 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
             Explanation::Substitution { .. } => unreachable!("proof mode refuses substitution pruning"),
             Explanation::Shared { .. } => unreachable!("proof mode refuses more than one worker, so nothing is shared"),
             Explanation::Dominance { witness, top } => {
-                Death::Clause(self.log_dominance(node, option, *witness, constant.into(), *top)?)
+                let constant = self.encoding.try_scalar(constant)?;
+                Death::Clause(self.log_dominance(node, option, *witness, constant, *top)?)
             }
         };
         self.deaths.record(node, option, death, &mut self.trail);
@@ -925,11 +932,10 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
         let solution = self
             .solution
             .expect("only a logged solution gives the upper bound that prunes");
-        debug_assert_eq!(
-            Some(top),
-            C::try_from(solution.cost - self.offset)
-                .ok()
-                .map(|upper_bound| exact::scale_cutoff(upper_bound, self.scale)),
+        debug_assert!(
+            top.is_infinite()
+                || self.encoding.try_scalar(top).ok()
+                    == (solution.cost.checked_sub(self.offset)).map(|upper| exact::scale_cutoff(upper, self.scale)),
             "the top is the last solution's cost, normalised, as the cutoff of the search's scale"
         );
         solution
@@ -948,13 +954,25 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
     /// propagating node's D, and the cancellations that keep it clean, into
     /// a new D, and forgets the moves.
     fn take_moves(&mut self) -> Result<Vec<(ConstraintId, u128)>, ProofError> {
+        self.clean_up()?;
+        Ok(self.moves.take(&self.encoding.layout, &self.introduced))
+    }
+
+    /// Adds to the moves the cancellations that make D clean again after
+    /// them, which the steps that follow rest on.
+    fn clean_up(&mut self) -> Result<(), ProofError> {
+        let touched: Vec<Multiplied> = self.moves.touched().collect();
         let cancellations = self
             .residuals
-            .cancellations(self.moves.touched(), &self.deaths, &mut self.trail)?;
+            .cancellations(touched.iter().copied(), &self.deaths, &mut self.trail)?;
         for (multiplied, amount) in cancellations {
             self.moves.add(multiplied, amount)?;
         }
-        Ok(self.moves.take(&self.encoding.layout, &self.introduced))
+        require_order::<C>("the cancellations leave D clean", || {
+            self.residuals.is_clean_on(&touched, &self.deaths)
+        })?;
+        debug_assert!(self.residuals.is_clean(&self.deaths), "the cancellations leave D clean");
+        Ok(())
     }
 
     /// Returns the hints that refute every option of `node`: its `at_least`
@@ -976,8 +994,8 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
     /// objective ≤ cost − 1: it is in the core, and VeriPB checks a core
     /// deletion against the whole core, which takes minutes once RII has
     /// moved millions of triple definitions there.
-    fn log_solution(&mut self, cost: C, assignment: &[usize]) -> io::Result<()> {
-        let cost = cost.into();
+    fn log_solution(&mut self, cost: C, assignment: &[usize]) -> Result<(), ProofError> {
+        let cost = self.encoding.try_scalar(cost)?;
         if self.solution.is_some_and(|solution| cost >= solution.cost) {
             return Ok(());
         }
@@ -990,7 +1008,7 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
             .iter_mut()
             .chain(self.frames.iter_mut().map(|frame| &mut frame.scope));
         let stale: Vec<ConstraintId> = scopes.filter_map(Scope::forget_bound_step).collect();
-        self.proof.delete(stale)
+        Ok(self.proof.delete(stale)?)
     }
 
     /// Returns a literal for every variable that the proof knows so far, true
@@ -1036,6 +1054,13 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
         literals
     }
 
+    /// Returns a node whose every option is removed, if there is one.
+    fn wiped_out_node(&self) -> Option<NodeId> {
+        (0..self.encoding.instance.node_count())
+            .map(NodeId::new)
+            .find(|&node| self.deaths.is_wiped_out(node))
+    }
+
     fn end_root(&mut self, outcome: RootOutcome) -> Result<(), ProofError> {
         let Phase::Root { constant } = std::mem::replace(&mut self.phase, Phase::Ended) else {
             unreachable!("the root propagates once")
@@ -1057,6 +1082,10 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
                 // Every literal of a wiped-out node is false by its unit, and
                 // a failure on the bound leaves C with no room.
                 if let Some(solution) = self.solution {
+                    require_order::<C>("a failed root is wiped out or reached the top", || {
+                        let top = exact::scale_cutoff(checked::sub(solution.cost, self.offset)?, self.scale);
+                        Ok(constant >= top || self.wiped_out_node().is_some())
+                    })?;
                     self.derive_bound_step(solution)?;
                 }
                 let hint = self.proof.rup(iter::empty::<(i128, Literal<Variable>)>(), 1)?;
@@ -1172,8 +1201,8 @@ fn write_normalisation<C: LoggedCost>(
     }
     for (index, pair) in encoding.pairs.iter().enumerate() {
         // The amount that the pair's −Σy ≥ −1 is multiplied by.
-        let multiplier = match pair.excess() {
-            None => checked::neg(pair.shift())?,
+        let multiplier = match encoding.excess(pair) {
+            None => checked::neg(encoding.scalar(pair.shift()))?,
             Some(excess) if excess > 0 => {
                 introduced.introduce(proof, encoding, index, &sets.get(encoding, index))?;
                 excess
@@ -1191,7 +1220,7 @@ fn write_normalisation<C: LoggedCost>(
     }
     debug_assert_eq!(
         degree + encoding.objective_constant(),
-        encoding.instance.offset().into(),
+        encoding.scalar(encoding.instance.offset()),
         "D₀ and the objective's constant sum to the offset"
     );
     if terms.is_empty() {
@@ -1264,6 +1293,38 @@ impl Moves {
     fn clear(&mut self) {
         self.0.clear();
     }
+}
+
+/// Rests a step on the order fact that `holds` computes, `fact`: under
+/// [`LoggedCost::CHECKS_ORDER`] it is checked, and a fact that fails stops
+/// the log with [`ProofError::FoldReach`] before the step is written (see
+/// [Lexicographic costs](super#lexicographic-costs)). A widened cost keeps
+/// the kernel's order, so otherwise the fact is a debug assertion, and
+/// `holds` runs only in debug builds.
+fn require_order<C: LoggedCost>(
+    fact: &str,
+    holds: impl FnOnce() -> Result<bool, ProofError>,
+) -> Result<(), ProofError> {
+    if C::CHECKS_ORDER {
+        return if holds()? { Ok(()) } else { Err(ProofError::FoldReach) };
+    }
+    if cfg!(debug_assertions) {
+        assert!(holds()?, "{fact}");
+    }
+    Ok(())
+}
+
+/// Returns the error for a step whose order fact, `fact`, fails: under
+/// [`LoggedCost::CHECKS_ORDER`] the fold did not keep the kernel's order, so
+/// the log stops with [`ProofError::FoldReach`].
+///
+/// # Panics
+///
+/// Panics otherwise: a widened cost keeps the kernel's order, so the fact
+/// failing is a bug.
+fn order_failure<C: LoggedCost>(fact: std::fmt::Arguments<'_>) -> ProofError {
+    assert!(C::CHECKS_ORDER, "{fact}");
+    ProofError::FoldReach
 }
 
 /// Checked arithmetic on the numbers of proof steps.

@@ -234,7 +234,8 @@ pub use portfolio::{ParsePortfolioError, Portfolio, PortfolioError, Worker, Work
 /// support: `i64`, which is exact and certified; `i128`, which is exact and
 /// has proofs but no root certificate, for instances whose summed costs do
 /// not fit `i64`; [`Lex`], which is exact within its range rule, with
-/// neither proofs, root certificate nor VAC; and `f64`, which is not exact.
+/// proofs through a fold into integers but neither root certificate nor
+/// VAC; and `f64`, which is not exact.
 ///
 /// The alternating root DAC passes of [`RootDac::Alternating`] repeat while
 /// c₀ rises by more than 0.5% of its new value, toulbar2's relative rule. A

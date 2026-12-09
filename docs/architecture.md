@@ -88,7 +88,8 @@ and formats of its own, as `campion-path-search` and `campion-flow` did.
 - **Costs.** `Cost` defines an ordered, additive cost with an explicit infinity
   and saturating/checked arithmetic, implemented for `i64`, `i128`, `Lex<K>`
   (fixed-width lexicographic `i64` priority vectors), and `f64`. Exact integers
-  are the primary choice and are required for proofs
+  are the primary choice and are required for proofs; PBQP proofs for
+  `Lex<K>` fold it into integers
   ([ADR 0012](adr/0012-generic-costs-exact-integers-first.md)). `HalvableCost`
   adds exact halving for blossom duals.
 - **Solving vocabulary.** Solve status (`Optimal`, `Feasible`, `Infeasible`,
@@ -218,7 +219,9 @@ the minor version.
   `pol`, `red` with witnesses and subproofs, `del`) and is independent of all
   problem families.
 - Families opt in with a `proof` feature holding their encoding. Proofs require
-  exact integer costs (`i64` or `i128`). For PBQP proof logging details, see
+  exact integer costs (`i64` or `i128`), or exact costs that fold into them:
+  PBQP proofs fold `Lex<K>` with weights of their own and stop with an error
+  at a search step whose order the fold does not keep. For PBQP proof logging details, see
   [PBQP depth-first branch and bound](algorithms/pbqp-dfs-bab.md) and
   [PBQP exact techniques](algorithms/pbqp-exact-techniques.md).
 

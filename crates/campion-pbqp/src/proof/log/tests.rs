@@ -1,6 +1,7 @@
-//! Hand-built event streams for HBFS paths of the log that real solves
-//! rarely reach. The tier-1 checker replays each proof in the default tests,
-//! and VeriPB does under `just veripb`.
+//! Hand-built event streams for paths of the log that real solves rarely
+//! reach: HBFS's, whose proofs the tier-1 checker replays in the default
+//! tests and VeriPB does under `just veripb`, and a lexicographic move whose
+//! fold breaks an order fact.
 
 #[path = "../../../tests/proof_check/mod.rs"]
 mod proof_check;
@@ -10,12 +11,13 @@ use std::num::NonZeroU32;
 use std::path::PathBuf;
 use std::process::Command;
 
-use campion_core::{Bound, Outcome, Solution};
+use campion_core::{Bound, Lex, Outcome, Solution};
 
 use super::ProofLog;
 use crate::exact::Strategy;
 use crate::model::{Instance, NodeId};
 use crate::proof::encoding::Encoding;
+use crate::proof::{LoggedCost, ProofError};
 use crate::search::Decision;
 use crate::search::events::{RootOutcome, SearchEvent, SearchEventKind, SearchObserver};
 use crate::working::{CostMove, DecisionId, Event, EventKind, Explanation, InferenceId, Observer, WorkerId};
@@ -33,7 +35,7 @@ fn bases() -> [Decision; 2] {
     ]
 }
 
-fn kernel(log: &ProofLog<'_, Vec<u8>, i64>, kind: EventKind<'_, i64>) {
+fn kernel<C: LoggedCost>(log: &ProofLog<'_, Vec<u8>, C>, kind: EventKind<'_, C>) {
     let mut observer = log;
     Observer::observe(
         &mut observer,
@@ -45,7 +47,7 @@ fn kernel(log: &ProofLog<'_, Vec<u8>, i64>, kind: EventKind<'_, i64>) {
     );
 }
 
-fn search(log: &ProofLog<'_, Vec<u8>, i64>, kind: SearchEventKind<'_, i64>) {
+fn search<C: LoggedCost>(log: &ProofLog<'_, Vec<u8>, C>, kind: SearchEventKind<'_, C>) {
     let mut observer = log;
     SearchObserver::observe(
         &mut observer,
@@ -97,7 +99,7 @@ fn ancestor_floor_proof(base: Decision) -> (String, String, (Option<i128>, Optio
         builder.add_node(costs).unwrap();
     }
     let instance = builder.build().unwrap();
-    let encoding = Encoding::new(&instance, &[]);
+    let encoding = Encoding::new(&instance, &[]).unwrap();
     let mut opb = Vec::new();
     encoding.write(&mut opb).unwrap();
     let log = ProofLog::start(&encoding, Vec::new(), Strategy::Hbfs, false, NonZeroU32::MIN).unwrap();
@@ -217,6 +219,25 @@ fn a_floor_prune_is_refuted_through_a_parked_ancestor() {
         let (_, _, bounds) = ancestor_floor_proof(base);
         assert_eq!(bounds, (Some(0), Some(i128::from(TOP))), "{base:?}");
     }
+}
+
+/// One node with costs [1, 0] and [1, 2]: the proof's weights are 3 and 1.
+/// A projection of [0, 10] leaves the live residual [1, −10], which the
+/// kernel's order keeps non-negative and the fold takes to −7, so the
+/// cleanliness that the root's bound rests on fails and the log stops.
+#[test]
+fn a_move_that_the_fold_leaves_negative_stops_the_log() {
+    let mut builder = Instance::builder();
+    builder.add_node(vec![Lex::new([1, 0]), Lex::new([1, 2])]).unwrap();
+    let instance = builder.build().unwrap();
+    let encoding = Encoding::new(&instance, &[]).unwrap();
+    let log = ProofLog::start(&encoding, Vec::new(), Strategy::Dfs, false, NonZeroU32::MIN).unwrap();
+    let node = NodeId::new(0);
+    let amount = Lex::new([0, 10]);
+    kernel(&log, EventKind::CostMoved(CostMove::UnaryProjected { node, amount }));
+    SearchObserver::observe_root(&mut &log, RootOutcome::Stable);
+    let outcome = Outcome::<_, _, ()>::Unknown { bound: None };
+    assert!(matches!(log.finish(&outcome), Err(ProofError::FoldReach)));
 }
 
 #[test]

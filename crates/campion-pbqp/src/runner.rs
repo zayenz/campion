@@ -800,8 +800,8 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Portfolio<C> {
 /// search that the proof logs, as for [`Exact`].
 ///
 /// The two paths must name different files. They are created only after the
-/// instance has been read, and never for a cost type that proof mode
-/// refuses, such as `f64` or `Lex`. If the solve then fails, the adapter removes
+/// instance has been read, and never for an instance that proof mode
+/// refuses, with `f64` costs or a `Lex` fold out of range. If the solve then fails, the adapter removes
 /// the files it created, since they hold no proof. Destinations it never
 /// created are left untouched, so the caller removes nothing.
 #[cfg(feature = "proof")]
@@ -864,7 +864,7 @@ impl<C: crate::proof::ProofCost + FileCost + RecordedCost> Adapter for ProvedExa
             )
             .into());
         }
-        if let Some(refusal) = crate::proof::refusal::<C>() {
+        if let Some(refusal) = crate::proof::refusal(instance) {
             return Err(refusal.into());
         }
         let opb = create(&self.opb)?;

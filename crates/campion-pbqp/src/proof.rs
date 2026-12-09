@@ -1,8 +1,9 @@
 //! Proofs of exact solves, checked with VeriPB, and the local-polytope
 //! encoding of an instance as the OPB model that they refer to.
 //!
-//! [`write_opb`] writes an `i64` or `i128` instance from the caller's
-//! original tables.
+//! [`write_opb`] writes an `i64`, `i128` or [`Lex`] instance from the
+//! caller's original tables, a `Lex` one through the proof's fold
+//! ([Lexicographic costs](#lexicographic-costs)).
 //! [`solve_exact`] runs [`exact::solve`] and also writes the model, under the
 //! solve's assumptions, and a VeriPB proof of the result's bounds, and
 //! [`solve_exact_observed`] also reports the solve's progress as
@@ -15,11 +16,12 @@
 //!
 //! # Coefficient range
 //!
-//! A proof's numbers are `i128` and its `pol` factors `u128`, for both cost
-//! types; VeriPB's integers are unbounded. Costs widen to `i128`, so an
-//! `i64` proof writes the same numbers as before. The builder keeps the sums
-//! of an instance's option widths and shifts finite, so every number of the
-//! model fits the cost type. The log's own sums, products and negations are
+//! A proof's numbers are `i128` and its `pol` factors `u128`, for every cost
+//! type; VeriPB's integers are unbounded. Integer costs widen to `i128`, so
+//! an `i64` proof writes the same numbers as before, and lexicographic costs
+//! fold into it ([Lexicographic costs](#lexicographic-costs)). The builder
+//! keeps the sums of an instance's option widths and shifts finite, so every
+//! number of the model fits the cost type. The log's own sums, products and negations are
 //! checked: a step whose number would leave `i128`, or whose factor would
 //! leave `u128`, ends the search with [`ProofError::CoefficientRange`]. With
 //! `i64` costs that cannot happen. With `i128` costs it can, for instance
@@ -221,6 +223,80 @@
 //! gives the unit `~lb`, which with the first proves that the objective
 //! reaches L, the conclusion's lower bound.
 //!
+//! # Lexicographic costs
+//!
+//! A [`Lex`] instance is proved through one linear fold of its costs into
+//! integers, F(v) = Σ w_k·v_k, with the weights of
+//! [`Fold::covering`](crate::lex::Fold::covering); ∞ stays ∞. The model is
+//! the model of the folded instance: [`write_opb`] writes the bytes it
+//! writes for `Fold::covering(&instance)?.instance(&instance)?`, every
+//! objective coefficient is the fold of its entry, and every number of the
+//! proof, its solutions' costs and its conclusion included, is a folded
+//! one. Those weights count each table's range together with 0, so they can
+//! be larger than those of [`lex::fold`](crate::lex::fold) and of
+//! `campion pbqp convert --fold`, and the two folds of a cost can differ:
+//! read a proof's numbers back with `Fold::covering`.
+//!
+//! The search runs on the lexicographic costs, and the proof logs it as it
+//! logs an integer search, in folded numbers. Most of its steps hold for
+//! the fold because F is linear: the log's residuals, cost moves and c₀ are
+//! the folds of the kernel's, so every equality holds as it does for
+//! integers. F also keeps the order of complete assignments: two complete
+//! totals differ in each component by at most its spread, so their folds
+//! order and tie as the totals do ([`Fold`]). Spreads that
+//! count 0 also keep the order of each entry against 0, so every normalised
+//! cost, an entry less its table's shift, folds to at least 0, and the
+//! folded optimum is the fold of the lexicographic one. A leaf, whose cost
+//! is a complete total, needs nothing more.
+//!
+//! The other steps rest on an order fact about working costs: that a
+//! residual stays non-negative, or that c₀ plus some residuals reaches the
+//! top. The fold need not keep those: the residual [1, −10] is above 0, but
+//! folds to −7 under the weights 3 and 1. The log checks each such fact in
+//! folded numbers before it writes the step, and a fact that fails stops
+//! the solve with [`ProofError::FoldReach`], so that no step it writes is
+//! wrong:
+//!
+//! | Step | Fact checked under the fold |
+//! |---|---|
+//! | Cancellations after cost moves | Each literal whose residual a move lowered, but an option that P sets false, has a residual of at least 0. |
+//! | Removal by the bound | c₀ plus the option's residual reaches the top. |
+//! | Failure, at the root or below | c₀ reaches the top, or a node has no option left. |
+//! | Branch that DFS or HBFS prunes | c₀ plus the residual of the option it assigns, or the least over the other live options for a removal, reaches the top. |
+//! | HBFS branch pruned by the floor | The dive base's c₀ reaches the top, or the c₀ of the ancestor that justifies the floor, or the bound of its child on the path. |
+//! | HBFS closing walk | Each walked node's C at the top, its children's clauses and the clauses of the children it walked refute every live option of the node it branches on. |
+//! | RII and RM | Each surplus of the created edge over a `z` is at least 0, and each raise of a live option at most its residual. |
+//! | Dead-end elimination | An open partner of the removed option is finite with the witness, and the certificate leaves no literal unbounded and stays below its degree. |
+//!
+//! A step's equalities need no check, and neither do steps about complete
+//! assignments: the leaves and the solutions. Under integer costs the same
+//! facts are debug assertions.
+//!
+//! A stopped solve's proof concludes the fold of the root's lexicographic
+//! bound B, under every strategy: the log checks nothing at the finish.
+//! Under HBFS the reported bound is a lexicographic one, which the closing
+//! walk's facts could not rest on, so the proof keeps the root's. The folded
+//! bound bounds the folded objective of every solution. It also proves B
+//! itself, every solution x reaching x ≥ B lexicographically, when each
+//! component k of B after the first, in the scale of the instance's costs
+//! with its offset included, lies between the sum over the table uses of
+//! the least of the table's smallest finite component k and 0, and the sum
+//! of the largest of its largest and 0. Every complete total x lies there
+//! too, so x and B differ in each later component by at most its spread
+//! under `Fold::covering`, and F orders them as it orders two complete
+//! totals.
+//!
+//! The components follow the [range rule](Lex#range-rule) of every
+//! lexicographic instance: for each component k, the sum over the table
+//! uses of the table's largest finite |component k| is at most 2⁴⁷, which
+//! the instance builder enforces with
+//! [`BuildError::ComponentRange`](crate::BuildError::ComponentRange).
+//! [`ProofError::FoldRange`], or [`EncodeError::FoldRange`] from
+//! [`write_opb`], refuses an instance before anything is written when a
+//! weight, a folded cost or a sum of folded costs leaves `i128`, and
+//! [`ProofError::CoefficientRange`] stops a solve whose fold of a working
+//! cost leaves it. VAC needs integer costs with or without a proof.
+//!
 //! # Example
 //!
 //! ```
@@ -265,6 +341,7 @@ use std::ops::ControlFlow;
 use campion_core::{Lex, Limits, Outcome, SolutionChecker};
 
 use crate::exact::{self, Config, Inputs, SolveError, Solved};
+use crate::lex::Fold;
 use crate::model::{Assignment, EdgeId, Instance, NodeId};
 use crate::propagation::Stop;
 use crate::search::Incumbent;
@@ -350,10 +427,11 @@ impl Display for Variable {
     }
 }
 
-/// A cost type that [`write_opb`] and [`solve_exact`] accept: `i64` and
-/// `i128`, which they encode and whose solves they log; `f64`, which they
-/// refuse because its costs are not exact; and [`Lex`], which they refuse
-/// because it has no proof logging yet.
+/// A cost type that [`write_opb`] and [`solve_exact`] accept: `i64`,
+/// `i128` and [`Lex`], which they encode and whose solves they log, `Lex`
+/// through the proof's fold (see [Lexicographic
+/// costs](self#lexicographic-costs)); and `f64`, which they refuse because
+/// its costs are not exact.
 ///
 /// The trait is sealed; other crates cannot implement it.
 pub trait ProofCost: exact::ExactCost + sealed::Sealed {}
@@ -363,25 +441,94 @@ impl ProofCost for i128 {}
 impl<const K: usize> ProofCost for Lex<K> {}
 impl ProofCost for f64 {}
 
-/// Returns the error with which proof mode refuses cost type `C` before
-/// writing anything, or `None` if it logs `C`'s solves.
+/// Returns the error with which proof mode refuses `instance` before writing
+/// anything, for its cost type or for a fold out of range, or `None` if it
+/// logs the instance's solves.
 #[cfg(feature = "runner")]
-pub(crate) fn refusal<C: ProofCost>() -> Option<ProofError> {
-    C::refusal()
+pub(crate) fn refusal<C: ProofCost>(instance: &Instance<C>) -> Option<ProofError> {
+    C::refusal(instance)
 }
 
-/// An exact integer cost type whose solves the proof logs. Each cost widens
-/// to the `i128` of the proof's numbers, and the log computes in `i128`
-/// with checked arithmetic (see the [module documentation](self)).
-pub(crate) trait LoggedCost: exact::ExactCost + Ord + Into<i128> + TryFrom<i128> {}
+/// An exact cost type whose solves the proof logs. Each cost maps to an
+/// `i128`, the proof's number for it, and the log computes in `i128` with
+/// checked arithmetic (see the [module documentation](self)).
+pub(crate) trait LoggedCost: exact::ExactCost + Ord {
+    /// What maps a cost to the proof's number: nothing for `i64` and `i128`,
+    /// which widen, and the proof's weights for [`Lex`], which folds.
+    type Weights;
 
-impl LoggedCost for i64 {}
-impl LoggedCost for i128 {}
+    /// Whether the log checks, as it writes each step, the order facts about
+    /// working costs that the step rests on (see [Lexicographic
+    /// costs](self#lexicographic-costs)). A widened cost orders as the
+    /// kernel's does, so without the checks those facts are debug
+    /// assertions.
+    const CHECKS_ORDER: bool;
+
+    /// Returns the weights of `instance`'s proof.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FoldRange`] if a weight, a folded cost or a sum of folded
+    /// costs leaves `i128`.
+    fn weights(instance: &Instance<Self>) -> Result<Self::Weights, FoldRange>;
+
+    /// Returns the proof's number for this finite cost, or `None` if it
+    /// leaves `i128`.
+    fn scalar(self, weights: &Self::Weights) -> Option<i128>;
+}
+
+impl LoggedCost for i64 {
+    type Weights = ();
+    const CHECKS_ORDER: bool = false;
+
+    fn weights(_instance: &Instance<Self>) -> Result<(), FoldRange> {
+        Ok(())
+    }
+
+    fn scalar(self, _weights: &()) -> Option<i128> {
+        Some(self.into())
+    }
+}
+
+impl LoggedCost for i128 {
+    type Weights = ();
+    const CHECKS_ORDER: bool = false;
+
+    fn weights(_instance: &Instance<Self>) -> Result<(), FoldRange> {
+        Ok(())
+    }
+
+    fn scalar(self, _weights: &()) -> Option<i128> {
+        Some(self)
+    }
+}
+
+impl<const K: usize> LoggedCost for Lex<K> {
+    type Weights = Fold<K>;
+    const CHECKS_ORDER: bool = true;
+
+    /// Returns the zero-inclusive fold of [`Fold::covering`], after building
+    /// the folded instance, whose builder bounds every sum of folded costs
+    /// that the model and a complete assignment reach.
+    fn weights(instance: &Instance<Self>) -> Result<Fold<K>, FoldRange> {
+        let fold = Fold::covering(instance).map_err(|_| FoldRange)?;
+        fold.instance(instance).map_err(|_| FoldRange)?;
+        Ok(fold)
+    }
+
+    fn scalar(self, weights: &Fold<K>) -> Option<i128> {
+        weights.cost(self).ok()
+    }
+}
+
+/// The proof's fold of an instance's lexicographic costs leaves `i128`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FoldRange;
 
 mod sealed {
     use std::io::Write;
 
-    use campion_core::{Lex, Limits};
+    use campion_core::Limits;
 
     use super::{EncodeError, Encoding, LoggedCost, ProofError};
     use crate::exact::{Config, Inputs, Observer, Solved};
@@ -389,9 +536,9 @@ mod sealed {
     use crate::{fusion, lns};
 
     pub trait Sealed: Sized {
-        /// Returns the error that refuses this cost type, or `None` if its
-        /// solves are logged.
-        fn refusal() -> Option<ProofError>;
+        /// Returns the error that refuses `instance`, for this cost type or
+        /// for its fold, or `None` if its solves are logged.
+        fn refusal(instance: &Instance<Self>) -> Option<ProofError>;
 
         /// Runs [`super::write_opb`] on exact costs, or refuses other ones
         /// before writing anything.
@@ -430,12 +577,12 @@ mod sealed {
     }
 
     impl<C: LoggedCost> Sealed for C {
-        fn refusal() -> Option<ProofError> {
-            None
+        fn refusal(instance: &Instance<Self>) -> Option<ProofError> {
+            C::weights(instance).err().map(ProofError::from)
         }
 
         fn write_opb(instance: &Instance<Self>, out: impl Write) -> Result<(), EncodeError> {
-            Encoding::new(instance, &[]).write(out)?;
+            Encoding::new(instance, &[])?.write(out)?;
             Ok(())
         }
 
@@ -478,7 +625,7 @@ mod sealed {
     }
 
     impl Sealed for f64 {
-        fn refusal() -> Option<ProofError> {
+        fn refusal(_instance: &Instance<Self>) -> Option<ProofError> {
             Some(ProofError::InexactCosts)
         }
 
@@ -517,49 +664,6 @@ mod sealed {
             Err(ProofError::InexactCosts)
         }
     }
-
-    /// Lexicographic costs are exact, but their proofs follow in a later
-    /// task.
-    impl<const K: usize> Sealed for Lex<K> {
-        fn refusal() -> Option<ProofError> {
-            Some(ProofError::UncertifiedCosts)
-        }
-
-        fn write_opb(_instance: &Instance<Self>, _out: impl Write) -> Result<(), EncodeError> {
-            Err(EncodeError::UncertifiedCosts)
-        }
-
-        fn solve_exact(
-            _instance: &Instance<Self>,
-            _config: Config,
-            _inputs: &Inputs,
-            _opb: impl Write,
-            _proof: impl Write,
-            _observer: &mut (impl Observer<Self> + ?Sized),
-        ) -> Result<Solved<Self>, ProofError> {
-            Err(ProofError::UncertifiedCosts)
-        }
-
-        fn solve_lns(
-            _instance: &Instance<Self>,
-            _config: lns::Config,
-            _limits: Limits,
-            _opb: impl Write,
-            _proof: impl Write,
-        ) -> Result<lns::Solved<Self>, ProofError> {
-            Err(ProofError::UncertifiedCosts)
-        }
-
-        fn solve_fusion(
-            _instance: &Instance<Self>,
-            _config: fusion::Config,
-            _limits: Limits,
-            _opb: impl Write,
-            _proof: impl Write,
-        ) -> Result<fusion::Solved<Self>, ProofError> {
-            Err(ProofError::UncertifiedCosts)
-        }
-    }
 }
 
 /// Why [`write_opb`] wrote no model.
@@ -568,9 +672,10 @@ pub enum EncodeError {
     /// The instance has `f64` costs, which are not exact, so it has no proof
     /// encoding. Nothing was written.
     InexactCosts,
-    /// The instance's cost type is exact but has no proof logging yet:
-    /// [`Lex`]. Nothing was written.
-    UncertifiedCosts,
+    /// The proof's fold of the instance's [`Lex`] costs leaves `i128` (see
+    /// [Lexicographic costs](self#lexicographic-costs)). Nothing was
+    /// written.
+    FoldRange,
     /// Writing failed.
     Io(io::Error),
 }
@@ -579,7 +684,7 @@ impl Display for EncodeError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::InexactCosts => write!(formatter, "{INEXACT_COSTS}"),
-            Self::UncertifiedCosts => write!(formatter, "{UNCERTIFIED_COSTS}"),
+            Self::FoldRange => write!(formatter, "{FOLD_RANGE}"),
             Self::Io(error) => write!(formatter, "{error}"),
         }
     }
@@ -588,7 +693,7 @@ impl Display for EncodeError {
 impl Error for EncodeError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::InexactCosts | Self::UncertifiedCosts => None,
+            Self::InexactCosts | Self::FoldRange => None,
             Self::Io(error) => Some(error),
         }
     }
@@ -600,8 +705,14 @@ impl From<io::Error> for EncodeError {
     }
 }
 
+impl From<FoldRange> for EncodeError {
+    fn from(FoldRange: FoldRange) -> Self {
+        Self::FoldRange
+    }
+}
+
 const INEXACT_COSTS: &str = "f64 costs are not exact, so they have no proof encoding";
-const UNCERTIFIED_COSTS: &str = "lexicographic costs have no proof logging yet";
+const FOLD_RANGE: &str = "the proof's fold of the lexicographic costs into one integer leaves i128";
 
 /// Writes `instance` to `out` as an OPB model in the local-polytope encoding
 /// that the [module documentation](self) describes.
@@ -609,8 +720,8 @@ const UNCERTIFIED_COSTS: &str = "lexicographic costs have no proof logging yet";
 /// # Errors
 ///
 /// Returns [`EncodeError::InexactCosts`] for `f64` costs and
-/// [`EncodeError::UncertifiedCosts`] for [`Lex`] costs, before writing
-/// anything, and [`EncodeError::Io`] if writing fails.
+/// [`EncodeError::FoldRange`] for [`Lex`] costs whose fold leaves `i128`,
+/// before writing anything, and [`EncodeError::Io`] if writing fails.
 pub fn write_opb<C: ProofCost>(instance: &Instance<C>, out: impl Write) -> Result<(), EncodeError> {
     C::write_opb(instance, out)
 }
@@ -624,9 +735,10 @@ pub enum ProofError {
     /// The instance has `f64` costs, which are not exact. Nothing was
     /// written.
     InexactCosts,
-    /// The instance's cost type is exact but has no proof logging yet:
-    /// [`Lex`]. Nothing was written.
-    UncertifiedCosts,
+    /// The proof's fold of the instance's [`Lex`] costs leaves `i128` (see
+    /// [Lexicographic costs](self#lexicographic-costs)). Nothing was
+    /// written.
+    FoldRange,
     /// The inputs allow more than one thread, while a proof logs the search
     /// of one. Nothing was written.
     Parallel { threads: NonZeroUsize },
@@ -666,6 +778,10 @@ pub enum ProofError {
     /// coefficient, degree or bound, or a `u128` factor (see the [module
     /// documentation](self)). The search stopped there.
     CoefficientRange,
+    /// A step of a [`Lex`] solve rests on an order between working costs
+    /// that the proof's fold does not keep (see [Lexicographic
+    /// costs](self#lexicographic-costs)). The search stopped there.
+    FoldReach,
     /// Writing failed.
     Io(io::Error),
 }
@@ -674,7 +790,7 @@ impl Display for ProofError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::InexactCosts => write!(formatter, "{INEXACT_COSTS}"),
-            Self::UncertifiedCosts => write!(formatter, "{UNCERTIFIED_COSTS}"),
+            Self::FoldRange => write!(formatter, "{FOLD_RANGE}"),
             Self::Parallel { threads } => write!(formatter, "a proof logs one thread, not {threads}"),
             Self::ParallelSearch => write!(formatter, "a proof logs a sequential search, not a parallel one"),
             Self::DeadEndElimination => write!(
@@ -692,6 +808,10 @@ impl Display for ProofError {
                 formatter,
                 "a proof step needs a number outside i128, or a factor outside u128"
             ),
+            Self::FoldReach => write!(
+                formatter,
+                "a lexicographic search step rests on an order of costs that the proof's fold does not keep"
+            ),
             Self::Io(error) => write!(formatter, "{error}"),
         }
     }
@@ -703,7 +823,7 @@ impl Error for ProofError {
             Self::Solve(error) => Some(error),
             Self::Io(error) => Some(error),
             Self::InexactCosts
-            | Self::UncertifiedCosts
+            | Self::FoldRange
             | Self::Parallel { .. }
             | Self::ParallelSearch
             | Self::DeadEndElimination
@@ -711,7 +831,8 @@ impl Error for ProofError {
             | Self::CliqueBound
             | Self::Substitution
             | Self::BucketElimination
-            | Self::CoefficientRange => None,
+            | Self::CoefficientRange
+            | Self::FoldReach => None,
         }
     }
 }
@@ -719,6 +840,12 @@ impl Error for ProofError {
 impl From<io::Error> for ProofError {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
+    }
+}
+
+impl From<FoldRange> for ProofError {
+    fn from(FoldRange: FoldRange) -> Self {
+        Self::FoldRange
     }
 }
 
@@ -732,7 +859,6 @@ impl From<io::Error> for ProofError {
 /// # Errors
 ///
 /// Returns [`ProofError::InexactCosts`] for `f64` costs,
-/// [`ProofError::UncertifiedCosts`] for [`Lex`] costs,
 /// [`ProofError::Parallel`] when [`Inputs::threads`] is more than one,
 /// [`ProofError::ParallelSearch`] for a configuration that searches in
 /// parallel, [`ProofError::DeadEndElimination`] for one with dead-end
@@ -741,10 +867,13 @@ impl From<io::Error> for ProofError {
 /// slot, [`ProofError::Substitution`] for one with improving substitutions,
 /// [`ProofError::BucketElimination`] for one with bucket elimination,
 /// and [`ProofError::Solve`] for inputs that [`exact::solve`]
-/// refuses, VAC that it cannot scale included, all before writing anything,
-/// in that order. Returns [`ProofError::CoefficientRange`] if a step needs
-/// a number outside the supported range, which stops the search, and
-/// [`ProofError::Io`] if writing fails.
+/// refuses, VAC that it cannot scale included, and
+/// [`ProofError::FoldRange`] for [`Lex`] costs whose fold leaves `i128`,
+/// all before writing anything, in that order. Returns
+/// [`ProofError::CoefficientRange`] if a step needs a number outside the
+/// supported range, and [`ProofError::FoldReach`] if a step of a `Lex`
+/// solve rests on an order that the fold does not keep, either of which
+/// stops the search, and [`ProofError::Io`] if writing fails.
 /// After an error, discard what the writers hold.
 pub fn solve_exact<C: ProofCost>(
     instance: &Instance<C>,
@@ -812,7 +941,7 @@ fn solve_with_proof<C: LoggedCost>(
     // The solve scales the instance again; this refuses what it would refuse
     // before anything is written.
     exact::scaled_instance(instance, config).map_err(ProofError::Solve)?;
-    let encoding = Encoding::new(instance, &inputs.assumptions);
+    let encoding = Encoding::new(instance, &inputs.assumptions)?;
     encoding.write(opb)?;
     let scale = config.vac.map_or(NonZeroU32::MIN, |vac| vac.scale);
     let log = ProofLog::start(&encoding, proof, config.strategy, is_dee, scale)?;
@@ -848,9 +977,10 @@ fn solve_with_proof<C: LoggedCost>(
 /// # Errors
 ///
 /// Returns [`ProofError::InexactCosts`] for `f64` costs and
-/// [`ProofError::UncertifiedCosts`] for [`Lex`] costs, before writing
-/// anything, [`ProofError::CoefficientRange`] if a step needs a number
-/// outside the supported range, and [`ProofError::Io`] if writing fails.
+/// [`ProofError::FoldRange`] for [`Lex`] costs whose fold leaves `i128`,
+/// before writing anything, [`ProofError::CoefficientRange`] if a step needs
+/// a number outside the supported range, and [`ProofError::Io`] if writing
+/// fails.
 /// After an error, discard what the writers hold.
 pub fn solve_lns<C: ProofCost>(
     instance: &Instance<C>,
@@ -871,9 +1001,10 @@ pub fn solve_lns<C: ProofCost>(
 /// # Errors
 ///
 /// Returns [`ProofError::InexactCosts`] for `f64` costs and
-/// [`ProofError::UncertifiedCosts`] for [`Lex`] costs, before writing
-/// anything, [`ProofError::CoefficientRange`] if a step needs a number
-/// outside the supported range, and [`ProofError::Io`] if writing fails.
+/// [`ProofError::FoldRange`] for [`Lex`] costs whose fold leaves `i128`,
+/// before writing anything, [`ProofError::CoefficientRange`] if a step needs
+/// a number outside the supported range, and [`ProofError::Io`] if writing
+/// fails.
 /// After an error, discard what the writers hold.
 pub fn solve_fusion<C: ProofCost>(
     instance: &Instance<C>,
@@ -894,7 +1025,7 @@ fn log_solutions<C: LoggedCost, R>(
     proof: impl Write,
     search: impl FnOnce(&mut dyn exact::Observer<C>) -> (Outcome<C, Assignment>, R),
 ) -> Result<R, ProofError> {
-    let encoding = Encoding::new(instance, &[]);
+    let encoding = Encoding::new(instance, &[])?;
     encoding.write(opb)?;
     let log = ProofLog::start(&encoding, proof, exact::Strategy::Dfs, false, NonZeroU32::MIN)?;
     let (outcome, result) = search(&mut LoggedSolutions(&log));
@@ -903,7 +1034,7 @@ fn log_solutions<C: LoggedCost, R>(
 }
 
 /// Logs each solution that an LNS or fusion solve reports.
-struct LoggedSolutions<'l, 'a, W: Write, C>(&'l ProofLog<'a, W, C>);
+struct LoggedSolutions<'l, 'a, W: Write, C: LoggedCost>(&'l ProofLog<'a, W, C>);
 
 impl<W: Write, C: LoggedCost> exact::Observer<C> for LoggedSolutions<'_, '_, W, C> {
     fn on_solution(&mut self, cost: C, assignment: &[usize]) -> ControlFlow<()> {

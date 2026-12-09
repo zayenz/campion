@@ -114,8 +114,9 @@ The core is generic over a `Cost` trait, which covers:
 - comparison, zero and ∞
 
 There are two concrete instantiations. `i64` is the primary type with
-guaranteed exactness, and only exact integer results are certified: i64,
-and i128 since pbqp-125 (below). `f64` is supported
+guaranteed exactness, and only exact results are certified: i64, i128
+since pbqp-125 and `Lex<K>` since pbqp-127, through a fold into integers
+(below). `f64` is supported
 but not certified. Python and C++ see two concrete graph and solver types
 selected by dtype.
 
@@ -141,6 +142,17 @@ layout selection whose folded six-priority costs reach about 6.6e27):
   LNS and fusion write proofs as i64's do, while the Δ-certificate and the
   root certificate stay i64-only. A step whose number leaves the proof's
   range is the typed error `ProofError::CoefficientRange` (D19).
+- `Lex<K>` is certified since pbqp-127 (user, 2026-12-09). Proof mode logs
+  the lexicographic search through one linear fold, with weights of the
+  proof's own that count each table's range together with 0, so no
+  normalised entry folds below 0; they may differ from `convert --fold`'s.
+  The model is the folded instance's. The log checks each order fact about
+  working costs that a step rests on, and stops with
+  `ProofError::FoldReach` where the fold does not keep one; a fold out of
+  range is refused before writing with `ProofError::FoldRange`. DFS, HBFS,
+  restarts, RII, RM, DEE, LNS and fusion are covered; VAC stays refused. A
+  stopped solve's proof concludes the fold of the root's bound, under HBFS
+  too.
 
 Numeric rules:
 

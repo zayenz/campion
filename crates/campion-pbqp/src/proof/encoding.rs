@@ -10,30 +10,57 @@ use std::io::{self, Write};
 
 use campion_proof::{ConstraintId, Literal, OpbWriter};
 
-use super::{LoggedCost, Variable};
+use super::{FoldRange, LoggedCost, ProofError, Variable};
 use crate::model::{EdgeId, Instance, Matrix, NodeId};
 use crate::search::Decision;
 
-/// The model of an instance under assumptions: its node pairs and the
-/// numbers of its constraints.
-pub(crate) struct Encoding<'a, C> {
+/// The model of an instance under assumptions: its node pairs, the numbers
+/// of its constraints, and the weights that map its costs to the proof's
+/// numbers.
+pub(crate) struct Encoding<'a, C: LoggedCost> {
     pub(crate) instance: &'a Instance<C>,
     /// The node pairs in order of their lowest edge id.
     pub(crate) pairs: Vec<NodePair<'a, C>>,
     pub(crate) assumptions: &'a [Decision],
     pub(crate) layout: Layout,
+    weights: C::Weights,
 }
 
 impl<'a, C: LoggedCost> Encoding<'a, C> {
-    pub(crate) fn new(instance: &'a Instance<C>, assumptions: &'a [Decision]) -> Self {
+    /// Returns the model of `instance` under `assumptions`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FoldRange`] if the proof's fold of the instance's costs
+    /// leaves `i128`.
+    pub(crate) fn new(instance: &'a Instance<C>, assumptions: &'a [Decision]) -> Result<Self, FoldRange> {
+        let weights = C::weights(instance)?;
         let pairs = node_pairs(instance);
         let layout = Layout::new(instance, &pairs, assumptions.len());
-        Self {
+        Ok(Self {
             instance,
             pairs,
             assumptions,
             layout,
-        }
+            weights,
+        })
+    }
+
+    /// Returns the proof's number for a finite cost of the instance's
+    /// tables, or a sum of such costs that a model step or a complete
+    /// assignment reaches: the weights fold all of them into `i128`.
+    pub(crate) fn scalar(&self, cost: C) -> i128 {
+        cost.scalar(&self.weights)
+            .expect("the proof's weights fold the instance's costs and their sums into i128")
+    }
+
+    /// Returns the proof's number for a finite working cost of the search.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ProofError::CoefficientRange`] if it leaves `i128`.
+    pub(crate) fn try_scalar(&self, cost: C) -> Result<i128, ProofError> {
+        cost.scalar(&self.weights).ok_or(ProofError::CoefficientRange)
     }
 
     /// Writes the model to `out` in the order that [`Layout`] numbers.
@@ -95,8 +122,9 @@ impl<'a, C: LoggedCost> Encoding<'a, C> {
         let entries = tuple_pairs.flat_map(NodePair::entries);
         options
             .chain(entries)
-            .filter(|&(_, cost)| cost != C::ZERO && !cost.is_infinite())
-            .map(|(variable, cost)| (cost.into(), Literal::positive(variable)))
+            .filter(|&(_, cost)| !cost.is_infinite())
+            .map(|(variable, cost)| (self.scalar(cost), Literal::positive(variable)))
+            .filter(|&(cost, _)| cost != 0)
     }
 
     /// Returns the objective's constant: the sum of the clause pairs' common
@@ -107,8 +135,18 @@ impl<'a, C: LoggedCost> Encoding<'a, C> {
         self.pairs
             .iter()
             .filter_map(|pair| pair.common_cost)
-            .try_fold(0_i128, |sum, cost| sum.checked_add(cost.into()))
+            .try_fold(0_i128, |sum, cost| sum.checked_add(self.scalar(cost)))
             .expect(BOUNDED_SUMS)
+    }
+
+    /// Returns how much the clause pair `pair`'s common cost exceeds its
+    /// shift, which is never negative, or `None` for a tuple pair. Every
+    /// finite entry of the normalised table costs this much.
+    pub(crate) fn excess(&self, pair: &NodePair<'_, C>) -> Option<i128> {
+        let common_cost = pair.common_cost?;
+        // At most the sum of the edges' widths, which the builder keeps
+        // below ∞.
+        Some(self.scalar(common_cost) - self.scalar(pair.shift()))
     }
 }
 
@@ -149,16 +187,6 @@ impl<C: LoggedCost> NodePair<'_, C> {
         self.common_cost.is_some()
     }
 
-    /// Returns how much a clause pair's common cost exceeds its shift, which
-    /// is never negative, or `None` for a tuple pair. Every finite entry of
-    /// the normalised table costs this much.
-    pub(crate) fn excess(&self) -> Option<i128> {
-        let common_cost = self.common_cost?;
-        // At most the sum of the edges' widths, which the builder keeps
-        // below ∞.
-        Some(common_cost.into() - self.shift())
-    }
-
     pub(crate) fn rows(&self) -> usize {
         self.matrices[0].rows()
     }
@@ -168,27 +196,22 @@ impl<C: LoggedCost> NodePair<'_, C> {
     }
 
     /// Returns the sum of the edges' original costs of the entry, ∞ if any of
-    /// them is.
+    /// them is. The sum lies between the instance's offset and its worst
+    /// cost, which the builder keeps below ∞, so it is exact.
     pub(crate) fn cost(&self, first_option: usize, second_option: usize) -> C {
-        let mut sum = 0_i128;
-        for matrix in &self.matrices {
-            let cost = matrix.cost(first_option, second_option);
-            if cost.is_infinite() {
-                return C::INFINITY;
-            }
-            sum = sum.checked_add(cost.into()).expect(BOUNDED_SUMS);
-        }
-        // The sum lies between the instance's offset and its worst cost,
-        // which the builder keeps below ∞.
-        C::try_from(sum).ok().expect(BOUNDED_SUMS)
+        self.matrices.iter().fold(C::ZERO, |sum, matrix| {
+            sum.plus(matrix.cost(first_option, second_option))
+        })
     }
 
     /// Returns the normalisation shift of the summed table: the sum of each
     /// edge's shift, its lowest finite cost if that is negative, else 0.
     /// Its magnitude is at most the instance's offset's, which the
     /// builder keeps below ∞.
-    pub(crate) fn shift(&self) -> i128 {
-        self.matrices.iter().map(|matrix| shift(matrix.costs())).sum()
+    pub(crate) fn shift(&self) -> C {
+        self.matrices
+            .iter()
+            .fold(C::ZERO, |sum, matrix| sum.plus(shift(matrix.costs())))
     }
 
     /// Returns the `y` variable of the entry, or `None` if the entry is
@@ -225,9 +248,9 @@ impl<C: LoggedCost> NodePair<'_, C> {
 
 /// Returns what normalisation subtracts from a table: its lowest finite cost
 /// if that is negative, otherwise 0.
-pub(crate) fn shift<C: LoggedCost>(costs: &[C]) -> i128 {
+pub(crate) fn shift<C: LoggedCost>(costs: &[C]) -> C {
     let lowest = costs.iter().copied().filter(|cost| !cost.is_infinite()).min();
-    lowest.map_or(0, |lowest| lowest.into().min(0))
+    lowest.map_or(C::ZERO, |lowest| lowest.min(C::ZERO))
 }
 
 /// Groups the instance's edges by node pair, in order of each pair's lowest

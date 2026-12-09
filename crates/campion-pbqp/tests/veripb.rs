@@ -22,7 +22,10 @@
 //! proof with a mutated removal step must fail. At the ends of the i64 cost range,
 //! VeriPB must accept proofs whose `pol` sums leave i64 and reject one whose
 //! factor is one unit short. It must accept the proofs of i128 solves whose
-//! costs all lie beyond i64, finished and stopped, with RII, RM and HBFS.
+//! costs all lie beyond i64, finished and stopped, with RII, RM and HBFS,
+//! and of lexicographic solves, finished and stopped, with RII, RM, HBFS and
+//! dead-end elimination, and of their LNS and fusion solves, each proving
+//! the proof's fold of its result.
 //!
 //! The tests are ignored, so ordinary test runs do not need VeriPB.
 //! `just veripb` installs the pinned VeriPB and runs them.
@@ -36,9 +39,10 @@ use std::process::{Command, Output};
 
 mod mutation;
 
-use campion_core::{Limits, Outcome, SolutionChecker};
+use campion_core::{Cost, Lex, Limits, Outcome, SolutionChecker};
 use campion_pbqp::exact::{Branching, Config, Decision, Dee, Inputs, Solved, Strategy, Vac};
 use campion_pbqp::generators::{Regalloc, Uniform, regalloc, uniform};
+use campion_pbqp::lex::Fold;
 use campion_pbqp::proof::{ProofCost, Variable, solve_exact, solve_fusion, solve_lns, write_opb};
 use campion_pbqp::runner::BruteForce;
 use campion_pbqp::{Assignment, Instance, NodeId, brute_force, fusion, lns};
@@ -254,6 +258,38 @@ fn assert_proof_accepted<C: ProofCost + Display>(
     config: Config,
     inputs: &Inputs,
 ) -> Solved<C> {
+    let (solved, verified) = assert_proof_accepted_as(veripb, directory, name, instance, config, inputs, |cost| {
+        cost.to_string()
+    });
+    if matches!(
+        solved.report.outcome,
+        Outcome::Feasible { .. } | Outcome::Unknown { .. }
+    ) {
+        if config.strategy == Strategy::Hbfs {
+            let reported = solved.report.outcome.bound().unwrap_or(instance.offset());
+            assert_eq!(verified.lower, reported.to_string(), "{name}");
+        } else if config.vac.is_some()
+            && let Some(root) = solved.root_bound()
+        {
+            assert_eq!(verified.lower, root.value.to_string(), "{name}");
+        }
+    }
+    solved
+}
+
+/// Solves `instance` with proof logging into `directory`, asserts that
+/// VeriPB accepts the proof and, if the solve finished, that the proof
+/// proves its result, each cost written as `scalar` writes it. Returns the
+/// solve's result and the bounds that the proof proves.
+fn assert_proof_accepted_as<C: ProofCost>(
+    veripb: &Path,
+    directory: &Path,
+    name: &str,
+    instance: &Instance<C>,
+    config: Config,
+    inputs: &Inputs,
+    scalar: impl Fn(C) -> String,
+) -> (Solved<C>, Verified) {
     let model = directory.join(format!("{name}.opb"));
     let proof = model.with_extension("pbp");
     let opb = BufWriter::new(File::create(&model).unwrap());
@@ -263,19 +299,9 @@ fn assert_proof_accepted<C: ProofCost + Display>(
     assert!(output.status.success(), "{name}: {}", describe(&output));
     let verified = verified_bounds(&output).unwrap_or_else(|| panic!("{name}: {}", describe(&output)));
     let proved = match &solved.report.outcome {
-        Outcome::Optimal { solution, .. } => Some(solution.cost().to_string()),
+        Outcome::Optimal { solution, .. } => Some(scalar(solution.cost())),
         Outcome::Infeasible => Some("INF".to_owned()),
-        Outcome::Feasible { .. } | Outcome::Unknown { .. } => {
-            if config.strategy == Strategy::Hbfs {
-                let reported = solved.report.outcome.bound().unwrap_or(instance.offset());
-                assert_eq!(verified.lower, reported.to_string(), "{name}");
-            } else if config.vac.is_some()
-                && let Some(root) = solved.root_bound()
-            {
-                assert_eq!(verified.lower, root.value.to_string(), "{name}");
-            }
-            None
-        }
+        Outcome::Feasible { .. } | Outcome::Unknown { .. } => None,
     };
     if let Some(result) = proved {
         let expected = Verified {
@@ -284,7 +310,7 @@ fn assert_proof_accepted<C: ProofCost + Display>(
         };
         assert_eq!(verified, expected, "{name}");
     }
-    solved
+    (solved, verified)
 }
 
 /// Returns the bounds of VeriPB's `s VERIFIED BOUNDS L <= obj <= U` line.
@@ -798,46 +824,119 @@ fn veripb_accepts_the_proofs_of_an_hbfs_solve_that_discards_open_nodes() {
 #[test]
 #[ignore = "tier 2: needs VeriPB; run `just veripb`"]
 fn veripb_accepts_the_proofs_of_lns() {
-    assert_solution_proofs_accepted("veripb-lns", |instance, limits, opb, log| {
+    fn solve<C: ProofCost>(
+        instance: &Instance<C>,
+        limits: Limits,
+        opb: BufWriter<File>,
+        log: BufWriter<File>,
+    ) -> Outcome<C, Assignment> {
         let solved = solve_lns(instance, lns::Config::default(), limits, opb, log).unwrap();
         solved.report.outcome
-    });
+    }
+    assert_solution_proofs_accepted(
+        "veripb-lns",
+        integer_solution_instances(),
+        |_, cost| cost.to_string(),
+        solve,
+    );
+    assert_solution_proofs_accepted("veripb-lns-lex", lex_solution_instances(), lex_scalar, solve);
 }
 
 #[test]
 #[ignore = "tier 2: needs VeriPB; run `just veripb`"]
 fn veripb_accepts_the_proofs_of_fusion() {
-    assert_solution_proofs_accepted("veripb-fusion", |instance, limits, opb, log| {
+    fn solve<C: ProofCost>(
+        instance: &Instance<C>,
+        limits: Limits,
+        opb: BufWriter<File>,
+        log: BufWriter<File>,
+    ) -> Outcome<C, Assignment> {
         let solved = solve_fusion(instance, fusion::Config::default(), limits, opb, log).unwrap();
         solved.report.outcome
-    });
+    }
+    assert_solution_proofs_accepted(
+        "veripb-fusion",
+        integer_solution_instances(),
+        |_, cost| cost.to_string(),
+        solve,
+    );
+    assert_solution_proofs_accepted("veripb-fusion-lex", lex_solution_instances(), lex_scalar, solve);
 }
 
-/// Checks that VeriPB accepts the proofs that `solve` writes, on the fixtures
-/// and seeded generated instances, finished and under node limits, and that
-/// each proves the offset as the lower bound and the reported cost, or none,
-/// as the upper.
-fn assert_solution_proofs_accepted(
-    name: &str,
-    solve: impl Fn(&Instance<i64>, Limits, BufWriter<File>, BufWriter<File>) -> Outcome<i64, Assignment>,
-) {
-    let veripb = veripb();
-    let directory = directory(name);
-    let parameters = Uniform {
-        nodes: 10,
-        max_options: 4,
-        edge_percent: 50,
-        forbidden_percent: 5,
-        max_magnitude: 9,
-    };
+/// The fixtures and seeded generated instances of the LNS and fusion tests.
+fn integer_solution_instances() -> Vec<(String, Instance<i64>)> {
     let generated = (0..20_u64).map(|seed| {
         (
             format!("uniform-{seed}"),
-            uniform(&parameters, seed, |draw| draw).unwrap(),
+            uniform(&SOLUTION_PARAMETERS, seed, |draw| draw).unwrap(),
         )
     });
+    instances().into_iter().chain(generated).collect()
+}
+
+/// The seeded generated instances of the LNS and fusion tests, with
+/// lexicographic costs whose trailing component is negative, and the
+/// instance whose entries fold below 0 under the weights of `convert
+/// --fold`.
+fn lex_solution_instances() -> Vec<(String, Instance<Lex<2>>)> {
+    let generated = (0..20_u64).map(|seed| {
+        (
+            format!("uniform-{seed}"),
+            uniform(&SOLUTION_PARAMETERS, seed, lex_draw).unwrap(),
+        )
+    });
+    generated
+        .chain([("below-zero".to_owned(), entries_above_zero_that_fold_below_it())])
+        .collect()
+}
+
+const SOLUTION_PARAMETERS: Uniform = Uniform {
+    nodes: 10,
+    max_options: 4,
+    edge_percent: 50,
+    forbidden_percent: 5,
+    max_magnitude: 9,
+};
+
+/// Returns the proof's number for `cost` of `instance`: its fold.
+fn lex_scalar<const K: usize>(instance: &Instance<Lex<K>>, cost: Lex<K>) -> String {
+    Fold::covering(instance).unwrap().cost(cost).unwrap().to_string()
+}
+
+/// Maps a draw d to [d div 4, d mod 4 − 2], with a negative trailing
+/// component.
+fn lex_draw(draw: i64) -> Lex<2> {
+    Lex::new([draw.div_euclid(4), draw.rem_euclid(4) - 2])
+}
+
+/// Two nodes whose every table is above 0 lexicographically, so that the
+/// builder shifts none, but whose entries [1, −100] and [1, −30] fold below
+/// 0 under the weights of `convert --fold`, which cover only each table's
+/// range.
+fn entries_above_zero_that_fold_below_it() -> Instance<Lex<2>> {
+    let mut builder = Instance::builder();
+    let first = builder.add_node(vec![Lex::new([1, -100]), Lex::new([1, -90])]).unwrap();
+    let second = builder.add_node(vec![Lex::ZERO, Lex::new([2, -50])]).unwrap();
+    let costs = [[0, 0], [1, -30], [1, -20], [0, 5]].map(Lex::new).to_vec();
+    let matrix = builder.add_matrix(2, 2, costs).unwrap();
+    builder.add_edge(first, second, matrix).unwrap();
+    builder.build().unwrap()
+}
+
+/// Checks that VeriPB accepts the proofs that `solve` writes on `instances`,
+/// finished and under node limits, and that each proves the offset as the
+/// lower bound and the reported cost, or none, as the upper, each written
+/// as `scalar` writes a cost of its instance.
+fn assert_solution_proofs_accepted<C: ProofCost>(
+    name: &str,
+    instances: Vec<(String, Instance<C>)>,
+    scalar: impl Fn(&Instance<C>, C) -> String,
+    solve: impl Fn(&Instance<C>, Limits, BufWriter<File>, BufWriter<File>) -> Outcome<C, Assignment>,
+) {
+    let veripb = veripb();
+    let directory = directory(name);
     let mut open = 0;
-    for (name, instance) in instances().into_iter().chain(generated) {
+    for (name, instance) in instances {
         for nodes in [None, Some(0), Some(20)] {
             let name = format!("{name}-{}", nodes.map_or("all".to_owned(), |nodes| nodes.to_string()));
             let model = directory.join(format!("{name}.opb"));
@@ -854,9 +953,9 @@ fn assert_solution_proofs_accepted(
             let verified = verified_bounds(&output).unwrap_or_else(|| panic!("{name}: {}", describe(&output)));
             let upper = outcome
                 .solution()
-                .map_or("INF".to_owned(), |solution| solution.cost().to_string());
+                .map_or("INF".to_owned(), |solution| scalar(&instance, solution.cost()));
             let expected = Verified {
-                lower: instance.offset().to_string(),
+                lower: scalar(&instance, instance.offset()),
                 upper,
             };
             assert_eq!(verified, expected, "{name}");
@@ -1101,6 +1200,153 @@ fn veripb_accepts_the_proofs_of_i128_solves() {
     }
     assert!(stops > 0, "no solve stopped");
     assert!(beyond, "no proof step left i64");
+    for (config_name, config) in &configs[1..3] {
+        assert!(triples.contains(config), "{config_name} defined no triple literal");
+        assert!(
+            stopped_triples.contains(config),
+            "{config_name} defined no triple literal in a stopped solve"
+        );
+    }
+}
+
+#[test]
+#[ignore = "tier 2: needs VeriPB; run `just veripb`"]
+fn veripb_accepts_the_proofs_of_lex_solves() {
+    // The i128 test's instances, with each draw d costing
+    // [d div 4, d mod 4 − 2], a negative trailing component, solved by its
+    // configurations, by every HBFS one of the tier-1 tests and with
+    // dead-end elimination; each proof proves the fold of its result.
+    let veripb = veripb();
+    let directory = directory("veripb-lex");
+    let parameters = Uniform {
+        nodes: 6,
+        max_options: 3,
+        edge_percent: 50,
+        forbidden_percent: 15,
+        max_magnitude: 9,
+    };
+    let chained = vec![Decision::Remove {
+        node: NodeId::new(2),
+        option: 2,
+    }];
+    let unseeded = |config: Config| Config { seed: None, ..config };
+    let unseeded_rm = |config: Config| Config {
+        rm: true,
+        ..unseeded(config)
+    };
+    let dee = |config: Config| Config {
+        dee: Dee::Restricted,
+        ..unseeded(config)
+    };
+    let configs = [
+        ("dfs-bab", Config::DFS_BAB),
+        ("dfs-bab-rii-rm", unseeded_rm(Config::DFS_BAB_RII)),
+        ("dfs-bab-wdeg-edac-rii-rm", unseeded_rm(Config::DFS_BAB_WDEG_EDAC_RII)),
+        ("hbfs-wdeg-edac", Config::HBFS_WDEG_EDAC),
+        ("hbfs", hbfs(unseeded(Config::DFS_BAB))),
+        ("hbfs-wdeg-edac-d-way", hbfs(unseeded(d_way(Config::DFS_BAB_WDEG_EDAC)))),
+        ("hbfs-wdeg-edac-rii", hbfs(unseeded(Config::DFS_BAB_WDEG_EDAC_RII))),
+        (
+            "hbfs-wdeg-edac-rii-rm",
+            hbfs(unseeded_rm(Config::DFS_BAB_WDEG_EDAC_RII)),
+        ),
+        ("dfs-bab-wdeg-edac-dee", Config::DFS_BAB_WDEG_EDAC_DEE),
+        ("dfs-bab-dee", dee(Config::DFS_BAB)),
+        ("dfs-bab-wdeg-edac-dee-d-way", d_way(dee(Config::DFS_BAB_WDEG_EDAC))),
+    ];
+    let mut runs = Vec::new();
+    for (seed, assumptions) in (0..10_u64).map(|seed| (seed, Vec::new())).chain([(163, chained)]) {
+        for (config_name, config) in configs {
+            runs.push((
+                format!("uniform-{seed}-{config_name}"),
+                uniform(&parameters, seed, lex_draw).unwrap(),
+                assumptions.clone(),
+                config,
+            ));
+        }
+    }
+    let regalloc_parameters = Regalloc {
+        nodes: 8,
+        program_points: 10,
+        max_live_range: 5,
+        registers: 2,
+        single_percent: 50,
+        remat_percent: 30,
+        coalesce_percent: 20,
+        max_cost: 9,
+    };
+    runs.push((
+        "regalloc-79-hbfs-wdeg-edac".to_owned(),
+        regalloc(&regalloc_parameters, 79, lex_draw).unwrap(),
+        Vec::new(),
+        Config::HBFS_WDEG_EDAC,
+    ));
+
+    let (mut stops, mut hbfs_stops, mut dominance) = (0, 0, 0);
+    let (mut triples, mut stopped_triples) = (Vec::new(), Vec::new());
+    for (name, instance, assumptions, config) in runs {
+        for nodes in [None, Some(2)] {
+            let inputs = Inputs {
+                assumptions: assumptions.clone(),
+                limits: Limits {
+                    nodes,
+                    ..Limits::default()
+                },
+                ..Inputs::default()
+            };
+            let name = format!("{name}-{}", nodes.map_or("all".to_owned(), |nodes| nodes.to_string()));
+            let scalar = |cost| lex_scalar(&instance, cost);
+            let (solved, verified) =
+                assert_proof_accepted_as(&veripb, &directory, &name, &instance, config, &inputs, scalar);
+            let stopped = matches!(
+                solved.report.outcome,
+                Outcome::Feasible { .. } | Outcome::Unknown { .. }
+            );
+            match &solved.report.outcome {
+                Outcome::Optimal { solution, .. } => {
+                    let optimum = all_assignments(&instance)
+                        .into_iter()
+                        .filter(|assignment| {
+                            assumptions.iter().all(|&assumption| match assumption {
+                                Decision::Assign { node, option } => assignment[node.index()] == option,
+                                Decision::Remove { node, option } => assignment[node.index()] != option,
+                            })
+                        })
+                        .filter_map(|assignment| instance.recompute_cost(&assignment).ok())
+                        .min();
+                    assert_eq!(Some(solution.cost()), optimum, "{name}");
+                }
+                Outcome::Infeasible => {}
+                Outcome::Feasible { solution, .. } => {
+                    // A stopped proof proves the fold of the root's bound,
+                    // at most the incumbent's.
+                    let lower: i128 = verified.lower.parse().unwrap();
+                    assert!(
+                        lower <= Fold::covering(&instance).unwrap().cost(solution.cost()).unwrap(),
+                        "{name}"
+                    );
+                }
+                Outcome::Unknown { .. } => {}
+            }
+            if stopped {
+                stops += 1;
+                hbfs_stops += usize::from(config.strategy == Strategy::Hbfs);
+            }
+            let proof = fs::read_to_string(directory.join(format!("{name}.pbp"))).unwrap();
+            if proof.lines().any(|line| line.starts_with("red 1 ~t")) {
+                triples.push(config);
+                if stopped {
+                    stopped_triples.push(config);
+                }
+            }
+            if config.dee != Dee::Off && !config.rii {
+                dominance += proof.lines().filter(|line| line.starts_with("red ")).count();
+            }
+        }
+    }
+    assert!(stops > 0, "no solve stopped");
+    assert!(hbfs_stops > 0, "no HBFS solve stopped");
+    assert!(dominance > 0, "dead-end elimination logged no dominance");
     for (config_name, config) in &configs[1..3] {
         assert!(triples.contains(config), "{config_name} defined no triple literal");
         assert!(

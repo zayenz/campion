@@ -222,7 +222,7 @@ impl Residuals {
             .zip(node_shifts)
             .map(|(node, &shift)| {
                 let costs = instance.vector(node.original_costs());
-                let finite = |cost: C| if cost.is_infinite() { 0 } else { cost.into() };
+                let finite = |cost: C| if cost.is_infinite() { 0 } else { encoding.scalar(cost) };
                 costs
                     .iter()
                     .map(|&cost| checked::mul(checked::sub(finite(cost), shift)?, scale))
@@ -371,8 +371,43 @@ impl Residuals {
             self.record(multiplied, -deficit, trail)?;
             terms.push((multiplied, -deficit));
         }
-        debug_assert!(self.is_clean(deaths), "the cancellations leave D clean");
         Ok(terms)
+    }
+
+    /// Returns whether every literal that a move on `touched` lowers has a
+    /// non-negative residual, but an option that P sets false: the options
+    /// of a node whose exactly-one moved, and a marginal's option and the
+    /// entries of its line. The kernel keeps its own residuals non-negative;
+    /// a fold of them may not stay so (see [`super::require_order`]).
+    pub(super) fn is_clean_on(&self, touched: &[Multiplied], deaths: &Deaths) -> Result<bool, ProofError> {
+        let is_clean_option = |node: NodeId, option: usize| -> Result<bool, ProofError> {
+            Ok(deaths.get(node, option) == Some(Death::Path) || self.option(node, option)? >= 0)
+        };
+        for &multiplied in touched {
+            let is_clean = match multiplied {
+                Multiplied::ExactlyOne { node } => {
+                    let node = NodeId::new(node);
+                    (0..self.options[node.index()].len())
+                        .map(|option| is_clean_option(node, option))
+                        .collect::<Result<Vec<_>, _>>()?
+                        .into_iter()
+                        .all(|is_clean| is_clean)
+                }
+                Multiplied::Marginal { set, side, option } => {
+                    let residuals = &self.sets[set];
+                    let mut line = residuals.line(side, option).map(|(_, residual)| residual);
+                    is_clean_option(residuals.nodes[side], option)?
+                        && line.try_fold(true, |is_clean, residual| {
+                            Ok::<_, ProofError>(is_clean && residual? >= 0)
+                        })?
+                }
+                Multiplied::Constraint { .. } => true,
+            };
+            if !is_clean {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Returns the rows and columns of removed options, the forbidden entries
@@ -477,7 +512,7 @@ impl Residuals {
 
     /// Returns whether every `y` and every option that P does not set false
     /// has a non-negative residual.
-    fn is_clean(&self, deaths: &Deaths) -> bool {
+    pub(super) fn is_clean(&self, deaths: &Deaths) -> bool {
         let entries = self.sets.iter().all(|set| {
             (0..set.deltas[0].len()).all(|row| set.line(0, row).all(|(_, residual)| residual.is_ok_and(|r| r >= 0)))
         });
@@ -519,13 +554,13 @@ struct SetResiduals {
 impl SetResiduals {
     fn of_pair<C: LoggedCost>(encoding: &Encoding<'_, C>, index: usize, scale: i128) -> Result<Self, ProofError> {
         let pair = &encoding.pairs[index];
-        let shift = pair.shift();
+        let shift = encoding.scalar(pair.shift());
         let costs = (0..pair.rows())
             .flat_map(|row| (0..pair.cols()).map(move |col| (row, col)))
             .map(|(row, col)| {
                 let cost = pair.cost(row, col);
                 (!cost.is_infinite())
-                    .then(|| checked::mul(checked::sub(cost.into(), shift)?, scale))
+                    .then(|| checked::mul(checked::sub(encoding.scalar(cost), shift)?, scale))
                     .transpose()
             })
             .collect::<Result<_, _>>()?;

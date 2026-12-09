@@ -10,7 +10,7 @@ use std::num::NonZeroU32;
 use campion_proof::{ConstraintId, Literal, Pol, ProofWriter};
 
 use super::residuals::Mark;
-use super::{LoggedSolution, PROPAGATING, Phase, RootEnd, State, checked};
+use super::{LoggedSolution, PROPAGATING, Phase, RootEnd, State, checked, require_order};
 use crate::model::NodeId;
 use crate::proof::{LoggedCost, ProofError, Variable};
 use crate::search::Decision;
@@ -134,18 +134,92 @@ impl Scope {
     }
 }
 
+/// The clause ¬P of a closed or pruned child of a node, with the child's
+/// last decision.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Nogood {
+    pub(super) decision: Decision,
+    pub(super) clause: ConstraintId,
+}
+
+/// Returns the clauses of `nogoods`.
+pub(super) fn clauses(nogoods: &[Nogood]) -> impl Iterator<Item = ConstraintId> + '_ {
+    nogoods.iter().map(|nogood| nogood.clause)
+}
+
+/// The bounds in the proof's numbers of an open node's branches, from its
+/// c₀ and the residuals against it of the options of the node it branches
+/// on, as the node opened: what the node's C refutes, which the order
+/// checks of lexicographic costs compare with the top.
+#[derive(Debug, Clone)]
+pub(super) struct BranchBounds {
+    constant: i128,
+    /// The residual of each option, `None` for a removed one.
+    residuals: Vec<Option<i128>>,
+}
+
+impl BranchBounds {
+    /// Returns the bound of the branch `decision`: c₀ plus the residual of
+    /// the option it assigns, or the least such bound over the live options
+    /// but the one it removes, `None` if there is no such option.
+    pub(super) fn of(&self, decision: Decision) -> Result<Option<i128>, ProofError> {
+        match decision {
+            Decision::Assign { option, .. } => self.option(option),
+            Decision::Remove { option: removed, .. } => {
+                let mut lowest: Option<i128> = None;
+                for option in (0..self.residuals.len()).filter(|&option| option != removed) {
+                    if let Some(bound) = self.option(option)? {
+                        lowest = Some(lowest.map_or(bound, |lowest| lowest.min(bound)));
+                    }
+                }
+                Ok(lowest)
+            }
+        }
+    }
+
+    /// Returns whether the bound of the branch `decision` reaches `top`, so
+    /// that C refutes the branch, with exactly-one for a removal.
+    pub(super) fn reaches(&self, decision: Decision, top: i128) -> Result<bool, ProofError> {
+        Ok(self.of(decision)?.is_none_or(|bound| bound >= top))
+    }
+
+    /// Returns whether C at `top` and the clauses of the branches `covered`
+    /// set every live option false: its bound reaches `top`, a covered
+    /// branch assigns it, or a covered branch removes another option, whose
+    /// clause sets that option true.
+    pub(super) fn are_refuted(&self, top: i128, covered: &[Decision]) -> Result<bool, ProofError> {
+        for option in 0..self.residuals.len() {
+            let is_covered = covered.iter().any(|&decision| match decision {
+                Decision::Assign { option: assigned, .. } => assigned == option,
+                Decision::Remove { option: removed, .. } => removed != option,
+            });
+            if !is_covered && self.option(option)?.is_some_and(|bound| bound < top) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Returns c₀ plus the residual of `option`, `None` if it is removed.
+    fn option(&self, option: usize) -> Result<Option<i128>, ProofError> {
+        self.residuals[option]
+            .map(|residual| checked::add(self.constant, residual))
+            .transpose()
+    }
+}
+
 /// An open search node, as DFS's stack holds it.
 #[derive(Debug)]
 pub(super) struct Frame<C> {
     pub(super) scope: Scope,
     /// The clauses ¬P of the node's closed children, and under HBFS of its
     /// pruned ones.
-    pub(super) nogoods: Vec<ConstraintId>,
+    pub(super) nogoods: Vec<Nogood>,
     /// The node that the frame branches on.
     pub(super) branched: NodeId,
-    /// Whether DFS skipped a branch whose bound reached the top, which the
+    /// The branches whose bound reached the top, which DFS skipped and the
     /// node's C then sets false when the node closes.
-    has_pruned: bool,
+    pruned: Vec<Decision>,
     /// Whether the discrepancy limit cut a branch of the node or of a node
     /// below it, which leaves the node without a clause.
     is_incomplete: bool,
@@ -167,7 +241,7 @@ pub(super) struct Frame<C> {
 impl<W: Write, C: LoggedCost> State<'_, W, C> {
     pub(super) fn observe_search(&mut self, event: SearchEvent<'_, C>) -> Result<(), ProofError> {
         match event.kind {
-            SearchEventKind::Solution { cost, assignment } => return Ok(self.log_solution(cost, assignment)?),
+            SearchEventKind::Solution { cost, assignment } => return self.log_solution(cost, assignment),
             SearchEventKind::LowerBound { .. } => return Ok(()),
             _ => {}
         }
@@ -199,7 +273,8 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
                 self.frames
                     .last_mut()
                     .expect("a pruned branch leaves an open node")
-                    .has_pruned = true;
+                    .pruned
+                    .push(decision);
                 Ok(())
             }
             SearchEventKind::Cut { .. } => {
@@ -255,7 +330,7 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
             scope,
             nogoods: Vec::new(),
             branched,
-            has_pruned: false,
+            pruned: Vec::new(),
             is_incomplete: false,
             mark,
             decision: self.path.last().copied(),
@@ -281,15 +356,18 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
     /// Ends the propagating node at `path`, which failed: on the bound,
     /// which leaves its C no room, or by a wipeout.
     fn fail(&mut self, path: &[Decision], constant: C, upper_bound: C) -> Result<(), ProofError> {
-        let hints = if constant >= upper_bound {
+        // A lexicographic c₀ at the top may fold below it; a wipeout then
+        // still ends the node.
+        let reaches_top = constant >= upper_bound
+            && (!C::CHECKS_ORDER || self.encoding.try_scalar(constant)? >= self.encoding.try_scalar(upper_bound)?);
+        let hints = if reaches_top {
             let solution = self.solution_at(upper_bound);
             vec![self.derive_bound_step(solution)?]
-        } else {
-            let node = (0..self.encoding.instance.node_count())
-                .map(NodeId::new)
-                .find(|&node| self.deaths.is_wiped_out(node))
-                .expect("a failure below the top wipes out a node");
+        } else if let Some(node) = self.wiped_out_node() {
             self.exactly_one_hints(node)
+        } else {
+            assert!(C::CHECKS_ORDER, "a failure below the top wipes out a node");
+            return Err(ProofError::FoldReach);
         };
         self.end_node(path, hints)
     }
@@ -340,7 +418,7 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
         let refuted = self.proof.rup_hinted(refutation(path), 1, hints)?;
         let node = self.node.take().expect(PROPAGATING);
         self.proof.delete(node.into_owned())?;
-        self.hand_up(refuted)
+        self.hand_up(path, refuted)
     }
 
     /// Derives ¬P for the top frame at `path`, whose branches are all closed,
@@ -358,9 +436,10 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
             mut scope,
             nogoods,
             branched,
-            has_pruned,
+            pruned,
             is_incomplete,
             mark,
+            constant,
             ..
         } = self.frames.pop().expect("a close follows its open");
         // The removals below the node go before their clauses do.
@@ -369,22 +448,28 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
             if let Some(parent) = self.frames.last_mut() {
                 parent.is_incomplete = true;
             }
-            return Ok(self.proof.delete(scope.into_owned().chain(nogoods))?);
+            return Ok(self.proof.delete(scope.into_owned().chain(clauses(&nogoods)))?);
         }
-        let mut hints: Vec<ConstraintId> = nogoods
-            .iter()
-            .copied()
-            .chain(self.exactly_one_hints(branched))
-            .collect();
-        if has_pruned {
+        let mut hints: Vec<ConstraintId> = clauses(&nogoods).chain(self.exactly_one_hints(branched)).collect();
+        if !pruned.is_empty() {
             let solution = self
                 .solution
                 .expect("only a logged solution gives the bound that prunes");
+            require_order::<C>("a pruned branch's bound reached the top", || {
+                let bounds = self.branch_bounds(branched, constant)?;
+                let top = self.scaled_top(solution)?;
+                for &decision in &pruned {
+                    if !bounds.reaches(decision, top)? {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            })?;
             hints.push(scope.derive_bound_step(&mut self.proof, solution, self.scale)?);
         }
         let refuted = self.proof.rup_hinted(refutation(path), 1, hints)?;
-        self.proof.delete(scope.into_owned().chain(nogoods))?;
-        self.hand_up(refuted)
+        self.proof.delete(scope.into_owned().chain(clauses(&nogoods)))?;
+        self.hand_up(path, refuted)
     }
 
     /// Drops every open frame of the abandoned run, as DFS dropped its
@@ -404,10 +489,36 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
                 scope.derived.is_owned = false;
                 self.node = Some(root);
             }
-            self.proof.delete(scope.into_owned().chain(nogoods))?;
+            self.proof.delete(scope.into_owned().chain(clauses(&nogoods)))?;
         }
         self.path.clear();
         Ok(())
+    }
+
+    /// Returns the bounds of the branches on `branched` of the node whose c₀
+    /// is `constant`, in the log's state of that node.
+    pub(super) fn branch_bounds(&self, branched: NodeId, constant: C) -> Result<BranchBounds, ProofError> {
+        let residuals = (0..self.encoding.instance.domain_size(branched))
+            .map(|option| {
+                let is_live = self.deaths.get(branched, option).is_none();
+                is_live
+                    .then(|| self.residuals.kernel_option(branched, option))
+                    .transpose()
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(BranchBounds {
+            constant: self.encoding.try_scalar(constant)?,
+            residuals,
+        })
+    }
+
+    /// Returns the top of `solution` in the proof's numbers, normalised and
+    /// in the search's scale: what a bound must reach for C to refute it.
+    pub(super) fn scaled_top(&self, solution: LoggedSolution) -> Result<i128, ProofError> {
+        Ok(crate::exact::scale_cutoff(
+            checked::sub(solution.cost, self.offset)?,
+            self.scale,
+        ))
     }
 
     /// Returns the log to the state of a node when it opened, as DFS returned
@@ -418,16 +529,21 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
         self.moves.clear();
     }
 
-    /// Keeps a closed node's clause in its parent: the top frame, or under
-    /// HBFS the parked node that the dive restored below. Ends the proof if
-    /// the node is the root, whose clause is the empty one.
-    fn hand_up(&mut self, refuted: ConstraintId) -> Result<(), ProofError> {
+    /// Keeps the clause `refuted` of the closed node at `path` in its parent:
+    /// the top frame, or under HBFS the parked node that the dive restored
+    /// below. Ends the proof if the node is the root, whose clause is the
+    /// empty one.
+    fn hand_up(&mut self, path: &[Decision], refuted: ConstraintId) -> Result<(), ProofError> {
+        let nogood = |path: &[Decision]| Nogood {
+            decision: *path.last().expect("a node below another has a decision"),
+            clause: refuted,
+        };
         if let Some(parent) = self.frames.last_mut() {
-            parent.nogoods.push(refuted);
+            parent.nogoods.push(nogood(path));
             return Ok(());
         }
         if let Some(parent) = self.frontier.as_mut().and_then(super::frontier::Frontier::end_dive) {
-            return self.hand_to_parked(parent, refuted);
+            return self.hand_to_parked(parent, nogood(path));
         }
         self.end_proof(refuted);
         Ok(())
