@@ -2,8 +2,8 @@
 
 # Tasks: flow
 
-- Total: 11
-- Ready: 0
+- Total: 12
+- Ready: 1
 - Blocked: 0
 - Done: 11
 
@@ -20,3 +20,4 @@
 | [flow-009](tasks/009-reach-min-cost-flow-from-python.md) | Reach min-cost flow from Python | done | flow-007, flow-004 |
 | [flow-010](tasks/010-reach-min-cost-flow-from-c.md) | Reach min-cost flow from C++ | done | flow-007, flow-004 |
 | [flow-011](tasks/011-re-solve-min-cost-flow-over-borrowed-arc-data-from-the-previ.md) | Re-solve min-cost flow over borrowed arc data from the previous flow | done | — |
+| [flow-012](tasks/012-rename-campion-flow-bipartite-outcome-to-avoid-shadowing-cam.md) | Rename campion_flow::bipartite::Outcome to avoid shadowing campion_core::Outcome | ready | — |

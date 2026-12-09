@@ -2,8 +2,8 @@
 
 # Tasks: graph
 
-- Total: 94
-- Ready: 10
+- Total: 96
+- Ready: 12
 - Blocked: 5
 - Done: 79
 
@@ -103,3 +103,5 @@
 | [graph-092](tasks/092-return-a-hall-set-when-a-bipartite-matching-leaves-a-left-no.md) | Return a Hall set when a bipartite matching leaves a left node free | done | — |
 | [graph-093](tasks/093-re-solve-a-circulation-from-the-previous-flow-after-arcs-clo.md) | Re-solve a circulation from the previous flow after arcs close | ready | graph-057 |
 | [graph-094](tasks/094-compute-dominators-under-a-view-without-allocating.md) | Compute dominators under a view without allocating | ready | graph-050 |
+| [graph-095](tasks/095-make-campion-graph-closure-generic-over-cost.md) | Make campion_graph::closure generic over Cost | ready | — |
+| [graph-096](tasks/096-make-weightedmatchingworkspace-duals-zero-allocation.md) | Make WeightedMatchingWorkspace::duals zero-allocation | ready | — |

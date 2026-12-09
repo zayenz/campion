@@ -2,8 +2,8 @@
 
 # Tasks: scheduling
 
-- Total: 48
-- Ready: 4
+- Total: 49
+- Ready: 5
 - Blocked: 17
 - Done: 27
 
@@ -57,3 +57,4 @@
 | [scheduling-046](tasks/046-promote-cpm-and-temporal-networks-to-preview.md) | Promote CPM and temporal networks to preview | done | — |
 | [scheduling-047](tasks/047-record-the-scheduling-crate-split-in-an-adr.md) | Record the scheduling crate split in an ADR | ready | — |
 | [scheduling-048](tasks/048-add-trees-and-trees-over-task-slices.md) | Add Θ-trees and Θ-Λ trees over task slices | ready | scheduling-025 |
+| [scheduling-049](tasks/049-move-cpm-check-and-stn-check-onto-project-and-network.md) | Move cpm::check and stn::check onto Project and Network | ready | — |

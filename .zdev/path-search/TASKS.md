@@ -2,8 +2,8 @@
 
 # Tasks: path-search
 
-- Total: 21
-- Ready: 0
+- Total: 22
+- Ready: 1
 - Blocked: 0
 - Done: 21
 
@@ -30,3 +30,4 @@
 | [path-search-019](tasks/019-reach-a-bidirectional-dijkstra-and-yen-from-c.md) | Reach A*, bidirectional Dijkstra and Yen from C++ | done | path-search-015 |
 | [path-search-020](tasks/020-cross-check-the-path-search-solvers-against-networkx-and-sci.md) | Cross-check the path-search solvers against NetworkX and SciPy | done | network-005 (network: done) |
 | [path-search-021](tasks/021-keep-feasible-potentials-of-a-growing-difference-constraint.md) | Keep feasible potentials of a growing difference-constraint graph | done | — |
+| [path-search-022](tasks/022-move-contraction-hierarchy-check-query-onto-the-model-and-ad.md) | Move contraction_hierarchy::check_query onto the model and add optimality/unreachability witnesses for point-to-point workspaces | ready | — |

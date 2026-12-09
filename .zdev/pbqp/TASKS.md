@@ -2,8 +2,8 @@
 
 # Tasks: pbqp
 
-- Total: 138
-- Ready: 12
+- Total: 140
+- Ready: 14
 - Blocked: 11
 - Done: 115
 
@@ -147,3 +147,5 @@
 | [pbqp-136](tasks/136-make-primal-worker-setup-and-nested-local-searches-interrupt.md) | Make primal-worker setup and nested local searches interruptible | primal | ready | — |
 | [pbqp-137](tasks/137-log-proofs-for-the-lap-clique-bound.md) | Log proofs for the LAP clique bound | search | ready | — |
 | [pbqp-138](tasks/138-cut-per-node-proof-work-so-dfs-bab-checks-within-ten-times-i.md) | Cut per-node proof work so dfs-bab checks within ten times its solve | proofs | ready | — |
+| [pbqp-139](tasks/139-align-pbqp-heuristic-config-and-exact-config-naming-with-fam.md) | Align PBQP heuristic::Config and exact::Config naming with family Options convention | — | ready | — |
+| [pbqp-140](tasks/140-rerun-pbqp-promotion-comparisons-on-a-quiet-machine.md) | Rerun PBQP promotion comparisons on a quiet machine | — | ready | — |

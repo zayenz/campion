@@ -2,9 +2,9 @@
 
 # Tasks: network
 
-- Total: 25
-- Ready: 2
-- Blocked: 0
+- Total: 27
+- Ready: 3
+- Blocked: 1
 - Done: 23
 
 | ID | Task | State | Blocked by |
@@ -34,3 +34,5 @@
 | [network-023](tasks/023-promote-louvain-and-leiden-to-preview.md) | Promote Louvain and Leiden to preview | done | network-010, network-011, network-017 |
 | [network-024](tasks/024-promote-pagerank-and-the-spectral-centralities-to-preview.md) | Promote PageRank and the spectral centralities to preview | done | network-012, network-013, network-014, network-015, network-017 |
 | [network-025](tasks/025-allow-for-rounding-in-the-pagerank-relabelling-property-test.md) | Allow for rounding in the PageRank relabelling property test | done | network-012 |
+| [network-026](tasks/026-rename-options-structs-to-options-and-move-free-check-functi.md) | Rename *Options structs to Options and move free check functions onto models in campion-network | ready | — |
+| [network-027](tasks/027-add-independent-result-checks-for-eigenvector-eccentricity-c.md) | Add independent result checks for eigenvector, eccentricity, closeness, and betweenness workspaces | blocked | network-026 |

@@ -2,11 +2,12 @@
 
 # Tasks: linear
 
-- Total: 1
-- Ready: 0
+- Total: 2
+- Ready: 1
 - Blocked: 0
 - Done: 1
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
 | [linear-001](tasks/001-add-campion-linear-with-fraction-free-integer-elimination.md) | Add campion-linear with fraction-free integer elimination | done | — |
+| [linear-002](tasks/002-return-farkas-style-rational-inconsistency-multipliers-from.md) | Return Farkas-style rational inconsistency multipliers from EliminationWorkspace | ready | — |
