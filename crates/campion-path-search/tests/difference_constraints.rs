@@ -1,5 +1,5 @@
-//! The incremental workspace of difference constraints against Bellman-Ford, its bound on
-//! potentials under drift, and its refusals.
+//! The incremental workspace of difference constraints and its path queries against
+//! Bellman-Ford, its bound on potentials under drift, and its refusals.
 
 use campion_graph::Digraph;
 use campion_path_search::bellman_ford::{self, ShortestPathsOutcome};
@@ -49,6 +49,27 @@ fn is_feasible(nodes: u32, constraints: &[DifferenceConstraint]) -> bool {
         bellman_ford::shortest_paths(&instance).unwrap(),
         ShortestPathsOutcome::Optimal(_)
     )
+}
+
+/// The Bellman-Ford distance from `source` to `target` over `constraints`, which must be
+/// feasible, or `None` if `source` cannot reach `target`.
+fn shortest_distance(nodes: u32, constraints: &[DifferenceConstraint], source: NodeId, target: NodeId) -> Option<i64> {
+    let sources: Vec<u32> = constraints
+        .iter()
+        .map(|constraint| constraint.from.index() as u32)
+        .collect();
+    let targets: Vec<u32> = constraints
+        .iter()
+        .map(|constraint| constraint.to.index() as u32)
+        .collect();
+    let weights: Vec<i64> = constraints.iter().map(|constraint| constraint.weight).collect();
+    let graph = Digraph::from_edges(nodes, &sources, &targets).unwrap();
+    let instance = Instance::directed(&graph, &weights, source).unwrap();
+    let ShortestPathsOutcome::Optimal(paths) = bellman_ford::shortest_paths(&instance).unwrap() else {
+        panic!("{constraints:?} has a negative cycle");
+    };
+    let distance = paths.distances[target.index()];
+    (distance != i64::MAX).then_some(distance)
 }
 
 fn assert_potentials_hold(system: &DifferenceConstraints, nodes: u32, weight_limit: u64) {
@@ -108,6 +129,13 @@ enum Operation {
     Add(DifferenceConstraint),
     Mark,
     Rollback(Index),
+    /// A bounded path query at one of the marks or the current state.
+    Query {
+        source: NodeId,
+        target: NodeId,
+        bound: i64,
+        mark: Index,
+    },
 }
 
 /// Half the weights are −W, and marks and rollbacks are frequent, so that potentials
@@ -120,7 +148,21 @@ fn operation(nodes: u32) -> impl Strategy<Value = Operation> {
             .prop_map(|(from, to, weight)| Operation::Add(constraint(from, to, weight))),
         1 => Just(Operation::Mark),
         2 => any::<Index>().prop_map(Operation::Rollback),
+        2 => (0..nodes, 0..nodes, bound(nodes), any::<Index>()).prop_map(|(source, target, bound, mark)| {
+            Operation::Query {
+                source: NodeId::new(source),
+                target: NodeId::new(target),
+                bound,
+                mark,
+            }
+        }),
     ]
+}
+
+/// Bounds around the possible distances, and the extremes.
+fn bound(nodes: u32) -> impl Strategy<Value = i64> {
+    let reach = WEIGHT_LIMIT as i64 * i64::from(nodes);
+    prop_oneof![8 => -reach..=reach, 1 => Just(i64::MIN), 1 => Just(i64::MAX)]
 }
 
 fn case() -> impl Strategy<Value = (u32, Vec<Operation>)> {
@@ -167,11 +209,42 @@ fn check_addition(system: &mut DifferenceConstraints, nodes: u32, constraint: Di
     }
 }
 
+/// Queries a bounded path at `mark` and checks it against Bellman-Ford over the
+/// constraints older than the mark.
+fn check_query(
+    system: &mut DifferenceConstraints,
+    nodes: u32,
+    (source, target, bound): (NodeId, NodeId, i64),
+    mark: Mark,
+) {
+    let older = system.constraints()[..mark.constraint_count()].to_vec();
+    let distance = shortest_distance(nodes, &older, source, target);
+    let within = distance.is_some_and(|distance| distance <= bound);
+    let Some(path) = system.bounded_path(source, target, bound, mark) else {
+        assert!(
+            !within,
+            "no path from {source:?} to {target:?} within {bound}, but {distance:?}"
+        );
+        return;
+    };
+    assert!(within, "a path {path:?} within {bound}, but {distance:?}");
+    let mut node = source;
+    let mut weight = 0;
+    for id in path {
+        let step = older.get(id.index()).expect("the path uses older constraints");
+        assert_eq!(step.from, node, "path {path:?} is not a walk");
+        node = step.to;
+        weight += step.weight;
+    }
+    assert_eq!(node, target, "path {path:?} does not end at the target");
+    assert_eq!(Some(weight), distance, "path {path:?} is not a shortest one");
+}
+
 proptest! {
     #![proptest_config(property_config())]
 
     #[test]
-    fn additions_and_rollbacks_agree_with_bellman_ford((nodes, operations) in case()) {
+    fn additions_rollbacks_and_path_queries_agree_with_bellman_ford((nodes, operations) in case()) {
         let mut system = DifferenceConstraints::new(nodes, WEIGHT_LIMIT).unwrap();
         let mut marks: Vec<(Mark, Vec<DifferenceConstraint>)> = Vec::new();
         for operation in operations {
@@ -192,6 +265,11 @@ proptest! {
                     prop_assert_eq!(system.potentials(), potentials.as_slice());
                 }
                 Operation::Rollback(_) => {}
+                Operation::Query { source, target, bound, mark } => {
+                    let position = mark.index(marks.len() + 1);
+                    let mark = marks.get(position).map_or(system.mark(), |(mark, _)| *mark);
+                    check_query(&mut system, nodes, (source, target, bound), mark);
+                }
             }
             assert_potentials_hold(&system, nodes, WEIGHT_LIMIT);
             assert_lists_match_constraints(&system, nodes);
@@ -245,6 +323,17 @@ fn a_recomputation_rejects_a_constraint_that_closes_a_negative_cycle() {
     assert_eq!(system.recomputations(), 1);
     assert_eq!(system.potentials(), [floor(2, 10); 2]);
     assert_eq!(system.constraints(), [constraint(0, 1, 0)]);
+}
+
+#[test]
+#[should_panic(expected = "has been rolled back")]
+fn bounded_path_panics_at_a_rolled_back_mark() {
+    let mut system = DifferenceConstraints::new(2, 10).unwrap();
+    let start = system.mark();
+    system.add(constraint(0, 1, -1)).unwrap();
+    let later = system.mark();
+    system.rollback(start);
+    system.bounded_path(NodeId::new(0), NodeId::new(1), 0, later);
 }
 
 #[test]

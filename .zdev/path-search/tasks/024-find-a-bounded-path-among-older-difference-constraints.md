@@ -3,7 +3,7 @@ schema_version = 1
 id = "path-search-024"
 key = "difference-bounded-path"
 area = "path-search"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -26,12 +26,23 @@ A difference-logic theory explains a propagated atom x − y ≤ c lazily: when 
 
 ## Done when
 
-- [ ] A documented method takes a source, a target, a bound and a mark, and returns either a path of constraint ids, all older than the mark, from source to target with total weight at most the bound, or that none exists; a source equal to the target with a non-negative bound gives the empty path.
-- [ ] A differential test on generated systems with random additions and rollbacks compares the answer with a Bellman-Ford shortest distance over the constraints older than a random valid mark, and checks that each returned path is a connected walk of older constraints whose weight is within the bound.
-- [ ] Once warm, queries within the capacity already reached allocate nothing, shown in the counting-allocator test.
-- [ ] A mark that has been rolled back is handled as the documentation states, consistent with `rollback`.
+- [x] A documented method takes a source, a target, a bound and a mark, and returns either a path of constraint ids, all older than the mark, from source to target with total weight at most the bound, or that none exists; a source equal to the target with a non-negative bound gives the empty path.
+- [x] A differential test on generated systems with random additions and rollbacks compares the answer with a Bellman-Ford shortest distance over the constraints older than a random valid mark, and checks that each returned path is a connected walk of older constraints whose weight is within the bound.
+- [x] Once warm, queries within the capacity already reached allocate nothing, shown in the counting-allocator test.
+- [x] A mark that has been rolled back is handled as the documentation states, consistent with `rollback`.
 
 ## Validation
 
 - Run `just rust`.
 - Run `git diff --check` and `zdev check --format json`.
+
+## Result
+
+DifferenceConstraints::bounded_path(source, target, bound, mark) returns a shortest path of constraints older than the mark when its weight is at most the bound, or None. It runs Dijkstra on reduced weights from the current potentials with bound pruning, borrows the workspace for the result, allocates nothing once warm, and panics on a rolled-back mark like rollback. Repair and query share the renamed SearchScratch buffers.
+
+Validation:
+
+- just rust passed
+- git diff --check clean
+- zdev check --format json passed
+- independent verifier pass (codex gpt-6.1-sol, snapshot W1ef6ad4244182484)

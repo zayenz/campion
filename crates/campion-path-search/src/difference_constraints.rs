@@ -39,6 +39,15 @@
 //! // The constraints leaving a, and those entering it, newest first.
 //! assert_eq!(system.outgoing(a).collect::<Vec<_>>(), [EdgeId::new(0)]);
 //! assert_eq!(system.incoming(a).collect::<Vec<_>>(), [EdgeId::new(1)]);
+//!
+//! // a − c ≤ 4 and b − a ≤ −3 give b − c ≤ 1, but before `mark` only b − a ≤ −3 was
+//! // present.
+//! let now = system.mark();
+//! let path = [EdgeId::new(1), EdgeId::new(0)];
+//! assert_eq!(system.bounded_path(c, b, 1, now), Some(path.as_slice()));
+//! assert_eq!(system.bounded_path(c, b, 1, mark), None);
+//! assert_eq!(system.bounded_path(a, b, -3, mark), Some([EdgeId::new(0)].as_slice()));
+//! assert_eq!(system.bounded_path(a, b, -4, mark), None);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -48,6 +57,9 @@
 //! [`incoming`](DifferenceConstraints::incoming) list the present constraints at a node,
 //! so the constraints form a graph on the nodes. The module re-exports [`NodeId`] and
 //! [`EdgeId`] from `campion_graph`.
+//! [`bounded_path`](DifferenceConstraints::bounded_path) finds a path of constraints
+//! older than a mark whose weight is at most a bound, which explains why the difference
+//! between its ends was already bounded at that mark.
 //! A node may have several constraints to another, and a self-loop of negative weight is
 //! rejected with an empty path. Removing constraints never makes feasible potentials
 //! infeasible, so a rollback keeps the current ones.
@@ -71,8 +83,9 @@
 //! The repair takes O((r + m_r) log m) time, where r nodes fall and m_r constraints leave
 //! them, among m constraints. The search uses a [`FourAryHeap`] with lazy deletion and
 //! breaks ties by node id, so results are deterministic. Every per-node and per-search
-//! buffer lives in the workspace, so once warm, additions and rollbacks that stay within
-//! the number of constraints the workspace has already held allocate nothing.
+//! buffer lives in the workspace, so once warm, additions, rollbacks and path queries
+//! that stay within the number of constraints the workspace has already held allocate
+//! nothing.
 //!
 //! - S. Cotton and O. Maler, Fast and flexible difference constraint propagation for
 //!   DPLL(T), SAT 2006.
@@ -203,7 +216,7 @@ pub struct DifferenceConstraints {
     potentials: Vec<i64>,
     // Where a recomputation builds new potentials, so that a conflict keeps the old ones.
     spare_potentials: Vec<i64>,
-    scratch: RepairScratch,
+    scratch: SearchScratch,
     weight_limit: u64,
     // −B, the lowest potential the workspace keeps.
     floor: i64,
@@ -229,7 +242,7 @@ impl DifferenceConstraints {
             graph: ConstraintGraph::new(nodes),
             potentials: vec![0; nodes],
             spare_potentials: vec![0; nodes],
-            scratch: RepairScratch::new(nodes),
+            scratch: SearchScratch::new(nodes),
             weight_limit,
             floor: -((span / 2) as i64),
             relabels: 0,
@@ -261,7 +274,7 @@ impl DifferenceConstraints {
         if !accepted {
             self.graph.pop();
             return Ok(Addition::Rejected {
-                path: &self.scratch.conflict_path,
+                path: &self.scratch.path,
             });
         }
         Ok(Addition::Accepted)
@@ -279,10 +292,7 @@ impl DifferenceConstraints {
     /// Panics if `mark` is later than the current constraints, as it is after rolling
     /// back past it.
     pub fn rollback(&mut self, mark: Mark) {
-        assert!(
-            mark.0 <= self.graph.constraints.len(),
-            "mark {mark:?} has been rolled back"
-        );
+        self.assert_not_rolled_back(mark);
         while self.graph.constraints.len() > mark.0 {
             self.graph.pop();
         }
@@ -316,6 +326,36 @@ impl DifferenceConstraints {
         self.graph.incoming(node)
     }
 
+    /// Returns a shortest path from `source` to `target` over the constraints older than
+    /// `mark`, as constraint ids in walk order, if its total weight is at most `bound`.
+    /// Returns `None` if no path among those constraints weighs at most `bound`. A source
+    /// equal to the target gives the empty path when `bound` is not negative; the system
+    /// has no negative cycle, so nothing else can be shorter.
+    ///
+    /// Each id in the path is below [`Mark::constraint_count`]. The path is a witness for
+    /// x_target − x_source ≤ `bound` that uses only constraints present when `mark` was
+    /// taken. It borrows the workspace, so once warm, a query allocates nothing.
+    ///
+    /// The search runs Dijkstra's algorithm on the reduced weights of the current
+    /// [`potentials`](Self::potentials), which satisfy the older constraints too, and stops
+    /// at the target or once every remaining path exceeds `bound`.
+    ///
+    /// Panics if the workspace has no node `source` or `target`. Like
+    /// [`rollback`](Self::rollback), also panics if `mark` is later than the current
+    /// constraints, as it is after rolling back past it.
+    pub fn bounded_path(&mut self, source: NodeId, target: NodeId, bound: i64, mark: Mark) -> Option<&[EdgeId]> {
+        self.assert_not_rolled_back(mark);
+        let potentials = &self.potentials;
+        // The reduced weight of a path is its weight plus p(source) − p(target).
+        let reduced_bound =
+            i128::from(bound) + i128::from(potentials[source.index()]) - i128::from(potentials[target.index()]);
+        let limit = reduced_bound.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;
+        let found = self
+            .scratch
+            .shortest_path(&self.graph, potentials, source, target, mark.0, limit);
+        found.then_some(self.scratch.path.as_slice())
+    }
+
     /// Returns how many times a repair has lowered a node's potential, recomputations
     /// excluded.
     pub fn relabels(&self) -> u64 {
@@ -326,6 +366,13 @@ impl DifferenceConstraints {
     /// whether or not the addition was then accepted.
     pub fn recomputations(&self) -> u64 {
         self.recomputations
+    }
+
+    fn assert_not_rolled_back(&self, mark: Mark) {
+        assert!(
+            mark.0 <= self.graph.constraints.len(),
+            "mark {mark:?} has been rolled back"
+        );
     }
 
     fn validate(&self, constraint: DifferenceConstraint) -> Result<(), ConstraintError> {
@@ -445,37 +492,40 @@ enum RepairOutcome {
     /// The potentials satisfy every linked constraint, and `relabelled` of them fell.
     Repaired { relabelled: u64 },
     /// The added constraint closes a negative cycle, whose path is in
-    /// [`RepairScratch::conflict_path`]. No potential changed.
+    /// [`SearchScratch::path`]. No potential changed.
     Conflict,
     /// A potential would fall below the floor. No potential changed.
     BoundExceeded,
 }
 
-/// The buffers of a repair, kept between calls so that a warm repair allocates nothing.
+/// The buffers of a repair or a path query, kept between calls so that a warm search
+/// allocates nothing.
 #[derive(Debug, Clone)]
-struct RepairScratch {
-    // Reached nodes keyed by (how far the potential falls, node id), most negative first.
+struct SearchScratch {
+    // Reached nodes by (key, node id), lowest first. In a repair the key is how far the
+    // node's potential falls; in a path query it is its reduced distance from the source.
     heap: FourAryHeap<(i64, NodeId)>,
-    // A node's entries in `drops` and `parents` hold for this search only if its stamp is
+    // A node's entries in `keys` and `parents` hold for this search only if its stamp is
     // the current epoch, so a search clears nothing per node.
     stamps: Vec<u32>,
     epoch: u32,
-    drops: Vec<i64>,
+    keys: Vec<i64>,
     parents: Vec<EdgeId>,
     settled: Vec<NodeId>,
-    conflict_path: Vec<EdgeId>,
+    // The conflict of the last repair, or the path of the last query.
+    path: Vec<EdgeId>,
 }
 
-impl RepairScratch {
+impl SearchScratch {
     fn new(nodes: usize) -> Self {
         Self {
             heap: FourAryHeap::new(),
             stamps: vec![0; nodes],
             epoch: 0,
-            drops: vec![0; nodes],
+            keys: vec![0; nodes],
             parents: vec![EdgeId::new(0); nodes],
             settled: Vec::with_capacity(nodes),
-            conflict_path: Vec::with_capacity(nodes),
+            path: Vec::with_capacity(nodes),
         }
     }
 
@@ -489,7 +539,7 @@ impl RepairScratch {
         if to_drop >= 0 {
             return RepairOutcome::Repaired { relabelled: 0 };
         }
-        self.conflict_path.clear();
+        self.path.clear();
         if from == to {
             return RepairOutcome::Conflict;
         }
@@ -499,7 +549,7 @@ impl RepairScratch {
         self.start(graph.constraints.len());
         self.reach(to, to_drop, added);
         while let Some((drop, node)) = self.heap.pop() {
-            if drop != self.drops[node.index()] {
+            if drop != self.keys[node.index()] {
                 continue;
             }
             self.settled.push(node);
@@ -512,7 +562,7 @@ impl RepairScratch {
                     continue;
                 }
                 if next.to == from {
-                    self.trace_conflict(graph, id, to);
+                    self.trace_path(graph, id, to);
                     return RepairOutcome::Conflict;
                 }
                 if next_lowered < floor {
@@ -522,11 +572,59 @@ impl RepairScratch {
             }
         }
         for node in &self.settled {
-            potentials[node.index()] += self.drops[node.index()];
+            potentials[node.index()] += self.keys[node.index()];
         }
         RepairOutcome::Repaired {
             relabelled: self.settled.len() as u64,
         }
+    }
+
+    /// Records in `path` a shortest path from `source` to `target` over the constraints
+    /// with ids below `count`, if its reduced weight is at most `limit`, and returns
+    /// whether it found one. `potentials` must satisfy those constraints, so that every
+    /// reduced weight is non-negative and Dijkstra's algorithm is exact.
+    fn shortest_path(
+        &mut self,
+        graph: &ConstraintGraph,
+        potentials: &[i64],
+        source: NodeId,
+        target: NodeId,
+        count: usize,
+        limit: i64,
+    ) -> bool {
+        self.path.clear();
+        if limit < 0 {
+            return false;
+        }
+        if source == target {
+            return true;
+        }
+        self.start(count);
+        // The source has no parent; a trace stops before reading it.
+        self.stamps[source.index()] = self.epoch;
+        self.keys[source.index()] = 0;
+        self.heap.push((0, source));
+        while let Some((distance, node)) = self.heap.pop() {
+            if distance != self.keys[node.index()] {
+                continue;
+            }
+            if node == target {
+                self.trace_path(graph, self.parents[target.index()], source);
+                return true;
+            }
+            // Reduced distances only grow along a path, so a node beyond `limit` leads
+            // to no path within it. The search reaches no such node, so a settled
+            // target is within `limit`.
+            let shifted = distance + potentials[node.index()];
+            for id in graph.outgoing(node).skip_while(|id| id.index() >= count) {
+                let next = graph.constraints[id.index()];
+                let next_distance = shifted + next.weight - potentials[next.to.index()];
+                if next_distance <= limit && self.improves(next.to, next_distance) {
+                    self.reach(next.to, next_distance, id);
+                }
+            }
+        }
+        false
     }
 
     /// Begins a search over a graph of `constraints` constraints. Each constraint pushes
@@ -543,26 +641,26 @@ impl RepairScratch {
     }
 
     fn improves(&self, node: NodeId, drop: i64) -> bool {
-        self.stamps[node.index()] != self.epoch || drop < self.drops[node.index()]
+        self.stamps[node.index()] != self.epoch || drop < self.keys[node.index()]
     }
 
     fn reach(&mut self, node: NodeId, drop: i64, parent: EdgeId) {
         self.stamps[node.index()] = self.epoch;
-        self.drops[node.index()] = drop;
+        self.keys[node.index()] = drop;
         self.parents[node.index()] = parent;
         self.heap.push((drop, node));
     }
 
     /// Records the path of parents from `start` to the tail of `last`, followed by
     /// `last`.
-    fn trace_conflict(&mut self, graph: &ConstraintGraph, last: EdgeId, start: NodeId) {
-        self.conflict_path.push(last);
+    fn trace_path(&mut self, graph: &ConstraintGraph, last: EdgeId, start: NodeId) {
+        self.path.push(last);
         let mut node = graph.constraints[last.index()].from;
         while node != start {
             let parent = self.parents[node.index()];
-            self.conflict_path.push(parent);
+            self.path.push(parent);
             node = graph.constraints[parent.index()].from;
         }
-        self.conflict_path.reverse();
+        self.path.reverse();
     }
 }

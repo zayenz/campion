@@ -28,23 +28,38 @@ fn constraints(count: usize, seed: u64) -> Vec<DifferenceConstraint> {
         .collect()
 }
 
-/// Adds every constraint, walks every node's outgoing and incoming lists, then rolls
-/// them all back. Returns how many were rejected.
-fn round(system: &mut DifferenceConstraints, constraints: &[DifferenceConstraint]) -> usize {
+/// Adds every constraint, queries a bounded path from each new constraint's head to its
+/// tail among the constraints before the middle one, walks every node's outgoing and
+/// incoming lists, then rolls them all back. Returns how many constraints were rejected
+/// and how many queries found a path.
+fn round(system: &mut DifferenceConstraints, constraints: &[DifferenceConstraint]) -> (usize, usize) {
     let mark = system.mark();
     let mut rejected = 0;
-    for &constraint in constraints {
+    let mut middle = mark;
+    for (index, &constraint) in constraints.iter().enumerate() {
+        if index == constraints.len() / 2 {
+            middle = system.mark();
+        }
         if let Addition::Rejected { .. } = system.add(constraint).unwrap() {
             rejected += 1;
         }
     }
+    let found = constraints
+        .iter()
+        .filter(|constraint| {
+            let bound = WEIGHT_LIMIT as i64 * 2;
+            system
+                .bounded_path(constraint.to, constraint.from, bound, middle)
+                .is_some()
+        })
+        .count();
     let listed: usize = (0..NODES)
         .map(NodeId::new)
         .map(|node| system.outgoing(node).count() + system.incoming(node).count())
         .sum();
     assert_eq!(listed, 2 * system.constraints().len());
     system.rollback(mark);
-    rejected
+    (rejected, found)
 }
 
 /// The same constraints with every one reversed.
@@ -61,17 +76,21 @@ fn reversed(constraints: &[DifferenceConstraint]) -> Vec<DifferenceConstraint> {
 /// down until the bound makes the workspace recompute them, inside the measured rounds
 /// too.
 #[test]
-fn a_warm_workspace_adds_rejects_recomputes_and_rolls_back_without_allocating() {
+fn a_warm_workspace_adds_rejects_recomputes_queries_and_rolls_back_without_allocating() {
     let forward = constraints(300, 7);
     let backward = reversed(&forward);
     let mut system = DifferenceConstraints::new(NODES, WEIGHT_LIMIT).unwrap();
-    let mut rejected = 0;
+    let (mut rejected, mut found) = (0, 0);
     for _ in 0..20 {
-        rejected += round(&mut system, &forward);
-        rejected += round(&mut system, &backward);
+        for constraints in [&forward, &backward] {
+            let (round_rejected, round_found) = round(&mut system, constraints);
+            rejected += round_rejected;
+            found += round_found;
+        }
     }
     let warm_recomputations = system.recomputations();
     assert!(rejected > 0, "no constraint was rejected");
+    assert!(found > 0, "no query found a path");
     assert!(warm_recomputations > 0, "no recomputation happened");
 
     let allocations = allocations_in(|| {
