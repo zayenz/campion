@@ -2,8 +2,8 @@
 
 # Tasks: path-search
 
-- Total: 22
-- Ready: 1
+- Total: 24
+- Ready: 3
 - Blocked: 0
 - Done: 21
 
@@ -31,3 +31,5 @@
 | [path-search-020](tasks/020-cross-check-the-path-search-solvers-against-networkx-and-sci.md) | Cross-check the path-search solvers against NetworkX and SciPy | done | network-005 (network: done) |
 | [path-search-021](tasks/021-keep-feasible-potentials-of-a-growing-difference-constraint.md) | Keep feasible potentials of a growing difference-constraint graph | done | — |
 | [path-search-022](tasks/022-move-contraction-hierarchy-check-query-onto-the-model-and-ad.md) | Move contraction_hierarchy::check_query onto the model and add optimality/unreachability witnesses for point-to-point workspaces | ready | — |
+| [path-search-023](tasks/023-expose-the-constraint-graph-of-difference-constraints.md) | Expose the constraint graph of difference constraints | ready | — |
+| [path-search-024](tasks/024-find-a-bounded-path-among-older-difference-constraints.md) | Find a bounded path among older difference constraints | ready | — |
