@@ -12,8 +12,9 @@
 //! [`RollbackUnionFind`](campion_graph::RollbackUnionFind) does for unions:
 //!
 //! ```
-//! use campion_graph::{EdgeId, NodeId};
-//! use campion_path_search::difference_constraints::{Addition, DifferenceConstraint, DifferenceConstraints};
+//! use campion_path_search::difference_constraints::{
+//!     Addition, DifferenceConstraint, DifferenceConstraints, EdgeId, NodeId,
+//! };
 //!
 //! let (a, b, c) = (NodeId::new(0), NodeId::new(1), NodeId::new(2));
 //! let mut system = DifferenceConstraints::new(3, 10)?;
@@ -33,11 +34,20 @@
 //! system.rollback(mark);
 //! assert_eq!(system.add(closing)?, Addition::Accepted);
 //! assert_eq!(system.constraints().len(), 2);
+//! assert_eq!(mark.constraint_count(), 1);
+//!
+//! // The constraints leaving a, and those entering it, newest first.
+//! assert_eq!(system.outgoing(a).collect::<Vec<_>>(), [EdgeId::new(0)]);
+//! assert_eq!(system.incoming(a).collect::<Vec<_>>(), [EdgeId::new(1)]);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! A constraint's [`EdgeId`] is its index in
 //! [`constraints`](DifferenceConstraints::constraints), which lasts while it is present.
+//! [`outgoing`](DifferenceConstraints::outgoing) and
+//! [`incoming`](DifferenceConstraints::incoming) list the present constraints at a node,
+//! so the constraints form a graph on the nodes. The module re-exports [`NodeId`] and
+//! [`EdgeId`] from `campion_graph`.
 //! A node may have several constraints to another, and a self-loop of negative weight is
 //! rejected with an empty path. Removing constraints never makes feasible potentials
 //! infeasible, so a rollback keeps the current ones.
@@ -106,7 +116,8 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use campion_graph::{EdgeId, FourAryHeap, NodeId};
+use campion_graph::FourAryHeap;
+pub use campion_graph::{EdgeId, NodeId};
 
 /// The constraint x_to − x_from ≤ weight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -175,6 +186,14 @@ impl Error for Overflow {}
 /// [`rollback`](DifferenceConstraints::rollback) can return to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Mark(usize);
+
+impl Mark {
+    /// Returns how many constraints the mark covers: the length of
+    /// [`constraints`](DifferenceConstraints::constraints) when it was taken.
+    pub fn constraint_count(self) -> usize {
+        self.0
+    }
+}
 
 /// A feasible system of difference constraints and potentials that satisfy it, as the
 /// [module documentation](self) describes.
@@ -281,6 +300,22 @@ impl DifferenceConstraints {
         &self.graph.constraints
     }
 
+    /// Returns the ids of the present constraints from `node`, newest first, that is in
+    /// decreasing [`EdgeId`] order.
+    ///
+    /// Panics if the workspace has no node `node`.
+    pub fn outgoing(&self, node: NodeId) -> impl Iterator<Item = EdgeId> + '_ {
+        self.graph.outgoing(node)
+    }
+
+    /// Returns the ids of the present constraints to `node`, newest first, that is in
+    /// decreasing [`EdgeId`] order.
+    ///
+    /// Panics if the workspace has no node `node`.
+    pub fn incoming(&self, node: NodeId) -> impl Iterator<Item = EdgeId> + '_ {
+        self.graph.incoming(node)
+    }
+
     /// Returns how many times a repair has lowered a node's potential, recomputations
     /// excluded.
     pub fn relabels(&self) -> u64 {
@@ -343,13 +378,15 @@ fn edge_id(index: usize) -> EdgeId {
     EdgeId::new(u32::try_from(index).expect("a workspace holds at most 2³² constraints"))
 }
 
-/// The constraints, with each node's outgoing constraints linked newest first, so that
-/// linking or unlinking the newest constraint takes constant time.
+/// The constraints, with each node's outgoing and incoming constraints linked newest
+/// first, so that linking or unlinking the newest constraint takes constant time.
 #[derive(Debug, Clone)]
 struct ConstraintGraph {
     constraints: Vec<DifferenceConstraint>,
     first_out: Vec<Option<EdgeId>>,
     next_out: Vec<Option<EdgeId>>,
+    first_in: Vec<Option<EdgeId>>,
+    next_in: Vec<Option<EdgeId>>,
 }
 
 impl ConstraintGraph {
@@ -358,6 +395,8 @@ impl ConstraintGraph {
             constraints: Vec::new(),
             first_out: vec![None; nodes],
             next_out: Vec::new(),
+            first_in: vec![None; nodes],
+            next_in: Vec::new(),
         }
     }
 
@@ -365,30 +404,40 @@ impl ConstraintGraph {
         let id = edge_id(self.constraints.len());
         self.constraints.push(constraint);
         self.next_out.push(None);
+        self.next_in.push(None);
         self.link(id);
         id
     }
 
-    /// Removes the newest constraint, which heads its node's list.
+    /// Removes the newest constraint, which heads the lists of both its nodes.
     fn pop(&mut self) {
         let constraint = self.constraints.pop().expect("a constraint to remove");
-        let next = self.next_out.pop().expect("one link per constraint");
-        self.first_out[constraint.from.index()] = next;
+        let next_out = self.next_out.pop().expect("one outgoing link per constraint");
+        let next_in = self.next_in.pop().expect("one incoming link per constraint");
+        self.first_out[constraint.from.index()] = next_out;
+        self.first_in[constraint.to.index()] = next_in;
     }
 
-    /// Puts constraint `id` at the head of its node's list.
+    /// Puts constraint `id` at the head of the lists of both its nodes.
     fn link(&mut self, id: EdgeId) {
-        let from = self.constraints[id.index()].from.index();
-        self.next_out[id.index()] = self.first_out[from];
-        self.first_out[from] = Some(id);
+        let DifferenceConstraint { from, to, .. } = self.constraints[id.index()];
+        self.next_out[id.index()] = self.first_out[from.index()];
+        self.first_out[from.index()] = Some(id);
+        self.next_in[id.index()] = self.first_in[to.index()];
+        self.first_in[to.index()] = Some(id);
     }
 
     fn unlink_all(&mut self) {
         self.first_out.fill(None);
+        self.first_in.fill(None);
     }
 
     fn outgoing(&self, node: NodeId) -> impl Iterator<Item = EdgeId> + '_ {
         std::iter::successors(self.first_out[node.index()], |id| self.next_out[id.index()])
+    }
+
+    fn incoming(&self, node: NodeId) -> impl Iterator<Item = EdgeId> + '_ {
+        std::iter::successors(self.first_in[node.index()], |id| self.next_in[id.index()])
     }
 }
 

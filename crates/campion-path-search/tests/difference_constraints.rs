@@ -1,10 +1,10 @@
 //! The incremental workspace of difference constraints against Bellman-Ford, its bound on
 //! potentials under drift, and its refusals.
 
-use campion_graph::{Digraph, NodeId};
+use campion_graph::Digraph;
 use campion_path_search::bellman_ford::{self, ShortestPathsOutcome};
 use campion_path_search::difference_constraints::{
-    Addition, ConstraintError, DifferenceConstraint, DifferenceConstraints, Mark, Overflow,
+    Addition, ConstraintError, DifferenceConstraint, DifferenceConstraints, EdgeId, Mark, NodeId, Overflow,
 };
 use campion_path_search::single_source::Instance;
 use campion_testkit::property_config;
@@ -62,6 +62,26 @@ fn assert_potentials_hold(system: &DifferenceConstraints, nodes: u32, weight_lim
     let floor = floor(nodes, weight_limit);
     for &potential in potentials {
         assert!((floor..=0).contains(&potential), "{potential} is outside [{floor}, 0]");
+    }
+}
+
+/// The ids of the constraints that satisfy `selects`, newest first.
+fn newest_first(constraints: &[DifferenceConstraint], selects: impl Fn(&DifferenceConstraint) -> bool) -> Vec<EdgeId> {
+    let ids = (0..constraints.len() as u32).rev().map(EdgeId::new);
+    ids.filter(|id| selects(&constraints[id.index()])).collect()
+}
+
+/// Asserts that every node lists the constraints from it and to it, newest first.
+fn assert_lists_match_constraints(system: &DifferenceConstraints, nodes: u32) {
+    let constraints = system.constraints();
+    for node in (0..nodes).map(NodeId::new) {
+        let outgoing: Vec<EdgeId> = system.outgoing(node).collect();
+        let incoming: Vec<EdgeId> = system.incoming(node).collect();
+        assert_eq!(
+            outgoing,
+            newest_first(constraints, |constraint| constraint.from == node)
+        );
+        assert_eq!(incoming, newest_first(constraints, |constraint| constraint.to == node));
     }
 }
 
@@ -157,7 +177,11 @@ proptest! {
         for operation in operations {
             match operation {
                 Operation::Add(constraint) => check_addition(&mut system, nodes, constraint),
-                Operation::Mark => marks.push((system.mark(), system.constraints().to_vec())),
+                Operation::Mark => {
+                    let mark = system.mark();
+                    prop_assert_eq!(mark.constraint_count(), system.constraints().len());
+                    marks.push((mark, system.constraints().to_vec()));
+                }
                 Operation::Rollback(index) if !marks.is_empty() => {
                     let position = index.index(marks.len());
                     marks.truncate(position + 1);
@@ -170,6 +194,7 @@ proptest! {
                 Operation::Rollback(_) => {}
             }
             assert_potentials_hold(&system, nodes, WEIGHT_LIMIT);
+            assert_lists_match_constraints(&system, nodes);
         }
     }
 }

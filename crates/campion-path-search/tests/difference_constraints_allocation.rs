@@ -1,9 +1,8 @@
 //! Shows that a warm [`DifferenceConstraints`] workspace allocates nothing. This binary
 //! installs the counting allocator, so it holds only what needs it.
 
-use campion_graph::NodeId;
 use campion_graph::generators::fill_weights;
-use campion_path_search::difference_constraints::{Addition, DifferenceConstraint, DifferenceConstraints};
+use campion_path_search::difference_constraints::{Addition, DifferenceConstraint, DifferenceConstraints, NodeId};
 use campion_testkit::{CountingAllocator, allocations_in};
 
 #[global_allocator]
@@ -29,7 +28,8 @@ fn constraints(count: usize, seed: u64) -> Vec<DifferenceConstraint> {
         .collect()
 }
 
-/// Adds every constraint, then rolls them all back. Returns how many were rejected.
+/// Adds every constraint, walks every node's outgoing and incoming lists, then rolls
+/// them all back. Returns how many were rejected.
 fn round(system: &mut DifferenceConstraints, constraints: &[DifferenceConstraint]) -> usize {
     let mark = system.mark();
     let mut rejected = 0;
@@ -38,6 +38,11 @@ fn round(system: &mut DifferenceConstraints, constraints: &[DifferenceConstraint
             rejected += 1;
         }
     }
+    let listed: usize = (0..NODES)
+        .map(NodeId::new)
+        .map(|node| system.outgoing(node).count() + system.incoming(node).count())
+        .sum();
+    assert_eq!(listed, 2 * system.constraints().len());
     system.rollback(mark);
     rejected
 }
