@@ -27,4 +27,4 @@ Read "Fetch-only sources" in the brief. JSPLIB (https://github.com/tamy0612/JSPL
 ## Validation
 
 - Run `just rust`.
-- Run `just bench` on each new manifest; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-job-shop`.
+- Run `just bench` on each new manifest; a dirty-checkout warning is expected here, and the recorded run belongs to scheduling-057.

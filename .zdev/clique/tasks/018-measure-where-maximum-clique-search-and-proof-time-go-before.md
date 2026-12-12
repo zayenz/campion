@@ -19,7 +19,7 @@ A documentation section reports, on the maximum-clique challenge set, how often 
 
 `clique-006` measured proof logging on G(n, 0.5) at n = 500: 1.9 s plain, 13.6 s with proof, a 688 MB proof and 71 s for VeriPB 3.0.2 to check it. Count repeated colour classes in such proofs before caching any derivation. `colour_classes` and `expand` in `crates/campion-clique/src/max_clique.rs` (around lines 300–340) clone candidate bitsets per node (`candidates.to_vec()`, `uncoloured.clone()`, `candidates.clone()`); profile those before introducing per-depth scratch buffers.
 
-Then compare one Tomita MCS recolouring pass near the pruning threshold with the current BBMC order, on the challenge set from `default-bnb-challenge-set`, by nodes and time. Prosser's computational study (https://arxiv.org/abs/1207.4616) is a useful design for the comparison. Every prune the change alters must still come from a colouring the proof can log, following Gocht, McCreesh and Nordström (CP 2020; cpkb `2020-gocht-certifying-solvers-for-clique-and-maximum-common`).
+Then compare one Tomita MCS recolouring pass near the pruning threshold with the current BBMC order, on the challenge set from clique-016, by nodes and time. Prosser's computational study (https://arxiv.org/abs/1207.4616) is a useful design for the comparison. Every prune the change alters must still come from a colouring the proof can log, following Gocht, McCreesh and Nordström (CP 2020; cpkb `2020-gocht-certifying-solvers-for-clique-and-maximum-common`).
 
 ## Boundaries
 

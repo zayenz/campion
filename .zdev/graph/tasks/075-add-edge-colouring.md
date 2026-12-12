@@ -7,7 +7,7 @@ status = "open"
 complexity = "standard"
 afk = true
 priority = "low"
-blocked_by = []
+blocked_by = ["graph-101"]
 +++
 # Add edge colouring
 

@@ -7,7 +7,7 @@ status = "open"
 complexity = "advanced"
 afk = true
 priority = "low"
-blocked_by = ["graph-037"]
+blocked_by = ["graph-037", "graph-101"]
 +++
 # Test planarity with an embedding or a Kuratowski witness
 

@@ -6,7 +6,7 @@ area = "pbqp"
 status = "open"
 complexity = "advanced"
 afk = true
-blocked_by = ["pbqp-126"]
+blocked_by = ["pbqp-126", "pbqp-141"]
 +++
 # Specify run-time-width costs and relax `Cost` from `Copy` to `Clone`
 

@@ -7,7 +7,7 @@ status = "open"
 complexity = "standard"
 afk = true
 priority = "normal"
-blocked_by = ["flow-014"]
+blocked_by = ["flow-014", "structure-033"]
 +++
 # Keep the infeasible cut and unboundedness distinct in flow run records and the CLI
 

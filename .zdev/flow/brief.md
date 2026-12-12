@@ -130,7 +130,7 @@ Decided 2026-12-12 after the external review:
    `reoptimise` to Python and C++.
 3. Compare SSP and network simplex on the same networks.
 4. Carry the infeasible cut and unboundedness through the run record, after
-   the structure area's run-record schema change.
+   the structure area's run-record schema change (structure-033).
 
 `flow-012` (`BipartiteOutcome`) is opportunistic, low priority.
 

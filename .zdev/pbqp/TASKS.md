@@ -3,8 +3,8 @@
 # Tasks: pbqp
 
 - Total: 142
-- Ready: 16
-- Blocked: 10
+- Ready: 15
+- Blocked: 11
 - Done: 116
 
 | ID | Task | Slice | State | Blocked by |
@@ -101,7 +101,7 @@
 | [pbqp-090](tasks/090-promote-the-s5b-configuration.md) | Promote the S5b configuration | search | blocked | pbqp-089 |
 | [pbqp-091](tasks/091-add-dfs-work-stealing-by-path-replay.md) | Add DFS work stealing by path replay | later | blocked | pbqp-065, pbqp-090, pbqp-095 |
 | [pbqp-092](tasks/092-research-merging-parallel-veripb-proofs.md) | Research merging parallel VeriPB proofs | later | blocked | pbqp-060, pbqp-065, pbqp-090, pbqp-095, pbqp-138 |
-| [pbqp-093](tasks/093-read-opengm-order-2-hdf5-instances-in-rust.md) | Read OpenGM order-2 HDF5 instances in Rust | later | blocked | pbqp-049, pbqp-090 |
+| [pbqp-093](tasks/093-read-opengm-order-2-hdf5-instances-in-rust.md) | Read OpenGM order-2 HDF5 instances in Rust | later | blocked | pbqp-049, pbqp-090, pbqp-142 |
 | [pbqp-094](tasks/094-decide-whether-listener-based-reuse-across-edits-is-needed.md) | Decide whether listener-based reuse across edits is needed | later | blocked | pbqp-090, pbqp-095 |
 | [pbqp-095](tasks/095-measure-trw-s-or-lp-bounds-at-the-root.md) | Classify the hard-track misses, then try a root-only TRW-S bound if root gaps dominate | later | ready | pbqp-081 |
 | [pbqp-096](tasks/096-measure-whether-sparse-or-structured-matrices-pay.md) | Measure whether sparse or structured matrices pay | later | blocked | pbqp-049, pbqp-090, pbqp-095 |
@@ -136,7 +136,7 @@
 | [pbqp-125](tasks/125-log-veripb-proofs-for-i128-pbqp-solves.md) | Log VeriPB proofs for i128 PBQP solves | proofs | done | pbqp-124 |
 | [pbqp-126](tasks/126-add-a-fixed-width-lexicographic-priority-cost.md) | Add a fixed-width lexicographic priority cost | — | done | pbqp-124 |
 | [pbqp-127](tasks/127-log-veripb-proofs-for-lexicographic-pbqp-solves.md) | Log VeriPB proofs for lexicographic PBQP solves | proofs | done | pbqp-126, pbqp-125 |
-| [pbqp-128](tasks/128-relax-cost-from-copy-to-clone.md) | Specify run-time-width costs and relax `Cost` from `Copy` to `Clone` | — | ready | pbqp-126 |
+| [pbqp-128](tasks/128-relax-cost-from-copy-to-clone.md) | Specify run-time-width costs and relax `Cost` from `Copy` to `Clone` | — | blocked | pbqp-126, pbqp-141 |
 | [pbqp-129](tasks/129-add-a-heap-allocated-lexicographic-cost.md) | Prototype and add a heap-allocated lexicographic cost | — | blocked | pbqp-128 |
 | [pbqp-130](tasks/130-give-campion-pbqp-node-limits-seeds-refusal-records-and-a-ch.md) | Give `campion pbqp` node limits, a descent seed, stop and refusal records and a check command | — | ready | pbqp-071, structure-023 (structure: done) |
 | [pbqp-131](tasks/131-solve-independent-root-components-under-one-budget.md) | Solve independent root components under one budget | search | ready | — |

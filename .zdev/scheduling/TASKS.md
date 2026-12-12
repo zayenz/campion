@@ -3,8 +3,8 @@
 # Tasks: scheduling
 
 - Total: 59
-- Ready: 9
-- Blocked: 23
+- Ready: 8
+- Blocked: 24
 - Done: 27
 
 | ID | Task | State | Blocked by |
@@ -36,7 +36,7 @@
 | [scheduling-025](tasks/025-add-jackson-s-preemptive-schedule-as-an-embeddable-workspace.md) | Add Jackson's preemptive schedule as an embeddable workspace | done | scheduling-018 |
 | [scheduling-026](tasks/026-add-carlier-s-branch-and-bound-for-1-rj-lmax.md) | Add Carlier's branch and bound for 1\|rj\|Lmax | done | scheduling-025 |
 | [scheduling-027](tasks/027-add-the-subset-dynamic-program-for-1-wjtj.md) | Add the subset dynamic program for 1‖ΣwjTj | ready | scheduling-018 |
-| [scheduling-028](tasks/028-promote-machine-scheduling-to-preview.md) | Promote machine scheduling to preview by completed group | ready | scheduling-018, scheduling-019, scheduling-020, scheduling-021, scheduling-022, scheduling-023, scheduling-024, scheduling-025, scheduling-026 |
+| [scheduling-028](tasks/028-promote-machine-scheduling-to-preview.md) | Promote machine scheduling to preview by completed group | blocked | scheduling-018, scheduling-019, scheduling-020, scheduling-021, scheduling-022, scheduling-023, scheduling-024, scheduling-025, scheduling-026, scheduling-050 |
 | [scheduling-029](tasks/029-reach-machine-scheduling-from-python.md) | Reach machine scheduling from Python | blocked | scheduling-028 |
 | [scheduling-030](tasks/030-reach-machine-scheduling-from-c.md) | Reach machine scheduling from C++ | blocked | scheduling-028 |
 | [scheduling-031](tasks/031-add-campion-shop-scheduling-with-its-model-checker-and-gener.md) | Add campion-shop-scheduling with its model, checker and generator | blocked | scheduling-047 |

@@ -3,8 +3,8 @@
 # Tasks: graph
 
 - Total: 101
-- Ready: 17
-- Blocked: 5
+- Ready: 12
+- Blocked: 10
 - Done: 79
 
 | ID | Task | State | Blocked by |
@@ -80,10 +80,10 @@
 | [graph-069](tasks/069-promote-bottleneck-and-k-best-assignment-to-preview.md) | Promote bottleneck and k-best assignment to preview | ready | graph-066, graph-067, graph-068 |
 | [graph-070](tasks/070-reach-the-assignment-extensions-from-python.md) | Reach the assignment extensions from Python | blocked | graph-069 |
 | [graph-071](tasks/071-reach-the-assignment-extensions-from-c.md) | Reach the assignment extensions from C++ | blocked | graph-069 |
-| [graph-072](tasks/072-test-planarity-with-an-embedding-or-a-kuratowski-witness.md) | Test planarity with an embedding or a Kuratowski witness | ready | graph-037 |
+| [graph-072](tasks/072-test-planarity-with-an-embedding-or-a-kuratowski-witness.md) | Test planarity with an embedding or a Kuratowski witness | blocked | graph-037, graph-101 |
 | [graph-073](tasks/073-enumerate-maximal-cliques.md) | Enumerate maximal cliques | ready | graph-041 |
 | [graph-074](tasks/074-add-colour-refinement.md) | Add colour refinement | done | — |
-| [graph-075](tasks/075-add-edge-colouring.md) | Add edge colouring | ready | — |
+| [graph-075](tasks/075-add-edge-colouring.md) | Add edge colouring | blocked | graph-101 |
 | [graph-076](tasks/076-promote-planarity-maximal-cliques-and-edge-colouring-to-prev.md) | Promote maximal clique enumeration to preview | blocked | graph-073 |
 | [graph-077](tasks/077-reach-planarity-maximal-cliques-and-edge-colouring-from-pyth.md) | Reach maximal clique enumeration from Python | blocked | graph-076 |
 | [graph-078](tasks/078-reach-planarity-maximal-cliques-and-edge-colouring-from-c.md) | Reach maximal clique enumeration from C++ | blocked | graph-076 |
@@ -92,12 +92,12 @@
 | [graph-081](tasks/081-add-a-fundamental-cycle-basis.md) | Add a fundamental cycle basis | done | — |
 | [graph-082](tasks/082-enumerate-simple-cycles-by-johnson-s-algorithm.md) | Enumerate simple cycles by Johnson's algorithm | done | — |
 | [graph-083](tasks/083-add-a-greedy-feedback-arc-set.md) | Add a greedy feedback arc set | done | — |
-| [graph-084](tasks/084-add-k-best-spanning-trees.md) | Add k-best spanning trees | ready | — |
-| [graph-085](tasks/085-add-k-best-arborescences.md) | Add k-best arborescences | ready | — |
+| [graph-084](tasks/084-add-k-best-spanning-trees.md) | Add k-best spanning trees | blocked | graph-101 |
+| [graph-085](tasks/085-add-k-best-arborescences.md) | Add k-best arborescences | blocked | graph-101 |
 | [graph-086](tasks/086-add-the-1-tree-and-wilson-s-random-spanning-tree.md) | Add the 1-tree and Wilson's random spanning tree | done | — |
 | [graph-087](tasks/087-add-lowest-common-ancestors-and-tree-isomorphism.md) | Add lowest common ancestors and tree isomorphism | done | — |
 | [graph-088](tasks/088-add-treewidth-lower-bounds.md) | Add the minor-min-width treewidth lower bound | ready | graph-041, graph-044 |
-| [graph-089](tasks/089-add-barab-si-albert-random-regular-named-and-degree-sequence.md) | Add Barabási-Albert, random regular, named and degree-sequence generators | ready | — |
+| [graph-089](tasks/089-add-barab-si-albert-random-regular-named-and-degree-sequence.md) | Add Barabási-Albert, random regular, named and degree-sequence generators | blocked | graph-101 |
 | [graph-090](tasks/090-split-the-oracle-and-runner-files-by-problem-group.md) | Split the oracle and runner files by problem group | done | — |
 | [graph-091](tasks/091-decompose-under-a-view-without-allocating.md) | Decompose under a view without allocating | done | — |
 | [graph-092](tasks/092-return-a-hall-set-when-a-bipartite-matching-leaves-a-left-no.md) | Return a Hall set when a bipartite matching leaves a left node free | done | — |

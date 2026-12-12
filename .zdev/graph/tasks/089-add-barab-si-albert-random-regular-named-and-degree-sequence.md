@@ -7,7 +7,7 @@ status = "open"
 complexity = "standard"
 afk = true
 priority = "low"
-blocked_by = []
+blocked_by = ["graph-101"]
 +++
 # Add Barabási-Albert, random regular, named and degree-sequence generators
 

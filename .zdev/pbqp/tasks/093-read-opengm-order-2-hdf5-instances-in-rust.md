@@ -8,11 +8,11 @@ complexity = "standard"
 afk = true
 priority = "low"
 slice = "later"
-blocked_by = ["pbqp-049", "pbqp-090"]
+blocked_by = ["pbqp-049", "pbqp-090", "pbqp-142"]
 +++
 # Read OpenGM order-2 HDF5 instances in Rust
 
-Parked: the external review of 2026-12-12 proposes closing this task, because the OpenGM order-2 sets are also published as UAI in evalgm's `CVPR/CVPR_uai.tar.xz` ([instances-and-formats.md](../background/instances-and-formats.md)), so no instance is reachable only through HDF5. Closing it would reverse the user decision of 2026-11-10 that Campion reads `.h5` directly, so the user decides. Reconsider when the revisit-parked gate asks the user, or when a needed OpenGM instance turns out to exist only as HDF5.
+Parked: the external review of 2026-12-12 proposes closing this task, because the OpenGM order-2 sets are also published as UAI in evalgm's `CVPR/CVPR_uai.tar.xz` ([instances-and-formats.md](../background/instances-and-formats.md)), so no instance is reachable only through HDF5. Closing it would reverse the user decision of 2026-11-10 that Campion reads `.h5` directly, so the user decides. Reconsider when pbqp-142 (revisit parked pbqp tasks) asks the user, or when a needed OpenGM instance turns out to exist only as HDF5.
 
 ## Outcome
 

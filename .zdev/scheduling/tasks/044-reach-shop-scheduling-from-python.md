@@ -17,7 +17,7 @@ The flow-shop solvers that `scheduling-043` promoted, `shop.johnson` and `shop.n
 
 ## Context
 
-Follow the `campion.path_search` binding (`bindings/python/campion/path_search.py` and the `campion-python` crate) and ADR 0003. Keep the `.pyi` stubs in step with the extension. Bindings expose preview algorithms only, so the brute-force oracle stays out. The job-shop solvers join the module after their own promotion, in `job-shop-python`; shape the instance and solution types so that job and open shops fit without a breaking change. Shop instances are new Python objects, built through a builder or read from files, and a solution is returned as machine orders with start times.
+Follow the `campion.path_search` binding (`bindings/python/campion/path_search.py` and the `campion-python` crate) and ADR 0003. Keep the `.pyi` stubs in step with the extension. Bindings expose preview algorithms only, so the brute-force oracle stays out. The job-shop solvers join the module after their own promotion, in scheduling-058; shape the instance and solution types so that job and open shops fit without a breaking change. Shop instances are new Python objects, built through a builder or read from files, and a solution is returned as machine orders with start times.
 
 ## Done when
 

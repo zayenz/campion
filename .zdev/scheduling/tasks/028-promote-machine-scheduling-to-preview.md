@@ -7,7 +7,7 @@ status = "open"
 complexity = "standard"
 afk = true
 priority = "high"
-blocked_by = ["scheduling-018", "scheduling-019", "scheduling-020", "scheduling-021", "scheduling-022", "scheduling-023", "scheduling-024", "scheduling-025", "scheduling-026"]
+blocked_by = ["scheduling-018", "scheduling-019", "scheduling-020", "scheduling-021", "scheduling-022", "scheduling-023", "scheduling-024", "scheduling-025", "scheduling-026", "scheduling-050"]
 +++
 # Promote machine scheduling to preview by completed group
 

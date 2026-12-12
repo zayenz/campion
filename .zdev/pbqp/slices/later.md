@@ -14,4 +14,4 @@ Separate items after S5b: DFS work stealing, merging parallel proofs, reading Op
 
 - pbqp-095 runs without waiting for S5b. DFS work stealing, merging parallel proofs, incremental reuse and structured matrices are parked behind it, and each also waits for S5b to finish (s5b-promote) (brief D14, decided 2026-12-12 after the external review).
 - An item whose exit criterion is not yet defined starts as an investigation.
-- OpenGM input makes libhdf5 a system build dependency (user decision, 2026-11-10). Closing that item is proposed and waits for the user (revisit-parked gate).
+- OpenGM input makes libhdf5 a system build dependency (user decision, 2026-11-10). Closing that item is proposed and waits for the user (pbqp-142).

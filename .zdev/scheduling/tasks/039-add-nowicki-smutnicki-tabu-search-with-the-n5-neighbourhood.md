@@ -32,4 +32,4 @@ Read Nowicki and Smutnicki, Management Science 42(6), 1996 (TSAB). Implement the
 ## Validation
 
 - Run `just rust`.
-- Run `just bench` on `benchmarks/shop-tabu-search.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-job-shop`.
+- Run `just bench` on `benchmarks/shop-tabu-search.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to scheduling-057.

@@ -13,7 +13,7 @@ blocked_by = ["scheduling-032", "scheduling-035", "scheduling-036", "scheduling-
 
 ## Outcome
 
-`shop.johnson` and `shop.neh` become preview algorithms, with recorded results and preview entries in `algorithms.toml`, and `campion-shop-scheduling` enters the facade's default features. `shop.brute_force` stays experimental. The job-shop solvers are promoted later by `promote-job-shop`.
+`shop.johnson` and `shop.neh` become preview algorithms, with recorded results and preview entries in `algorithms.toml`, and `campion-shop-scheduling` enters the facade's default features. `shop.brute_force` stays experimental. The job-shop solvers are promoted later by scheduling-057.
 
 ## Context
 

@@ -205,17 +205,17 @@ comes first, then finishing what is built, then the rest of the toolbox.
 
 1. **vallmo workloads.** Circulation repair with residual evidence
    (`graph-093`), then dominators under a view (`graph-094`), and a direct
-   check of SCC labels under a view (`scc-view-checker`). vallmo's CP solver
+   check of SCC labels under a view (graph-098). vallmo's CP solver
    calls these in its propagation loops ([ADR 0011](../../docs/adr/0011-vallmo-depends-on-campion.md)
    keeps the propagation rules and explanations in vallmo; the graph API returns
    flows, component labels, reachable sets and barriers).
-2. **Lexicographic range rules.** `lex-range-audit` makes every range rule
+2. **Lexicographic range rules.** graph-097 makes every range rule
    that a `Lex` cost can reach bound each component (see Overflow below). It is
    a correctness fix and runs as soon as it is ready.
 3. **Assignment group.** Promotion with refreshed figures (`graph-069`), then
    Python and C++ (`graph-070`, `graph-071`).
 4. **Cheap measurements and cleanups.** Graph preparation against algorithm
-   work for degeneracy, triangles and k-truss (`graph-preparation-cost`), where
+   work for degeneracy, triangles and k-truss (graph-099), where
    a negative result is acceptable; allocation-free blossom duals (`graph-096`);
    the minor-min-width bound (`graph-088`), kept off by default if it costs more
    than the heuristic whose gap it reports.
@@ -223,7 +223,7 @@ comes first, then finishing what is built, then the rest of the toolbox.
    and bindings (`graph-076` to `graph-078`, which now cover it alone).
    Planarity, edge colouring, k-best spanning trees, k-best arborescences and
    further generators (`graph-072`, `graph-075`, `graph-084`, `graph-085`,
-   `graph-089`) are parked behind the attended `revisit-parked` gate until a
+   `graph-089`) are parked behind the attended graph-101 gate until a
    caller, workload or benchmark needs them. A second k-best family would
    multiply promotion and binding work before k-best assignment is preview.
 
@@ -239,7 +239,7 @@ comes first, then finishing what is built, then the rest of the toolbox.
   would touch PBQP's clique slot, machine scheduling, the bindings and format
   routing without changing an algorithm. Reopen this only for a standalone
   assignment model or a dependency `campion-graph` should not carry
-  (decided 2026-12-12 after the external review; `assignment-placement-adr`
+  (decided 2026-12-12 after the external review; graph-100
   records it in ADR 0014).
 - **Maturity.** These are known algorithms, so they are built at
   their final module path, with no stay in `experimental::`. An algorithm task

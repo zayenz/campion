@@ -31,4 +31,4 @@ Read Adams, Balas and Zawack 1988 in the brief's sources, whose details the brie
 ## Validation
 
 - Run `just rust`.
-- Run `just bench` on `benchmarks/shop-shifting-bottleneck.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-job-shop`.
+- Run `just bench` on `benchmarks/shop-shifting-bottleneck.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to scheduling-057.

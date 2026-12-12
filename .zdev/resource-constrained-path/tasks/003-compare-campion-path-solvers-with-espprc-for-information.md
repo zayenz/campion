@@ -7,7 +7,7 @@ status = "open"
 complexity = "standard"
 afk = true
 priority = "low"
-blocked_by = ["resource-constrained-path-002"]
+blocked_by = ["resource-constrained-path-002", "resource-constrained-path-004"]
 +++
 # Compare Campion path solvers with ESPPRC for information
 

@@ -28,4 +28,4 @@ Reuse the instance entries, checksums, sources and values of the `benchmarks/sho
 ## Validation
 
 - Run `just rust`.
-- Run `just bench` on each new manifest; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-job-shop`.
+- Run `just bench` on each new manifest; a dirty-checkout warning is expected here, and the recorded run belongs to scheduling-057.
