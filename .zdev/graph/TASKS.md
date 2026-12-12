@@ -2,8 +2,8 @@
 
 # Tasks: graph
 
-- Total: 96
-- Ready: 12
+- Total: 101
+- Ready: 17
 - Blocked: 5
 - Done: 79
 
@@ -105,3 +105,8 @@
 | [graph-094](tasks/094-compute-dominators-under-a-view-without-allocating.md) | Compute dominators under a view without allocating | ready | graph-050 |
 | [graph-095](tasks/095-make-campion-graph-closure-generic-over-cost.md) | Record campion_graph::closure as a deliberate exact-i64 exception | ready | — |
 | [graph-096](tasks/096-make-weightedmatchingworkspace-duals-zero-allocation.md) | Make WeightedMatchingWorkspace::duals zero-allocation | ready | — |
+| [graph-097](tasks/097-refuse-lexicographic-costs-whose-trailing-components-could-o.md) | Refuse lexicographic costs whose trailing components could overflow in campion-graph | ready | — |
+| [graph-098](tasks/098-check-strongly-connected-components-computed-under-a-view.md) | Check strongly connected components computed under a view | ready | — |
+| [graph-099](tasks/099-measure-graph-preparation-against-the-work-of-degeneracy-tri.md) | Measure graph preparation against the work of degeneracy, triangles and k-truss | ready | — |
+| [graph-100](tasks/100-record-in-adr-0014-that-assignment-and-matching-stay-in-camp.md) | Record in ADR 0014 that assignment and matching stay in campion-graph | ready | — |
+| [graph-101](tasks/101-revisit-parked-graph-tasks.md) | Revisit parked graph tasks | ready | — |
