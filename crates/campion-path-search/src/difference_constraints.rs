@@ -64,8 +64,13 @@
 //! rejected with an empty path. Removing constraints never makes feasible potentials
 //! infeasible, so a rollback keeps the current ones.
 //!
-//! This is a building block for propagators of precedences and difference logic. It
-//! keeps the system and its potentials only; it narrows no bounds.
+//! [`DenseDifferenceConstraints`] instead keeps every shortest distance for systems
+//! of at most 512 nodes. It reports changed pairs after each accepted addition and
+//! uses immutable distance versions for historical explanations. It shares the
+//! constraint, id and count-based mark contracts with the sparse workspace.
+//!
+//! These workspaces are building blocks for propagators of precedences and
+//! difference logic. The host decides which bounds to propagate.
 //!
 //! # The algorithm
 //!
@@ -125,6 +130,9 @@
 //! Alternately adding x₁ − x₀ ≤ −W and x₀ − x₁ ≤ −W, with a rollback after each, lowers
 //! a potential by W per addition, so it triggers a recomputation after about B / W
 //! additions.
+
+mod dense;
+pub use dense::{DenseAddition, DenseDifferenceConstraints, DenseError, DistanceChange};
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -195,14 +203,14 @@ impl Display for Overflow {
 
 impl Error for Overflow {}
 
-/// A point in a [`DifferenceConstraints`]' history that
-/// [`rollback`](DifferenceConstraints::rollback) can return to.
+/// A point in a sparse or dense difference-constraint workspace's history.
+/// A mark belongs to the workspace that created it and its active history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Mark(usize);
 
 impl Mark {
     /// Returns how many constraints the mark covers: the length of
-    /// [`constraints`](DifferenceConstraints::constraints) when it was taken.
+    /// that workspace's constraint slice when it was taken.
     pub fn constraint_count(self) -> usize {
         self.0
     }

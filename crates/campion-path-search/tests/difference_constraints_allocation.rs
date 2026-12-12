@@ -1,8 +1,10 @@
-//! Shows that a warm [`DifferenceConstraints`] workspace allocates nothing. This binary
+//! Shows that warm difference-constraint workspaces allocate nothing. This binary
 //! installs the counting allocator, so it holds only what needs it.
 
 use campion_graph::generators::fill_weights;
-use campion_path_search::difference_constraints::{Addition, DifferenceConstraint, DifferenceConstraints, NodeId};
+use campion_path_search::difference_constraints::{
+    Addition, DenseAddition, DenseDifferenceConstraints, DifferenceConstraint, DifferenceConstraints, NodeId,
+};
 use campion_testkit::{CountingAllocator, allocations_in};
 
 #[global_allocator]
@@ -102,4 +104,57 @@ fn a_warm_workspace_adds_rejects_recomputes_queries_and_rolls_back_without_alloc
 
     assert_eq!(allocations, 0);
     assert!(system.recomputations() > warm_recomputations);
+}
+
+fn dense_round(system: &mut DenseDifferenceConstraints, edges: &[DifferenceConstraint]) -> (usize, usize) {
+    let start = system.mark();
+    let mut middle = start;
+    let mut rejected = 0;
+    for (i, &edge) in edges.iter().enumerate() {
+        if i == edges.len() / 2 {
+            middle = system.mark();
+        }
+        match system.add(edge).unwrap() {
+            DenseAddition::Rejected { path } => {
+                std::hint::black_box(path);
+                rejected += 1;
+            }
+            DenseAddition::Accepted { changes } => {
+                std::hint::black_box(changes);
+            }
+        }
+    }
+    let found = edges
+        .iter()
+        .filter(|e| system.bounded_path(e.to, e.from, 200, middle).is_some())
+        .count();
+    system.rollback(start);
+    (rejected, found)
+}
+
+#[test]
+fn warm_dense_additions_conflicts_historical_queries_and_rollbacks_allocate_nothing() {
+    let forward = constraints(300, 7);
+    let backward = reversed(&forward);
+    let mut system = DenseDifferenceConstraints::new(NODES, WEIGHT_LIMIT).unwrap();
+    let mut rejected = 0;
+    let mut found = 0;
+    // Replay the complete traces to warm their trail and output peaks, not just
+    // their constraint count.
+    for edges in [&forward, &backward] {
+        let (r, f) = dense_round(&mut system, edges);
+        rejected += r;
+        found += f;
+    }
+    assert!(rejected > 0 && found > 0);
+    assert_eq!(
+        allocations_in(|| {
+            for _ in 0..20 {
+                for edges in [&forward, &backward] {
+                    dense_round(&mut system, edges);
+                }
+            }
+        }),
+        0
+    );
 }
