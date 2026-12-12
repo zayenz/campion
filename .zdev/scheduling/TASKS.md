@@ -2,9 +2,9 @@
 
 # Tasks: scheduling
 
-- Total: 49
-- Ready: 5
-- Blocked: 17
+- Total: 59
+- Ready: 9
+- Blocked: 23
 - Done: 27
 
 | ID | Task | State | Blocked by |
@@ -58,3 +58,13 @@
 | [scheduling-047](tasks/047-record-the-scheduling-crate-split-in-an-adr.md) | Record the scheduling crate split in an ADR | ready | — |
 | [scheduling-048](tasks/048-add-trees-and-trees-over-task-slices.md) | Add Θ-trees and Θ-Λ trees over task slices | ready | scheduling-025 |
 | [scheduling-049](tasks/049-move-cpm-check-and-stn-check-onto-project-and-network.md) | Move cpm::check and stn::check onto Project | ready | — |
+| [scheduling-050](tasks/050-give-campion-machine-solve-a-time-limit-and-a-node-limit.md) | Give campion machine solve a time limit and a node limit | ready | — |
+| [scheduling-051](tasks/051-draw-deadline-and-optimality-conclusions-in-the-rcpsp-heuris.md) | Draw deadline and optimality conclusions in the RCPSP heuristic reports | ready | — |
+| [scheduling-052](tasks/052-compare-the-rcpsp-heuristics-on-common-sets-and-add-seeded-s.md) | Compare the RCPSP heuristics on common sets and add seeded sampling | blocked | scheduling-051, structure-027 (structure: open) |
+| [scheduling-053](tasks/053-try-an-interval-energy-lower-bound-for-rcpsp-at-a-candidate.md) | Try an interval-energy lower bound for RCPSP at a candidate horizon | blocked | scheduling-051 |
+| [scheduling-054](tasks/054-state-that-rcpsp-max-gets-temporal-analysis-only.md) | State that RCPSP/max gets temporal analysis only | ready | — |
+| [scheduling-055](tasks/055-certify-weighted-interval-scheduling-with-a-dual-of-stabbing.md) | Certify weighted interval scheduling with a dual of stabbing points | ready | — |
+| [scheduling-056](tasks/056-log-a-veripb-proof-of-the-weighted-interval-scheduling-optim.md) | Log a VeriPB proof of the weighted interval scheduling optimum | blocked | scheduling-055 |
+| [scheduling-057](tasks/057-promote-the-job-shop-solvers-to-preview.md) | Promote the job-shop solvers to preview | blocked | scheduling-038, scheduling-039, scheduling-040, scheduling-041, scheduling-042, scheduling-043 |
+| [scheduling-058](tasks/058-reach-the-job-shop-solvers-from-python.md) | Reach the job-shop solvers from Python | blocked | scheduling-057, scheduling-044 |
+| [scheduling-059](tasks/059-reach-the-job-shop-solvers-from-c.md) | Reach the job-shop solvers from C++ | blocked | scheduling-057, scheduling-045 |
