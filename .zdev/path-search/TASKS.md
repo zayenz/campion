@@ -2,8 +2,8 @@
 
 # Tasks: path-search
 
-- Total: 30
-- Ready: 5
+- Total: 31
+- Ready: 6
 - Blocked: 2
 - Done: 23
 
@@ -39,3 +39,4 @@
 | [path-search-028](tasks/028-stop-revalidating-a-heuristics-on-repeated-queries-and-try-l.md) | Stop revalidating A* heuristics on repeated queries and try landmarks | blocked | path-search-027 |
 | [path-search-029](tasks/029-check-a-bounded-difference-constraint-path-a-host-receives.md) | Check a bounded difference-constraint path a host receives | ready | — |
 | [path-search-030](tasks/030-record-path-search-s-opt-in-formats-feature-as-a-known-devia.md) | Record path-search's opt-in formats feature as a known deviation | ready | — |
+| [path-search-031](tasks/031-keep-all-pairs-distances-of-a-small-growing-difference-const.md) | Keep all-pairs distances of a small growing difference-constraint system | ready | — |
