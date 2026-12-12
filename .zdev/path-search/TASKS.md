@@ -2,9 +2,9 @@
 
 # Tasks: path-search
 
-- Total: 24
-- Ready: 1
-- Blocked: 0
+- Total: 30
+- Ready: 5
+- Blocked: 2
 - Done: 23
 
 | ID | Task | State | Blocked by |
@@ -33,3 +33,9 @@
 | [path-search-022](tasks/022-move-contraction-hierarchy-check-query-onto-the-model-and-ad.md) | Check point-to-point answers on the instance with a potential or an unreachable set | ready | — |
 | [path-search-023](tasks/023-expose-the-constraint-graph-of-difference-constraints.md) | Expose the constraint graph of difference constraints | done | — |
 | [path-search-024](tasks/024-find-a-bounded-path-among-older-difference-constraints.md) | Find a bounded path among older difference constraints | done | — |
+| [path-search-025](tasks/025-refuse-lexicographic-weights-the-range-rule-cannot-keep-exac.md) | Refuse lexicographic weights the range rule cannot keep exact | ready | — |
+| [path-search-026](tasks/026-give-contraction-hierarchy-queries-opt-in-evidence-from-the.md) | Give contraction hierarchy queries opt-in evidence from the original graph | blocked | path-search-022 |
+| [path-search-027](tasks/027-measure-point-to-point-routing-on-dimacs-road-networks.md) | Measure point-to-point routing on DIMACS road networks | ready | — |
+| [path-search-028](tasks/028-stop-revalidating-a-heuristics-on-repeated-queries-and-try-l.md) | Stop revalidating A* heuristics on repeated queries and try landmarks | blocked | path-search-027 |
+| [path-search-029](tasks/029-check-a-bounded-difference-constraint-path-a-host-receives.md) | Check a bounded difference-constraint path a host receives | ready | — |
+| [path-search-030](tasks/030-record-path-search-s-opt-in-formats-feature-as-a-known-devia.md) | Record path-search's opt-in formats feature as a known deviation | ready | — |
