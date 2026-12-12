@@ -2,8 +2,8 @@
 
 # Tasks: pbqp
 
-- Total: 140
-- Ready: 14
+- Total: 142
+- Ready: 16
 - Blocked: 10
 - Done: 116
 
@@ -149,3 +149,5 @@
 | [pbqp-138](tasks/138-cut-per-node-proof-work-so-dfs-bab-checks-within-ten-times-i.md) | Cut per-node proof work so dfs-bab checks within ten times its solve | proofs | ready | — |
 | [pbqp-139](tasks/139-align-pbqp-heuristic-config-and-exact-config-naming-with-fam.md) | Document `Config` as PBQP's name for preset configurations | — | ready | — |
 | [pbqp-140](tasks/140-rerun-pbqp-promotion-comparisons-on-a-quiet-machine.md) | Rerun the close PBQP promotion calls on a quiet machine | — | ready | — |
+| [pbqp-141](tasks/141-refuse-lex-solves-whose-trailing-components-leave-i64-instea.md) | Refuse `Lex` solves whose trailing components leave i64 instead of clamping them | — | ready | — |
+| [pbqp-142](tasks/142-revisit-parked-pbqp-tasks.md) | Revisit parked pbqp tasks | — | ready | — |
