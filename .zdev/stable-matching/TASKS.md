@@ -2,8 +2,8 @@
 
 # Tasks: stable-matching
 
-- Total: 11
-- Ready: 0
+- Total: 12
+- Ready: 1
 - Blocked: 0
 - Done: 11
 
@@ -20,3 +20,4 @@
 | [stable-matching-009](tasks/009-reach-stable-matching-from-c.md) | Reach stable matching from C++ | done | stable-matching-007 |
 | [stable-matching-010](tasks/010-cross-check-stable-matching-against-a-reference-library.md) | Cross-check stable matching against a reference library | done | stable-matching-003, stable-matching-004 |
 | [stable-matching-011](tasks/011-promote-gale-shapley-and-stable-roommates-to-preview.md) | Promote Gale-Shapley and stable roommates to preview | done | — |
+| [stable-matching-012](tasks/012-benchmark-the-rotation-solvers-on-several-preference-culture.md) | Benchmark the rotation solvers on several preference cultures | ready | — |
