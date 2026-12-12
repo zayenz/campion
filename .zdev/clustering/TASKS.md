@@ -2,9 +2,9 @@
 
 # Tasks: clustering
 
-- Total: 24
-- Ready: 0
-- Blocked: 0
+- Total: 29
+- Ready: 3
+- Blocked: 2
 - Done: 24
 
 | ID | Task | State | Blocked by |
@@ -33,3 +33,8 @@
 | [clustering-022](tasks/022-run-2-d-dbscan-through-the-geometry-index.md) | Run 2-D DBSCAN through the geometry index | done | structure-025 (structure: done) |
 | [clustering-023](tasks/023-compare-labellings-by-ari-and-nmi.md) | Compare labellings by ARI and NMI | done | — |
 | [clustering-024](tasks/024-report-agreement-with-ground-truth-labels-in-clustering-benc.md) | Report agreement with ground-truth labels in clustering benchmarks | done | clustering-023 |
+| [clustering-025](tasks/025-keep-a-python-integer-dbscan-radius-exact-on-an-int64-matrix.md) | Keep a Python integer DBSCAN radius exact on an int64 matrix | ready | — |
+| [clustering-026](tasks/026-expose-dbscan-on-2-d-points-to-python-and-c-as-its-own-funct.md) | Expose DBSCAN on 2-D points to Python and C++ as its own function | blocked | clustering-025 |
+| [clustering-027](tasks/027-measure-seeded-best-of-r-lloyd-restarts-on-the-fr-nti-sets-a.md) | Measure seeded best-of-r Lloyd restarts on the Fränti sets at equal assignment counts | ready | — |
+| [clustering-028](tasks/028-benchmark-tiled-centroid-comparisons-in-the-k-means-assignme.md) | Benchmark tiled centroid comparisons in the k-means assignment kernel | blocked | clustering-027 |
+| [clustering-029](tasks/029-decide-whether-to-promote-e-means-to-preview-on-the-100-000.md) | Decide whether to promote e-means to preview on the 100,000-point evidence | ready | — |
