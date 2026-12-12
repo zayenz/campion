@@ -8,9 +8,11 @@ complexity = "standard"
 afk = true
 priority = "low"
 slice = "later"
-blocked_by = ["pbqp-049", "pbqp-090"]
+blocked_by = ["pbqp-049", "pbqp-090", "pbqp-095"]
 +++
 # Measure whether sparse or structured matrices pay
+
+Parked: no measurement yet shows matrix bandwidth or memory pressure (external review, 2026-12-12). Reconsider when pbqp-095, or another profile at fixed node counts, measures matrix reads as a material share of time or memory as a limit on an instance the track needs.
 
 ## Outcome
 

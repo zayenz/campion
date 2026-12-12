@@ -6,15 +6,19 @@ Agreed with the user on 2026-11-13. This brief is authoritative for the area.
 
 Add `campion-resource-constrained-path`, a library family on `campion-graph`
 for exact elementary resource-constrained shortest paths (ESPPRC). Deliver a
-simple exact solver first, smarter algorithms next, and informational
-benchmarking afterwards. Benchmarking is supporting work, with no speed target
-or promotion task.
+simple exact solver first, then an exact bidirectional join, then
+resource-bucket screening on top of it, and informational benchmarking
+afterwards. Benchmarking is supporting work, with no speed target or promotion
+task. The order is resource-constrained-path-001 (forward labelling), 002
+(bidirectional join), the bucket screening task, and 003 (ESPPRC comparison);
+splitting the join from the buckets lets each be measured on its own (decided
+2026-12-12 after the external review).
 
 Observable success:
 
 - A Rust caller can find a cheapest source-to-sink path satisfying additive
   resource budgets and visiting each vertex at most once.
-- Simple forward labeling and stronger bidirectional/bucket algorithms solve
+- Simple forward labelling, a bidirectional join and bucket screening solve
   the same model, with explicit completion status and checkable solutions.
 - An informational comparison covers the Campion algorithms and
   https://github.com/rezamirjaliliphd/ESPPRC under matching supported settings.
@@ -44,14 +48,55 @@ Observable success:
 - Keep this first work focused on Rust APIs. Python/C++ bindings, publication
   and promotion are outside this task split. Reuse existing infrastructure
   where useful without turning benchmark plumbing into a separate project.
+- A library-only solver needs no registry entry. A task that gives a solver a
+  runner adapter adds its `algorithms.toml` entry at experimental in the same
+  task (ADR 0006, AGENTS.md); no promotion campaign follows from that.
+
+## Labelling rules
+
+Decided 2026-12-12 after the external review; every solver in the area follows
+them.
+
+- **Instance.** The topology, source, sink and resource data are fixed and
+  validated once. Signed `i64` arc costs are replaceable for repricing. Data
+  that depends only on resources, such as the minimum consumption to the sink,
+  is cached on the instance; data that depends on costs is recomputed after
+  repricing.
+- **Arithmetic.** Prefix sums of cost and resources are checked and computed
+  wide enough to be exact, or refused with a typed error; they never saturate
+  or clamp.
+- **Labels.** A reusable arena holds labels with their parent label index and
+  arrival edge id. Each node keeps a simple list of nondominated labels. A
+  dominated label stays while a live label descends from it.
+- **Dominance.** At the same node, label A dominates label B only if A's cost
+  is at most B's, A uses at most as much of each resource, and
+  visited(A) ⊆ visited(B). Visited sets are a machine word for up to 64 nodes
+  and a flat slice of words beyond that.
+- **Bounds.** A label whose resource use plus the minimum consumption to the
+  sink exceeds a budget is dead. For signed costs the safe weak cost bound is
+  the sum of all negative arc costs, each counted once. A reverse Bellman–Ford
+  over at most n − |visited| arcs is a stronger candidate, kept only if
+  measured to save labels. Never prune a prefix on its cost alone.
+- **Status.** A solve that exhausts the search reports optimal or
+  infeasible. A solve stopped by limits reports that it was interrupted, with
+  the best complete path if any. The cheapest queued prefix is never reported
+  as a lower bound.
+- **Bidirectional join.** Forward and backward labels join at a vertex only if
+  their visited sets intersect in exactly that vertex. The reference split is
+  by arc count, with short paths covered explicitly; a halfway rule on one
+  resource can miss paths that cross it with a zero increment or a large jump.
+- **Buckets.** Resource-bucket screening (Sadykov, Uchoa and Pessoa) is a
+  switchable layer over the bidirectional solver that only skips comparisons it
+  can prove unnecessary; with it off the solver is the plain join.
 
 ## Testing
 
 Focused coverage: compare completed solver costs and infeasibility
 against independent exhaustive enumeration on small seeded graphs, and pass
 returned paths through the checker. Include competing resource/cost prefixes,
-visited-set-sensitive dominance, negative costs, zero resource increments,
-parallel arcs, infeasible budgets and interrupted search. Do not require
+competing visited sets where cost and resources alone would prune the only
+elementary continuation, a negative last arc, negative costs, zero resource
+increments, parallel arcs, infeasible budgets and interrupted search. Do not require
 identical chosen paths when several optima exist. Reuse this coverage for the
 stronger algorithms rather than mirroring their internals with new tests.
 
@@ -75,8 +120,9 @@ notices if adapting code.
 
 **Include the linked ESPPRC repository in the informational benchmarks.**
 Pin the compared revision and use identical instances,
-objective/resource semantics and elementary-path settings in the supported
-overlap. Record runtime, solution cost, completion status and available search
+objective/resource semantics, cost signs, source and sink conventions and
+elementary-path settings in the supported overlap, and run the same pricing
+sequence through each solver. Record runtime, solution cost, completion status and available search
 statistics, with compiler, hardware and thread settings. State whether timing
 includes graph conversion; compare serial solvers first. Verify feasibility
 independently and compare small-instance optima with exhaustive enumeration.

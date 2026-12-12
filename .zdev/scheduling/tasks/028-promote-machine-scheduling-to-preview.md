@@ -4,27 +4,42 @@ id = "scheduling-028"
 key = "promote-machine"
 area = "scheduling"
 status = "open"
-complexity = "routine"
+complexity = "standard"
 afk = true
-priority = "normal"
-blocked_by = ["scheduling-018", "scheduling-019", "scheduling-020", "scheduling-021", "scheduling-022", "scheduling-023", "scheduling-024", "scheduling-025", "scheduling-026", "scheduling-027"]
+priority = "high"
+blocked_by = ["scheduling-018", "scheduling-019", "scheduling-020", "scheduling-021", "scheduling-022", "scheduling-023", "scheduling-024", "scheduling-025", "scheduling-026"]
 +++
-# Promote machine scheduling to preview
+# Promote machine scheduling to preview by completed group
 
 ## Outcome
 
-Exactly these machine scheduling solvers become preview algorithms, with recorded results and preview entries in `algorithms.toml`: `machine.smith`, `machine.edd`, `machine.moore_hodgson`, `machine.lawler_moore`, `machine.lawler`, `machine.mcnaughton`, `machine.list`, `machine.lpt`, `machine.spt`, `machine.assignment`, `machine.activity_selection`, `machine.weighted_intervals`, `machine.interval_partitioning`, `machine.jps`, `machine.carlier`, `machine.subset_dp`. `machine.brute_force` stays experimental.
+The completed machine scheduling solvers become preview algorithms, one whole group at a time, with recorded results and preview entries in `algorithms.toml`. The single-machine and unary group is promoted at least; the parallel-machine and fixed-interval groups are promoted in the same task when their checks and clean runs pass. `machine.brute_force` stays experimental, and `machine.subset_dp` (`scheduling-027`) is not part of this task.
 
 ## Context
 
-Read "Benchmarking" and "Maturity" in `docs/architecture.md`, and see how `path-search-006` did this. Run each of the family's manifests from a clean checkout, writing the output to `target/`, so that each line names a commit with `dirty` false. Results are evidence and are not committed. The brief's "No α|β|γ dispatcher" asks `algorithms.toml` to record each algorithm's α|β|γ class. If no scheduling family has done so yet, add an optional `class` key, documented in the file's header and read by `crates/campion/tests/registry.rs`. If a gate is not met, fix the gap or report it, rather than lowering the gate.
+All fifteen non-oracle `machine.*` solvers are done, each with a runner adapter, a manifest `benchmarks/machine-*.toml` and a `campion machine` command, and each has an experimental entry in `algorithms.toml`. Having a manifest does not by itself meet the preview gate. The groups are:
+
+- single machine and unary: `machine.smith`, `machine.edd`, `machine.moore_hodgson`, `machine.lawler_moore`, `machine.lawler`, `machine.jps`, `machine.carlier`;
+- parallel machines: `machine.mcnaughton`, `machine.list`, `machine.lpt`, `machine.spt`, `machine.assignment`;
+- fixed intervals: `machine.activity_selection`, `machine.weighted_intervals`, `machine.interval_partitioning`.
+
+Read "Benchmarking" and "Maturity" in `docs/architecture.md` (preview needs property and cross-check tests, recorded results on the family's benchmark set, a page in `docs/algorithms/` and the CLI), and see how `path-search-006` and `scheduling-046` did this. Run each manifest of a group from a clean checkout, writing the output to `target/`, so that each line names a commit with `dirty` false. Results are evidence and are not committed. A schedule that passes the checker proves feasibility only; an expected optimum on a large generated instance that came from the solver itself is regression evidence, not proof, so pages say which figures the oracle or a bound confirms.
+
+The optional `class` key already exists in `algorithms.toml` (header comment) and is read by `crates/campion/tests/registry.rs`; the `project.*` entries use it. Fill it for each promoted solver whose problem has an α|β|γ class, such as `1||ΣwjCj` for Smith's rule or `1|rj|Lmax` for Carlier. Leave it out for the fixed-interval solvers and describe their problem in plain words on the page, as the brief decides. The solver modules are already in the checked paths of `crates/campion/tests/registry.rs`.
+
+Promoting the first group gives the crate its first preview algorithm, so under ADR 0006 the crate enters the facade's default features and loses `publish = false`, as `scheduling-046` did for project scheduling. That is a gate change in the checkout, not a release. If a group misses a gate, fix a small gap in this task; otherwise leave that group experimental, name the failing gate in the Result, and do not lower the gate.
+
+## Boundaries
+
+- Do not add solvers, bindings or `machine.subset_dp`.
 
 ## Done when
 
-- [ ] A clean run of every machine scheduling manifest gives lines with `dirty` false and no contradiction.
-- [ ] `machine.smith`, `machine.edd`, `machine.moore_hodgson`, `machine.lawler_moore`, `machine.lawler`, `machine.mcnaughton`, `machine.list`, `machine.lpt`, `machine.spt`, `machine.assignment`, `machine.activity_selection`, `machine.weighted_intervals`, `machine.interval_partitioning`, `machine.jps`, `machine.carlier`, `machine.subset_dp` each have a preview entry in `algorithms.toml` with their α|β|γ class, their modules are checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
+- [ ] A clean run of every manifest of each promoted group gives lines with `dirty` false and no contradiction.
+- [ ] Every solver of the single-machine and unary group has a preview entry in `algorithms.toml` with its class, and the consistency test passes.
+- [ ] Each of the parallel-machine and fixed-interval groups is either promoted as a whole, with classes for the parallel-machine solvers and none for the fixed-interval solvers, or left experimental with its failing gate named in the Result.
 - [ ] `machine.brute_force` keeps its experimental entry.
-- [ ] `campion-machine-scheduling` is enabled in the facade's default features, `publish = false` is gone from its `Cargo.toml`, and the documentation pages state the measured figures and their commit.
+- [ ] `campion-machine-scheduling` is enabled in the facade's default features, `publish = false` and its comment are gone from its `Cargo.toml`, the crate table in `docs/architecture.md` marks it publishable, and the pages of the promoted solvers state the measured figures and their commit.
 
 ## Validation
 

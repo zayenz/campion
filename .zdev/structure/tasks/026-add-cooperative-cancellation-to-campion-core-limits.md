@@ -4,32 +4,42 @@ id = "structure-026"
 key = "limits-cancellation"
 area = "structure"
 status = "open"
-complexity = "standard"
-priority = "normal"
-blocked_by = []
+complexity = "advanced"
+afk = true
+priority = "high"
+blocked_by = ["structure-027", "pbqp-130", "pbqp-136"]
 +++
-# Add cooperative cancellation to campion_core::Limits
+# Add a cooperative cancellation handle beside campion_core::Limits
 
 ## Outcome
 
-Callers can stop long-running solves cooperatively through campion_core::Limits without waiting for a time or node budget to expire, and every solver that takes Limits respects the cancellation signal.
+A caller can stop a running solve from another thread, in Rust, Python or C++, through a cancellation handle that sits beside the small, `Copy` `campion_core::Limits`. The solvers that accept control poll it at bounded intervals and return only complete incumbents.
 
 ## Context
 
-docs/architecture.md and docs/conventions.md note that campion-core promises cooperative cancellation, yet campion_core::Limits (crates/campion-core/src/solve.rs) currently holds only time and nodes and is Copy. Settling the representation (for example an Arc<AtomicBool> flag or a lightweight cancel token type that keeps Limits ergonomic across Rust, Python, and C++ bindings) needs a design decision before implementation.
+`docs/conventions.md` ("Open design points") notes that `campion-core` lists cancellation in its vocabulary while `Limits` (`crates/campion-core/src/solve.rs`) holds only `time` and `nodes` and no solver supports external cancellation. PBQP's observers can already stop a search through a callback, but they cannot signal during setup, which is why `pbqp-136` makes primal-worker setup and nested local searches poll the shared stop.
+
+Design, decided 2026-12-12 after the external review:
+
+- A companion cancellation handle backed by a shared atomic flag. `Limits` stays small and `Copy`; the simple entry points keep their signatures. Interruptible internals take a borrowed control. Put the handle into existing per-solve inputs where a family has them. If a separate overload would spread to every entry point, reconsider a cloneable `Limits` as one deliberate change instead. Never clone the handle per node.
+- Python and C++ expose an owned handle that another thread can signal while a solve runs, without calling user code from worker threads. Libraries install no OS signal handlers.
+- Solvers poll at safe, bounded intervals and return only complete incumbents. Louvain and Leiden keep the last consistent partition of the original graph, with its exact quality, at a pass boundary. Expensive enumerators may take a caller stop callback where a prefix of the output means something. A polynomial operation with no partial result does not pretend a prefix is a solution.
+- Lead with PBQP, through `pbqp-136`'s interruptible setup and `pbqp-130`'s stop reasons, then extend only to solvers whose callers want control. A cancelled run's stop reason follows `pbqp-130`'s record.
 
 ## Boundaries
 
-- Keep deterministic node-limit stopping unchanged when cancellation is not triggered.
-- Do not add OS signal handling inside library crates; expose an explicit caller-driven cancellation handle.
+- Deterministic node stops and their statistics stay unchanged when nothing cancels.
+- No OS signal handling inside library crates.
+- Do not add cancellation to a solver just for uniformity.
 
 ## Done when
 
-- [ ] The cancellation representation on campion_core::Limits (or its companion token) is decided and implemented in crates/campion-core/src/solve.rs.
-- [ ] Solvers that accept Limits check cancellation alongside time/node limits and return a clean partial outcome (Feasible or Unknown).
-- [ ] Tests cover cancelling an active solve and docs/conventions.md no longer lists cooperative cancellation as missing.
+- [ ] `campion-core` provides the cancellation handle and its borrowed control, documented in `solve.rs`, with `Limits` still `Copy`.
+- [ ] The PBQP solvers, including portfolio setup, poll the control at bounded intervals and return a complete incumbent or `Unknown` when cancelled; tests cancel an active solve from another thread.
+- [ ] Python and C++ expose an owned handle that can stop a running PBQP solve, with a binding test each.
+- [ ] `docs/conventions.md` describes the handle and which families honour it, and no longer lists cancellation as an open point.
 
 ## Validation
 
-- cargo test -p campion-core --locked
-- just rust
+- `cargo test -p campion-core -p campion-pbqp --locked`
+- `just check`

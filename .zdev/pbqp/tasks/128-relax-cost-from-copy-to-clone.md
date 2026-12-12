@@ -8,29 +8,37 @@ complexity = "advanced"
 afk = true
 blocked_by = ["pbqp-126"]
 +++
-# Relax `Cost` from `Copy` to `Clone`
+# Specify run-time-width costs and relax `Cost` from `Copy` to `Clone`
 
 ## Outcome
 
-`campion_core::Cost` requires `Clone` instead of `Copy`, and campion-pbqp's library paths work with a cost type that is only `Clone`. i64, i128, f64 and `Lex<K>` keep their behaviour and speed.
+campion-core specifies how a cost whose width is chosen at run time behaves: zero and infinity without a width, rejection of mixed widths, and how working buffers are reused so that a move allocates nothing. `Cost` then requires `Clone` instead of `Copy`, campion-pbqp's library paths work with a cost type that is only `Clone`, and i64, i128, f64 and `Lex<K>` keep their node counts, retired instructions and allocations.
 
 ## Context
 
-Brief D2 (user, 2026-11-22) makes the cost type and its storage generic: `Lex<K>` is the fixed-width form, and a heap form, whose priority count is chosen at run time, follows by relaxing `Cost`'s `Copy` requirement without slowing i64. The heap-lexicographic-costs task adds that form on top of this migration.
+Brief D2 (user, 2026-11-22) makes the cost type and its storage generic: `Lex<K>` is the fixed-width form, and a heap form, whose priority count is chosen at run time, follows by relaxing `Cost`'s `Copy` requirement without slowing i64. The order of that work was set on 2026-12-12 after the external review, keeping the feature:
 
-`Copy` is assumed across campion-core's `Cost` (crates/campion-core/src/cost.rs) and its users. In PBQP these are the instance tables, propagation, the search state, the shared incumbent (search/incumbent.rs), the heuristics, the checker and the formats. Other families (campion-graph, campion-path-search, campion-flow and others) also use `Cost`. Hot paths may need arithmetic by reference, or a split between a `Copy` fast path and a cloning path.
+1. The `Lex` trailing-range task (imported with this change) makes trailing-component overflow a typed failure. A heap form inherits the same arithmetic, so it must not inherit a silent clamp.
+2. This task writes the specification and relaxes `Copy`.
+3. pbqp-129 prototypes the heap form inside PBQP on a real width, measures it, and only then wires it into formats and the CLI.
+
+The specification answers what a fixed K gets for free. `Cost::ZERO` and `Cost::INFINITY` are associated constants with no width; state what they mean for a run-time width, for example widthless values that act as the identity and the absorbing element at any width. State that instance construction rejects mixed widths with a typed error, and what an operation does if two widths ever meet. State how PBQP's working state, trail and shared incumbent store such costs: a heap clone per hot read could outweigh the feature, so prefer component storage reused across moves, with arithmetic by reference or in place. `search/incumbent.rs` already keeps i128 and `Lex` behind mutex cells, unlike the atomic cells for i64 and f64.
+
+`Copy` is assumed across campion-core's `Cost` (crates/campion-core/src/cost.rs) and its users. In PBQP these are the instance tables, propagation, the search state, the shared incumbent, the heuristics, the checker and the formats. Other families (campion-graph, campion-path-search, campion-flow and others) also use `Cost`; they keep `Copy` by stating it explicitly in their own bounds. Hot paths may need arithmetic by reference, or a split between a `Copy` fast path and a cloning path.
 
 ## Boundaries
 
-- Other families may keep explicit `Copy` bounds on their own generic code; they are not migrated.
+- Other families keep explicit `Copy` bounds on their own generic code; they are not migrated.
 - i64, i128, f64 and `Lex<K>` keep their node counts and their speed within noise.
+- No heap cost type is added here; pbqp-129 adds it.
 - The bindings are unchanged.
 
 ## Done when
 
-- [ ] `Cost` requires `Clone`, and its docs say how hot paths avoid clones for `Copy` types and which crates still require `Copy`.
+- [ ] campion-core's `Cost` docs specify, for a run-time-width cost, the meaning of `ZERO` and `INFINITY` without a width, the typed rejection of mixed widths at instance construction, and how PBQP's working state, trail and incumbent reuse component storage so that a move allocates nothing.
+- [ ] `Cost` requires `Clone`; generic code in other crates that relies on `Copy` states `Copy` explicitly, and the docs say how hot paths avoid clones for `Copy` types and which crates still require `Copy`.
 - [ ] A test-only cost type that is `Clone` but not `Copy` solves generated PBQP instances through the exact solvers, heuristics and checker, and agrees with i64 in status and cost.
-- [ ] benchmarks/pbqp-gap.toml gives identical node counts for deterministic runs that finish before the limit. Unfinished searches are compared under the same node budget, not by nodes accumulated in a timed run, and timing is measured separately on equal work. The lexicographic pbqp-layout entries are compared the same way.
+- [ ] benchmarks/pbqp-gap.toml and the lexicographic pbqp-layout entries give identical node counts for deterministic runs that finish before the limit; unfinished searches are compared under the same node budget. Retired instructions and allocation counts on fixed i64 and `Lex<K>` cases are recorded before and after on equal work, and i64 stays within noise.
 
 ## Validation
 

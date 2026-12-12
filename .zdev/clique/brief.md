@@ -75,6 +75,21 @@ Observable success:
   checker, generators, runner adapter, command and manifests.
 - **Publishing.** The crate stays `publish = false` until its first algorithm
   reaches preview.
+- **Hard cases and next steps** (decided 2026-12-12 after the external review).
+  - `campion clique solve` defaults to branch and bound; brute force is asked
+    for by name.
+  - Challenge manifests keep the instances the solvers do not finish
+    (`MANN_a27`, `p_hat300-3`, `san200_0.9_1`–`3`; PACE `vc-exact_009`, `017`,
+    `019` and the oversized `175`), reporting status, incumbent, certified
+    bound and nodes. A capacity refusal is never reported as infeasible.
+  - A stopped, proof-logged maximum-clique solve proves the initial
+    colouring's bound, not −n.
+  - Colouring changes (MCS recolouring, scratch buffers, proof caching) wait
+    for measurements on the challenge set, and every changed prune keeps a
+    loggable colouring.
+  - For the unresolved vertex-cover cases, sparse branch and reduce
+    (Akiba–Iwata) is tried as an experimental solver beside the complement
+    path, which stays for small dense residuals.
 
 ## Open questions
 

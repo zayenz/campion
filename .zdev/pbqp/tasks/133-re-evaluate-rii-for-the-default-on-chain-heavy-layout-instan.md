@@ -6,7 +6,7 @@ area = "pbqp"
 status = "open"
 complexity = "standard"
 afk = true
-priority = "normal"
+priority = "high"
 slice = "search"
 blocked_by = ["pbqp-123"]
 +++

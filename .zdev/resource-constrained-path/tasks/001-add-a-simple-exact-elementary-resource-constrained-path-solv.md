@@ -13,26 +13,37 @@ blocked_by = []
 
 ## Outcome
 
-Rust callers can model and solve elementary resource-constrained shortest paths using a straightforward exact forward-labeling algorithm.
+Rust callers can model elementary resource-constrained shortest paths on a fixed graph with fixed resources, solve them exactly by forward labelling, reprice the arc costs and solve again, and check any returned path.
 
 ## Context
 
-Read brief.md for the model and boundaries, docs/architecture.md for family conventions, crates/campion-graph/src/lib.rs for Digraph and edge IDs, crates/campion-path-search/src/single_source.rs for existing path checks and cost conventions, and campion-core for limits and outcomes. The new family does not yet exist. Keep the first solver deliberately simple; this is the reference implementation for the next task.
+Read `brief.md` first; its "Labelling rules" section is authoritative for dominance, bounds, arithmetic and status, and this task implements it. Then read `docs/architecture.md` for family conventions, `crates/campion-graph/src/lib.rs` for `Digraph` and edge ids, `crates/campion-path-search/src/single_source.rs` for how a sibling family validates weights and states its range rule, and `crates/campion-core/src/solve.rs` for `Limits`, `Report` and outcomes. The family does not exist yet. This solver is the reference that the bidirectional solver (resource-constrained-path-002) and the benchmark (resource-constrained-path-003) are compared against, so keep it simple. The baseline follows Feillet, Dejax, Gendreau and Gueguen, "An exact algorithm for the elementary shortest path problem with resource constraints", Networks 44 (2004).
+
+Shape the instance as the external review of 2026-12-12 (section 4D) proposed:
+
+- The topology (`Digraph`, source, sink) and the resource data (non-negative per-arc consumption per resource, an upper budget per resource) are validated once. Signed `i64` arc costs are replaceable, so a pricing loop reprices and solves again without rebuilding the instance.
+- Labels live in a reusable arena; each holds its cost, its resource use, its visited set, its parent label index and the edge id it arrived by. Each node keeps a simple list of nondominated labels. A label dominated later stays in the arena while a live label descends from it, so every path can be reconstructed.
+- Visited sets are one machine word when the graph has at most 64 nodes and a flat slice of words otherwise. Add the second form only if the tests or the caller need graphs that large.
+- Before labelling, compute by reverse search the minimum consumption from each node to the sink, per resource; cache it on the instance so that repricing reuses it. A label whose use plus that minimum exceeds a budget in any resource is dead.
+- The cost bound for pruning against the incumbent is objective-dependent and recomputed on repricing. Start with the weak bound: the sum of all negative arc costs, each counted once, since an elementary path uses each arc at most once. A stronger candidate is a reverse Bellman–Ford over paths of at most h = n − |visited| arcs; capping the arc count keeps it finite with negative cycles. It costs O(nm) time and an O(n²) table, so keep it only if a measurement on the oracle and seeded cases shows it saves labels; record the measurement in the task result either way.
 
 ## Boundaries
 
-- Implement the Rust family and minimal workspace/facade integration; defer bidirectional search, buckets and external benchmarking to later tasks.
-- Do not add bindings, promotion work or a generic solver/resource-extension framework.
+- Rust family crate and minimal workspace and facade integration only. Bidirectional search, resource buckets and the ESPPRC comparison are later tasks.
+- No bindings, promotion, generic resource-extension framework or proof logging.
+- No runner adapter is required. If this task adds one, it also adds the solver's `algorithms.toml` entry at experimental (ADR 0006, AGENTS.md).
 
 ## Done when
 
-- [ ] The family exposes a validated instance with source, sink, per-arc costs and nonnegative additive resources with upper budgets, plus a solution checker that recomputes cost and resource consumption.
-- [ ] An independent exhaustive small-instance oracle and exact forward-labeling solver agree on optimal cost or infeasibility; labels retain sufficient visited-set state for sound elementary dominance.
-- [ ] The solver supports signed costs and zero resource increments, preserves parallel-arc identity, and reports interrupted search without claiming optimality or infeasibility.
-- [ ] The API can solve the same graph/resources again with changed objective costs, and a documented Rust example demonstrates modeling, solving and checking a path.
-- [ ] Focused behavior coverage follows the brief, and the family is integrated into the workspace and Rust facade using existing conventions.
+- [ ] A validated instance holds the graph, source, sink and non-negative additive resources with budgets; signed `i64` costs can be replaced between solves without rebuilding it, and the cached reverse resource minima are reused after repricing.
+- [ ] A checker verifies a returned path's endpoints, arc connectivity by edge id, elementarity, resource use within every budget and recomputed cost, with checked sums that never saturate.
+- [ ] The forward labelling solver applies the brief's dominance rule (cost, each resource, visited(A) ⊆ visited(B)), keeps the ancestors of live labels, prunes with the reverse resource minima and the documented cost bound, and adds no bound it cannot justify for signed costs.
+- [ ] A completed solve reports optimal or infeasible; a solve stopped by `Limits` reports that it was interrupted, with the best complete path found if any, and never reports the cheapest queued prefix as a lower bound.
+- [ ] An independent exhaustive oracle agrees with the solver on optimal cost or infeasibility on small seeded graphs, including the brief's testing cases: competing visited sets where cost and resources alone would prune wrongly, a negative last arc, negative costs, zero resource increments, parallel arcs, infeasible budgets and interrupted search.
+- [ ] The result records whether the hop-capped reverse Bellman–Ford bound was kept, with the label counts that decided it.
+- [ ] A documented Rust example models, solves, reprices, solves again and checks a path.
 
 ## Validation
 
-- Run just check.
-- Exercise the documented Rust example and the oracle comparisons described in the brief.
+- Run `just check`.
+- Run the documented example and the oracle comparisons.

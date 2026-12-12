@@ -19,7 +19,13 @@ Observable success:
 - Each is a preview algorithm, reached as `campion path-search …`, measured on a
   benchmark manifest and documented.
 - Every result can be checked without trusting the algorithm. Distances come
-  with potentials, and a negative cycle comes as a witness.
+  with potentials, and a negative cycle comes as a witness. A point-to-point
+  answer is checked on `single_source::Instance<i64>` against a potential or an
+  unreachable set, in one linear scan; A* and bidirectional Dijkstra produce
+  that evidence on request. A contraction hierarchy answer is cross-checked
+  against Dijkstra, and gets evidence only from an opt-in search on the
+  original graph, because the hierarchy's upward labels do not bound every
+  original arc (decided 2026-12-12 after the external review).
 - Python and C++ users reach the same algorithms with the same results.
 
 ## Boundaries and non-goals
@@ -63,6 +69,21 @@ waits for that task. Solver ids are
 arc, and an unreachable node has infinite distance. `Cost` has no negative
 infinity, so an unreachable node in a longest-path result is `None`.
 
+The range rule in `single_source` bounds scalar weights by their largest
+magnitude. It does not bound the trailing priorities of a lexicographic
+(`Lex`) weight, and `Lex` clamps trailing overflow in release builds, which gave
+a wrong shortest path that its own check accepted. Path search therefore
+refuses vector weights at the instance boundary with a typed error, unless a
+per-component range rule is proved for every sum; scalar costs keep the
+current rule (decided 2026-12-12 after the external review).
+
+The crate's `formats` feature is opt-in, unlike the family default in
+`docs/conventions.md`. `campion-flow`, `campion-project-scheduling` and
+`campion-network` depend on this crate with default features, so a default
+`formats` would pull Iris readers into all of them. Keep the lean default and
+record it as a known deviation; changing it requires those consumers to
+disable defaults first (decided 2026-12-12 after the external review).
+
 Contraction hierarchies were a likely exclusion in the research, as a routing
 engine rather than a solver. The user wants them, so that verdict no longer
 stands. The first version is static: changing weights means rebuilding.
@@ -90,7 +111,8 @@ adds three groups to this crate:
 - **Point-to-point and alternatives, lower priority.** A* with a caller
   heuristic, bidirectional Dijkstra, and Yen's k-shortest simple paths over
   banned-edge masks. Ids `path-search.astar`, `path-search.bidirectional` and
-  `path-search.yen`. A* and bidirectional Dijkstra are checked against Dijkstra.
+  `path-search.yen`. A* and bidirectional Dijkstra answers are checked with
+  the evidence they produce, as the objective says.
   A* accepts consistent heuristics only, checks every arc before searching and
   returns an error when one is not;
   the command's default heuristic is zero.
@@ -99,13 +121,46 @@ adds three groups to this crate:
 Eccentricity and diameter belong to the `network` area. The Chinese postman
 belongs to the `flow` area.
 
+## Routing workload
+
+Decided 2026-12-12 after the external review. Point-to-point speed is judged on
+repeated queries over the 9th DIMACS Challenge road networks, starting with
+Rome99 and one US regional graph, not only on generated grids. Measurements
+separate build time, bytes and shortcuts from query latency, report local and
+long pairs apart, and compare one reverse Dijkstra with per-pair queries for
+batches to one target. A zero A* heuristic measures a Dijkstra baseline, not A*.
+After that measurement, repeated A* queries validate a heuristic once, holding
+graph, weights and heuristic together, and a small landmark (ALT) experiment
+is tried. Contraction hierarchies stay integer-only. Customisable hierarchies
+and further preprocessing knobs wait until a workload repays them.
+
+## Difference constraints
+
+`DifferenceConstraints` keeps feasible potentials of a growing system of
+x_to − x_from ≤ w with LIFO rollback, exposes its constraint graph and finds a
+bounded path among the constraints older than a mark, as a building block for
+a host's precedence or difference-logic propagation (path-search-021, 023,
+024). Decided 2026-12-12 after the external review:
+
+- It stays separate from project scheduling's batch `stn`, which needs earliest
+  times and sometimes the full minimal network; incremental feasibility would
+  lose that information.
+- A returned path that crosses into a host gets a cheap check (ids below the
+  mark, endpoint continuity, a widened weight sum), not extra solver state.
+- No general deletion and no UTVPI constraints. A future operation that grows
+  the node count or the weight limit must revalidate the existing constraints,
+  because both change the admissible range.
+
 ## Testing
 
 Broader regression coverage, as in the `graph` brief. Each algorithm tests
 public behaviour against a brute-force oracle on small generated instances and
 against a second algorithm: Dijkstra with Bellman-Ford, DAG paths with
 Bellman-Ford, all-pairs with repeated Dijkstra, and contraction hierarchy
-queries with Dijkstra.
+queries with Dijkstra. Point-to-point evidence is tested by passing it through
+the instance checker and by tampering with it. The range rule keeps a
+regression test of the lexicographic counterexample that runs in release
+builds too.
 
 ## Validation
 

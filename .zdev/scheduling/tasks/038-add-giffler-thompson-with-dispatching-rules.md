@@ -29,4 +29,4 @@ Offer at least SPT, LPT, MWKR and LWKR as rules, with `--rule` and a stated defa
 ## Validation
 
 - Run `just rust`.
-- Run `just bench` on `benchmarks/shop-giffler-thompson.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-shop`.
+- Run `just bench` on `benchmarks/shop-giffler-thompson.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-job-shop`.

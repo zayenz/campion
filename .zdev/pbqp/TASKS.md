@@ -3,8 +3,8 @@
 # Tasks: pbqp
 
 - Total: 140
-- Ready: 13
-- Blocked: 11
+- Ready: 14
+- Blocked: 10
 - Done: 116
 
 | ID | Task | Slice | State | Blocked by |
@@ -97,14 +97,14 @@
 | [pbqp-086](tasks/086-find-a-stronger-lower-bound-for-the-colouring-core.md) | Find a stronger lower bound for the colouring core | search | done | pbqp-053 |
 | [pbqp-087](tasks/087-add-experimental-cabs-dp-search-with-boundary-state-keys.md) | Add experimental CABS/DP search with boundary state keys | search | ready | pbqp-053, pbqp-070 |
 | [pbqp-088](tasks/088-measure-whether-reductions-fragment-the-graph-during-search.md) | Measure how search fragments the graph for DDS | search | done | pbqp-053, pbqp-123 |
-| [pbqp-089](tasks/089-measure-the-s5b-bounds-against-toulbar2.md) | Measure the S5b bounds against toulbar2 | search | blocked | pbqp-080, pbqp-083, pbqp-084, pbqp-085, pbqp-086, pbqp-087, pbqp-088, pbqp-099, pbqp-100, pbqp-101, pbqp-102, pbqp-132, pbqp-133, pbqp-134, pbqp-137 |
+| [pbqp-089](tasks/089-measure-the-s5b-bounds-against-toulbar2.md) | Measure the S5b contenders against the default and toulbar2 | search | blocked | pbqp-080, pbqp-083, pbqp-084, pbqp-085, pbqp-086, pbqp-088, pbqp-099, pbqp-100, pbqp-101, pbqp-102, pbqp-106, pbqp-133, pbqp-137 |
 | [pbqp-090](tasks/090-promote-the-s5b-configuration.md) | Promote the S5b configuration | search | blocked | pbqp-089 |
-| [pbqp-091](tasks/091-add-dfs-work-stealing-by-path-replay.md) | Add DFS work stealing by path replay | later | blocked | pbqp-065, pbqp-090 |
-| [pbqp-092](tasks/092-research-merging-parallel-veripb-proofs.md) | Research merging parallel VeriPB proofs | later | blocked | pbqp-060, pbqp-065, pbqp-090 |
+| [pbqp-091](tasks/091-add-dfs-work-stealing-by-path-replay.md) | Add DFS work stealing by path replay | later | blocked | pbqp-065, pbqp-090, pbqp-095 |
+| [pbqp-092](tasks/092-research-merging-parallel-veripb-proofs.md) | Research merging parallel VeriPB proofs | later | blocked | pbqp-060, pbqp-065, pbqp-090, pbqp-095, pbqp-138 |
 | [pbqp-093](tasks/093-read-opengm-order-2-hdf5-instances-in-rust.md) | Read OpenGM order-2 HDF5 instances in Rust | later | blocked | pbqp-049, pbqp-090 |
-| [pbqp-094](tasks/094-decide-whether-listener-based-reuse-across-edits-is-needed.md) | Decide whether listener-based reuse across edits is needed | later | blocked | pbqp-090 |
-| [pbqp-095](tasks/095-measure-trw-s-or-lp-bounds-at-the-root.md) | Measure TRW-S or LP bounds at the root | later | blocked | pbqp-081, pbqp-090 |
-| [pbqp-096](tasks/096-measure-whether-sparse-or-structured-matrices-pay.md) | Measure whether sparse or structured matrices pay | later | blocked | pbqp-049, pbqp-090 |
+| [pbqp-094](tasks/094-decide-whether-listener-based-reuse-across-edits-is-needed.md) | Decide whether listener-based reuse across edits is needed | later | blocked | pbqp-090, pbqp-095 |
+| [pbqp-095](tasks/095-measure-trw-s-or-lp-bounds-at-the-root.md) | Classify the hard-track misses, then try a root-only TRW-S bound if root gaps dominate | later | ready | pbqp-081 |
+| [pbqp-096](tasks/096-measure-whether-sparse-or-structured-matrices-pay.md) | Measure whether sparse or structured matrices pay | later | blocked | pbqp-049, pbqp-090, pbqp-095 |
 | [pbqp-097](tasks/097-measure-partial-optimality-potential-before-restricted-dee.md) | Measure partial-optimality potential before restricted DEE | — | done | — |
 | [pbqp-098](tasks/098-add-a-fusion-worker-as-lns-over-a-solution-pool.md) | Add a fusion worker as LNS over a solution pool | primal | done | pbqp-074, pbqp-072, pbqp-075 |
 | [pbqp-099](tasks/099-add-a-qpbo-root-step-for-two-option-nodes.md) | Add a QPBO root step for two-option nodes | search | done | pbqp-097 |
@@ -136,9 +136,9 @@
 | [pbqp-125](tasks/125-log-veripb-proofs-for-i128-pbqp-solves.md) | Log VeriPB proofs for i128 PBQP solves | proofs | done | pbqp-124 |
 | [pbqp-126](tasks/126-add-a-fixed-width-lexicographic-priority-cost.md) | Add a fixed-width lexicographic priority cost | — | done | pbqp-124 |
 | [pbqp-127](tasks/127-log-veripb-proofs-for-lexicographic-pbqp-solves.md) | Log VeriPB proofs for lexicographic PBQP solves | proofs | done | pbqp-126, pbqp-125 |
-| [pbqp-128](tasks/128-relax-cost-from-copy-to-clone.md) | Relax `Cost` from `Copy` to `Clone` | — | ready | pbqp-126 |
-| [pbqp-129](tasks/129-add-a-heap-allocated-lexicographic-cost.md) | Add a heap-allocated lexicographic cost | — | blocked | pbqp-128 |
-| [pbqp-130](tasks/130-give-campion-pbqp-node-limits-seeds-refusal-records-and-a-ch.md) | Give `campion pbqp` node limits, seeds, refusal records and a check command | — | ready | pbqp-071, structure-023 (structure: done) |
+| [pbqp-128](tasks/128-relax-cost-from-copy-to-clone.md) | Specify run-time-width costs and relax `Cost` from `Copy` to `Clone` | — | ready | pbqp-126 |
+| [pbqp-129](tasks/129-add-a-heap-allocated-lexicographic-cost.md) | Prototype and add a heap-allocated lexicographic cost | — | blocked | pbqp-128 |
+| [pbqp-130](tasks/130-give-campion-pbqp-node-limits-seeds-refusal-records-and-a-ch.md) | Give `campion pbqp` node limits, a descent seed, stop and refusal records and a check command | — | ready | pbqp-071, structure-023 (structure: done) |
 | [pbqp-131](tasks/131-solve-independent-root-components-under-one-budget.md) | Solve independent root components under one budget | search | ready | — |
 | [pbqp-132](tasks/132-decompose-into-independent-components-during-search.md) | Decompose into independent components during search | search | blocked | pbqp-131, pbqp-088 |
 | [pbqp-133](tasks/133-re-evaluate-rii-for-the-default-on-chain-heavy-layout-instan.md) | Re-evaluate RII for the default on chain-heavy layout instances | search | ready | pbqp-123 |
@@ -147,5 +147,5 @@
 | [pbqp-136](tasks/136-make-primal-worker-setup-and-nested-local-searches-interrupt.md) | Make primal-worker setup and nested local searches interruptible | primal | ready | — |
 | [pbqp-137](tasks/137-log-proofs-for-the-lap-clique-bound.md) | Log proofs for the LAP clique bound | search | ready | — |
 | [pbqp-138](tasks/138-cut-per-node-proof-work-so-dfs-bab-checks-within-ten-times-i.md) | Cut per-node proof work so dfs-bab checks within ten times its solve | proofs | ready | — |
-| [pbqp-139](tasks/139-align-pbqp-heuristic-config-and-exact-config-naming-with-fam.md) | Align PBQP heuristic::Config and exact::Config naming with family Options convention | — | ready | — |
-| [pbqp-140](tasks/140-rerun-pbqp-promotion-comparisons-on-a-quiet-machine.md) | Rerun PBQP promotion comparisons on a quiet machine | — | ready | — |
+| [pbqp-139](tasks/139-align-pbqp-heuristic-config-and-exact-config-naming-with-fam.md) | Document `Config` as PBQP's name for preset configurations | — | ready | — |
+| [pbqp-140](tasks/140-rerun-pbqp-promotion-comparisons-on-a-quiet-machine.md) | Rerun the close PBQP promotion calls on a quiet machine | — | ready | — |

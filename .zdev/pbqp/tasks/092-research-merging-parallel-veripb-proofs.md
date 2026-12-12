@@ -8,9 +8,11 @@ complexity = "advanced"
 afk = true
 priority = "low"
 slice = "later"
-blocked_by = ["pbqp-060", "pbqp-065", "pbqp-090"]
+blocked_by = ["pbqp-060", "pbqp-065", "pbqp-090", "pbqp-095", "pbqp-138"]
 +++
 # Research merging parallel VeriPB proofs
+
+Parked: merging parallel proofs is hard to justify while sequential dfs-bab proofs take 22 times their solve to check (external review, 2026-12-12). Reconsider when pbqp-138 has cut or bounded sequential checking cost and pbqp-095 shows that parallel search, not the root bound, is what the hard track needs.
 
 ## Outcome
 

@@ -36,11 +36,11 @@
 | [scheduling-025](tasks/025-add-jackson-s-preemptive-schedule-as-an-embeddable-workspace.md) | Add Jackson's preemptive schedule as an embeddable workspace | done | scheduling-018 |
 | [scheduling-026](tasks/026-add-carlier-s-branch-and-bound-for-1-rj-lmax.md) | Add Carlier's branch and bound for 1\|rj\|Lmax | done | scheduling-025 |
 | [scheduling-027](tasks/027-add-the-subset-dynamic-program-for-1-wjtj.md) | Add the subset dynamic program for 1‖ΣwjTj | ready | scheduling-018 |
-| [scheduling-028](tasks/028-promote-machine-scheduling-to-preview.md) | Promote machine scheduling to preview | blocked | scheduling-018, scheduling-019, scheduling-020, scheduling-021, scheduling-022, scheduling-023, scheduling-024, scheduling-025, scheduling-026, scheduling-027 |
+| [scheduling-028](tasks/028-promote-machine-scheduling-to-preview.md) | Promote machine scheduling to preview by completed group | ready | scheduling-018, scheduling-019, scheduling-020, scheduling-021, scheduling-022, scheduling-023, scheduling-024, scheduling-025, scheduling-026 |
 | [scheduling-029](tasks/029-reach-machine-scheduling-from-python.md) | Reach machine scheduling from Python | blocked | scheduling-028 |
 | [scheduling-030](tasks/030-reach-machine-scheduling-from-c.md) | Reach machine scheduling from C++ | blocked | scheduling-028 |
-| [scheduling-031](tasks/031-add-campion-shop-scheduling-with-its-model-checker-and-gener.md) | Add campion-shop-scheduling with its model, checker and generator | ready | — |
-| [scheduling-032](tasks/032-add-the-incremental-disjunctive-graph-evaluator.md) | Add the incremental disjunctive-graph evaluator | blocked | scheduling-031 |
+| [scheduling-031](tasks/031-add-campion-shop-scheduling-with-its-model-checker-and-gener.md) | Add campion-shop-scheduling with its model, checker and generator | blocked | scheduling-047 |
+| [scheduling-032](tasks/032-add-the-incremental-disjunctive-graph-evaluator.md) | Add the disjunctive-graph evaluator | blocked | scheduling-031 |
 | [scheduling-033](tasks/033-read-job-shop-taillard-and-native-shop-files.md) | Read job-shop, Taillard and native shop files | blocked | scheduling-031 |
 | [scheduling-034](tasks/034-add-the-brute-force-oracle-for-shop-scheduling.md) | Add the brute-force oracle for shop scheduling | blocked | scheduling-033 |
 | [scheduling-035](tasks/035-add-johnson-s-rule-with-the-shop-command.md) | Add Johnson's rule with the shop command | blocked | scheduling-034 |
@@ -51,10 +51,10 @@
 | [scheduling-040](tasks/040-benchmark-tabu-search-on-jsplib-taillard-and-dmu-instances.md) | Benchmark tabu search on JSPLIB, Taillard and DMU instances | blocked | scheduling-039, scheduling-037 |
 | [scheduling-041](tasks/041-add-shifting-bottleneck-with-carlier-s-algorithm.md) | Add shifting bottleneck with Carlier's algorithm | blocked | scheduling-026, scheduling-032, scheduling-038 |
 | [scheduling-042](tasks/042-benchmark-shifting-bottleneck-on-jsplib-taillard-and-dmu-ins.md) | Benchmark shifting bottleneck on JSPLIB, Taillard and DMU instances | blocked | scheduling-041, scheduling-040 |
-| [scheduling-043](tasks/043-promote-shop-scheduling-to-preview.md) | Promote shop scheduling to preview | blocked | scheduling-035, scheduling-036, scheduling-037, scheduling-038, scheduling-039, scheduling-040, scheduling-041, scheduling-042 |
-| [scheduling-044](tasks/044-reach-shop-scheduling-from-python.md) | Reach shop scheduling from Python | blocked | scheduling-043 |
-| [scheduling-045](tasks/045-reach-shop-scheduling-from-c.md) | Reach shop scheduling from C++ | blocked | scheduling-043 |
+| [scheduling-043](tasks/043-promote-shop-scheduling-to-preview.md) | Promote the flow-shop solvers to preview | blocked | scheduling-032, scheduling-035, scheduling-036, scheduling-037 |
+| [scheduling-044](tasks/044-reach-shop-scheduling-from-python.md) | Reach the flow-shop solvers from Python | blocked | scheduling-043 |
+| [scheduling-045](tasks/045-reach-shop-scheduling-from-c.md) | Reach the flow-shop solvers from C++ | blocked | scheduling-043 |
 | [scheduling-046](tasks/046-promote-cpm-and-temporal-networks-to-preview.md) | Promote CPM and temporal networks to preview | done | — |
 | [scheduling-047](tasks/047-record-the-scheduling-crate-split-in-an-adr.md) | Record the scheduling crate split in an ADR | ready | — |
 | [scheduling-048](tasks/048-add-trees-and-trees-over-task-slices.md) | Add Θ-trees and Θ-Λ trees over task slices | ready | scheduling-025 |
-| [scheduling-049](tasks/049-move-cpm-check-and-stn-check-onto-project-and-network.md) | Move cpm::check and stn::check onto Project and Network | ready | — |
+| [scheduling-049](tasks/049-move-cpm-check-and-stn-check-onto-project-and-network.md) | Move cpm::check and stn::check onto Project | ready | — |

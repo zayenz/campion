@@ -4,32 +4,34 @@ id = "structure-029"
 key = "solver-id-prefixes"
 area = "structure"
 status = "open"
-complexity = "standard"
+complexity = "routine"
+afk = true
 priority = "low"
 blocked_by = []
 +++
-# Resolve solver ID prefix mismatches with crate names in algorithms.toml
+# Document the short solver id prefixes and path-search's lean default as decisions
 
 ## Outcome
 
-Solver IDs in algorithms.toml, benchmark manifests, CLI records, and docs/conventions.md follow one unambiguous naming convention without undocumented prefix exceptions.
+`docs/conventions.md` states that `project.*`, `machine.*` and `stable.*` are the documented, stable solver id prefixes of their families, and that `campion-path-search` deliberately has no default `formats` feature. Neither appears as an undocumented deviation any more. No solver id, crate feature or manifest changes.
 
 ## Context
 
-docs/conventions.md flags that algorithms.toml uses prefixes stable.*, project.*, and machine.* while the crates are named campion-stable-matching, campion-project-scheduling, and campion-machine-scheduling (and CLI subcommands use stable-matching, project, and machine). Deciding whether to align solver IDs to crate suffixes or codify short family slugs in an ADR requires a human decision before changing run-record IDs.
+`docs/conventions.md` says solver ids follow `<family>.<algorithm>` with `<family>` the crate name without `campion-`, and lists under "Known deviations" that `campion-stable-matching` uses `stable.*`, `campion-project-scheduling` uses `project.*` and `campion-machine-scheduling` uses `machine.*`. The CLI uses the verbs `stable-matching`, `project` and `machine`.
+
+Decision, 2026-12-12 after the external review: keep the three prefixes. Renaming them would force every manifest, run record and comparison script to change without improving a result. The criterion for a new solver id is whether the algorithm or its result contract changed, not its family slug.
+
+`campion-path-search` also deviates from the features table in `docs/conventions.md`, which makes `formats` a default feature: its `Cargo.toml` has no `default`. `campion-flow`, `campion-network` and `campion-project-scheduling` depend on it with default features, so giving it a default `formats` would pull Iris into all three. Record the lean default as intended; a later change would first set `default-features = false` in those consumers.
 
 ## Boundaries
 
-- If solver IDs are renamed, update algorithms.toml, runner adapters, benchmark manifests, tests, and docs/algorithms/*.md together so registry tests stay green.
-- If short prefixes are kept intentionally, document the exact slug rule in docs/conventions.md and remove the deviation entry.
+- Documentation only. No id renames, no `Cargo.toml` changes, and the problem-specific CLI verbs stay.
 
 ## Done when
 
-- [ ] The naming rule for family prefixes across crate names, solver IDs, and CLI subcommands is settled.
-- [ ] Registry, manifests, CLI, and docs/conventions.md match the chosen rule with no remaining undocumented mismatch.
-- [ ] Workspace registry consistency tests pass.
+- [ ] The solver id rule in `docs/conventions.md` names the family slugs `stable`, `project` and `machine` as the documented exceptions to the crate-name rule, and the "Known deviations" entry for prefixes is gone.
+- [ ] `docs/conventions.md` records that `campion-path-search` has no default features on purpose, and what a consumer must change before that default can change.
 
 ## Validation
 
-- cargo test --workspace --locked
-- just rust
+- `git diff --check`

@@ -31,7 +31,11 @@ Observable success:
 - No cycle cancelling or capacity scaling as public solvers. Both are dominated:
   capacity scaling is about 10× slower than SSP on NETGEN instances (Király and
   Kovács). Cycle cancelling may serve as the oracle.
-- Cost scaling (CS2 style) is later work, not in this area's first tasks.
+- Cost scaling (Goldberg-Tarjan with partial augment-relabel, CS2 style) is not
+  planned. It is reconsidered only if the comparison of SSP and network simplex on
+  the same networks shows large sparse cases that defeat both, and that is recorded
+  here as a decision, not opened as a task (decided 2026-12-12 after the external
+  review).
 - Multicommodity and generalised flows are out of scope.
 - Feasible circulations and b-flows without costs belong to `campion-graph`
   (graph stage G11). This crate may reuse them for its feasibility phase.
@@ -58,18 +62,32 @@ Observable success:
 - **Overflow and numbers.** Follow the graph brief: totals are checked on
   entry, and nothing saturates silently. Capacities, lower bounds and supplies
   are `i64`. Costs are generic over `Cost`; `f64` costs are allowed for SSP
-  only. The total cost uses checked integer products of flow and cost;
-  with `f64` costs a non-finite total is an error.
+  only. With `i64` costs the total cost is a checked `i128` dot product of
+  flows and costs, narrowed to a finite `i64` once at the end, never to
+  `i64::MAX`, the infinity of `Cost`; a single arc's product may exceed `i64`
+  when the total fits (decided 2026-12-12 after the external review). With
+  `f64` costs the products are summed in ascending edge id order and a
+  non-finite partial result is an error; that order does not change.
 - **Negative costs.** SSP saturates every finite-capacity negative-cost arc up
   front and adjusts the supplies. Bellman-Ford over the whole residual graph
   then cancels each negative cycle that contains a finite-capacity arc, until
   it finds initial potentials or a negative cycle of infinite-capacity arcs
   only, which with a feasible base flow certifies unboundedness.
-- **Unbounded networks** (decided 2026-11-11). The library returns a distinct
-  unbounded outcome with its certificate. `campion_core::Status` is not
-  extended: the runner adapter and the `campion flow` command report an
-  unbounded network as an error, with the exit code and JSON error shape of
-  invalid input. Manifests hold no unbounded instances.
+- **Unbounded networks** (decided 2026-11-11, revised 2026-12-12 after the
+  external review). The library returns a distinct unbounded outcome with its
+  certificate, and `FlowOutcome` stays the library API.
+  `campion_core::Status` and `Outcome` are not extended, so no finite-domain
+  search gains an unbounded case. Until the next run-record schema version the
+  runner adapter and the `campion flow` command report an unbounded network as
+  an error, with the exit code and JSON error shape of invalid input. At that
+  version the record and the CLI distinguish unbounded from malformed input,
+  and keep an infeasible network's Hoffman cut distinct from a bare
+  infeasible status, carrying the cut or the base flow and cycle as
+  family-owned evidence on request. Manifests hold no unbounded instances.
+- **Run-record evidence** (decided 2026-12-12 after the external review). The
+  optimal potentials are the witness of an optimal run, recorded only when the
+  solver configuration has `record_potentials = "true"`, following the PBQP
+  adapters' `record_certificate`. Default records stay small.
 - **Builders.** Transportation is balanced and met exactly (unbalanced input is
   an error). b-matching is perfect: each node's degree is exactly b(v).
   Semi-assignment assigns each row exactly once, within column quotas.
@@ -79,16 +97,46 @@ Observable success:
 - **Network simplex** uses Block Search pivoting, which is LEMON's default and
   "most efficient and robust".
 - **Embedding.** SSP keeps a reusable workspace and accepts a warm start from
-  the previous potentials, for vallmo's cost-GCC.
+  the previous potentials, for vallmo's cost-GCC. `SspWorkspace::reoptimise`
+  re-solves from the held flows and potentials, and Python and C++ expose it
+  too: each call passes the changed arrays, and the handle keeps only the
+  solver's state (decided 2026-12-12 after the external review).
+- **Solver internals stay specialised.** SSP keeps its residual-specific
+  Dijkstra with several sources, potentials, implicit reverse arcs and early
+  deficit termination, its feasibility phases, and the split from
+  `campion-graph`'s circulation. Generalising `campion-path-search` to serve it
+  would complicate a stable hot loop (decided 2026-12-12 after the external
+  review).
+- **Choosing a solver needs matched evidence.** The recorded SSP and network
+  simplex timings are on different networks. No default or third solver is
+  chosen until both run on the same instances, including a GRIDGEN-style grid
+  family and a GOTO-style adversarial family, cold and in a repeated
+  cost-GCC-style closure and restoration sequence, with OR-Tools as the
+  external reference and Király and Kovács's study as the design (decided
+  2026-12-12 after the external review).
 - **Conventions.** The graph brief's "Settled decisions" apply where they
   concern a family: maturity straight to preview, one manifest per solver,
   `known.optimum` only, the command line, ties, limits and licences.
 - **Publishing.** The crate stays `publish = false` until its first algorithm
   reaches preview.
 
+## Order
+
+Decided 2026-12-12 after the external review:
+
+1. Sum the integer objective once in `i128` (top priority: the checker
+   refuses feasible flows whose arc products overflow).
+2. Record optimal potentials as an opt-in witness, and expose
+   `reoptimise` to Python and C++.
+3. Compare SSP and network simplex on the same networks.
+4. Carry the infeasible cut and unboundedness through the run record, after
+   the structure area's run-record schema change.
+
+`flow-012` (`BipartiteOutcome`) is opportunistic, low priority.
+
 ## Open questions
 
-None at creation.
+None.
 
 ## Testing
 

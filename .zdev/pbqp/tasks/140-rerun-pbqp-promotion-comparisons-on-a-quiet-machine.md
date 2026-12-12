@@ -5,31 +5,37 @@ key = "pbqp-load-free-promotion-rerun"
 area = "pbqp"
 status = "open"
 complexity = "standard"
-priority = "normal"
+priority = "high"
 blocked_by = []
 +++
-# Rerun PBQP promotion comparisons on a quiet machine
+# Rerun the close PBQP promotion calls on a quiet machine
 
 ## Outcome
 
-Promoted PBQP preview configurations (phbfs_wdeg_edac vs dhbfs_wdeg_edac, dfs_bab_wdeg_edac_ls vs dfs_bab_wdeg_edac, and fusion vs lns) are backed by quiet-machine measurements with load below core count, and docs/algorithms/pbqp-*.md reflect the verified results.
+The promotion choices that rested on margins below load noise are rerun as paired comparisons with the same seeds and budgets on a quiet machine, and docs/algorithms/pbqp-*.md state the confirmed winner or record a follow-up promotion change.
 
 ## Context
 
-docs/algorithms/pbqp-phbfs-wdeg-edac.md, pbqp-dfs-bab-wdeg-edac-ls.md, and pbqp-fusion.md all warn that their promoted configurations won on wall-time/PAR2/primal-integral margins smaller than the ~7% noise measured under heavy machine load (one-minute load averages 11–273 on 10 cores). On pbqp.fusion vs pbqp.lns, LNS leads on every load-independent metric (72/72 best-known vs 71/72) and led on a quieter run (load ~10). Running clean, quiet-machine head-to-head benchmarks requires an unloaded machine and a human promotion call if any winner flips.
+Only close calls are rerun (decided 2026-12-12 after the external review); there is no need to rerun every historical ablation. The close calls, each won by a margin smaller than the ~7% noise measured on identical work under load (one-minute load averages 11–273 on 10 cores):
+
+- `pbqp.fusion` against `pbqp.lns` (docs/algorithms/pbqp-fusion.md): LNS leads on every load-independent count (72 of 72 best-known against 71 of 72) and led on a quieter run at load ~10; fusion's lead came from compiler figures that load decides.
+- `pbqp.dfs_bab_wdeg_edac_ls` against `pbqp.dfs_bab_wdeg_edac` (docs/algorithms/pbqp-dfs-bab-wdeg-edac-ls.md): the local-search seed ranked first by 1.6%.
+- `pbqp.phbfs_wdeg_edac` against `pbqp.dhbfs_wdeg_edac` at 4 and 8 threads (docs/algorithms/pbqp-phbfs-wdeg-edac.md): parallel HBFS ranked first by 1.5% and 2.4%; the brief (D17, parallel configuration for S3) names this rerun.
+
+Use the seeds, node budgets, time limits and manifests of the original runs (pbqp-067 and pbqp-077; see [parallel-speedup.md](../background/parallel-speedup.md) and [primal-and-proofs.md](../background/primal-and-proofs.md)). Rank by the rule that made each original choice (brief D17) and report the load-independent counts (proved, best-known reached, nodes) beside the timings. Run paired contenders back to back under the brief's Evaluation rule, recording the one-minute load before and after each segment, and run when the load is below the core count, because these decisions depend on speed. A human makes the promotion call if a winner flips.
 
 ## Boundaries
 
 - Record commit hash, hardware, OS, and load averages before and after every benchmark segment.
-- Do not commit raw JSONL evidence; update only the summary tables in docs/algorithms/pbqp-*.md and (if a winner changes) algorithms.toml and bindings in a follow-up.
+- Do not commit raw JSONL evidence; update only the summary tables in docs/algorithms/pbqp-*.md and, if a winner changes, record a follow-up promotion task for `algorithms.toml` and the bindings.
 
 ## Done when
 
-- [ ] Quiet-machine paired runs complete for (1) phbfs_wdeg_edac vs dhbfs_wdeg_edac at 4 and 8 threads, (2) dfs_bab_wdeg_edac_ls vs dfs_bab_wdeg_edac, and (3) fusion vs lns on both pairwise and compiler tracks.
-- [ ] Each comparison's winning configuration is confirmed or a follow-up promotion change is recorded.
-- [ ] docs/algorithms/pbqp-phbfs-wdeg-edac.md, pbqp-dfs-bab-wdeg-edac-ls.md, and pbqp-fusion.md are updated with the quiet-machine numbers.
+- [ ] Paired runs with the original seeds and budgets complete for fusion against LNS on the pairwise and compiler tracks, the local-search seed against the default, and parallel against deterministic HBFS at 4 and 8 threads, with load readings below the core count or marked as measured under load.
+- [ ] Each comparison's winner is confirmed or a follow-up promotion change is recorded.
+- [ ] docs/algorithms/pbqp-fusion.md, pbqp-dfs-bab-wdeg-edac-ls.md and pbqp-phbfs-wdeg-edac.md give the new figures.
 
 ## Validation
 
-- just pbqp-study summarize <output-dir> ...
-- just check
+- Run `just pbqp-study summarize <output-dir>` on the runs.
+- Run `just check`.

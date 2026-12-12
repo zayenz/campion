@@ -42,6 +42,15 @@ system is inconsistent, in well under a second.
   inconsistent over the rationals. A row whose coefficient gcd does not
   divide its right-hand side has no integer solution. Both are reported as
   distinct outcomes.
+- **Explaining a rational inconsistency** (decided 2026-12-12 after the
+  external review). Ordinary elimination tracks no multipliers. On request
+  after `NoRationalSolution`, the workspace eliminates again with row
+  combinations tracked and returns integer multipliers λ with λᵀA = 0 and
+  λᵀb ≠ 0, not necessarily 1 and not necessarily minimal, which a public check
+  confirms against the original rows. An overflow of the multipliers is
+  reported apart from the elimination's, so the presolve answer survives.
+  Bareiss, Hermite normal form and sparse pivoting wait for a measured host
+  problem. Task: `linear-002`.
 
 ## Boundaries and non-goals
 
@@ -61,8 +70,8 @@ right-hand side, overflow). Property tests on small seeded random systems
 check that the reduced rows have the documented shape and the same integer
 solutions as the input inside a small box of integer points, found by
 enumeration. A reported inconsistency is checked independently: a rational
-one by an exact rank comparison, and an integer one by the box having no
-solution. One test on a seeded day-7-shaped
+one by an exact rank comparison, or by its multipliers where they were
+requested, and an integer one by the box having no solution. One test on a seeded day-7-shaped
 system of about 750 variables guards the running time.
 
 ## Validation

@@ -6,10 +6,13 @@ area = "pbqp"
 status = "open"
 complexity = "standard"
 afk = true
+priority = "low"
 slice = "primal"
 blocked_by = ["pbqp-134"]
 +++
 # Align register labels before fusing
+
+Parked: no measurement yet shows that label mismatch, rather than pool diversity or the node cap, is what limits fusion (external review, 2026-12-12). Reconsider when pbqp-134 has landed the production register-class finder and a measurement with it on the compiler track, such as how many failed fusions have inputs that differ only by same-class relabelling, shows that label mismatch limits fusion.
 
 ## Outcome
 

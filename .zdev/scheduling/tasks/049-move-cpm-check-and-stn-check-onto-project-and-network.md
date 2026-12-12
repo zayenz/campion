@@ -9,28 +9,28 @@ afk = true
 priority = "normal"
 blocked_by = []
 +++
-# Move cpm::check and stn::check onto Project and Network
+# Move cpm::check and stn::check onto Project
 
 ## Outcome
 
-CPM and STN result checking is invoked as methods on the model types (Project and Network) rather than free functions cpm::check and stn::check.
+CPM and STN result checking is invoked as two methods on `Project`, the model type that both free functions `cpm::check` and `stn::check` take, rather than as those free functions.
 
 ## Context
 
-docs/conventions.md notes that campion_project_scheduling::cpm::check (crates/campion-project-scheduling/src/cpm.rs) and stn::check (crates/campion-project-scheduling/src/stn.rs) are free functions instead of methods on their model types, deviating from the workspace convention.
+`docs/conventions.md` ("Known deviations") lists `cpm::check` and `stn::check` in `campion-project-scheduling` as free functions rather than methods on the model, against the convention `model.check_<certificate>()` (for example `Instance::check_cut`). Both take `&Project`: `crates/campion-project-scheduling/src/cpm/check.rs:36` checks a `cpm::Analysis`, and `crates/campion-project-scheduling/src/stn/check.rs:36` checks a `stn::Consistency`. There is no separate network type, so both methods go on `Project`, with names that tell the two certificates apart, such as `Project::check_cpm` and `Project::check_stn`. Callers today are the crate's tests and `crates/campion-bench/src/families/project.rs:154,187`.
 
 ## Boundaries
 
-- Update Rust callers, bindings, CLI, tests, algorithm docs, and docs/conventions.md.
+- Update Rust callers, bindings, CLI, tests, algorithm docs, and `docs/conventions.md`.
 - Do not alter CPM or STN verification logic or error types.
 
 ## Done when
 
-- [ ] Project/Network expose check methods replacing free cpm::check and stn::check functions.
+- [ ] `Project` exposes two check methods that replace the free functions `cpm::check` and `stn::check`.
 - [ ] All tests, docs, CLI, and bindings compile and pass.
-- [ ] docs/conventions.md removes the cpm::check and stn::check deviation.
+- [ ] `docs/conventions.md` no longer lists the `cpm::check` and `stn::check` deviation.
 
 ## Validation
 
-- cargo test -p campion-project-scheduling --locked
-- just check
+- Run `cargo test -p campion-project-scheduling --locked`.
+- Run `just check`.

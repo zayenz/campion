@@ -13,11 +13,15 @@ blocked_by = []
 
 ## Outcome
 
-`brief.md` holds the binding decisions, a table of what each stage has built, measured and made default, and only the questions that are still open.
+`brief.md` holds the binding decisions, a table of what each stage has built, measured and made default, links to the measurements in `background/`, and only the questions that are still open.
 
 ## Context
 
-The brief is about 1,100 lines and is loaded for every task. Stale parts found by the review: the D14 table marks S6 "first step done" although the RII, RM, HBFS and restart proofs have landed, and S3 has no progress marker; D5, D6 and D13 describe plug-in traits, a dyn adapter and Python custom branchers as built where only `&mut dyn Observer` exists; "Open questions" begins with questions the brief itself calls settled; the Diplomat closure detail belongs to the structure area; the Objective names benchmark families that are not what the manifests measure. Move measurement narratives and the history of finished stages into `background/`, and keep every decision that still binds, with its number, because tasks cite D-numbers. Found by the in-progress review of 2026-11-14 (`.zdev/_notes/review-2026-11-14.md`).
+The brief is about 1,450 lines and is loaded for every task. Stale parts found by the review of 2026-11-14 (`.zdev/_notes/review-2026-11-14.md`): the D14 table marks S6 "first step done" although the RII, RM, HBFS and restart proofs have landed, and S3 has no progress marker; "Open questions" begins with questions the brief itself calls settled; the Diplomat closure detail belongs to the structure area; the Objective names benchmark families that are not what the manifests measure.
+
+The extension decision is settled (decided 2026-12-12 after the external review, now in D5, D6 and D13): the public extension surface is the concrete `exact::Config` with its named ids and text form, assumptions, warm starts, limits, the typed `Observer` (`crates/campion-pbqp/src/exact.rs`, around lines 1755–1850, the only public trait there) and the portfolio interface. There are no user propagation kernels or foreign branchers. Text elsewhere in the brief that still describes plug-in traits, a `dyn` adapter or custom branchers as built (for example the S2 row of the D14 table, "plug-in traits (D5, D6)", and D17's "variable-ordering plug-ins") must follow that decision. `Config` is PBQP's established name for named preset configurations (pbqp-139).
+
+Move measurement narratives and the history of finished stages into `background/`, and link them from the decision they support. Keep every decision that still binds, with its number, because tasks cite D-numbers.
 
 ## Boundaries
 
@@ -27,8 +31,9 @@ The brief is about 1,100 lines and is loaded for every task. Stale parts found b
 
 - [ ] Every D-number cited by an open task still resolves to a heading in the brief.
 - [ ] The stage table states, per stage, what is built, measured and default, checked against `algorithms.toml` and the task index.
+- [ ] No text in the brief describes a plug-in trait, `dyn` adapter or custom brancher as built; it matches the public surface of `exact.rs`.
 - [ ] "Open questions" contains no question that the brief or a done task answers.
-- [ ] Moved text is in an indexed background file, not deleted.
+- [ ] Moved text is in an indexed background file, linked from the decision it supports, not deleted.
 
 ## Validation
 

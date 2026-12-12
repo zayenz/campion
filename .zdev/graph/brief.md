@@ -159,7 +159,7 @@ only for lack of a consumer come in. The stages follow G7:
 | G9: orders, colouring, decompositions | Bucket queue, k-core and degeneracy order; greedy colourings (largest-first, smallest-last, DSATUR, RLF); chordal test with PEO (MCS) and the chordal clique, colouring and independent set; `EliminationGraph`, min-degree, min-fill, MCS-M; tree decomposition with validator and PACE `.gr`/`.td` I/O; k-tree, chordal and series-parallel generators |
 | G10: directed classics | Dominators (simple Lengauer-Tarjan or Semi-NCA) with a low-high certificate; 2-SAT over SCC; transitive closure and reduction; Euler trails and circuits |
 | G11: flow extensions | Feasible circulation and b-flow with lower bounds; maximum-weight closure and densest subgraph; push-relabel; Hao-Orlin directed global min cut |
-| G12: structure, later | Left-right planarity; maximal clique enumeration; colour refinement; edge colouring; Dulmage-Mendelsohn; vertex cover approximation and Nemhauser-Trotter kernel; cycle bases, cycle enumeration, feedback arc set; k-best spanning trees and the 1-tree; LCA and tree isomorphism; treewidth lower bounds; more generators |
+| G12: structure, later | Left-right planarity; maximal clique enumeration; colour refinement; edge colouring; Dulmage-Mendelsohn; vertex cover approximation and Nemhauser-Trotter kernel; cycle bases, cycle enumeration, feedback arc set; k-best spanning trees and the 1-tree; LCA and tree isomorphism; treewidth lower bounds; more generators. Trimmed on 2026-12-12: see [Order of work](#order-of-work) |
 | GA: assignment | Workspace and reoptimisation; forced-pair costs; harder manifest and measured JV initialisation; bottleneck assignment; Murty k-best |
 
 Decisions for these stages:
@@ -198,12 +198,49 @@ Georgiadis et al., JGAA (dominators) and the low-high certificate (arXiv
 cliques, arXiv 1103.0318); Miller-Stone-Cox (Murty, IEEE TAES 33(3) 1997); the
 dynamic Hungarian algorithm (CMU-RI-TR-07-27).
 
+## Order of work
+
+Decided 2026-12-12 after the external review. Work that a named caller needs
+comes first, then finishing what is built, then the rest of the toolbox.
+
+1. **vallmo workloads.** Circulation repair with residual evidence
+   (`graph-093`), then dominators under a view (`graph-094`), and a direct
+   check of SCC labels under a view (`scc-view-checker`). vallmo's CP solver
+   calls these in its propagation loops ([ADR 0011](../../docs/adr/0011-vallmo-depends-on-campion.md)
+   keeps the propagation rules and explanations in vallmo; the graph API returns
+   flows, component labels, reachable sets and barriers).
+2. **Lexicographic range rules.** `lex-range-audit` makes every range rule
+   that a `Lex` cost can reach bound each component (see Overflow below). It is
+   a correctness fix and runs as soon as it is ready.
+3. **Assignment group.** Promotion with refreshed figures (`graph-069`), then
+   Python and C++ (`graph-070`, `graph-071`).
+4. **Cheap measurements and cleanups.** Graph preparation against algorithm
+   work for degeneracy, triangles and k-truss (`graph-preparation-cost`), where
+   a negative result is acceptable; allocation-free blossom duals (`graph-096`);
+   the minor-min-width bound (`graph-088`), kept off by default if it costs more
+   than the heuristic whose gap it reports.
+5. **G12, trimmed.** Maximal clique enumeration (`graph-073`) and its promotion
+   and bindings (`graph-076` to `graph-078`, which now cover it alone).
+   Planarity, edge colouring, k-best spanning trees, k-best arborescences and
+   further generators (`graph-072`, `graph-075`, `graph-084`, `graph-085`,
+   `graph-089`) are parked behind the attended `revisit-parked` gate until a
+   caller, workload or benchmark needs them. A second k-best family would
+   multiply promotion and binding work before k-best assignment is preview.
+
 ## Settled decisions
 
 - **Crate.** The user's request is the need for `campion-graph`, and it follows
   the family rules (ADR 0014). Spanning trees, matching, flows and cuts stay
   modules of it. The user expects some areas to become separate crates and
   named path search. Others can move out when they grow formats of their own.
+  Assignment meets that trigger (the `p asn` format and several solvers) but
+  stays here by decision, with matching and graph storage: it shares matching,
+  dense potentials and edge ids with the rest of the crate, and a new crate
+  would touch PBQP's clique slot, machine scheduling, the bindings and format
+  routing without changing an algorithm. Reopen this only for a standalone
+  assignment model or a dependency `campion-graph` should not carry
+  (decided 2026-12-12 after the external review; `assignment-placement-adr`
+  records it in ADR 0014).
 - **Maturity.** These are known algorithms, so they are built at
   their final module path, with no stay in `experimental::`. An algorithm task
   delivers the library code, tests, adapter, command, manifest and documentation
@@ -263,7 +300,15 @@ dynamic Hungarian algorithm (CMU-RI-TR-07-27).
   If every s-t cut contains one, the outcome is infeasible.
 - **Overflow.** Costs never saturate silently. An algorithm that sums costs
   checks the input range on entry and returns an error if sums could reach
-  infinity. It does not compute in `i128`.
+  infinity. It does not compute in `i128`. A range rule bounds each component
+  of a `Lex` cost separately, through `Cost::components()`, because `Lex`
+  reports infinity only for its leading component and clamps trailing ones in
+  release builds; the largest cost in `Cost` order says nothing about them
+  (decided 2026-12-12 after the external review). `closure` stays exact `i64`,
+  a documented exception in `docs/conventions.md`, until a second caller needs
+  another numeric type: its range and its densest-subgraph scaling are integer
+  arguments that a generic signature would not carry (decided 2026-12-12 after
+  the external review).
 - **Halving.** Blossom duals need exact halving, so a sub-trait of `Cost` in
   `campion-core` adds `half` on even values. `i64` is the exact type. `f64` gives
   a valid matching that may be suboptimal, and the documentation says so.
@@ -281,7 +326,14 @@ Broader regression coverage, because the main risk is a silently wrong optimum.
 Each algorithm tests public behaviour: checkers against deliberately wrong
 results, algorithms against brute-force oracles on small generated instances,
 and property tests over permuted edges, using the `campion-testkit` conventions.
-Workspaces have a test with a counting allocator. Matching also ports NetworkX's
+Workspaces have a test with a counting allocator. A checker that validates a
+ranked list (complete, distinct, in order) does not prove its rank, so a k-best
+algorithm also compares its entire cost list with an exhaustive oracle on tiny
+instances with ties and parallel edges, and its page says which evidence
+establishes what (decided 2026-12-12 after the external review). A workspace
+that takes a view is tested against the same algorithm on the visible subgraph
+built explicitly, because ignoring part of a mask can give plausible but wrong
+results. Matching also ports NetworkX's
 named blossom cases and adds large random graphs and constant weights. Tier 2
 cross-checks against NetworkX and SciPy are opt-in, as `docs/architecture.md`
 describes.

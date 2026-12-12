@@ -4,31 +4,38 @@ id = "structure-028"
 key = "settle-parallelism-policy"
 area = "structure"
 status = "open"
-complexity = "standard"
+complexity = "routine"
+afk = true
 priority = "normal"
 blocked_by = []
 +++
-# Settle the cross-family parallelism policy (ADR 0015)
+# Settle ADR 0015 by accepting both current parallel designs
 
 ## Outcome
 
-ADR 0015 records settled workspace-wide rules for parallel execution and existing parallel crates (campion-clustering and campion-pbqp) conform to them.
+ADR 0015 is settled: its shared invariants become workspace rules, and both existing designs are accepted, rayon with a caller-supplied pool for data-parallel work and scoped threads with an explicit worker count for searches. The ADR's open points are closed without code changes.
 
 ## Context
 
-docs/adr/0015-parallelism-policy.md currently marks five cross-family design choices as open because campion-clustering (Cargo parallel feature, rayon, global thread pool, always deterministic) and campion-pbqp (always compiled, std::thread::scope, explicit Inputs::threads, separate deterministic mode) diverged. Resolving feature gating, thread-count passing, rayon versus std::thread::scope, default determinism, and Send/HashMap enforcement requires a human design decision.
+`docs/adr/0015-parallelism-policy.md` lists five open points because `campion-clustering` (an off-by-default `parallel` feature on rayon, bit-identical to serial) and `campion-pbqp` (always built, `std::thread::scope`, explicit `Inputs::threads`, a separate deterministic mode) differ. `docs/conventions.md` repeats them under "Open design points".
+
+Decision, 2026-12-12 after the external review:
+
+- Workspace rules for all parallel code: solver state that crosses a thread boundary is `Send`; random choices come from seeds per logical task or path; iteration is deterministic wherever output order matters (no dependence on `HashMap` order); a reproducible path exists and the selected mode is recorded.
+- Both patterns are accepted. Rayon users run in the pool the caller supplies, and the library never configures a global pool. Scoped searches take an explicit worker count.
+- Build-time opt-in and default determinism stay per family: clustering's feature-gated, bit-identical build and PBQP's run-time modes with a separate deterministic mode both conform. The rules do not require identical wall time or scheduler statistics across modes.
+- Revisit when a third family adds parallel code that fits neither pattern. A parallel row loop in network analysis, for example, fits the rayon pattern and does not trigger a rewrite.
 
 ## Boundaries
 
-- Do not regress PBQP's deterministic parallel mode or clustering's deterministic single-thread output.
-- Avoid adding rayon to crates that do not need work-stealing data parallelism unless chosen in the ADR.
+- Documentation only: no change to clustering, PBQP or the bindings.
+- Do not add rayon to PBQP or scoped threads to clustering.
 
 ## Done when
 
-- [ ] docs/adr/0015-parallelism-policy.md resolves all five open points and moves from provisional to accepted.
-- [ ] campion-clustering, campion-pbqp, bindings, and docs/conventions.md match the settled policy.
-- [ ] Workspace tests pass both with default features and with all features enabled.
+- [ ] ADR 0015 records the decision above, closes its open points and keeps the revisit condition for a third family that fits neither pattern.
+- [ ] `docs/conventions.md` no longer lists the parallelism policy as an open design point and points to the ADR.
 
 ## Validation
 
-- just check
+- `git diff --check`

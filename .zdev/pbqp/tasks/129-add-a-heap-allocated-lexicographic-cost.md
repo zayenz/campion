@@ -8,27 +8,33 @@ complexity = "advanced"
 afk = true
 blocked_by = ["pbqp-128"]
 +++
-# Add a heap-allocated lexicographic cost
+# Prototype and add a heap-allocated lexicographic cost
 
 ## Outcome
 
-A heap-allocated lexicographic cost, whose priority count is chosen at run time, works through the exact solvers, heuristics, checker, formats and CLI. The CLI uses it for instances with more priorities than the largest shipped `Lex<K>`.
+A lexicographic cost whose priority count is chosen at run time solves inside PBQP at a width beyond the CLI's shipped sizes, with measured retired instructions, allocations and node counts against `Lex<K>` of the same width. Once that measures acceptably, the exact solvers, heuristics, checker, formats and CLI use it for instances with more priorities than the largest shipped `Lex<K>`.
 
 ## Context
 
-Brief D2 (user, 2026-11-22). The clone-costs task relaxes `Cost` to `Clone`, and lexicographic-costs defines `Lex<K>`, its range rule, its file format and the CLI's shipped sizes. A run-time width needs rules that a fixed K gets for free: what `ZERO` and `INFINITY` mean without a width, and how costs of different widths combine.
+Brief D2 (user, 2026-11-22) asks for this run-time-width form. pbqp-128 specifies its zero, infinity, mixed-width rule and buffer reuse and relaxes `Cost` to `Clone`; the `Lex` trailing-range task makes trailing overflow a typed failure, which this form must keep. Order decided 2026-12-12 after the external review: prototype and measure first, then wire into formats and the CLI.
+
+The CLI ships `Lex<2>`, `Lex<4>` and `Lex<8>` and pads an instance's priorities to the smallest that holds them (`crates/campion-cli/src/pbqp.rs`, around lines 158 and 224–240). The six-priority layout example of the outside report runs on `Lex<8>` or as a folded `i128`; that route stays until the prototype here works.
+
+Prototype step: implement the form per pbqp-128's specification and run the exact DFS on generated layout instances (pbqp-123's generator) at a width above 8, for example 12 priorities, against `Lex<12>` built from the same instances. Status, optimal priority vector and node counts must agree. Record retired instructions and allocations per node for both. A heap clone per hot read could outweigh the feature; if the measured overhead looks disproportionate, stop before wiring formats and the CLI and report the figures to the user, because D2 is the user's decision.
 
 ## Boundaries
 
 - i64, i128 and `Lex<K>` keep their node counts and speed.
+- Instances that fit a shipped width keep the padded `Lex<K>` route; the i128 route stays.
 - The bindings are not extended.
 - Proof mode refuses the heap form with a typed error.
 
 ## Done when
 
-- [ ] The docs define `ZERO` and `INFINITY` for a run-time width, and instance construction rejects mixed widths with a typed error.
+- [ ] The docs define `ZERO` and `INFINITY` for the heap form as pbqp-128 specifies, and instance construction rejects mixed widths with a typed error.
+- [ ] On generated layout instances at a width above 8, the heap form agrees with `Lex<K>` of the same width in status, optimal priority vector and node count, and the task result reports retired instructions and allocations per node for both.
 - [ ] A property test on generated layout instances shows the heap form agrees with `Lex<K>` in status, optimal priority vector and node count.
-- [ ] The format reader produces the heap form when the priority count exceeds the largest shipped K, and the CLI solves such an instance.
+- [ ] The format reader produces the heap form only when the priority count exceeds the largest shipped K, and the CLI solves such an instance.
 - [ ] benchmarks/pbqp-gap.toml gives identical node counts for deterministic runs that finish before the limit. Unfinished searches are compared under the same node budget, not by nodes accumulated in a timed run, and timing is measured separately on equal work.
 
 ## Validation

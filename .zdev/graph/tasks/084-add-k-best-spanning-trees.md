@@ -11,6 +11,8 @@ blocked_by = []
 +++
 # Add k-best spanning trees
 
+Parked: no caller needs ranked spanning trees, and a second k-best family would multiply binding and promotion work before k-best assignment reaches preview (external review of 2026-12-12). Reconsider when a caller or benchmark needs ranked spanning trees, after k-best assignment (graph-069) is preview.
+
 ## Outcome
 
 A library function returns the k cheapest distinct spanning trees of a graph in order of cost.

@@ -10,4 +10,4 @@
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
 | [linear-001](tasks/001-add-campion-linear-with-fraction-free-integer-elimination.md) | Add campion-linear with fraction-free integer elimination | done | — |
-| [linear-002](tasks/002-return-farkas-style-rational-inconsistency-multipliers-from.md) | Return Farkas-style rational inconsistency multipliers from EliminationWorkspace | ready | — |
+| [linear-002](tasks/002-return-farkas-style-rational-inconsistency-multipliers-from.md) | Explain a rational inconsistency with checked integer row multipliers on request | ready | — |

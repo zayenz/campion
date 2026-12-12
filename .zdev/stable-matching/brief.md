@@ -61,6 +61,13 @@ Observable success:
   command line and licences.
 - **Publishing.** The crate stays `publish = false` until its first algorithm
   reaches preview.
+- **Finished for now** (decided 2026-12-12 after the external review). The
+  family needs evidence, not new solvers: one benchmark over several
+  preference cultures measures rotations, precedence arcs, solving and replay
+  separately. Roommates rotation processing is optimised only if that
+  measurement shows it material. SMTI and couples stay out of scope, and the
+  rotation network keeps its own closure code unless `campion-graph`'s closure
+  can return the same evidence.
 
 ## Open questions
 

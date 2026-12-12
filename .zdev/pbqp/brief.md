@@ -134,7 +134,14 @@ layout selection whose folded six-priority costs reach about 6.6e27):
   sizes and pick the smallest that holds an instance's priorities, padding
   the missing trailing components with zeros. A heap-allocated form, for
   priority counts chosen at run time, follows by relaxing `Cost`'s `Copy`
-  requirement without slowing i64.
+  requirement without slowing i64. Its order (decided 2026-12-12 after the
+  external review): the `Lex` trailing-range task first makes trailing
+  overflow a typed failure (numeric rules below); pbqp-128 then specifies
+  widthless zero and infinity, the rejection of mixed widths and buffer
+  reuse, and relaxes `Copy`; pbqp-129 prototypes the heap form inside PBQP
+  at a width beyond the shipped sizes and measures retired instructions,
+  allocations and nodes before formats and the CLI use it. Until then the
+  padded shipped widths and the i128 route serve wide instances.
 - Each type is certified only once its proof task lands. Until then proof
   mode refuses it with a typed error before writing any file. The bindings
   keep their i64 and f64 dtypes.
@@ -157,6 +164,13 @@ layout selection whose folded six-priority costs reach about 6.6e27):
 Numeric rules:
 
 - i64 represents ∞ as `i64::MAX`.
+- A trailing component of `Lex<K>` has no infinity of its own, and the
+  builder's per-component limit bounds it only with an engineering margin,
+  not a proof. A trailing component that would leave i64 is a typed failure
+  of the solve, never a silent clamp, and an algorithm whose correctness
+  rests on scalar magnitude bounds accepts only scalar costs or checks each
+  component (decided 2026-12-12 after the external review; the `Lex`
+  trailing-range task, which also records this in ADR 0012).
 - Construction returns a typed error for any instance whose finite costs,
   summed over its worst assignment together with the normalisation offset,
   could reach the sentinel.
@@ -214,9 +228,9 @@ toulbar2 stores binary functions the same way, as a base matrix minus
 trailed per-endpoint deltas (see
 [propagation-and-bounds.md](background/propagation-and-bounds.md) §3).
 
-### D5. Pluggable architecture from the start
+### D5. Configurable architecture behind a concrete surface
 
-The extension points are traits:
+The solver is built from these components, selected by configuration:
 
 - **Reduction rule:** R0, RE, RI, RII, RM.
 - **Propagator / bound:** hard ∞ propagation, NC, AC*, and later DAC, EAC,
@@ -233,15 +247,29 @@ selection rules are available as variable orderings. The default ordering is
 chosen by measurement on both tracks, not inherited from RN (D17).
 Eliminated nodes are restored by backpropagation at leaves.
 
-### D6. Dispatch: static core with a dyn escape hatch
+**Public extension surface (decided 2026-12-12 after the external review).**
+The components above are internal seams, not public traits. Callers extend
+a solve through the concrete `exact::Config` with its named ids and text
+form, assumptions, warm starts, limits, the typed `Observer` and the
+portfolio interface (`crates/campion-pbqp/src/exact.rs`). There are no user
+propagation kernels and no foreign branchers or heuristics: they would
+expose the reversible working state and threaten proof coverage (D9). A
+narrow hook is added only for a named experiment that cannot use those
+inputs; a concrete brancher request from a caller reopens this decision.
+
+### D6. Dispatch: static core, with `dyn` only for observers
 
 - The core uses generics with static dispatch, so inner loops are
   monomorphised.
 - A registry of named, pre-instantiated configurations is reached through
-  enum dispatch from the CLI and the bindings.
-- A `dyn` adapter lets externally implemented plug-ins act as branchers,
-  heuristics and observers. Python callbacks use it, and C++ callbacks use it
-  as far as Diplomat allows.
+  enum dispatch from the CLI and the bindings. Their type keeps the name
+  `Config`, because its values are named presets with registry ids and a
+  text form (decided 2026-12-12 after the external review; pbqp-139
+  documents it in `docs/conventions.md`).
+- The only `dyn` surface is `&mut dyn Observer<C>`, for callers such as the
+  bindings that cannot be generic. Python and C++ callbacks are observers.
+  The earlier plan for a `dyn` adapter that lets external plug-ins act as
+  branchers and heuristics is withdrawn (D5).
 
 ### D7. Incremental use in v1: assumptions and warm start
 
@@ -339,7 +367,7 @@ The basic S4 plan:
 - S4 needs a min-fill elimination order and tree decomposition. It is built
   as an ordinary `campion-graph` algorithm, with that crate's tests, docs
   page and maturity, and PBQP calls it on its interaction graph (settled
-  2026-11-10). CABS and component decomposition in S5b can reuse it.
+  2026-11-10). Component decomposition in S5b can reuse it.
 
 Detail: [primal-and-proofs.md](background/primal-and-proofs.md) Q4.
 
@@ -440,11 +468,9 @@ have the same builder and solve semantics:
 - Python uses NumPy arrays for vectors and matrices. Float64 arrays use
   `math.inf` for ∞, and int64 arrays use the constant `campion.pbqp.INF`, which
   equals the i64 sentinel. The int64 or float64 instantiation is chosen by
-  dtype. Python callbacks reach
-  the dyn escape hatch, including custom branchers and heuristics.
-- C++ gets observers for solutions and bounds at minimum. Custom C++
-  branchers and heuristics are a stretch goal until Diplomat's callback
-  support has been checked.
+  dtype. Python callbacks are the observers `on_solution` and `on_bound`.
+- C++ gets observers for solutions and bounds. Custom branchers and
+  heuristics are offered in neither binding (D5).
 - A CLI solves, converts, generates, checks and benchmarks instances.
 
 ### D14. Staged roadmap
@@ -467,7 +493,8 @@ keep their meaning in earlier records. After S2 the order is:
 **Amendment (settled 2026-11-14).** The order above stays for S3, S4 and S7,
 but S5b's bound work no longer waits for them. Restricted DEE (`pbqp-079`),
 VAC at the root (`pbqp-081`), the interchangeable-register and colouring-core
-investigations (`pbqp-085`, `pbqp-086`), CABS/DP search (`pbqp-087`), the
+investigations (`pbqp-085`, `pbqp-086`), CABS/DP search (`pbqp-087`, later
+closed without implementation), the
 fragmentation measurement (`pbqp-088`) and bucket elimination (`pbqp-102`)
 depend only on the exact engine and the elimination order of `pbqp-070`, and the harness tasks `pbqp-069`,
 `pbqp-070` and `pbqp-073` depend only on what is built. They run beside S3.
@@ -475,6 +502,30 @@ The reason is the recorded evidence: the pairwise track is solved, and five
 compiler instances stay at the root bound under every configuration
 ([toulbar2-gap.md](background/toulbar2-gap.md)), so the bound limits both
 tracks and parallel search multiplies an engine whose bound is the limiter.
+
+**S5b scope and S7 order (decided 2026-12-12 after the external review).**
+
+- The S5b study (pbqp-089) waits for the root-only RII re-evaluation
+  (pbqp-133), the LAP proof (pbqp-137) and the configuration text form with
+  its `--solver` override (pbqp-106), not for optional experiments. Its
+  contenders are the default, LAP, RII at the root, RII throughout and VAC
+  to depth 2, each measured under its own id; switches are not assumed to
+  compose. It ranks on the three equally weighted tracks, reports the hard
+  track separately as a stress test, and may choose a compiler-specific
+  preview while the global default stays.
+- Decomposition during search (pbqp-132, after the root split pbqp-131) and
+  register symmetry during DFS (pbqp-134) are optional experiments with
+  their own results; the study includes them only if they have landed.
+  Fusion label alignment (pbqp-135) is parked behind pbqp-134. CABS/DP
+  (pbqp-087) is not built; D17 keeps the idea.
+- From S7, the hard-track diagnosis (pbqp-095) runs without waiting for
+  S5b. It classifies the misses against matched toulbar2 runs and tries a
+  root-only TRW-S bound only if root gaps dominate. DFS work stealing
+  (pbqp-091), parallel proof merging (pbqp-092, also behind proof-check
+  cost, pbqp-138), reuse across edits (pbqp-094) and structured matrices
+  (pbqp-096) are parked behind it. Closing OpenGM HDF5 input (pbqp-093) is
+  proposed and waits for the user, because it would reverse the decision of
+  2026-11-10 in D8.
 
 The reasons:
 
@@ -508,8 +559,8 @@ after it is promoted.
 | S6: proof logging *(first step done)* | Two steps, for sequential DFS (D19). First: the local-polytope OPB encoding and VeriPB logging of Δ certificates, UB pruning, backtracking and RI, with proof mode refusing RII and RM. Then: `red` proofs for RII and RM eliminations (question 11). From here on each new feature lands with its proof step (D9) | Proofs check with VeriPB on the benchmark subset after each step; overhead measured. VeriPB is the only checker needed; CakePB is out of scope (user, 2026-11-11). First step met: all 18 proofs of `benchmarks/pbqp-proof.toml` check, with overhead measured in primal-and-proofs.md (pbqp-054) |
 | S3: HBFS and parallelism | Sequential HBFS on the open-node record and path store; a DFS restart policy for ordering robustness; portfolio with the shared incumbent; parallel HBFS with the open list as the work pool; deterministic mode by bulk-synchronous HBFS rounds (D12) | Speedup curves on both tracks; deterministic mode reproduces results bit for bit; sequential HBFS proofs check. Met: deterministic mode and HBFS proofs (pbqp-066, pbqp-060), and the curves on both tracks, measured under load, with `pbqp.phbfs_wdeg_edac` chosen for promotion (pbqp-067, [parallel-speedup.md](background/parallel-speedup.md)) |
 | S4: primal side | Anytime traces and primal-integral recording in the harness; descent and tabu on gain vectors; the D7 discrepancy limit; LNS through assumptions; beam RN; elimination-order helper (D10) | Primal integral and time to best-known solution improve on both tracks. Measured under load (pbqp-077, two tracks, since the layout manifest does not exist yet): met by descent, LNS and fusion against RN, and by `pbqp.portfolio_primal` against the sequential default. `pbqp.dfs_bab_wdeg_edac_ls` meets it except for pairwise time to best-known. Chosen for promotion in pbqp-078: `pbqp.fusion` and `pbqp.dfs_bab_wdeg_edac_ls`. Both choices rest on margins that load could flip. LNS leads fusion on every load-independent count, so a load-free compiler rerun may choose it ([primal-and-proofs.md](background/primal-and-proofs.md)) |
-| S5b: further bounds and search | Restricted DEE, with its dominance proof step; VACε at the root and to a depth limit on a scaled instance; VAC-based branching and RASPS upper bounds; experimental CABS/DP search with boundary state keys (D17); decomposition during search (DDS), with the root component split as its depth-0 case (user, 2026-11-23; [decomposition-during-search.md](background/decomposition-during-search.md)); from question 15, dynamic interchangeable-register symmetry during DFS (pbqp-085) and a stronger lower bound on the colouring core of flat register-allocation instances | Measured gap closure against toulbar2 on the pairwise track |
-| S7: later | DFS work stealing by path replay (delayed from S3); listener-based incremental reuse across edits; TRW-S or LP bounds at the root, written into the same Δ state; OpenGM hdf5; sparse and structured matrices if measurements justify them; merging parallel proofs | Chosen per item |
+| S5b: further bounds and search | Restricted DEE, with its dominance proof step; VACε at the root and to a depth limit on a scaled instance; VAC-based branching and RASPS upper bounds; the LAP clique bound with its proof (pbqp-100, pbqp-137); decomposition during search (DDS), with the root component split as its depth-0 case (user, 2026-11-23; [decomposition-during-search.md](background/decomposition-during-search.md)), as an optional experiment; from question 15, dynamic interchangeable-register symmetry during DFS (pbqp-085, optional) and a stronger lower bound on the colouring core of flat register-allocation instances. CABS/DP is not built (2026-12-12) | Measured gap closure against toulbar2, ranked on the pairwise, compiler and layout tracks with equal weight, with the hard track as a separate stress report (pbqp-089) |
+| S7: later | The hard-track diagnosis first (pbqp-095, not waiting for S5b), with a root-only TRW-S bound written into the same Δ state only if root gaps dominate; parked behind it: DFS work stealing by path replay (delayed from S3), listener-based incremental reuse across edits, sparse and structured matrices if measurements justify them, and merging parallel proofs; OpenGM hdf5 awaits the user's decision (2026-12-12) | Chosen per item |
 
 ### D15. Views: adapt at compile time, materialise the rest
 
@@ -714,7 +765,8 @@ Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
   - per-value child bounds c₀ + c̃ᵢ(a), which are free after AC*;
   - `prefix_cost`, the exact cost of the assigned part, kept separate from
     c₀;
-  - in S5b, an optional state key and dominance test.
+  - an optional state key and dominance test, if CABS/DP is ever built
+    (see Beam and best-first search below).
 - **BAB integration.**
   - The S1 heuristic or a warm start seeds UB before search.
   - Value order prefers the incumbent's option, then the lowest
@@ -805,7 +857,10 @@ Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
     and compiler tracks weighted equally. From 2026-11-23 the generated
     layout track (benchmarks/pbqp-layout.toml, pbqp-123) is a third track of
     equal weight once its manifest exists (user decision); earlier
-    selections keep their two-track meaning. Ties go to the configuration with
+    selections keep their two-track meaning. The hard track
+    (`benchmarks/pbqp-hard.toml`) is a separate stress report and never a
+    fourth weight (decided 2026-12-12 after the external review). Ties go
+    to the configuration with
     fewer non-default features (AC* before FDAC before EDAC, RII off before
     on, then LLVM's rule before other orderings, DFS before HBFS and no
     restarts before Luby, then no primal component before a local-search
@@ -830,15 +885,30 @@ Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
   - The number of states scales with pathwidth. That helps grids with few
     labels and narrow residual graphs, but not CELAR, ProteinDesign or large
     interference cliques.
-  - So beam search enters as beam RN in S4 and as an experimental exact
-    CABS/DP strategy in S5b, not as the S2 core. S2 only has to keep d-way
-    branching and the queries above available.
+  - So beam search entered as beam RN in S4, not as the S2 core. An exact
+    CABS/DP strategy was planned for S5b (pbqp-087) and is not built
+    (decided 2026-12-12 after the external review): no measured workload
+    shows repeated residual boundary states, and reparametrisation and the
+    edges that RII and RM generate make the key's soundness condition costly
+    to keep. Reconsider it for a workload whose residual boundary states
+    recur, shown for example by counting repeated keys under d-way branching
+    along a fixed order with reductions off. S2 keeps d-way branching and
+    the queries above available.
 - **Location.** The search code lives in `campion-pbqp::search`, behind a
   PBQP-local trait seam. The path store, open list, incumbent, task pool and
   search statistics stay free of PBQP types, so moving them is mechanical.
   A shared crate is extracted, with an ADR, only when a second family needs
-  the same engine. `docs/architecture.md` currently says Campion has no
-  shared search tree.
+  the same engine.
+- **Boundary with vallmo.** ADR 0011, amended 2026-12-09, lets a Campion
+  solver propagate and search internally for its own problem class and keeps
+  a general engine out of Campion. The PBQP solver's trail, propagation and
+  search serve PBQP instances and stay private to campion-pbqp; they are not
+  exposed as a framework. A public general-purpose propagation API, or a
+  solver for general cost function networks, belongs to vallmo. An external
+  host such as vallmo does not by itself justify moving PBQP, lifting its
+  trail into campion-core or exposing its search; the PBQP solver's location
+  is revisited only when a real general cost function network implementation
+  overlaps it (decided 2026-12-12 after the external review).
 
 Detail: [search-and-state.md](background/search-and-state.md).
 

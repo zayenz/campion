@@ -4,33 +4,45 @@ id = "linear-002"
 key = "elimination-farkas-multipliers"
 area = "linear"
 status = "open"
-complexity = "standard"
+complexity = "advanced"
 afk = true
 priority = "normal"
 blocked_by = []
 +++
-# Return Farkas-style rational inconsistency multipliers from EliminationWorkspace
+# Explain a rational inconsistency with checked integer row multipliers on request
 
 ## Outcome
 
-When EliminationWorkspace finds a linear system inconsistent over the rationals, it produces exact row multipliers certifying 0 = 1 without extra heap allocation on repeated solves.
+After `EliminationWorkspace` reports `NoRationalSolution`, a caller can ask for an explanation: integer multipliers λ over the input rows with λᵀA = 0 and λᵀb ≠ 0, which an independent check confirms against the original sparse rows. Ordinary elimination, including every consistent call, costs no more time or memory than today.
 
 ## Context
 
-docs/conventions.md notes that campion_linear::EliminationWorkspace reports an Inconsistent outcome without Farkas-style inconsistency multipliers, leaving embedded hosts (such as LCG constraint solvers) unable to independently verify or extract minimal explanations for rational infeasibility.
+vallmo's presolve (`.zdev/_notes/integer-linear-elimination.md`) treats either inconsistency as infeasibility and needs no certificate, but an embedding host that wants to explain or verify a contradiction does. The crate docs in `crates/campion-linear/src/lib.rs` (the paragraph beginning "Neither inconsistency carries a certificate", lines 71–76) and the `EliminationWorkspace` row of the table in `docs/conventions.md` record the gap.
+
+Design, decided 2026-12-12 after the external review:
+
+- First run ordinary elimination, unchanged. Only when the caller asks after a contradiction, eliminate again with the row combinations tracked, so a consistent call never pays for tracking. Give the request its own entry point on the workspace (for example a method that takes the same `System`) and warm its buffers only when it is used.
+- Return integer multipliers, sparse by input row. Do not require λᵀb = 1: the single row `0 = 2` has no integer multiplier giving 1. The set of rows with nonzero multipliers need not be minimal.
+- The working rows are divided by their gcd in `reduce` and `clear_pivot_column` (`crates/campion-linear/src/elimination.rs`). That division cannot simply be applied to an identity block of integer multipliers. Either keep a denominator per working row, or rebuild integer multipliers in a separate certificate pass after the contradiction is found. Choose in the plan.
+- Check the result against the original sparse rows with checked wide arithmetic, independently of the elimination code, and expose the check publicly beside the result, as the other workspaces in `docs/conventions.md` do.
+- Multipliers grow like the rows and can overflow when the elimination itself did not. Report that as a distinct certificate overflow, so the caller keeps the `NoRationalSolution` answer it already has.
+- Memory: tracking a dense multiplier block on the 660 × 750 day-7-shaped system in `tests/running_time.rs` takes 660² extra `i128` entries, about 6.65 MiB, against a recorded release solve of 6 ms (linear-001's result). That cost is acceptable on request only.
 
 ## Boundaries
 
-- Maintain exact fraction-free arithmetic and checked i128 overflow handling.
-- Keep the workspace reusable with zero heap allocations after warmup.
+- `NoIntegerSolution` gets no certificate in this task: the per-row divisibility test is incomplete over the integers by design.
+- No Bareiss elimination, Hermite normal form or sparse pivot machinery. Revisit those only when overflow or a missed integer contradiction causes a measured problem for a host.
+- Keep the reduced rows, outcomes, determinism and no-allocation-once-warmed guarantee of `eliminate` and `EliminationWorkspace::eliminate` unchanged.
 
 ## Done when
 
-- [ ] EliminationWorkspace records exact row combination multipliers during elimination and exposes a rational inconsistency certificate when a system is inconsistent.
-- [ ] An independent checker verifies that the linear combination of original equations cancels all variable coefficients and leaves a non-zero right-hand side.
-- [ ] Property/unit tests cover consistent, inconsistent, and overflow cases, and docs/conventions.md is updated.
+- [ ] A caller can request integer multipliers after `NoRationalSolution`; the public check accepts them when λᵀA = 0 and λᵀb ≠ 0 over the original rows and rejects tampered multipliers.
+- [ ] A certificate overflow is reported as its own error, distinct from `Overflow` of the elimination, and leaves the `NoRationalSolution` outcome intact.
+- [ ] Tests cover the single row `0 = 2`, duplicate and contradictory rows, a contradiction reached after gcd divisions, a certificate overflow on a system whose elimination fits, and seeded random inconsistent systems whose multipliers pass the check.
+- [ ] The allocation test shows that ordinary elimination is unchanged and that a warmed explanation request allocates nothing on a system no larger than before.
+- [ ] The crate docs in `lib.rs` describe the explanation instead of saying that no inconsistency carries a certificate, and the `EliminationWorkspace` row in `docs/conventions.md` names the multipliers and their check.
 
 ## Validation
 
-- cargo test -p campion-linear --locked
-- just rust
+- `cargo test -p campion-linear --locked`
+- `just rust`

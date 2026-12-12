@@ -84,9 +84,9 @@
 | [graph-073](tasks/073-enumerate-maximal-cliques.md) | Enumerate maximal cliques | ready | graph-041 |
 | [graph-074](tasks/074-add-colour-refinement.md) | Add colour refinement | done | — |
 | [graph-075](tasks/075-add-edge-colouring.md) | Add edge colouring | ready | — |
-| [graph-076](tasks/076-promote-planarity-maximal-cliques-and-edge-colouring-to-prev.md) | Promote planarity, maximal cliques and edge colouring to preview | blocked | graph-072, graph-073, graph-075 |
-| [graph-077](tasks/077-reach-planarity-maximal-cliques-and-edge-colouring-from-pyth.md) | Reach planarity, maximal cliques and edge colouring from Python | blocked | graph-076 |
-| [graph-078](tasks/078-reach-planarity-maximal-cliques-and-edge-colouring-from-c.md) | Reach planarity, maximal cliques and edge colouring from C++ | blocked | graph-076 |
+| [graph-076](tasks/076-promote-planarity-maximal-cliques-and-edge-colouring-to-prev.md) | Promote maximal clique enumeration to preview | blocked | graph-073 |
+| [graph-077](tasks/077-reach-planarity-maximal-cliques-and-edge-colouring-from-pyth.md) | Reach maximal clique enumeration from Python | blocked | graph-076 |
+| [graph-078](tasks/078-reach-planarity-maximal-cliques-and-edge-colouring-from-c.md) | Reach maximal clique enumeration from C++ | blocked | graph-076 |
 | [graph-079](tasks/079-add-the-dulmage-mendelsohn-decomposition.md) | Add the Dulmage-Mendelsohn decomposition | done | — |
 | [graph-080](tasks/080-add-vertex-cover-approximations.md) | Add vertex cover approximations | done | — |
 | [graph-081](tasks/081-add-a-fundamental-cycle-basis.md) | Add a fundamental cycle basis | done | — |
@@ -96,12 +96,12 @@
 | [graph-085](tasks/085-add-k-best-arborescences.md) | Add k-best arborescences | ready | — |
 | [graph-086](tasks/086-add-the-1-tree-and-wilson-s-random-spanning-tree.md) | Add the 1-tree and Wilson's random spanning tree | done | — |
 | [graph-087](tasks/087-add-lowest-common-ancestors-and-tree-isomorphism.md) | Add lowest common ancestors and tree isomorphism | done | — |
-| [graph-088](tasks/088-add-treewidth-lower-bounds.md) | Add treewidth lower bounds | ready | graph-041, graph-044 |
+| [graph-088](tasks/088-add-treewidth-lower-bounds.md) | Add the minor-min-width treewidth lower bound | ready | graph-041, graph-044 |
 | [graph-089](tasks/089-add-barab-si-albert-random-regular-named-and-degree-sequence.md) | Add Barabási-Albert, random regular, named and degree-sequence generators | ready | — |
 | [graph-090](tasks/090-split-the-oracle-and-runner-files-by-problem-group.md) | Split the oracle and runner files by problem group | done | — |
 | [graph-091](tasks/091-decompose-under-a-view-without-allocating.md) | Decompose under a view without allocating | done | — |
 | [graph-092](tasks/092-return-a-hall-set-when-a-bipartite-matching-leaves-a-left-no.md) | Return a Hall set when a bipartite matching leaves a left node free | done | — |
 | [graph-093](tasks/093-re-solve-a-circulation-from-the-previous-flow-after-arcs-clo.md) | Re-solve a circulation from the previous flow after arcs close | ready | graph-057 |
 | [graph-094](tasks/094-compute-dominators-under-a-view-without-allocating.md) | Compute dominators under a view without allocating | ready | graph-050 |
-| [graph-095](tasks/095-make-campion-graph-closure-generic-over-cost.md) | Make campion_graph::closure generic over Cost | ready | — |
+| [graph-095](tasks/095-make-campion-graph-closure-generic-over-cost.md) | Record campion_graph::closure as a deliberate exact-i64 exception | ready | — |
 | [graph-096](tasks/096-make-weightedmatchingworkspace-duals-zero-allocation.md) | Make WeightedMatchingWorkspace::duals zero-allocation | ready | — |

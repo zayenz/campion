@@ -3,15 +3,30 @@
 These NP-hard families came out of the 2026-11-11 roadmap
 ([roadmap-2026-11.md](roadmap-2026-11.md), section 9). Each becomes its own
 family crate and zdev area when its work starts. `clique` is already an area.
-Proposed order after `clique`:
 
-1. **Exact graph colouring** with certified proofs.
+Priority, updated 2026-12-12 after the external review: no new hard family
+starts before the commissioned graph and scheduling blocks, the proof and
+hard-instance work and the elementary-path baseline are done. Then colouring
+is the one to start. The others start on a trigger, not by position in the
+list:
+
+- `campion-tsp` with an actual routing or geometry workload;
+- `campion-isomorphism`, ahead of GAP and Steiner, if a subgraph use appears;
+- `campion-gap` and `campion-steiner` with a caller or instance set;
+- exact modularity, `campion-bin-packing`, a general knapsack crate and
+  assignment variants unrelated to an existing caller are deferred until an
+  instance set or caller justifies them.
+
+Order after `clique`:
+
+1. **Exact graph colouring** with certified proofs. The next hard family.
+   - Start from DSATUR (`campion-graph`) for the upper bound and the clique
+     solver's lower bound, following ZykovColor; k-core prunes.
    - Source: cpkb `2026-katsirelos-end-to-end-certified-graph-colouring`
      (ZykovColor; logging overhead under 14%, checking 1.4× solve time). Large
      cliques force at-most-one to be re-derived per colour, and the fractional
      bound cannot be logged because VeriPB has no rationals.
    - Also cpkb `2020-hebrard-constraint-and-satisfiability-reasoning-for-grap`.
-   - Uses k-core, DSATUR and the clique solver.
 2. **`campion-tsp`**.
    - Algorithms: nearest neighbour and insertion, Christofides, 2-opt and
      Or-opt with neighbour lists, the Held-Karp 1-tree bound by subgradient,

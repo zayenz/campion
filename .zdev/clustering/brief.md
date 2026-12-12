@@ -156,6 +156,9 @@ Observable success:
   algorithm's configuration and reach bench runs through the entry's
   `options`. `Limits.nodes` is not reinterpreted as iterations. A stopped run
   returns a valid, checker-accepted clustering with status `Feasible`.
+  `structure-027` replaces this rule with a cross-family work unit; a change to
+  Lloyd's pass under an expired time limit then needs a compatibility note
+  here.
 - **Formats.**
   - Points: whitespace-separated text, one point per line, through an Iris
     spec (Fränti's clustering benchmark files use this); and hand-written
@@ -189,6 +192,18 @@ Observable success:
   - OR-Library pmed1–40 for k-medoids, with Beasley's known optima; the same
     instances for k-center (published p-center optima are *Unverified*).
   - Generated one-dimensional instances, with DP optima as known values.
+- **Next work** (decided 2026-12-12 after the external review).
+  - Python keeps an integer DBSCAN `eps` exact on an `int64` matrix, and both
+    bindings get a separate `dbscan_plane` entry point for 2-D points, never
+    chosen by array shape.
+  - Quality before speed: seeded best-of-r Lloyd restarts are measured at equal
+    assignment counts first, then tiled centroid comparisons in the assignment
+    kernel, bit-identical to the current one. A norm-and-dot-product
+    assignment is only ever a separate opt-in experiment with its own accuracy
+    checks. Elkan and Yinyang bounds wait until pruning counters justify their
+    memory.
+  - e-means promotion is the owner's decision on the measured 100,000-point
+    regime (`clustering-011`); a million-point grid is not the next gate.
 - **e-means evidence.** e-means is promoted only on measured evidence:
   epochs and wall time to match Lloyd@25's SSE on SIFT and DEEP subsets, over
   several seeds, plus an opt-in Tier 2 comparison of SSE with Faiss's

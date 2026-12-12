@@ -4,33 +4,29 @@ id = "graph-095"
 key = "closure-generic-cost"
 area = "graph"
 status = "open"
-complexity = "standard"
+complexity = "routine"
 afk = true
-priority = "normal"
+priority = "low"
 blocked_by = []
 +++
-# Make campion_graph::closure generic over Cost
+# Record campion_graph::closure as a deliberate exact-i64 exception
 
 ## Outcome
 
-campion_graph::closure::maximum_weight_closure accepts generic Cost weights (matching other weighted graph algorithms) instead of hardcoding i64.
+`docs/conventions.md` records `campion_graph::closure` as a deliberate exact-`i64` exception, with its reason and the condition for generalising it, instead of as an early-family deviation awaiting a fix.
 
 ## Context
 
-docs/conventions.md lists campion_graph::closure (crates/campion-graph/src/closure.rs) as a deviation because maximum_weight_closure and MaximumClosure are hardcoded to i64 instead of generic over campion_core::Cost (or integer cost types). Generalising it removes the last i64-only weighted algorithm API in campion-graph.
+The task first asked to make `maximum_weight_closure` and `MaximumClosure` generic over `Cost`. The external review of 2026-12-12 showed that a generic signature alone does not carry the module's correctness arguments, and the graph brief now keeps closure exact `i64` until a second numeric use exists (decided 2026-12-12 after the external review). `maximum_weight_closure` (`crates/campion-graph/src/closure.rs:133–157`) refuses weights of magnitude `i64::MAX` and relies on the flow range rule: with T the total of the weight magnitudes, 4T stays below `i64::MAX`. `densest_subgraph` (`closure.rs:177–200`) scales node and edge counts into integral weights and compares the cut value exactly with `candidate_nodes * edge_count`, which floating-point weights would break. Today `docs/conventions.md` lists the module under "Known deviations" as "Fixed cost type", among the deviations that early families left behind.
 
 ## Boundaries
 
-- Preserve exact arithmetic and overflow checks (ClosureError::Overflow) for integer cost types; keep densest_subgraph exact.
-- Update CLI, bindings (if exposed), tests, and docs/conventions.md.
+- Change `docs/conventions.md` and, if it helps the reader, one sentence of the module documentation in `closure.rs`. Change no code.
 
 ## Done when
 
-- [ ] maximum_weight_closure and MaximumClosure are generic over the appropriate campion_core cost trait without losing overflow protection.
-- [ ] Tests exercise i64 and at least one additional cost type (such as i128 or f64 if supported).
-- [ ] docs/conventions.md removes the closure i64-only deviation.
+- [ ] `docs/conventions.md` describes `campion_graph::closure` as a deliberate exact-`i64` exception, says why (checked magnitude sums and the exact integral scaling of the densest-subgraph search), and names the condition for revisiting it: a second caller that needs another numeric type.
 
 ## Validation
 
-- cargo test -p campion-graph --locked
-- just check
+- Run `git diff --check`.

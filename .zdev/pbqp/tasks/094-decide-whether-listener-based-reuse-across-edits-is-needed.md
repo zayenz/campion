@@ -8,9 +8,11 @@ complexity = "standard"
 afk = true
 priority = "low"
 slice = "later"
-blocked_by = ["pbqp-090"]
+blocked_by = ["pbqp-090", "pbqp-095"]
 +++
 # Decide whether listener-based reuse across edits is needed
+
+Parked: no consumer has asked for reuse across edits, and the hard-track diagnosis comes first (external review, 2026-12-12). Reconsider when pbqp-095 is done and a caller, such as a vallmo propagator or a compiler integration, names an edit-and-resolve workload.
 
 ## Outcome
 

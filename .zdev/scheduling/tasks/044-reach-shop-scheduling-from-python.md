@@ -9,15 +9,15 @@ afk = true
 priority = "normal"
 blocked_by = ["scheduling-043"]
 +++
-# Reach shop scheduling from Python
+# Reach the flow-shop solvers from Python
 
 ## Outcome
 
-Every preview algorithm in `campion-shop-scheduling` is available from `campion.shop_scheduling`, with the same results as Rust.
+The flow-shop solvers that `scheduling-043` promoted, `shop.johnson` and `shop.neh`, are available from `campion.shop_scheduling`, with the same results as Rust.
 
 ## Context
 
-Follow the `campion.path_search` binding (`bindings/python/campion/path_search.py` and the `campion-python` crate) and ADR 0003. Keep the `.pyi` stubs in step with the extension. Bindings expose preview algorithms only, so the brute-force oracle stays out. Shop instances are new Python objects, built through a builder or read from files, and a solution is returned as machine orders with start times.
+Follow the `campion.path_search` binding (`bindings/python/campion/path_search.py` and the `campion-python` crate) and ADR 0003. Keep the `.pyi` stubs in step with the extension. Bindings expose preview algorithms only, so the brute-force oracle stays out. The job-shop solvers join the module after their own promotion, in `job-shop-python`; shape the instance and solution types so that job and open shops fit without a breaking change. Shop instances are new Python objects, built through a builder or read from files, and a solution is returned as machine orders with start times.
 
 ## Done when
 

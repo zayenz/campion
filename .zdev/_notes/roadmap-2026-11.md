@@ -6,6 +6,16 @@ Status: **agreed 2026-11-11, then turned into zdev areas.** The area briefs
 and its sources. The hard families not yet planned are in
 [hard-families.md](hard-families.md).
 
+**Priority update, 2026-12-12** (after the external review). "Checkable first"
+and "reuse before novelty" still hold, and the roadmap now grows more slowly.
+Finish the commissioned graph and scheduling blocks, the proof and hard-instance
+work (PBQP proofs, clique and vertex-cover challenge sets), then the agreed
+elementary-path baseline in `resource-constrained-path`. The weighted-interval
+DP in machine scheduling is the cheaper next proof consumer. After that, the
+next hard family is certified colouring; the rest of [section 9](#9-hard-families-later)
+waits for a caller or an instance set. These are priority choices, not new
+areas.
+
 User answers to [Decisions needed](#decisions-needed): (1) brief edits only, no
 ADR; (2) `campion-flow` with ADR 0014's reason amended; (3) three scheduling
 crates and the vallmo boundary as proposed; (4) multigraphs handled gracefully;
@@ -377,7 +387,8 @@ in vallmo. The theta-tree is a grey zone, added when vallmo asks for it
 - Hu and Coffman-Graham
 - Gonzalez-Sahni for open shop
 - the theta-tree (when vallmo asks)
-- `campion-bin-packing` with exact P‖Cmax (BPPLIB is CC BY-NC-ND, so fetch only)
+- `campion-bin-packing` with exact P‖Cmax (BPPLIB is CC BY-NC-ND, so fetch
+  only), deferred on 2026-12-12 until an instance set or caller needs it
 
 **Excluded:**
 
@@ -443,8 +454,21 @@ These go into the `pbqp` area as new tasks. The results of the checks:
 
 ## 9. Hard families (later)
 
-Each is its own crate and its own area, planned when it starts. In proposed
-order:
+Each is its own crate and its own area, planned when it starts. The order below
+is the 2026-11-11 proposal; on 2026-12-12 it changed as follows, and
+[hard-families.md](hard-families.md) holds the current order:
+
+- `campion-clique` is built (area `clique`).
+- Exact colouring comes next, built on DSATUR and the clique solver's lower
+  bound, following ZykovColor.
+- `campion-tsp` starts only with an actual routing or geometry workload.
+- `campion-isomorphism` moves ahead of `campion-gap` and `campion-steiner` if a
+  subgraph use appears.
+- Exact modularity, a general knapsack crate, assignment variants unrelated to
+  an existing caller and a new bin-packing stack wait until an instance set or
+  caller justifies them.
+
+The original order:
 
 1. **`campion-clique`**: maximum clique with MCS/BBMC colour bounds and
    Gocht-style VeriPB logging (`cpkb:2020-gocht-certifying-solvers-for-clique-and-maximum-common`).
@@ -474,7 +498,8 @@ order:
 ## Sequencing
 
 Four waves. Within a wave the areas are independent and can run in parallel
-with PBQP.
+with PBQP. The waves are as agreed on 2026-11-11; the priority update of
+2026-12-12 at the top of this note orders what comes after them.
 
 | Wave | Work | Why now |
 |---|---|---|

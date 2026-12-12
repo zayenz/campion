@@ -6,7 +6,7 @@ area = "pbqp"
 status = "open"
 complexity = "advanced"
 afk = true
-priority = "normal"
+priority = "low"
 slice = "search"
 blocked_by = []
 +++
@@ -18,7 +18,7 @@ The engine can break interchangeable-register symmetry during depth-first search
 
 ## Context
 
-pbqp-085 chose this candidate (A) by the D17 rule: on the compiler track it proves 27 of 30 instances against the default's 25 and cuts PAR2 from 20.06 s to 12.20 s, and it ties on the pairwise track; static root value precedence (B1) proved 26 ([toulbar2-gap.md](../background/toulbar2-gap.md) §9, brief question 15). The prototype is `target/pbqp-085/symmetry.patch` in the pbqp-085 checkout, on 95debee: a class finder (`RegisterClasses`) that builds fragments with a union-find over one-to-one ∞ entries, groups them by node set and accepts a swap only when unary costs and every edge entry in the moved rows and columns agree; `Config::symmetry`; and the removal rule in `search/dfs.rs`, which counts abandoned parts (partial outcomes and limit cuts) so that only clean closures trigger removals. Use it as a starting point, not as reviewed code. The finder took 1.0-1.3 s on the two 4,000-node sqlite instances, which nearly doubled the root-decided `sqlite3VdbeExec.1`. No VeriPB 3.0.2 step checks A's removals (§9 lists the five forms tried), so proof mode refuses it, as D9 allows. Read the [search slice](../slices/search.md). The coordinator adds this task to pbqp-089's blockers.
+pbqp-085 chose this candidate (A) by the D17 rule: on the compiler track it proves 27 of 30 instances against the default's 25 and cuts PAR2 from 20.06 s to 12.20 s, and it ties on the pairwise track; static root value precedence (B1) proved 26 ([toulbar2-gap.md](../background/toulbar2-gap.md) §9, brief question 15). The prototype is `target/pbqp-085/symmetry.patch` in the pbqp-085 checkout, on 95debee: a class finder (`RegisterClasses`) that builds fragments with a union-find over one-to-one ∞ entries, groups them by node set and accepts a swap only when unary costs and every edge entry in the moved rows and columns agree; `Config::symmetry`; and the removal rule in `search/dfs.rs`, which counts abandoned parts (partial outcomes and limit cuts) so that only clean closures trigger removals. Use it as a starting point, not as reviewed code. The finder took 1.0-1.3 s on the two 4,000-node sqlite instances, which nearly doubled the root-decided `sqlite3VdbeExec.1`. No VeriPB 3.0.2 step checks A's removals (§9 lists the five forms tried), so proof mode refuses it, as D9 allows. Read the [search slice](../slices/search.md). This is an optional experiment (decided 2026-12-12 after the external review): it no longer blocks the S5b study (pbqp-089), which includes its id only if it has landed by then. It earns a place only if it improves on the LAP clique bound (`pbqp.dfs_bab_wdeg_edac_lap`, which proves 30 of 30 compiler instances, [toulbar2-gap.md](../background/toulbar2-gap.md) §11) or helps another corpus; its prototype proved 27 of 30 and has no checked proof step.
 
 ## Boundaries
 
@@ -34,7 +34,7 @@ pbqp-085 chose this candidate (A) by the D17 rule: on the compiler track it prov
 - [ ] Property tests show that the configuration's optimum equals brute force on every instance generator and on flat register-allocation instances with random assumptions and warm starts, that a focused example removes symmetric registers after a clean closure and none after a limit cut, and that other strategies and DEE are refused.
 - [ ] Proof mode refuses the configuration with a typed `ProofError` variant, and a test shows the refusal.
 - [ ] The class finder runs only when search branches below the root, so instances the root decides pay nothing for it.
-- [ ] Its bench runs on the pairwise and compiler manifests from a clean checkout, one run at a time under the load rule, and the task result reports proved counts, PAR2 and the finder time against `pbqp.dfs_bab_wdeg_edac` over the full tracks. Every instance it proves has the default's optimum, and the toulbar2 cross-check passes on the instances that both solvers prove.
+- [ ] Its bench runs on the pairwise and compiler manifests from a clean checkout, one run at a time under the load rule, and the task result reports proved counts, PAR2 and the finder time against `pbqp.dfs_bab_wdeg_edac` and `pbqp.dfs_bab_wdeg_edac_lap` over the full tracks. Every instance it proves has the default's optimum, and the toulbar2 cross-check passes on the instances that both solvers prove.
 
 ## Validation
 

@@ -4,31 +4,31 @@ id = "pbqp-139"
 key = "pbqp-config-to-options"
 area = "pbqp"
 status = "open"
-complexity = "standard"
+complexity = "routine"
+afk = true
 priority = "low"
 blocked_by = []
 +++
-# Align PBQP heuristic::Config and exact::Config naming with family Options convention
+# Document `Config` as PBQP's name for preset configurations
 
 ## Outcome
 
-campion-pbqp either renames heuristic::Config and exact::Config to Options across Rust and bindings, or records an explicit ADR explaining why PBQP keeps Config for preset configurations.
+`docs/conventions.md` states that `campion_pbqp::heuristic::Config` and `exact::Config` keep the name `Config` because they name preset configurations with registry ids and a text form, and no longer lists them as a known deviation. No type is renamed.
 
 ## Context
 
-docs/conventions.md notes that campion_pbqp::heuristic::Config and exact::Config deviate from the workspace Options naming convention. Because PBQP exposes named preset constants (like exact::Config::DFS_BAB_WDEG_EDAC) across Rust, Python, and C++ preview bindings, deciding between renaming to Options versus codifying Config as an intentional distinction needs a human decision.
+`docs/conventions.md` ("Known deviations", settings naming) lists PBQP's `Config` beside the network family's `PageRankOptions`, `KatzOptions`, `EigenvectorOptions` and `HitsOptions` as departures from the workspace `Options` convention. Decided 2026-12-12 after the external review: PBQP keeps `Config`. Its values are named, pre-instantiated configurations (`exact::Config::DFS_BAB_WDEG_EDAC` and the others in `exact::Config::NAMED`, reached by `Config::id` and `Config::from_id`), exposed under that name in Python and C++ preview bindings, and pbqp-106 gives them a text form. `local_search`, `lns` and `fusion` also have `Config` types that configure registered solver ids (`local_search::Method::id`, `pbqp.lns`, `pbqp.fusion`) and follow the same rule; `heuristic::beam::Config` configures beam RN, which has no id of its own, so the docs either cover it as part of the heuristic family or list it as a remaining deviation. A rename would churn the Rust API, both bindings, the generated headers and the docs without changing behaviour. Reducing the duplicated settings wiring is pbqp-106's job, not this task's.
 
 ## Boundaries
 
-- If renamed, update Rust facade, CLI, Python, C++ FFI/headers (via just ffi-generate), and docs/algorithms/pbqp-*.md together.
-- If kept as Config, document the distinction in an ADR and update docs/conventions.md.
+- Documentation only: no rename, no ADR, no binding change.
+- Leave the network family's `Options` deviation as it is; it belongs to that family.
 
 ## Done when
 
-- [ ] The naming decision for heuristic::Config and exact::Config is settled and applied consistently across code and docs.
-- [ ] docs/conventions.md no longer lists an unresolved PBQP Config naming deviation.
-- [ ] All Rust, Python, and C++ checks pass.
+- [ ] `docs/conventions.md` states the rule: a family whose settings values are named preset configurations with registry ids may call the type `Config`, as `campion-pbqp`'s `Config` types do; other settings types use `Options`.
+- [ ] The "Known deviations" list no longer names PBQP's `Config`.
 
 ## Validation
 
-- just check
+- Run `git diff --check`.

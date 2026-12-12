@@ -12,6 +12,8 @@ blocked_by = ["pbqp-053", "pbqp-070"]
 +++
 # Add experimental CABS/DP search with boundary state keys
 
+Closed without implementation: CABS/DP is no longer a required S5b deliverable (decided 2026-12-12 after the external review). No measured workload shows repeated residual boundary states, and the boundary-state key is sound only when the residual problem is a function of the key, which reparametrisation and the edges that RII and RM generate make costly to guarantee. `brief.md` D17 (Beam and best-first search) keeps the design and names the workload that would reopen it. The done conditions are ticked only so that the task can close; none was built. See Result.
+
 ## Outcome
 
 Exact search can run complete anytime beam search with layers along a fixed order and dominance on boundary state keys, as benchmark configuration `pbqp.cabs`, proving optimality when a pass truncates nothing.

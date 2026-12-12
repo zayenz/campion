@@ -6,7 +6,7 @@ area = "pbqp"
 status = "open"
 complexity = "standard"
 afk = true
-priority = "normal"
+priority = "high"
 slice = "primal"
 blocked_by = []
 +++
@@ -18,7 +18,9 @@ Primal workers respond to the shared stop during their setup and nested local se
 
 ## Context
 
-pbqp-076 added local-search, LNS and fusion workers to portfolio lists (primal-and-proofs.md, 'Measured primal workers (pbqp-076)'). Their setup does not poll the shared control: local_search.rs runs RN before polling; lns.rs starts an unlimited standalone descent and computes the min-fill decomposition before checking remaining limits; fusion.rs runs RN, standalone local searches and beam RN, and its refills also lack the parent stop. On sqlite3VdbeExec.1 the primal portfolio took 5.15 s against 2.18 s for the exact portfolio, waiting for that setup after the exact worker had proved the optimum (measured under load). These paths can also overrun a wall-time limit by seconds. Read the [primal slice](../slices/primal.md).
+pbqp-076 added local-search, LNS and fusion workers to portfolio lists (primal-and-proofs.md, 'Measured primal workers (pbqp-076)'). Their setup does not poll the shared control. In `lns.rs`, `Search::run` (around lines 262–293) starts descent with `Limits::default()`, unlimited, and `repair_neighbourhoods` builds the min-fill decomposition before checking remaining limits; yet the repair already passes the parent control (`parent: self.shared.map(Shared::control)`, around line 372). `local_search.rs` runs RN before polling. `fusion.rs` runs RN, standalone local searches and beam RN, and its refills also lack the parent stop. On sqlite3VdbeExec.1 the primal portfolio took 5.15 s against 2.18 s for the exact portfolio, waiting for that setup after the exact worker had proved the optimum (measured under load). These paths can also overrun a wall-time limit by seconds.
+
+Do this now, independently of any public cancellation-token design (structure-026; decided 2026-12-12 after the external review). Pass the same parent stop condition through setup, beam and refill work in `local_search.rs`, `lns.rs` and `fusion.rs`, and poll inside the longer loops, not only between stages. Stop new work as soon as the exact proof or the observer requests it. Keep publishing checked complete incumbents that were found before the stop. Do not conflate one exact worker's completion with cancellation of the whole proof: the stop that ends primal work is the portfolio's, set once proof coverage is established or a limit or the observer ends the solve. Read the [primal slice](../slices/primal.md).
 
 ## Boundaries
 
@@ -28,8 +30,8 @@ pbqp-076 added local-search, LNS and fusion workers to portfolio lists (primal-a
 ## Done when
 
 - [ ] No new setup stage starts after the shared control requests stopping.
-- [ ] RN, beam RN, the min-fill decomposition and nested local searches poll the parent control at documented, bounded work intervals.
-- [ ] Proof completion, observer cancellation, time limits and exhaustion of the last exact worker all stop these computations, and focused tests show cancellation during setup.
+- [ ] RN, beam RN, descent inside LNS, the min-fill decomposition, fusion refills and nested local searches poll the parent control at documented, bounded work intervals.
+- [ ] Focused tests cause a stop at a known event (proof completion, observer cancellation, a node or time limit, and exhaustion of the last exact worker) and check that no later phase starts and that every published incumbent is complete and checked; the tests assert phase order, not millisecond deadlines.
 - [ ] The task result reports a retained sqlite3VdbeExec.1 comparison of completion time for the primal and exact portfolios, with load readings.
 
 ## Validation

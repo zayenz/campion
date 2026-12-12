@@ -10,5 +10,5 @@
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
 | [resource-constrained-path-001](tasks/001-add-a-simple-exact-elementary-resource-constrained-path-solv.md) | Add a simple exact elementary resource-constrained path solver | ready | — |
-| [resource-constrained-path-002](tasks/002-add-bidirectional-labeling-and-resource-buckets.md) | Add bidirectional labeling and resource buckets | blocked | resource-constrained-path-001 |
+| [resource-constrained-path-002](tasks/002-add-bidirectional-labeling-and-resource-buckets.md) | Add exact bidirectional labelling | blocked | resource-constrained-path-001 |
 | [resource-constrained-path-003](tasks/003-compare-campion-path-solvers-with-espprc-for-information.md) | Compare Campion path solvers with ESPPRC for information | blocked | resource-constrained-path-002 |

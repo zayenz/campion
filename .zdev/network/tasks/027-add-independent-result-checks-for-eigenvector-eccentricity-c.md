@@ -6,29 +6,39 @@ area = "network"
 status = "open"
 complexity = "standard"
 afk = true
-priority = "normal"
+priority = "high"
 blocked_by = ["network-026"]
 +++
-# Add independent result checks for eigenvector, eccentricity, closeness, and betweenness workspaces
+# Check eigenvector centrality by its residual and eccentricities by Takes-Kosters bounds
 
 ## Outcome
 
-EigenvectorWorkspace, EccentricityWorkspace, ClosenessWorkspace, and BetweennessWorkspace outputs have independent check methods on the network model (with witnesses where applicable, such as residual bounds for eigenvector and extremal/BFS checks for distances).
+Eigenvector centrality and eccentricity results each have a check method on their model that confirms them without trusting the solve, and whose documentation states exactly what a passing check establishes.
 
 ## Context
 
-docs/conventions.md highlights that EigenvectorWorkspace, EccentricityWorkspace, ClosenessWorkspace, and BetweennessWorkspace currently have no checker or witness, unlike diameter, pagerank, katz, and hits.
+`docs/conventions.md` lists `EigenvectorWorkspace` and `EccentricityWorkspace` as gaps: the first reports a residual with no check, the second has no check. Closeness and betweenness cannot be certified the same way and have their own task in this area. `campion-network` has no `SolutionChecker` implementation (network-026 records that), so these are model methods in the form network-026 settles, `check_<certificate>` on `pagerank::Links` and `distance::Instance`.
+
+Split by what each check can verify (decided 2026-12-12 after the external review):
+
+- **Eigenvector** (`crates/campion-network/src/eigenvector.rs`). The check multiplies Ax in its own loop over `Links::arcs`, not through the solver's buffers, and confirms that the graph is connected and undirected, every score is positive, ‖x‖₂ = 1 within a stated rounding tolerance, and the reported eigenvalue and residual ‖Ax − λx‖₂ match the recomputed ones within that tolerance. A small residual does not bound the distance from the exact centrality without the spectral gap, which neither side knows; the module documentation already says so (`eigenvector.rs`, end of "The algorithm"), and the check's documentation must say the same rather than claim a vector-error bound. An unconverged result passes or fails on the same terms; the check reports the residual it confirmed.
+- **Eccentricity** (`crates/campion-network/src/eccentricity.rs`). On an undirected graph the solve runs Takes-Kosters bounding: each search from v with eccentricity e(v) bounds every w by max(d(v, w), e(v) − d(v, w)) ≤ e(w) ≤ e(v) + d(v, w). Record the sources the solve searched in the result, in a reused buffer so that a warmed `EccentricityWorkspace` still allocates nothing. The check searches from each recorded source with its own crate-internal `distance::SearchWorkspace`, recomputes the bounds, and then searches from every node whose bounds do not yet meet. It confirms that each claimed eccentricity equals the closed bounds. A wrong or short source list costs the check extra searches but cannot make a wrong result pass. On a digraph the solve searches from every node, so the check does the same.
+
+A check shares at most the single-source search with the solve, as `diameter::check` does (`diameter/check.rs:1-2`); it does not call the solve or its bounding loop.
 
 ## Boundaries
 
-- Keep workspace solve loops zero-allocation; check methods may allocate only if needed outside the hot path.
-- Document clearly what each check certifies (for example eigen-equation residual for eigenvector centrality, exact distance/path consistency for eccentricity/closeness/betweenness).
+- Keep both solve loops allocation-free once warm; checks may allocate.
+- Do not change the iteration, convergence criterion, tie-breaking or the order of searches.
+- Closeness and betweenness are out of scope.
 
 ## Done when
 
-- [ ] Model check methods exist for eigenvector, eccentricity, closeness, and betweenness outputs.
-- [ ] Property or unit tests verify valid results pass and tampered outputs are rejected.
-- [ ] docs/conventions.md workspace table is updated to record the new checks.
+- [ ] A check method confirms an eigenvector result as described, and its documentation states that it confirms the residual and the normalisation, not an error bound on the scores.
+- [ ] Eccentricity results carry the searched sources, and a check method confirms every eccentricity from those sources plus a search per node left uncertified.
+- [ ] Tests show that valid results pass and that a tampered score, eigenvalue, residual, eccentricity or source list either fails or, for the source list, still yields a correct verdict.
+- [ ] The counting-allocator test of `EccentricityWorkspace` still shows no allocation once warm.
+- [ ] The `docs/conventions.md` workspace table names both checks and states what each establishes.
 
 ## Validation
 

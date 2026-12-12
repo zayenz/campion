@@ -7,24 +7,24 @@ status = "open"
 complexity = "routine"
 afk = true
 priority = "normal"
-blocked_by = ["scheduling-035", "scheduling-036", "scheduling-037", "scheduling-038", "scheduling-039", "scheduling-040", "scheduling-041", "scheduling-042"]
+blocked_by = ["scheduling-032", "scheduling-035", "scheduling-036", "scheduling-037"]
 +++
-# Promote shop scheduling to preview
+# Promote the flow-shop solvers to preview
 
 ## Outcome
 
-Exactly these shop scheduling solvers become preview algorithms, with recorded results and preview entries in `algorithms.toml`: `shop.johnson`, `shop.neh`, `shop.giffler_thompson`, `shop.tabu_search`, `shop.shifting_bottleneck`. `shop.brute_force` stays experimental.
+`shop.johnson` and `shop.neh` become preview algorithms, with recorded results and preview entries in `algorithms.toml`, and `campion-shop-scheduling` enters the facade's default features. `shop.brute_force` stays experimental. The job-shop solvers are promoted later by `promote-job-shop`.
 
 ## Context
 
-Read "Benchmarking" and "Maturity" in `docs/architecture.md`, and see how `path-search-006` did this. Run each of the family's manifests from a clean checkout, writing the output to `target/`, so that each line names a commit with `dirty` false. Results are evidence and are not committed. The brief's "No α|β|γ dispatcher" asks `algorithms.toml` to record each algorithm's α|β|γ class. If no scheduling family has done so yet, add an optional `class` key, documented in the file's header and read by `crates/campion/tests/registry.rs`. If a gate is not met, fix the gap or report it, rather than lowering the gate.
+The first shop milestone is `scheduling-031` to `scheduling-037`: model and checker, evaluator, formats, oracle, Johnson's rule, NEH with Taillard's acceleration and the regenerated Taillard instances (brief, "Order of promotion"). Read "Benchmarking" and "Maturity" in `docs/architecture.md`, and see how `path-search-006` and `scheduling-046` did this. Run `benchmarks/shop-johnson.toml`, `benchmarks/shop-neh.toml` and `benchmarks/shop-neh-taillard.toml` from a clean checkout, writing the output to `target/`, so that each line names a commit with `dirty` false. Results are evidence and are not committed. The optional `class` key already exists in `algorithms.toml`; record `F2||Cmax` for Johnson's rule and `F|prmu|Cmax` for NEH. Promoting the crate's first algorithms removes `publish = false` under ADR 0006; that is a gate change in the checkout, not a release. If a gate is not met, fix the gap or report it, rather than lowering the gate.
 
 ## Done when
 
-- [ ] A clean run of every shop scheduling manifest gives lines with `dirty` false and no contradiction.
-- [ ] `shop.johnson`, `shop.neh`, `shop.giffler_thompson`, `shop.tabu_search`, `shop.shifting_bottleneck` each have a preview entry in `algorithms.toml` with their α|β|γ class, their modules are checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
+- [ ] A clean run of the three manifests gives lines with `dirty` false and no contradiction.
+- [ ] `shop.johnson` and `shop.neh` have preview entries in `algorithms.toml` with their class, their modules are checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
 - [ ] `shop.brute_force` keeps its experimental entry.
-- [ ] `campion-shop-scheduling` is enabled in the facade's default features, `publish = false` is gone from its `Cargo.toml`, and the documentation pages state the measured figures and their commit.
+- [ ] `campion-shop-scheduling` is enabled in the facade's default features, `publish = false` is gone from its `Cargo.toml`, the crate table in `docs/architecture.md` marks it publishable, and the Johnson and NEH pages state the measured figures and their commit.
 
 ## Validation
 

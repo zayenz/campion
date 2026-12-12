@@ -3,8 +3,8 @@
 # Tasks: network
 
 - Total: 27
-- Ready: 3
-- Blocked: 1
+- Ready: 1
+- Blocked: 3
 - Done: 23
 
 | ID | Task | State | Blocked by |
@@ -28,11 +28,11 @@
 | [network-017](tasks/017-promote-network-measures-to-preview.md) | Promote the distance measures to preview | done | network-005, network-006, network-007, network-008, network-022 |
 | [network-018](tasks/018-reach-triangles-clustering-and-k-truss-from-python.md) | Reach triangles, clustering and k-truss from Python | done | network-016 |
 | [network-019](tasks/019-reach-triangles-clustering-and-k-truss-from-c.md) | Reach triangles, clustering and k-truss from C++ | done | network-016 |
-| [network-020](tasks/020-reach-network-measures-from-python.md) | Reach network measures from Python | ready | network-017, network-023, network-024 |
-| [network-021](tasks/021-reach-network-measures-from-c.md) | Reach network measures from C++ | ready | network-017, network-023, network-024 |
+| [network-020](tasks/020-reach-network-measures-from-python.md) | Reach network measures from Python | blocked | network-017, network-023, network-024, network-026 |
+| [network-021](tasks/021-reach-network-measures-from-c.md) | Reach network measures from C++ | blocked | network-017, network-023, network-024, network-026 |
 | [network-022](tasks/022-add-the-weighted-and-directed-diameter-with-the-networkx-cro.md) | Add the weighted and directed diameter with the NetworkX cross-check | done | network-005 |
 | [network-023](tasks/023-promote-louvain-and-leiden-to-preview.md) | Promote Louvain and Leiden to preview | done | network-010, network-011, network-017 |
 | [network-024](tasks/024-promote-pagerank-and-the-spectral-centralities-to-preview.md) | Promote PageRank and the spectral centralities to preview | done | network-012, network-013, network-014, network-015, network-017 |
 | [network-025](tasks/025-allow-for-rounding-in-the-pagerank-relabelling-property-test.md) | Allow for rounding in the PageRank relabelling property test | done | network-012 |
-| [network-026](tasks/026-rename-options-structs-to-options-and-move-free-check-functi.md) | Rename *Options structs to Options and move free check functions onto models in campion-network | ready | — |
-| [network-027](tasks/027-add-independent-result-checks-for-eigenvector-eccentricity-c.md) | Add independent result checks for eigenvector, eccentricity, closeness, and betweenness workspaces | blocked | network-026 |
+| [network-026](tasks/026-rename-options-structs-to-options-and-move-free-check-functi.md) | Move campion-network's free check functions onto models and name every settings struct Options | ready | — |
+| [network-027](tasks/027-add-independent-result-checks-for-eigenvector-eccentricity-c.md) | Check eigenvector centrality by its residual and eccentricities by Takes-Kosters bounds | blocked | network-026 |

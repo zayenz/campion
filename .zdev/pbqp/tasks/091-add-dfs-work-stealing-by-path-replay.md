@@ -8,9 +8,11 @@ complexity = "advanced"
 afk = true
 priority = "low"
 slice = "later"
-blocked_by = ["pbqp-065", "pbqp-090"]
+blocked_by = ["pbqp-065", "pbqp-090", "pbqp-095"]
 +++
 # Add DFS work stealing by path replay
+
+Parked: more parallel workers are hard to justify while the sequential engine fails the hard pairwise track and primal setup ignores the shared stop (external review, 2026-12-12). Reconsider when pbqp-095 has classified the hard-track misses and its result shows that search throughput, not the root bound, limits them.
 
 ## Outcome
 

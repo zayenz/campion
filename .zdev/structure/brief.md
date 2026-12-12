@@ -86,6 +86,26 @@ predicates, and an immutable R-tree with box and radius queries. Its first
 consumer is DBSCAN on 2-D points (`clustering-022`); `campion-tsp` reuses it
 when that family starts. Tasks: `structure-024`, `structure-025`.
 
+## Shared solve contract and evidence (decided 2026-12-12 after the external review)
+
+- **Limits, then cancellation.** `structure-027` defines a work unit per
+  algorithm behind `Limits::nodes` first; `structure-026` then adds a
+  cancellation handle beside `Limits`, which stays small and `Copy`, starting
+  with PBQP (`pbqp-136`, `pbqp-130`) and reaching only solvers whose callers
+  want control.
+- **Parallelism.** Both current designs stay: rayon in a caller-supplied pool,
+  and scoped threads with an explicit worker count. ADR 0015 is settled as
+  documentation (`structure-028`).
+- **Solver ids.** `stable.*`, `project.*` and `machine.*` stay as documented
+  ids (`structure-029`). A new id marks a changed algorithm or result
+  contract; a changed knob is a configuration, and PBQP's runner owns that
+  distinction for its ids.
+- **Evidence.** Known benchmark values say whether they are a proven optimum,
+  the best known feasible cost or a solver's own regression value. A run
+  record marks a cost that is only a summary, and summaries are never reported
+  as optima or ranked by primal gap. Family-owned infeasibility evidence waits
+  for its first consumer.
+
 ## Settled decisions
 
 The user settled these on 2026-11-04.

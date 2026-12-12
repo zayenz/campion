@@ -11,6 +11,8 @@ blocked_by = []
 +++
 # Add Barabási-Albert, random regular, named and degree-sequence generators
 
+Parked: no manifest or test needs these generators yet (external review of 2026-12-12). Reconsider when a manifest, test or benchmark needs one of these graph families.
+
 ## Outcome
 
 Seeded generators give Barabási-Albert graphs, random regular graphs, named graphs and graphs realising a degree sequence by Havel-Hakimi.

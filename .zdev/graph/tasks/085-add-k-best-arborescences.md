@@ -11,6 +11,8 @@ blocked_by = []
 +++
 # Add k-best arborescences
 
+Parked: no caller needs ranked arborescences, and a further k-best family would multiply binding and promotion work before k-best assignment reaches preview (external review of 2026-12-12). Reconsider when a caller or benchmark needs ranked arborescences, after k-best assignment (graph-069) is preview.
+
 ## Outcome
 
 A library function returns the k cheapest arborescences of a digraph from a root, in order of cost.

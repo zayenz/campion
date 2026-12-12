@@ -48,8 +48,15 @@ Observable success:
   - label propagation;
   - link-prediction indices;
   - Barabási-Albert, Watts-Strogatz and configuration-model generators;
-  - LFR;
-  - cut clustering.
+  - LFR (community benchmarks use less separated planted partitions instead);
+  - cut clustering;
+  - parallel closeness and Brandes (decided 2026-12-12 after the external
+    review). Only if all-source time becomes a real problem: parallelise
+    independent closeness rows first; for Brandes use a fixed number of logical
+    batches independent of the worker count, local scratch and a deterministic
+    merge order, and compare memory and results with the serial order, since
+    batching alone can change float sums. Serial stays the default until the
+    reproducibility contract is explicit.
 - **Exact modularity maximisation** is an NP-hard solver and a future family of
   its own ([hard families note](../_notes/hard-families.md)).
 
@@ -100,10 +107,23 @@ Observable success:
 - **Determinism.** Every iteration runs in node-id order. Start nodes are
   chosen as maximum degree, then lowest id. Randomised steps take a seed from
   the testkit conventions. Float sums run in a fixed order.
+- **Checks** (decided 2026-12-12 after the external review). Each check is a
+  `check_<certificate>` method on `distance::Instance` or `pagerank::Links`.
+  `campion-network` implements no `campion_core::SolutionChecker`, because its
+  recorded values are summaries, not objectives of an assignment. Each check's
+  documentation states what a pass establishes, split by what can be verified:
+  - Diameter and eccentricity are certified: the diameter by its bound log,
+    eccentricity by Takes-Kosters bounds from the searched sources plus a
+    search from each node they leave uncertified.
+  - Closeness and betweenness have no small certificate. Their checks are an
+    explicit slower recomputation, and workspaces do not retain predecessor
+    DAGs to make them checkable.
 - **Float checks.**
   - PageRank is checked by its residual r = ‖x − (αPᵀx + (1−α)v)‖₁, which
     bounds ‖x − x*‖₁ ≤ r/(1−α).
-  - The eigen-measures are checked by ‖Ax − λx‖.
+  - The eigen-measures are checked by an independently computed ‖Ax − λx‖,
+    the normalisation and the signs. Without the spectral gap the residual
+    bounds no error in the scores, and no check claims one.
   - Leiden is checked by post-conditions: every community is connected, no
     single-node move improves modularity, and an independent evaluator
     recomputes the modularity.
@@ -129,15 +149,55 @@ Observable success:
   - diameter for distances;
   - maximum betweenness, unnormalised, with three decimal digits through the
     runner's `digits` scaling;
-  - q·4m²·Q for Louvain and Leiden;
-  - iteration count for PageRank.
+  - q·4m²·Q for Louvain and Leiden, which moves to the runner's exact `i128`
+    cost with its scale recorded beside it (decided 2026-12-12 after the
+    external review, in the real-graph benchmark task);
+  - iteration count for PageRank. This is a summary, not a solution quality:
+    benchmarks never rank it. The adapters currently report a converged
+    iteration as `Optimal` (`runner.rs`, `iterated_report`); the structure
+    area's cross-family task on the role of runner summaries owns that fix.
+
+  A rounded summary, such as the maximum betweenness, is not compared as an
+  exact known optimum in new manifests.
 - **Solver ids** are `network.<measure>` for the `campion-network` measures.
   `campion-graph` building blocks with a problem of their own use
   `graph.<measure>`.
 
+## Bindings
+
+Decided 2026-12-12 after the external review:
+
+- Python and C++ follow network-026, which settles where checks live and the
+  settings names. Binding names follow each language and do not wait for
+  further Rust spelling changes.
+- Each binding ships in two usable passes: distance measures and PageRank,
+  then the spectral and community algorithms.
+- Graphs cross as the existing shared `Graph` and `Digraph` handles. Exact
+  rationals cross as `fractions.Fraction` in Python and numerator and
+  denominator pairs in C++. Betweenness path-count overflow stays distinct
+  from an unconverged iteration, which exposes residual, iteration count and
+  convergence as in Rust.
+- `distance::Instance`, `pagerank::Links` and `modularity::Instance` stay
+  separate: minimum, multiplicity and summed weight over parallel edges. The
+  binding documentation shows one small graph with a parallel edge and a loop
+  under each.
+- Binding tests cover what crosses the boundary, with a shared-graph example
+  and an unconverged result; they do not port the Rust oracle suite.
+
+## Order
+
+Decided 2026-12-12 after the external review:
+
+1. network-026: checks onto models and consistent settings names.
+2. network-020 and network-021, the bindings, in the two passes above, beside
+   network-027 and the closeness and betweenness recomputation checks.
+3. Real-graph benchmarks: SNAP graphs for iFUB, PageRank and communities, less
+   separated planted partitions with several seeds for Louvain and Leiden, and
+   the exact `i128` modularity in run records.
+
 ## Open questions
 
-None at creation.
+None.
 
 ## Testing
 

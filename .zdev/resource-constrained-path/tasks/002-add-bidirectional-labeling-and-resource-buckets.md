@@ -9,30 +9,35 @@ afk = true
 priority = "normal"
 blocked_by = ["resource-constrained-path-001"]
 +++
-# Add bidirectional labeling and resource buckets
+# Add exact bidirectional labelling
 
 ## Outcome
 
-The same ESPPRC model has stronger exact algorithms using bidirectional labeling and resource-bucket screening.
+The same elementary resource-constrained path model has an exact bidirectional labelling solver that joins forward and backward labels at a meeting vertex, callable beside the simple solver and reporting label, dominance and join counts.
 
 ## Context
 
-Build on the simple solver and checker from the preceding task. Read the implementation references and literature context in brief.md, then inspect ESPPRC and cspy labeling/joining code and the bucket-labeling paper. Keep signed pricing costs distinct from nonnegative-cost pathfinding algorithms. The baseline remains available for users and correctness comparisons.
+Build on the instance, checker, oracle and forward solver of resource-constrained-path-001, and follow the "Labelling rules" in `brief.md`. The external review of 2026-12-12 (section 4D) split the earlier task into this exact join and a separate resource-bucket screening task, so that join correctness and bucket speed-ups are measured apart.
+
+- **Join.** A forward label ending at v and a backward label starting at v form a path only if their visited sets intersect in exactly {v}, every resource's combined use is within its budget, and the cost is the sum. Resources are per arc, so nothing at v is counted twice.
+- **Split.** A halfway rule on one resource can miss paths, because a path can cross the half-budget with a zero increment or jump past it in one arc. Use a split on arc count as the reference: extend forward labels up to ⌈(n − 1)/2⌉ arcs and backward labels up to ⌊(n − 1)/2⌋ arcs, so that every elementary path has a split point both sides reach. Cover paths of zero and one arc explicitly. Dominance can remove a label a particular join would have used; document why every feasible elementary path is still formed by at least one join, or restrict dominance (for example to labels of equal length) until it is.
+- **Signs.** Costs are signed. Do not stop or prune with rules that assume non-negative costs, such as the stopping rule of bidirectional Dijkstra; prune only with the bounds the brief allows.
+
+Read ESPPRC's and cspy's join code and the papers named in the brief for ideas, not for their API.
 
 ## Boundaries
 
-- Preserve the initial model, solution checker and status semantics.
-- No SRI pricing, time windows, parallel execution or performance target is required.
+- Preserve the model, checker, status semantics and the simple solver.
+- Resource buckets, SRI pricing, time windows and parallel execution are out of scope.
 
 ## Done when
 
-- [ ] A bidirectional labeling solver joins forward/backward labels only when their resource usage and visited vertices form a feasible elementary path, including correct treatment of the meeting vertex or connecting arc.
-- [ ] Resource buckets reduce candidate dominance/extension or joining comparisons while retaining exact checks; document the implemented screening rules and why they are sound under the model assumptions.
-- [ ] The simple and stronger algorithms remain separately callable, with bucket screening switchable for comparison, and expose useful label/dominance/join counters for the later benchmark.
-- [ ] Completed results agree with the simple solver and independent oracle on the brief's focused cases; returned paths pass the checker and limit handling remains explicit.
-- [ ] Document the stronger algorithms, their assumptions and the papers/implementations used.
+- [ ] A bidirectional solver joins labels only under the join rule above, with the arc-count split, and its module docs explain why every feasible elementary path is found despite dominance.
+- [ ] The simple and bidirectional solvers are separately callable and report label, dominance and join counts.
+- [ ] Completed results agree with the simple solver and the oracle on the brief's testing cases, returned paths pass the checker, and an interrupted solve reports so.
+- [ ] A short note in the module docs or the task result compares label, dominance and join counts with resource-constrained-path-001 on the shared seeded cases.
 
 ## Validation
 
-- Run just check.
-- Run the shared oracle comparisons for the simple solver, bidirectional solver and bucket-enabled variant.
+- Run `just check`.
+- Run the shared oracle comparisons for the simple and bidirectional solvers.
