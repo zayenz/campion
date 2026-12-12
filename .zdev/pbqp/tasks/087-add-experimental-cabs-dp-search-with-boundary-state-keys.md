@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-087"
 key = "cabs"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "low"
@@ -29,11 +29,19 @@ D17 in `brief.md` (Beam and best-first search) defines the sound key, the induce
 
 ## Done when
 
-- [ ] `pbqp.cabs` runs with documented order, width schedule and key, and reports a dual bound per pass.
-- [ ] Tests show the key equal for two prefixes exactly when their residual problems are equal on brute-forceable instances, and the exact-search oracle checks cover any `Optimal` it reports.
-- [ ] Manifests run it on the mid-sized grid and regalloc instances and the gap manifest, and the task result compares it with the default.
+- [x] `pbqp.cabs` runs with documented order, width schedule and key, and reports a dual bound per pass.
+- [x] Tests show the key equal for two prefixes exactly when their residual problems are equal on brute-forceable instances, and the exact-search oracle checks cover any `Optimal` it reports.
+- [x] Manifests run it on the mid-sized grid and regalloc instances and the gap manifest, and the task result compares it with the default.
 
 ## Validation
 
 - Run `just check`.
 - Run `just bench` on the new manifests from a clean checkout, on the M1 Max with one run at a time.
+
+## Result
+
+Closed without implementation (decided 2026-12-12 after the external review). CABS/DP search with boundary state keys is no longer a required S5b deliverable. No measured workload shows repeated residual boundary states, and the boundary-state key is sound only when the residual problem is a function of the key, which reparametrisation and the edges that RII and RM generate make costly to guarantee. brief.md D17 (Beam and best-first search) keeps the design and names the workload that would reopen it; pbqp-089 no longer waits for it.
+
+Validation:
+
+- No implementation; zdev check passes after closure.

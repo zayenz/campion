@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 142
-- Ready: 15
+- Ready: 14
 - Blocked: 11
-- Done: 116
+- Done: 117
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -95,7 +95,7 @@
 | [pbqp-084](tasks/084-evaluate-vac-based-branching-and-rasps-upper-bounds.md) | Evaluate VAC-based branching and RASPS upper bounds | search | done | pbqp-083 |
 | [pbqp-085](tasks/085-choose-how-to-exploit-interchangeable-registers.md) | Choose how to exploit interchangeable registers | search | done | pbqp-053 |
 | [pbqp-086](tasks/086-find-a-stronger-lower-bound-for-the-colouring-core.md) | Find a stronger lower bound for the colouring core | search | done | pbqp-053 |
-| [pbqp-087](tasks/087-add-experimental-cabs-dp-search-with-boundary-state-keys.md) | Add experimental CABS/DP search with boundary state keys | search | ready | pbqp-053, pbqp-070 |
+| [pbqp-087](tasks/087-add-experimental-cabs-dp-search-with-boundary-state-keys.md) | Add experimental CABS/DP search with boundary state keys | search | done | pbqp-053, pbqp-070 |
 | [pbqp-088](tasks/088-measure-whether-reductions-fragment-the-graph-during-search.md) | Measure how search fragments the graph for DDS | search | done | pbqp-053, pbqp-123 |
 | [pbqp-089](tasks/089-measure-the-s5b-bounds-against-toulbar2.md) | Measure the S5b contenders against the default and toulbar2 | search | blocked | pbqp-080, pbqp-083, pbqp-084, pbqp-085, pbqp-086, pbqp-088, pbqp-099, pbqp-100, pbqp-101, pbqp-102, pbqp-106, pbqp-133, pbqp-137 |
 | [pbqp-090](tasks/090-promote-the-s5b-configuration.md) | Promote the S5b configuration | search | blocked | pbqp-089 |
