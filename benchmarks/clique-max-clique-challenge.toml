@@ -1,0 +1,51 @@
+# DIMACS maximum clique instances that are hard for the branch-and-bound clique solver.
+#
+# clique-max-clique.toml holds the instances that the solver proves optimal within 60
+# seconds. On 2026-11-14 it stopped at that limit below the optimum on the five here, which
+# this set keeps so that stronger pruning can show up in a benchmark. On 2026-12-17 it
+# proved san200_0.9_2 optimal in 41 seconds, too close to the limit to count on, and still
+# stopped on the other four.
+#
+# The graphs come from the Second DIMACS Implementation Challenge, and the manifest
+# fetches the same pinned ASCII copies as clique-max-clique.toml, whose header gives the
+# source, the missing licence and the citation. Each copy has the same nodes and edges as
+# its binary DIMACS original, as decoding the originals showed on 2026-12-17.
+#
+# The recorded cost is the clique's size, which the solver maximises. Each known optimum
+# is the clique number in Table 1 of P. Prosser, "Exact algorithms for maximum clique: a
+# computational study", https://arxiv.org/abs/1207.4616. A stopped run is `feasible`, and
+# its bound is an upper bound on the clique number.
+# docs/algorithms/clique-max-clique.md records a run.
+
+solver = "clique.max_clique"
+time_limit_seconds = 60
+
+[[instance]]
+name = "MANN_a27.clq"
+sha256 = "a853daf12383081a6410b9cacc885b324975ff575ef245c791f47e2d8ceb7b77"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/MANN_a27.clq" }
+known = { optimum = "126" }
+
+[[instance]]
+name = "p_hat300-3.clq"
+sha256 = "dab6e849078c1a5562c9cf4a7e778d2ac66ef96fbfd36613dd57322c32f37ca1"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/p_hat300-3.clq" }
+known = { optimum = "36" }
+
+[[instance]]
+name = "san200_0.9_1.clq"
+sha256 = "05e11f6ce95100e1a69ebfac728beacbaf3b8be2a7acf6598b7402e1318d129d"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/san200_0.9_1.clq" }
+known = { optimum = "70" }
+
+[[instance]]
+name = "san200_0.9_2.clq"
+sha256 = "89e6b30009ef602dca5db70c3f6f47b01eab1422e70b957781db0df78d570bc3"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/san200_0.9_2.clq" }
+known = { optimum = "60" }
+
+[[instance]]
+name = "san200_0.9_3.clq"
+sha256 = "bba08c95000f53b05bd8f8dc7448f467fb1d6585ab4dba94f99595ed7e465aa1"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/san200_0.9_3.clq" }
+known = { optimum = "44" }

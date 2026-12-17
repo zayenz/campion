@@ -105,9 +105,12 @@ assignment: 3 4 5
 The command reads DIMACS `p edge` and `p col` files and PACE `.gr` files by their `p`
 line, compressed or not, and the assignment counts nodes from zero. Branch and bound is
 the default. Use `--algorithm brute-force` for the exhaustive oracle on graphs of
-at most 32 nodes. `--time-limit SECONDS` stops the solve with the best clique
-so far, and `--opb model.opb --proof proof.pbp` writes the model and the proof. `--json`
-prints the run record instead.
+at most 32 nodes. Earlier versions defaulted to brute force, so an invocation that relied
+on that default now needs `--algorithm brute-force`.
+
+`--time-limit SECONDS` stops the solve with the best clique so far, and
+`--opb model.opb --proof proof.pbp` writes the model and the proof. `--json` prints the run
+record instead.
 
 ## Rust
 
@@ -235,9 +238,33 @@ with no search nodes was settled by the initial colouring bound.
 
 The reference subset is `brock200_2`, `c-fat200-1`, `hamming6-4`, `johnson8-4-4`,
 `keller4`, `MANN_a9`, `p_hat300-1` and `san200_0.7_2`: one instance of each generator
-family, each finished `Optimal` in under half a second. The manifest leaves out
-`MANN_a27`, `p_hat300-3`, `san200_0.9_1`, `san200_0.9_2` and `san200_0.9_3`, where the
-solver stopped at the limit below the optimum.
+family, each finished `Optimal` in under half a second.
+
+### Challenge instances
+
+`benchmarks/clique-max-clique-challenge.toml` holds five more DIMACS instances with known
+clique numbers and the same 60-second limit. The manifest above leaves them out because
+the solver stopped at the limit below the optimum on each when that set was chosen. These
+figures were measured at commit `24261b43` on the same machine, from one run of each
+instance while other work kept the machine heavily loaded, so a quieter machine would
+search more nodes in the same time.
+
+```sh
+just bench benchmarks/clique-max-clique-challenge.toml > target/clique-max-clique-challenge.jsonl
+```
+
+| Instance | Clique number | Status | Size found | Upper bound | Search nodes | Seconds |
+|---|---:|---|---:|---:|---:|---:|
+| `MANN_a27` | 126 | Feasible | 125 | 135 | 11,385,450 | 60.0 |
+| `p_hat300-3` | 36 | Feasible | 35 | 70 | 25,208,804 | 60.0 |
+| `san200_0.9_1` | 70 | Feasible | 47 | 80 | 41,156,302 | 60.0 |
+| `san200_0.9_2` | 60 | Optimal | 60 | 60 | 17,239,590 | 41.3 |
+| `san200_0.9_3` | 44 | Feasible | 36 | 65 | 27,189,082 | 60.0 |
+
+No line reports a contradiction. The solver proved `san200_0.9_2` optimal with about 19
+seconds of the limit left, and stopped below the optimum on the other four. A stopped
+solve's bound is that of the [initial colouring](#limits), which the search does not
+tighten.
 
 ## References
 

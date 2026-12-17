@@ -80,8 +80,11 @@ assignment: 1 2 4 5
 The command reads DIMACS `p edge` and `p col` files and PACE `.gr` files by their `p`
 line, compressed or not, and the assignment counts nodes from zero. Branch and bound is
 the default. Use `--algorithm brute-force` for the exhaustive oracle on graphs of
-at most 32 nodes. `--time-limit SECONDS` stops the solve with the best cover
-so far, and `--json` prints the run record instead.
+at most 32 nodes. Earlier versions defaulted to brute force, so an invocation that relied
+on that default now needs `--algorithm brute-force`.
+
+`--time-limit SECONDS` stops the solve with the best cover so far, and
+`--json` prints the run record instead.
 
 ## Rust
 
@@ -181,7 +184,42 @@ search with a cover of the optimal size that it had not proved optimal, so the o
 
 The reference subset is `vc-exact_001`, `003`, `005`, `007`, `011`, `013` and `015`, on
 each of which the solver finishes `Optimal`. The manifest leaves out instance 009, whose
-optimum neither HiGHS nor the solver proved within a few minutes.
+optimum neither HiGHS nor the solver proved within a few minutes; the challenge manifest
+holds it.
+
+### Challenge instances
+
+`benchmarks/clique-min-vertex-cover-challenge.toml` holds four PACE 2019 instances that the
+solver does not finish, with the same 60-second limit: `vc-exact_017` and `vc-exact_019`
+again, `vc-exact_009` without a known value, and `vc-exact_175`, which the solver refuses.
+These figures were measured at commit `24261b43` on the same machine, from one run of each
+instance while other work kept the machine heavily loaded, so a quieter machine would
+search more nodes in the same time.
+
+```sh
+just bench benchmarks/clique-min-vertex-cover-challenge.toml > target/clique-min-vertex-cover-challenge.jsonl
+```
+
+| Instance | Nodes | Cover number | Status | Size found | Lower bound | Search nodes | Seconds |
+|---|---:|---:|---|---:|---:|---:|---:|
+| `vc-exact_009` | 200 | unknown | Feasible | 141 | 102 | 23,669,143 | 60.0 |
+| `vc-exact_017` | 135 | 101 | Feasible | 101 | 87 | 41,020,987 | 60.0 |
+| `vc-exact_019` | 149 | 113 | Feasible | 113 | 98 | 55,094,859 | 60.0 |
+| `vc-exact_175` | 4000 | unknown | refused | none | none | none | none |
+
+No line reports a contradiction. The lower bound is the one that [Limits](#limits)
+describes, computed on the input after the search stops.
+
+The kernel leaves `vc-exact_175` a component of 4000 nodes, above the solver's limit of
+2048, so `vertex_cover::solve` returns `ComponentTooLarge` before any search. This is a
+refusal by the solver, not a proof of infeasibility: every graph has a vertex cover.
+`campion-bench` writes no line for a failed solve and stops there, so the manifest lists
+175 last, and the command above writes three lines, reports the refusal on standard error
+and exits with code 1.
+
+All four come from PACE's first publication of the public set. PACE later renumbered the
+set, and its later `vc-exact_175.gr` is a different graph of 3523 nodes. The solver refuses
+that one too, with a component of 3521 nodes.
 
 ## References
 

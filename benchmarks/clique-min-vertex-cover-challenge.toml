@@ -1,0 +1,50 @@
+# PACE 2019 vertex cover instances that the minimum vertex cover solver does not finish.
+#
+# The instances are 009, 017, 019 and 175 of the PACE 2019 vertex cover (exact track)
+# public set as first published, in pace2019-vc-exact-public.tar.bz2. PACE later
+# renumbered the set, so the later vc-exact_175.gr, of 3523 nodes, is another graph.
+# PACE publishes the instances under CC BY 4.0 (https://doi.org/10.5281/zenodo.3354609)
+# and hosts them only in archives. The manifest fetches 009, 017 and 019 from James
+# Trimble's Peaty repository, as clique-min-vertex-cover.toml does, and 175, which Peaty
+# lacks, from https://github.com/looleec/pace2019, both pinned to a commit. The SHA-1 sums
+# of all four equal those in PACE's
+# https://pacechallenge.org/files/pace2019-vc-exact-public-shasums.txt. The files are
+# fetched into target/bench-cache, which is ignored, and never committed.
+#
+# PACE publishes no optimal values. The cover numbers of 017 and 019 are those that HiGHS
+# proved for clique-min-vertex-cover.toml. Neither 009 nor 175 has a known value here.
+#
+# The solver refuses 175 with `ComponentTooLarge`, because its kernel leaves a component
+# of 4000 nodes and the solver takes at most 2048. That is a failed solve and says nothing
+# about the instance's feasibility. campion-bench stops at the first failed solve, so 175
+# comes last: a run writes the lines of the other three, then reports the refusal on
+# standard error and exits with code 1.
+#
+# The recorded cost is the cover's size, which the solver minimises. A stopped run is
+# `feasible`, and its bound is a lower bound on the cover number.
+# docs/algorithms/clique-min-vertex-cover.md records a run.
+
+solver = "clique.min_vertex_cover"
+time_limit_seconds = 60
+
+[[instance]]
+name = "vc-exact_009.hgr"
+sha256 = "9d829e693e707267c2cc7bde6462e94250c117fb79bd961b8fbd5eb639a83751"
+source = { url = "https://raw.githubusercontent.com/jamestrimble/peaty/24563fd5f47eb35e09f9076412a607a36e278d5a/sample-instances/vc-exact_009.hgr" }
+
+[[instance]]
+name = "vc-exact_017.hgr"
+sha256 = "1ab41d85cf0b3a0ab4530d27077873da747192f8715fb40f34247af90850274c"
+source = { url = "https://raw.githubusercontent.com/jamestrimble/peaty/24563fd5f47eb35e09f9076412a607a36e278d5a/sample-instances/vc-exact_017.hgr" }
+known = { optimum = "101" }
+
+[[instance]]
+name = "vc-exact_019.hgr"
+sha256 = "5fc641b8d805c71453ec29d54d6dc3ef4b105353bbba3c30e73f51a19fce4806"
+source = { url = "https://raw.githubusercontent.com/jamestrimble/peaty/24563fd5f47eb35e09f9076412a607a36e278d5a/sample-instances/vc-exact_019.hgr" }
+known = { optimum = "113" }
+
+[[instance]]
+name = "vc-exact_175.hgr"
+sha256 = "3bc4c5f920fab7bb0e35fe2621fa585a634e96a7f547fbc4ffd42b1104f09447"
+source = { url = "https://raw.githubusercontent.com/looleec/pace2019/8d7f194b3fbdc5f5b4d6ea0bb85f4d2eb9cc49ea/tests/vc-exact-public/vc-exact_175.hgr" }

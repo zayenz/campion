@@ -18,7 +18,7 @@
 #
 # The set keeps the instances that the solver proved optimal within the limit on
 # 2026-11-14, brock200_1 in about half of it on an idle machine. MANN_a27, p_hat300-3, san200_0.9_1, san200_0.9_2 and san200_0.9_3 stopped
-# there below their optima, and are left out until the solver reaches them. The recorded
+# there below their optima, and are in clique-max-clique-challenge.toml instead. The recorded
 # run belongs to the task that promotes the clique solvers.
 
 solver = "clique.max_clique"

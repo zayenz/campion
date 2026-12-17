@@ -20,7 +20,7 @@
 # sample instances.
 #
 # Instance 009 is left out, because neither HiGHS nor the solver proved its optimum
-# within a few minutes on 2026-11-14.
+# within a few minutes on 2026-11-14. clique-min-vertex-cover-challenge.toml holds it.
 #
 # The recorded cost is the cover's size, which the solver minimises. The solver did not
 # prove 017 and 019 optimal within the limit on 2026-11-14, and stopped at a cover of

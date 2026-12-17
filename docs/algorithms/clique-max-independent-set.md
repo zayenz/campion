@@ -111,8 +111,11 @@ assignment: 0 3
 The command reads DIMACS `p edge` and `p col` files and PACE `.gr` files by their `p`
 line, compressed or not, and the assignment counts nodes from zero. Branch and bound is
 the default. Use `--algorithm brute-force` for the exhaustive oracle on graphs of
-at most 32 nodes. `--time-limit SECONDS` stops the solve with the best set so
-far, and `--json` prints the run record instead.
+at most 32 nodes. Earlier versions defaulted to brute force, so an invocation that relied
+on that default now needs `--algorithm brute-force`.
+
+`--time-limit SECONDS` stops the solve with the best set so far, and
+`--json` prints the run record instead.
 
 ## Rust
 
@@ -215,6 +218,12 @@ search with a set of the optimal size that it had not proved optimal, so the out
 The reference subset is `vc-exact_001`, `003`, `005`, `007`, `011`, `013` and `015`, on
 each of which the solver finishes `Optimal`. The manifest leaves out instance 009, whose
 optimum neither HiGHS nor the solver proved within a few minutes.
+
+The [vertex cover challenge manifest](clique-min-vertex-cover.md#challenge-instances) runs
+`vc-exact_009`, `017`, `019` and `175` through this solver, since a vertex cover solve
+returns the nodes outside its independent set. The independent set it finds has the
+graph's number of nodes less the cover's size. The solver refuses `vc-exact_175` for either
+problem with `ComponentTooLarge`, because its kernel leaves a component of 4000 nodes.
 
 ## References
 
