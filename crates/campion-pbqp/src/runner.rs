@@ -42,15 +42,11 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
-#[cfg(feature = "proof")]
-use std::fs::{self, File};
-#[cfg(feature = "proof")]
-use std::io::BufWriter;
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;
 use std::ops::ControlFlow;
 #[cfg(feature = "proof")]
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use campion_core::{Bound, Direction, Limits, Report};
 use campion_runner::{Adapter, CostValue, FamilyError, RecordedCost, SolverInfo, TracedReport, Tracer};
@@ -61,7 +57,7 @@ use crate::formats::{self, FileCost, ReadError, ReadErrorKind};
 use crate::heuristic::{self, Config, beam};
 use crate::{Assignment, BuildError, Instance, brute_force, fusion, lns, local_search};
 
-/// Every solver id that the adapters of this module report. Each one needs an
+/// Algorithms with their own maturity level. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
 pub const SOLVER_IDS: &[&str] = &[
     "pbqp.brute_force",
@@ -70,30 +66,10 @@ pub const SOLVER_IDS: &[&str] = &[
     "pbqp.rn_early_ratio",
     beam::ID,
     "pbqp.dfs_bab",
-    "pbqp.dfs_bab_rii",
-    "pbqp.dfs_bab_wdeg",
-    "pbqp.dfs_bab_fdac",
-    "pbqp.dfs_bab_edac",
-    "pbqp.dfs_bab_ratio",
-    "pbqp.dfs_bab_max_degree",
-    "pbqp.dfs_bab_wdeg_fdac",
     "pbqp.dfs_bab_wdeg_edac",
-    "pbqp.dfs_bab_wdeg_fdac_rii",
-    "pbqp.dfs_bab_wdeg_edac_rii",
-    "pbqp.hbfs_wdeg_edac",
-    "pbqp.dfs_bab_wdeg_edac_luby",
-    "pbqp.dfs_bab_wdeg_fdac_alt",
     "pbqp.dfs_bab_wdeg_edac_alt",
-    "pbqp.dfs_bab_wdeg_edac_dee",
-    "pbqp.dfs_bab_wdeg_edac_dee_sns",
     "pbqp.phbfs_wdeg_edac",
     "pbqp.dhbfs_wdeg_edac",
-    "pbqp.portfolio",
-    "pbqp.dfs_bab_max_degree_edac",
-    "pbqp.dfs_bab_edac_luby",
-    "pbqp.dfs_bab_max_degree_edac_luby",
-    "pbqp.hbfs_edac",
-    "pbqp.hbfs_max_degree_edac",
     "pbqp.dfs_bab_wdeg_vac_root",
     "pbqp.dfs_bab_wdeg_vac",
     "pbqp.dfs_bab_wdeg_edac_ls",
@@ -105,6 +81,31 @@ pub const SOLVER_IDS: &[&str] = &[
     local_search::Method::Tabu.id(),
     lns::ID,
     fusion::ID,
+];
+
+/// Named configurations of the algorithms above. Benchmark manifests use
+/// these ids, but the configurations share their algorithm's maturity.
+pub const CONFIGURATION_IDS: &[&str] = &[
+    "pbqp.dfs_bab_rii",
+    "pbqp.dfs_bab_wdeg",
+    "pbqp.dfs_bab_fdac",
+    "pbqp.dfs_bab_edac",
+    "pbqp.dfs_bab_ratio",
+    "pbqp.dfs_bab_max_degree",
+    "pbqp.dfs_bab_wdeg_fdac",
+    "pbqp.dfs_bab_wdeg_fdac_rii",
+    "pbqp.dfs_bab_wdeg_edac_rii",
+    "pbqp.hbfs_wdeg_edac",
+    "pbqp.dfs_bab_wdeg_edac_luby",
+    "pbqp.dfs_bab_wdeg_fdac_alt",
+    "pbqp.dfs_bab_wdeg_edac_dee",
+    "pbqp.dfs_bab_wdeg_edac_dee_sns",
+    "pbqp.portfolio",
+    "pbqp.dfs_bab_max_degree_edac",
+    "pbqp.dfs_bab_edac_luby",
+    "pbqp.dfs_bab_max_degree_edac_luby",
+    "pbqp.hbfs_edac",
+    "pbqp.hbfs_max_degree_edac",
 ];
 
 /// Runs [`brute_force::solve`] with cost type `C` on every format the crate
@@ -357,6 +358,13 @@ impl<C> Exact<C> {
     pub const DFS_BAB_WDEG_EDAC_SUBST: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_SUBST);
     /// [`exact::Config::DFS_BAB_WDEG_EDAC_BE`], `pbqp.dfs_bab_wdeg_edac_be`.
     pub const DFS_BAB_WDEG_EDAC_BE: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_BE);
+
+    /// Returns the named sequential adapter. Parallel configurations have
+    /// their own adapters with a thread count.
+    pub fn from_id(id: &str) -> Option<Self> {
+        let config = exact::Config::from_id(id)?;
+        (!config.strategy.is_parallel()).then(|| Self::named(config))
+    }
 
     const fn named(config: exact::Config) -> Self {
         Self {
@@ -799,11 +807,8 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Portfolio<C> {
 /// assumptions or warm start, and the run record traces the progress of the
 /// search that the proof logs, as for [`Exact`].
 ///
-/// The two paths must name different files. They are created only after the
-/// instance has been read, and never for an instance that proof mode
-/// refuses, with `f64` costs or a `Lex` fold out of range. If the solve then fails, the adapter removes
-/// the files it created, since they hold no proof. Destinations it never
-/// created are left untouched, so the caller removes nothing.
+/// The two paths must name different files. The solver writes temporary
+/// files and replaces the destinations only after both writes succeed.
 #[cfg(feature = "proof")]
 #[derive(Debug, Clone)]
 pub struct ProvedExact<C = i64> {
@@ -852,62 +857,28 @@ impl<C: crate::proof::ProofCost + FileCost + RecordedCost> Adapter for ProvedExa
         Ok(self.solve_traced(instance, limits)?.0)
     }
 
-    /// Creates the two files only once the instance has been read, and for a
-    /// cost type that proof mode logs, and removes them if the solve fails,
-    /// since what they hold is then no proof.
-    /// Files that were never created are left alone.
     fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedExactReport<C>, FamilyError> {
-        if same_destination(&self.opb, &self.proof) {
-            return Err(format!(
-                "the model and the proof need different files, not {}",
-                self.opb.display()
-            )
-            .into());
-        }
-        if let Some(refusal) = crate::proof::refusal(instance) {
-            return Err(refusal.into());
-        }
-        let opb = create(&self.opb)?;
-        let proof = create(&self.proof).inspect_err(|_| remove(&[&self.opb]))?;
         let inputs = Inputs {
             limits,
             ..Inputs::default()
         };
         traced(self.exact.records_certificate, |tracer| {
-            crate::proof::solve_exact_observed(instance, self.exact.config, &inputs, opb, proof, tracer)
-                .inspect_err(|_| remove(&[&self.opb, &self.proof]))
+            crate::proof::solve_exact_to_files_observed(
+                instance,
+                self.exact.config,
+                &inputs,
+                &self.opb,
+                &self.proof,
+                tracer,
+            )
         })
     }
 }
 
-#[cfg(feature = "proof")]
-fn create(path: &Path) -> Result<BufWriter<File>, String> {
-    File::create(path)
-        .map(BufWriter::new)
-        .map_err(|error| format!("cannot create {}: {error}", path.display()))
-}
-
-#[cfg(feature = "proof")]
-fn remove(paths: &[&Path]) {
-    for path in paths {
-        let _ = fs::remove_file(path);
-    }
-}
-
-/// Returns whether two paths name the same file: equal as written, or, when
-/// both exist, after resolving links and relative parts.
-#[cfg(feature = "proof")]
-fn same_destination(first: &Path, second: &Path) -> bool {
-    first == second
-        || matches!(
-            (fs::canonicalize(first), fs::canonicalize(second)),
-            (Ok(first), Ok(second)) if first == second
-        )
-}
-
 /// The root bound of an exact run, as its record keeps it for the witness:
-/// the lower bound that the root's Δ-certificate proves, which can be below
-/// the record's `bound`, and the certificate if the adapter records it. It
+/// the lower bound over the retained options. Checking the Δ-certificate
+/// assumes those restrictions. Search may raise the final bound above this
+/// value. The certificate is optional. The witness
 /// serializes as `{ "root_bound": 1250000 }`, or with the certificate as
 /// `{ "root_bound": 1250000, "certificate": { ... } }`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1029,12 +1000,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn solver_ids_hold_every_named_exact_configuration() {
-        let missing: Vec<_> = exact::Config::NAMED
-            .iter()
-            .map(|&(_, id)| id)
-            .filter(|id| !SOLVER_IDS.contains(id))
-            .collect();
-        assert_eq!(missing, Vec::<&str>::new());
+    fn every_named_exact_configuration_has_one_classification() {
+        for (_, id) in exact::Config::NAMED {
+            assert_ne!(SOLVER_IDS.contains(&id), CONFIGURATION_IDS.contains(&id), "{id}");
+        }
     }
 }

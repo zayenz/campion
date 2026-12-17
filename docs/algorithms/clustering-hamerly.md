@@ -48,7 +48,8 @@ have kept its cluster under Lloyd's rule too.
 
 Each iteration takes O(n·d + k²·d) time plus the distances that the bounds do not avoid,
 at most O(n·k·d), and O(n) extra space for the bounds. The run record counts completed
-iterations as search nodes, as for Lloyd.
+iterations as search nodes, as for Lloyd. The tighter of `Limits::nodes` and
+`Options::max_iterations` applies. A zero node budget returns `Unknown`.
 
 ## Checking a result
 
@@ -118,7 +119,8 @@ print(result.labels, result.centroids.tolist(), result.cost)
 ```
 
 The points are an `(n, d)` NumPy array of `float32` or `float64`, which the solver reads
-in place when it is C-contiguous and copies otherwise; any other dtype raises `TypeError`.
+in place when it is aligned and C-contiguous. It copies other layouts. Any other dtype
+raises `TypeError`.
 The labels are an `int64` array, the centroids a `(k, d)` array of the points' dtype, and
 the cost a `float`, all exactly as in Rust and on the command line. The solve releases the
 GIL, and Python has no limits and no checker.

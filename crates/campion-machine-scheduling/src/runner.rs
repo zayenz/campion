@@ -614,8 +614,16 @@ impl Adapter for WeightedIntervals {
     }
 
     fn solve(&self, instance: &IntervalInstance, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
-        let infallible = |instance: &IntervalInstance| Ok::<_, FamilyError>(weighted_intervals::solve(instance));
-        timed_report(infallible, instance, |selection| {
+        let solve = |instance: &IntervalInstance| {
+            let selection = weighted_intervals::solve(instance);
+            if selection.value == i64::MAX {
+                return Err(FamilyError::from(
+                    "the selected weight equals i64::MAX, reserved for infinity",
+                ));
+            }
+            Ok(selection)
+        };
+        timed_report(solve, instance, |selection| {
             optimal(indices(&selection.intervals), selection.value)
         })
     }

@@ -39,7 +39,8 @@ impl CarlierWorkspace {
     /// Finds a schedule of least makespan max (S_j + p_j + q_j) for the jobs
     /// whose heads r_j, processing times p_j and tails q_j the slices give, one
     /// entry per job, in job order. Each job starts at its head or later, and
-    /// the machine runs one job at a time without preemption.
+    /// the machine runs one job at a time without preemption. A zero-duration
+    /// job starts at its head, even during another job.
     ///
     /// This is 1|rj,qj|Cmax. A tail is the time a job needs after it
     /// completes, so the tails q_j = −d_j turn the makespan into the maximum
@@ -404,13 +405,16 @@ impl SchrageSchedule {
     fn schedule(&mut self, node: &NodeData, processing_times: &[i64]) {
         let job_count = node.heads.len();
         self.release_order.clear();
-        self.release_order.extend(0..job_count);
+        // Empty intervals contribute to the objective but cannot block a job
+        // or belong to a critical block.
+        self.release_order
+            .extend((0..job_count).filter(|&job| processing_times[job] > 0));
         self.release_order.sort_unstable_by_key(|&job| (node.heads[job], job));
         self.ready.clear();
         self.ready.reserve(job_count);
         self.sequence.clear();
         self.starts.clear();
-        self.starts.resize(job_count, 0);
+        self.starts.extend_from_slice(&node.heads);
 
         let mut released = 0;
         let mut time = i64::MIN;
@@ -504,6 +508,15 @@ impl Incumbent {
         self.sequence.clear();
         self.sequence
             .extend(schedule.sequence.iter().map(|&job| JobId::new(job)));
+        if self.sequence.len() != schedule.starts.len() {
+            self.sequence.extend(
+                (0..schedule.starts.len())
+                    .filter(|&job| jobs.processing_times[job] == 0)
+                    .map(JobId::new),
+            );
+            self.sequence
+                .sort_unstable_by_key(|job| (schedule.starts[job.index()], job.index()));
+        }
         self.starts.clear();
         self.starts.extend_from_slice(&schedule.starts);
     }

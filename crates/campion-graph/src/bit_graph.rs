@@ -94,6 +94,26 @@ impl BitGraph {
         }
     }
 
+    /// Builds the bit matrix of the subgraph induced by `nodes`, in that
+    /// order, without allocating rows for the other nodes. Panics if a node
+    /// repeats or does not belong to `graph`.
+    pub fn from_induced(graph: &Graph, nodes: &[NodeId]) -> Self {
+        let mut positions = vec![None; graph.node_count() as usize];
+        for (index, node) in nodes.iter().enumerate() {
+            assert!(positions[node.index()].replace(index).is_none(), "repeated node");
+        }
+        let count = u32::try_from(nodes.len()).expect("the nodes are distinct");
+        let mut bits = Self::empty(count);
+        for &[a, b] in graph.edges() {
+            if a != b
+                && let (Some(i), Some(j)) = (positions[a.index()], positions[b.index()])
+            {
+                bits.connect(i, j);
+            }
+        }
+        bits
+    }
+
     /// Returns the subgraph induced by `nodes`, in which node `i` is `nodes[i]`.
     ///
     /// The order of `nodes` numbers the subgraph, so this also relabels a graph. Panics

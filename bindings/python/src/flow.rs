@@ -9,8 +9,8 @@ use std::sync::{Mutex, MutexGuard};
 
 use campion_flow::bipartite::{self, CostOverflow, Link, Outcome, Quota};
 use campion_flow::chinese_postman::{Instance, PostmanOutcome};
-use campion_flow::ssp::{Rounding, SspWorkspace as Workspace};
-use campion_flow::{FlowCost, FlowOutcome};
+use campion_flow::ssp::SspWorkspace as Workspace;
+use campion_flow::{FlowCost, FlowOutcome, NetworkView};
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -25,21 +25,15 @@ trait PyFlowCost: FlowCost + ArrayElement + Send + Sync + for<'py> IntoPyObject<
 
 impl<C: FlowCost + ArrayElement + Send + Sync + for<'py> IntoPyObject<'py>> PyFlowCost for C {}
 
-/// A network of the cost type that the dtype of its costs chose.
-enum Network {
-    Int64(campion_flow::Network<i64>),
-    Float64(campion_flow::Network<f64>),
-}
-
-/// Builds and checks the network of a solve. `lower_bounds` of `None` puts every lower
+/// Copies the columns before a solve releases the GIL. `lower_bounds` of `None` puts every lower
 /// bound at zero.
-fn read_network(
+fn read_columns(
     graph: &Digraph,
     supplies: &Bound<'_, PyAny>,
     capacities: &Bound<'_, PyAny>,
     costs: &Bound<'_, PyAny>,
     lower_bounds: Option<&Bound<'_, PyAny>>,
-) -> PyResult<Network> {
+) -> PyResult<(Amounts, Costs)> {
     let edges = graph.0.edge_count();
     let supplies = read_int64(supplies, "a network", "supplies")?;
     let capacities = read_int64(capacities, "a network", "capacities")?;
@@ -54,10 +48,13 @@ fn read_network(
         lower_bounds,
         capacities,
     };
-    match read_costs(costs, "costs")? {
-        Costs::Int64(costs) => build_network(graph, amounts, costs).map(Network::Int64),
-        Costs::Float64(costs) => build_network(graph, amounts, costs).map(Network::Float64),
-    }
+    let costs = read_costs(costs, "costs")?;
+    let count = match &costs {
+        Costs::Int64(costs) => costs.len(),
+        Costs::Float64(costs) => costs.len(),
+    };
+    check_per_edge(edges, count, "costs")?;
+    Ok((amounts, costs))
 }
 
 /// The amounts of a network, whatever its cost type: a supply per node, and a lower bound
@@ -80,7 +77,6 @@ fn check_per_edge(edges: u32, count: usize, name: &str) -> PyResult<()> {
 }
 
 fn build_network<C: FlowCost>(graph: &Digraph, amounts: Amounts, costs: Vec<C>) -> PyResult<campion_flow::Network<C>> {
-    check_per_edge(graph.0.edge_count(), costs.len(), "costs")?;
     let arcs = zip(zip(amounts.lower_bounds, amounts.capacities), costs)
         .map(|((lower, capacity), cost)| campion_flow::Arc { lower, capacity, cost })
         .collect();
@@ -131,12 +127,12 @@ struct UnboundedCycle {
 /// Returns the Python object of a solve's outcome, with the total cost of an optimal flow.
 fn outcome_object<C: PyFlowCost>(
     py: Python<'_>,
-    network: &campion_flow::Network<C>,
+    costs: impl Iterator<Item = C>,
     outcome: FlowOutcome<C>,
 ) -> PyResult<Py<PyAny>> {
     match outcome {
         FlowOutcome::Optimal(optimal) => {
-            let cost = network.check_flow(&optimal.flows).map_err(value_error)?;
+            let cost = C::total(costs.zip(optimal.flows.iter().copied())).ok_or_else(|| value_error(CostOverflow))?;
             OptimalFlow::new(py, optimal, cost)?.into_py_any(py)
         }
         FlowOutcome::Infeasible(cut) => InfeasibleCut::new(py, cut)?.into_py_any(py),
@@ -146,11 +142,6 @@ fn outcome_object<C: PyFlowCost>(
         }
         .into_py_any(py),
     }
-}
-
-fn solve_ssp<C: PyFlowCost>(py: Python<'_>, network: &campion_flow::Network<C>) -> PyResult<Py<PyAny>> {
-    let outcome = py.detach(|| campion_flow::ssp::solve(network)).map_err(value_error)?;
-    outcome_object(py, network, outcome)
 }
 
 /// Runs successive shortest paths without the GIL.
@@ -164,10 +155,7 @@ fn ssp(
     costs: &Bound<'_, PyAny>,
     lower_bounds: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
-    match read_network(graph, supplies, capacities, costs, lower_bounds)? {
-        Network::Int64(network) => solve_ssp(py, &network),
-        Network::Float64(network) => solve_ssp(py, &network),
-    }
+    SspWorkspace::new().solve(py, graph, supplies, capacities, costs, lower_bounds, "cold")
 }
 
 /// Runs network simplex without the GIL.
@@ -181,13 +169,15 @@ fn network_simplex(
     costs: &Bound<'_, PyAny>,
     lower_bounds: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
-    let Network::Int64(network) = read_network(graph, supplies, capacities, costs, lower_bounds)? else {
+    let (amounts, costs) = read_columns(graph, supplies, capacities, costs, lower_bounds)?;
+    let Costs::Int64(costs) = costs else {
         return Err(PyTypeError::new_err(
             "network simplex takes costs of dtype int64, in the machine's byte order",
         ));
     };
+    let network = build_network(graph, amounts, costs)?;
     let outcome = py.detach(|| campion_flow::network_simplex::solve(&network));
-    outcome_object(py, &network, outcome)
+    outcome_object(py, network.arcs().iter().map(|arc| arc.cost), outcome)
 }
 
 /// The workspaces of an [`SspWorkspace`], one per cost type, each with the potentials of
@@ -220,19 +210,36 @@ impl SspWorkspace {
     }
 }
 
-/// Solves `network` in `workspace`, from its held potentials if `warm`, and copies out
-/// the outcome.
-fn solve_in<C: FlowCost>(
-    workspace: &mut Workspace<C>,
-    network: &campion_flow::Network<C>,
-    warm: bool,
-) -> Result<FlowOutcome<C>, Rounding> {
-    let outcome = if warm {
-        workspace.solve_warm(network)?
-    } else {
-        workspace.solve(network)?
-    };
-    Ok(outcome.to_outcome())
+/// Borrows the graph and the copied columns for this solve only.
+fn solve_in<C: PyFlowCost>(
+    py: Python<'_>,
+    graph: &Digraph,
+    amounts: &Amounts,
+    costs: &[C],
+    start: &str,
+    workspaces: &SspWorkspace,
+    select: fn(&mut Workspaces) -> &mut Workspace<C>,
+) -> PyResult<Py<PyAny>> {
+    let network = NetworkView::new(
+        &graph.0,
+        &amounts.supplies,
+        &amounts.lower_bounds,
+        &amounts.capacities,
+        costs,
+    )
+    .map_err(value_error)?;
+    let outcome = py.detach(|| {
+        let mut guard = workspaces.lock();
+        let workspace = select(&mut guard);
+        let solved = match start {
+            "cold" => workspace.solve_view(&network),
+            "warm" => workspace.solve_warm_view(&network),
+            "reoptimise" => workspace.reoptimise(&network),
+            _ => return Err(PyValueError::new_err("unknown flow start")),
+        };
+        Ok(solved.map_err(value_error)?.to_outcome())
+    })?;
+    outcome_object(py, costs.iter().copied(), outcome)
 }
 
 #[pymethods]
@@ -244,9 +251,8 @@ impl SspWorkspace {
         }
     }
 
-    /// Solves a network as `ssp` does, without the GIL, from the held potentials of the
-    /// network's cost type if `warm`.
-    #[pyo3(signature = (graph, supplies, capacities, costs, lower_bounds = None, *, warm))]
+    /// Solves a network without the GIL, keeping separate state for each cost type.
+    #[pyo3(signature = (graph, supplies, capacities, costs, lower_bounds = None, *, start))]
     #[allow(clippy::too_many_arguments)]
     fn solve(
         &self,
@@ -256,17 +262,12 @@ impl SspWorkspace {
         capacities: &Bound<'_, PyAny>,
         costs: &Bound<'_, PyAny>,
         lower_bounds: Option<&Bound<'_, PyAny>>,
-        warm: bool,
+        start: &str,
     ) -> PyResult<Py<PyAny>> {
-        match read_network(graph, supplies, capacities, costs, lower_bounds)? {
-            Network::Int64(network) => {
-                let outcome = py.detach(|| solve_in(&mut self.lock().int64, &network, warm));
-                outcome_object(py, &network, outcome.map_err(value_error)?)
-            }
-            Network::Float64(network) => {
-                let outcome = py.detach(|| solve_in(&mut self.lock().float64, &network, warm));
-                outcome_object(py, &network, outcome.map_err(value_error)?)
-            }
+        let (amounts, costs) = read_columns(graph, supplies, capacities, costs, lower_bounds)?;
+        match costs {
+            Costs::Int64(costs) => solve_in(py, graph, &amounts, &costs, start, self, |w| &mut w.int64),
+            Costs::Float64(costs) => solve_in(py, graph, &amounts, &costs, start, self, |w| &mut w.float64),
         }
     }
 

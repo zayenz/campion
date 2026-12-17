@@ -5,6 +5,7 @@
 //! their own module.
 
 use std::fmt::Display;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -137,6 +138,15 @@ struct GraphFileArgs {
     json: bool,
 }
 
+fn overwrites_input(instance: &Path, model: &Path, proof: &Path) -> bool {
+    let Ok(input) = instance.canonicalize() else {
+        return false;
+    };
+    [model, proof]
+        .iter()
+        .any(|path| path.canonicalize().is_ok_and(|output| output == input))
+}
+
 fn solve<A>(adapter: &A, instance: &Path, json: bool) -> ExitCode
 where
     A: Adapter,
@@ -158,8 +168,15 @@ where
         }
     };
     if json {
-        let json = serde_json::to_string(&record).expect("a run record has only JSON-safe values");
-        println!("{json}");
+        let mut output = io::BufWriter::new(io::stdout().lock());
+        let written = serde_json::to_writer(&mut output, &record)
+            .map_err(io::Error::from)
+            .and_then(|()| writeln!(output))
+            .and_then(|()| output.flush());
+        if let Err(error) = written {
+            eprintln!("error: cannot write the run record: {error}");
+            return ExitCode::from(ERROR_EXIT);
+        }
     } else {
         print_summary(&record);
     }

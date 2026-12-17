@@ -46,11 +46,11 @@ pub trait Adapter {
     /// The cost type of the solve.
     type Cost: RecordedCost;
     /// The family's assignment type, which the record keeps as its certificate.
-    type Assignment: Serialize + Clone;
+    type Assignment: Serialize;
     /// The solver's dual witness, the evidence for its bound or for a weaker
     /// bound that it states, which the record keeps beside the bound. `()`
     /// means the solver gives none.
-    type Witness: Serialize + Clone;
+    type Witness: Serialize;
 
     /// Returns which way the problem's objective runs, as the record will
     /// show it.
@@ -91,6 +91,8 @@ pub fn run<A: Adapter>(
     limits: Limits,
 ) -> Result<RunRecord<A::Assignment, A::Witness>, RunError> {
     let (file, instance) = open_and_read(adapter, path)?;
+    let identity = InstanceIdentity::new(path, file.format, &file.bytes);
+    drop(file.bytes);
     let digits = adapter.digits(&instance);
     let (report, trace) = adapter
         .solve_traced(&instance, limits)
@@ -98,7 +100,6 @@ pub fn run<A: Adapter>(
             path: path.to_owned(),
             source,
         })?;
-    let identity = InstanceIdentity::new(path, file.format, &file.bytes);
     Ok(RunRecord::new(
         identity,
         adapter.solver(),

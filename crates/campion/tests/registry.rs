@@ -1,8 +1,8 @@
 //! Keeps `algorithms.toml` consistent with the code.
 //!
-//! Every solver id in a family's `runner::SOLVER_IDS` needs an entry, unless it
-//! is one of the PBQP benchmark configurations in `PBQP_CONFIGURATION_IDS`, and
-//! every entry needs an id that one of those lists holds. A solver gets its
+//! Every solver id in a family's `runner::SOLVER_IDS` needs an entry, and
+//! every entry needs an id from those lists. The family owns the distinction
+//! between an algorithm and its configurations. A solver gets its
 //! entry, at experimental, in the task that makes it runnable; a promotion task
 //! only raises the level. A new family's `SOLVER_IDS` joins `algorithm_ids`.
 //!
@@ -25,31 +25,6 @@ const RULE: &str = "every solver that a runner adapter exposes gets its entry, a
     in the task that makes it runnable, whatever older task or brief text says; \
     a promotion task only raises the level";
 
-/// The PBQP runner's ids that name benchmark configurations of a registered
-/// algorithm rather than algorithms of their own, so they need no entry.
-const PBQP_CONFIGURATION_IDS: [&str; 20] = [
-    "pbqp.dfs_bab_rii",
-    "pbqp.dfs_bab_wdeg",
-    "pbqp.dfs_bab_fdac",
-    "pbqp.dfs_bab_edac",
-    "pbqp.dfs_bab_ratio",
-    "pbqp.dfs_bab_max_degree",
-    "pbqp.dfs_bab_wdeg_fdac",
-    "pbqp.dfs_bab_wdeg_fdac_rii",
-    "pbqp.dfs_bab_wdeg_edac_rii",
-    "pbqp.hbfs_wdeg_edac",
-    "pbqp.dfs_bab_wdeg_edac_luby",
-    "pbqp.dfs_bab_wdeg_fdac_alt",
-    "pbqp.dfs_bab_wdeg_edac_dee",
-    "pbqp.dfs_bab_wdeg_edac_dee_sns",
-    "pbqp.portfolio",
-    "pbqp.dfs_bab_max_degree_edac",
-    "pbqp.dfs_bab_edac_luby",
-    "pbqp.dfs_bab_max_degree_edac_luby",
-    "pbqp.hbfs_edac",
-    "pbqp.hbfs_max_degree_edac",
-];
-
 /// The ids that the families' runner adapters report, which need an entry.
 fn algorithm_ids() -> Vec<&'static str> {
     [
@@ -65,9 +40,6 @@ fn algorithm_ids() -> Vec<&'static str> {
         campion_machine_scheduling::runner::SOLVER_IDS,
     ]
     .concat()
-    .into_iter()
-    .filter(|id| !PBQP_CONFIGURATION_IDS.contains(id))
-    .collect()
 }
 
 /// Imports each module, which fails the build if it is not public, and lists

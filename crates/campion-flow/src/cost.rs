@@ -5,8 +5,8 @@ use campion_core::Cost;
 /// A [`Cost`] that a [`Network`](crate::Network) can carry, with the checked
 /// arithmetic of its total cost and its certificates.
 ///
-/// `i64` is exact: a product is computed in `i128` and narrowed, and every result
-/// that is not a finite `i64` is refused. `f64` rounds each operation, in the order
+/// `i64` computes a product or a sum of products in checked `i128` and narrows
+/// the result once to a finite `i64`. `f64` rounds each operation in the order
 /// that the caller fixes, and refuses a result that is not finite, as the
 /// [network documentation](crate::network#f64) explains.
 ///
@@ -22,6 +22,15 @@ use campion_core::Cost;
 /// assert_eq!(f64::MAX.times(2), None);
 /// ```
 pub trait FlowCost: Cost {
+    /// Whether the solver's potential updates are exact within the network range.
+    const EXACT: bool = false;
+
+    /// Sums (cost, flow) products in edge order. Integer flows use a checked
+    /// i128 accumulator and narrow only the final total to a finite i64.
+    fn total(mut terms: impl Iterator<Item = (Self, i64)>) -> Option<Self> {
+        terms.try_fold(Self::ZERO, |sum, (cost, flow)| sum.checked_plus(cost.times(flow)?))
+    }
+
     /// Returns `flow` times this finite cost, or `None` if the product is not a
     /// finite cost.
     fn times(self, flow: i64) -> Option<Self>;
@@ -37,6 +46,14 @@ pub trait FlowCost: Cost {
 }
 
 impl FlowCost for i64 {
+    const EXACT: bool = true;
+
+    fn total(mut terms: impl Iterator<Item = (Self, i64)>) -> Option<Self> {
+        finite_i64(terms.try_fold(0_i128, |sum, (cost, flow)| {
+            sum.checked_add(i128::from(cost) * i128::from(flow))
+        })?)
+    }
+
     fn times(self, flow: i64) -> Option<Self> {
         finite_i64(i128::from(flow) * i128::from(self))
     }

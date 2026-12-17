@@ -94,8 +94,8 @@ def ssp(
     supply per node and a capacity, a cost and a lower bound per edge, if a
     lower bound is negative or above its capacity, if a cost is not finite, if
     the supplies do not sum to zero, if the input is out of range, if the
-    optimal cost is not a finite cost, or if rounding on `float64` made a cycle
-    of infinite edges seem negative. Raises `TypeError` for any other dtype or
+    optimal cost is not a finite cost, or if rounding on `float64` invalidates
+    a negative cycle or the final potentials. Raises `TypeError` for any other dtype or
     if `graph` is not a `Digraph`.
     """
     return _native.ssp(graph, _values(supplies), _values(capacities), _values(costs), _optional_values(lower_bounds))
@@ -148,7 +148,7 @@ class SspWorkspace:
     ) -> OptimalFlow | InfeasibleCut | UnboundedCycle:
         """Solves the network from zero potentials, as `ssp` does, with its
         results and errors."""
-        return self._solve(graph, supplies, capacities, costs, lower_bounds, warm=False)
+        return self._solve(graph, supplies, capacities, costs, lower_bounds, start="cold")
 
     def solve_warm(
         self,
@@ -161,7 +161,21 @@ class SspWorkspace:
         """Solves the network from the held potentials of its cost type, with the
         results and errors of `ssp`. The flow can be another one of the same
         cost."""
-        return self._solve(graph, supplies, capacities, costs, lower_bounds, warm=True)
+        return self._solve(graph, supplies, capacities, costs, lower_bounds, start="warm")
+
+    def reoptimise(
+        self,
+        graph: Digraph,
+        supplies: npt.ArrayLike,
+        capacities: npt.ArrayLike,
+        costs: npt.ArrayLike,
+        lower_bounds: npt.ArrayLike | None = None,
+    ) -> OptimalFlow | InfeasibleCut | UnboundedCycle:
+        """Reuses the last flow and potentials after costs, bounds or supplies
+        change. A different graph is allowed. A different edge count starts
+        flows at the new lower bounds. The workspace keeps no input arrays.
+        """
+        return self._solve(graph, supplies, capacities, costs, lower_bounds, start="reoptimise")
 
     def set_potentials(self, potentials: npt.ArrayLike) -> None:
         """Replaces the held potentials of the cost type that the dtype of
@@ -180,7 +194,7 @@ class SspWorkspace:
         costs: npt.ArrayLike,
         lower_bounds: npt.ArrayLike | None,
         *,
-        warm: bool,
+        start: str,
     ) -> OptimalFlow | InfeasibleCut | UnboundedCycle:
         return self._native.solve(
             graph,
@@ -188,7 +202,7 @@ class SspWorkspace:
             _values(capacities),
             _values(costs),
             _optional_values(lower_bounds),
-            warm=warm,
+            start=start,
         )
 
 

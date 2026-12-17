@@ -125,6 +125,7 @@ supplies, lower bounds, capacities and costs. `NetworkView::new` makes the check
 place and builds a new view before each call.
 
 - `solve_view` solves a view from zero potentials, as `solve` does.
+- `solve_warm_view` starts from the saved potentials, as `solve_warm` does.
 - `reoptimise` solves a view from the flow and potentials of the last call, whatever it
   returned. It takes the potentials as `solve_warm` does, clamps each held flow into its
   edge's new bounds, and computes the excesses from those flows and the new supplies. Step 3
@@ -210,7 +211,10 @@ give the `i64` optimum.
 
 Rounding can make a cycle of infinite edges seem negative in step 2. The check sums a cycle's
 costs from zero in cycle order, and a solve that finds a cycle whose sum in that order is not
-negative returns `ssp::Rounding`.
+negative returns `ssp::Rounding`. After recentring, the solver checks the
+residual costs again using the checker's arithmetic. If any residual cost
+is negative, it returns the same error. Integer objectives use a checked
+`i128` sum of products and narrow to a finite `i64` once at the end.
 
 Only successive shortest paths takes `f64` costs. The command, the adapter and the manifests
 use `i64`.
@@ -328,6 +332,8 @@ print(optimal.flows, optimal.cost)
 workspace = flow.SspWorkspace()
 workspace.solve(digraph, [2, 0, -2], [1, 1, 5], [1, 1, 3])
 print(workspace.solve_warm(digraph, [2, 0, -2], [1, 1, 5], [1, 1, 1]).flows)
+# Limit the direct arc to one unit and reuse the previous flow.
+print(workspace.reoptimise(digraph, [2, 0, -2], [1, 1, 1], [1, 1, 1]).flows)
 
 # Both rows prefer column 0, but column 1 must take at least one of them.
 solved = flow.semi_assignment(2, [0, 1], [2, 2], [0, 0, 1, 1], [0, 1, 0, 1], [0, 4, 0, 3])
@@ -337,6 +343,7 @@ print(solved.solution, solved.cost)
 ```text
 [1 1 1] 5
 [0 0 2]
+[1 1 1]
 [0 1] 3
 ```
 
@@ -350,10 +357,11 @@ The result is one of three outcomes, whose arrays are read-only:
 - `UnboundedCycle`, with a feasible flow, `flows`, and the edges of the negative cycle,
   `cycle`, in order.
 
-They match Rust's exactly. `SspWorkspace` holds a workspace per cost type, so `solve` and
-`solve_warm` reuse its buffers and potentials, and `set_potentials` copies in potentials for
-the next warm solve, into the workspace of their dtype. A solve holds the workspace for its
-whole run, so solves from several threads run one at a time.
+`SspWorkspace` holds a workspace per cost type. All three methods reuse the buffers.
+`solve_warm` also reuses the potentials, and `reoptimise` can reuse both the potentials
+and the flow. `set_potentials` copies in potentials for the next warm solve of that dtype.
+Python copies the input columns before releasing the GIL. Calls on the same workspace
+run one at a time.
 
 `campion.flow.transportation`, `b_matching` and `semi_assignment` build and solve the three
 problems of [Transportation, b-matching and semi-assignment](#transportation-b-matching-and-semi-assignment).
@@ -404,6 +412,9 @@ auto workspace = flow::Int64SspWorkspace::create();
 workspace->solve(*digraph, supplies, capacities, costs, lower_bounds);
 workspace->solve_warm(*digraph, supplies, capacities, cheaper, lower_bounds);
 // workspace->flows() holds 0, 0 and 2.
+const std::vector<int64_t> reduced{1, 1, 1};
+workspace->reoptimise(*digraph, supplies, reduced, cheaper, lower_bounds);
+// workspace->flows() now holds 1, 1 and 1.
 ```
 
 Supplies, lower bounds and capacities are `int64_t`, and a capacity of `graph::INF` is
@@ -417,10 +428,11 @@ and nothing is converted implicitly. The outcome's `status()` is a `flow::FlowSt
 
 The others are empty or zero. The spans stay valid while the outcome lives, and the results
 match Rust's exactly. `Int64SspWorkspace` and `Float64SspWorkspace` hold the solver's buffers
-and potentials and the last result, with the same accessors. `solve` and `solve_warm` return
-the status, and `set_potentials` copies in potentials for the next warm solve. Each solve
-builds the network from copies of the spans, so it allocates, and no call keeps a span. C++
-has no checker, so to check a result, use the Rust one.
+and the last result, with the same accessors. `solve`, `solve_warm` and `reoptimise` return
+the status. The warm solve reuses potentials and `reoptimise` can also reuse the flow.
+`set_potentials` copies in potentials for the next warm solve. Workspace solves borrow the
+graph and input spans for the duration of the call. Read or copy the output spans before
+the next call changes the workspace. Use the Rust checker to verify a result.
 
 `flow::transportation`, `b_matching` and `semi_assignment` build and solve the three problems
 of [Transportation, b-matching and semi-assignment](#transportation-b-matching-and-semi-assignment),

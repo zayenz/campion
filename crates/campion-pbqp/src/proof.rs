@@ -441,14 +441,6 @@ impl ProofCost for i128 {}
 impl<const K: usize> ProofCost for Lex<K> {}
 impl ProofCost for f64 {}
 
-/// Returns the error with which proof mode refuses `instance` before writing
-/// anything, for its cost type or for a fold out of range, or `None` if it
-/// logs the instance's solves.
-#[cfg(feature = "runner")]
-pub(crate) fn refusal<C: ProofCost>(instance: &Instance<C>) -> Option<ProofError> {
-    C::refusal(instance)
-}
-
 /// An exact cost type whose solves the proof logs. Each cost maps to an
 /// `i128`, the proof's number for it, and the log computes in `i128` with
 /// checked arithmetic (see the [module documentation](self)).
@@ -885,6 +877,64 @@ pub fn solve_exact<C: ProofCost>(
     C::solve_exact(instance, config, inputs, opb, proof, &mut exact::Unobserved)
 }
 
+/// Runs [`solve_exact`] with two distinct output paths. The old files stay
+/// in place until the solve and both writes have succeeded.
+pub fn solve_exact_to_files<C: ProofCost>(
+    instance: &Instance<C>,
+    config: Config,
+    inputs: &Inputs,
+    model: &std::path::Path,
+    proof: &std::path::Path,
+) -> Result<Solved<C>, ProofError> {
+    solve_exact_to_files_observed(instance, config, inputs, model, proof, &mut exact::Unobserved)
+}
+
+pub(crate) fn solve_exact_to_files_observed<C: ProofCost>(
+    instance: &Instance<C>,
+    config: Config,
+    inputs: &Inputs,
+    model: &std::path::Path,
+    proof: &std::path::Path,
+    observer: &mut (impl exact::Observer<C> + ?Sized),
+) -> Result<Solved<C>, ProofError> {
+    if let Some(error) = C::refusal(instance) {
+        return Err(error);
+    }
+    check_proof_config(config, inputs)?;
+    campion_proof::write_files(model, proof, |opb, pbp| {
+        solve_exact_observed(instance, config, inputs, opb, pbp, observer)
+    })
+}
+
+/// Check support before creating even temporary files. Stream callers use the same checks.
+fn check_proof_config(config: Config, inputs: &Inputs) -> Result<(), ProofError> {
+    if inputs.threads > NonZeroUsize::MIN {
+        return Err(ProofError::Parallel {
+            threads: inputs.threads,
+        });
+    }
+    if config.strategy.is_parallel() {
+        return Err(ProofError::ParallelSearch);
+    }
+    let is_dee = config.dee != exact::Dee::Off;
+    if is_dee && (config.strategy != exact::Strategy::Dfs || config.rii || config.rm) {
+        return Err(ProofError::DeadEndElimination);
+    }
+    if config.vac.is_some() && (config.rii || config.rm) {
+        return Err(ProofError::VirtualArcConsistency);
+    }
+    if config.lap {
+        return Err(ProofError::CliqueBound);
+    }
+    if config.subst {
+        return Err(ProofError::Substitution);
+    }
+    if config.bucket_elimination {
+        return Err(ProofError::BucketElimination);
+    }
+    Ok(())
+}
+
 /// [`solve_exact`] that reports its progress to `observer`, as
 /// [`exact::solve_observed`] does: the solutions and lower bounds of the
 /// search that the proof logs, as it finds them. An observer that stops the
@@ -913,30 +963,8 @@ fn solve_with_proof<C: LoggedCost>(
     proof: impl Write,
     observer: &mut (impl exact::Observer<C> + ?Sized),
 ) -> Result<Solved<C>, ProofError> {
-    if inputs.threads > NonZeroUsize::MIN {
-        return Err(ProofError::Parallel {
-            threads: inputs.threads,
-        });
-    }
-    if config.strategy.is_parallel() {
-        return Err(ProofError::ParallelSearch);
-    }
+    check_proof_config(config, inputs)?;
     let is_dee = config.dee != exact::Dee::Off;
-    if is_dee && (config.strategy != exact::Strategy::Dfs || config.rii || config.rm) {
-        return Err(ProofError::DeadEndElimination);
-    }
-    if config.vac.is_some() && (config.rii || config.rm) {
-        return Err(ProofError::VirtualArcConsistency);
-    }
-    if config.lap {
-        return Err(ProofError::CliqueBound);
-    }
-    if config.subst {
-        return Err(ProofError::Substitution);
-    }
-    if config.bucket_elimination {
-        return Err(ProofError::BucketElimination);
-    }
     exact::validate(instance, inputs, [config.strategy]).map_err(ProofError::Solve)?;
     // The solve scales the instance again; this refuses what it would refuse
     // before anything is written.

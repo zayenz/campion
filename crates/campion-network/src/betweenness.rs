@@ -85,7 +85,9 @@
 //! first or by Dijkstra's algorithm with weights. It orders the reached nodes by distance,
 //! counts σ(s, w) forward along the steps that keep a path shortest, then accumulates each
 //! node's dependency δ(v) backward, adding each step's share to its edges as it goes. It
-//! takes O(nm + n² log n) time and O(n + m) space.
+//! uses the breadth-first queue directly on unweighted graphs, taking O(n(n + m))
+//! time. With weights it sorts reached nodes after each Dijkstra search.
+//! Both cases use O(n + m) space.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -297,7 +299,7 @@ impl PathCount for f64 {
 #[derive(Debug, Clone, Default)]
 struct SourcePaths {
     search: SearchWorkspace,
-    /// The nodes the last search reached, by distance and then id.
+    /// The nodes the last search reached, by non-decreasing distance.
     order: Vec<NodeId>,
     /// Each node's dependency δ(v) on the last source.
     dependencies: Vec<f64>,
@@ -325,6 +327,10 @@ impl SourcePaths {
     fn order_by_distance(&mut self, nodes: u32) {
         let search = &self.search;
         self.order.clear();
+        if !search.breadth_first_order().is_empty() {
+            self.order.extend_from_slice(search.breadth_first_order());
+            return;
+        }
         self.order.extend(
             (0..nodes)
                 .map(NodeId::new)

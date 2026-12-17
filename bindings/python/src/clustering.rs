@@ -1,13 +1,12 @@
 //! The `campion._campion.clustering` module, which `campion.clustering` wraps.
 //!
-//! Points come in as `(n, d)` NumPy arrays of `float32` or `float64`. A C-contiguous
-//! array is passed to the solver as borrowed coordinates, with no copy, and any other
+//! Points come in as `(n, d)` NumPy arrays of `float32` or `float64`. An aligned
+//! C-contiguous array is passed to the solver as borrowed coordinates, with no copy, and any other
 //! layout is copied into row-major order first. Dissimilarity matrices are square
 //! `int64` or `float64` arrays, copied into a [`Dissimilarity`], which checks them.
 //!
 //! A solve runs without the GIL, so the caller must not change the points while it runs.
 
-use std::borrow::Cow;
 use std::num::{NonZeroU32, NonZeroUsize};
 
 use campion_clustering as solvers;
@@ -21,6 +20,7 @@ use numpy::{Element, PyArray1, PyArrayMethods, PyReadonlyArray2, PyUntypedArray,
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::PyInt;
 
 use crate::graph::value_error;
 
@@ -34,10 +34,10 @@ enum PointArray<'py> {
 /// `ValueError`, and another dtype or a value that is no array a `TypeError`.
 fn read_points<'py>(points: &Bound<'py, PyAny>) -> PyResult<PointArray<'py>> {
     let array = read_two_dimensional(points, "points", "(n, d)")?;
-    if let Ok(points) = points.extract() {
+    if let Ok(points) = array.extract() {
         return Ok(PointArray::Float32(points));
     }
-    if let Ok(points) = points.extract() {
+    if let Ok(points) = array.extract() {
         return Ok(PointArray::Float64(points));
     }
     Err(PyTypeError::new_err(format!(
@@ -48,11 +48,11 @@ fn read_points<'py>(points: &Bound<'py, PyAny>) -> PyResult<PointArray<'py>> {
 
 /// Returns `values` as a NumPy array with two dimensions, whose `shape` the error for
 /// another number names.
-fn read_two_dimensional<'a, 'py>(
-    values: &'a Bound<'py, PyAny>,
+fn read_two_dimensional<'py>(
+    values: &Bound<'py, PyAny>,
     name: &str,
     shape: &str,
-) -> PyResult<&'a Bound<'py, PyUntypedArray>> {
+) -> PyResult<Bound<'py, PyUntypedArray>> {
     let array = values
         .cast::<PyUntypedArray>()
         .map_err(|_| PyTypeError::new_err(format!("{name} must be a NumPy array")))?;
@@ -62,18 +62,11 @@ fn read_two_dimensional<'a, 'py>(
             array.shape()
         )));
     }
-    Ok(array)
-}
-
-/// Returns the entries of `array` in row-major order: its own storage when it is
-/// C-contiguous and aligned, and otherwise a copy.
-fn row_major<'a, T: Element + Copy>(array: &'a PyReadonlyArray2<'_, T>) -> Cow<'a, [T]> {
-    if array.is_c_contiguous()
-        && let Ok(entries) = array.as_slice()
-    {
-        return Cow::Borrowed(entries);
+    if array.is_c_contiguous() && array.is_aligned() {
+        return Ok(array.clone());
     }
-    Cow::Owned(array.as_array().iter().copied().collect())
+    // NumPy can copy byte strides that are not whole numbers of elements.
+    Ok(array.call_method1("copy", ("C",))?.cast_into::<PyUntypedArray>()?)
 }
 
 /// Returns the address of the coordinates that the k-means solvers read for `points`,
@@ -81,8 +74,8 @@ fn row_major<'a, T: Element + Copy>(array: &'a PyReadonlyArray2<'_, T>) -> Cow<'
 #[pyfunction(name = "_coordinates_address")]
 fn coordinates_address(points: &Bound<'_, PyAny>) -> PyResult<usize> {
     Ok(match read_points(points)? {
-        PointArray::Float32(points) => row_major(&points).as_ptr() as usize,
-        PointArray::Float64(points) => row_major(&points).as_ptr() as usize,
+        PointArray::Float32(points) => points.as_slice()?.as_ptr() as usize,
+        PointArray::Float64(points) => points.as_slice()?.as_ptr() as usize,
     })
 }
 
@@ -193,10 +186,10 @@ fn solve_kmeans_in<T: Coordinate + Element>(
     clusters: usize,
     algorithm: KMeansAlgorithm,
 ) -> PyResult<KMeansClustering> {
-    let coordinates = row_major(array);
+    let coordinates = array.as_slice()?;
     let [rows, dimension] = [array.shape()[0], array.shape()[1]];
     let solved = py.detach(|| {
-        let points = PointsView::new(&coordinates, rows, dimension).map_err(value_error)?;
+        let points = PointsView::new(coordinates, rows, dimension).map_err(value_error)?;
         let instance = Instance::new(points, clusters).map_err(value_error)?;
         algorithm.solve(&instance)
     })?;
@@ -327,12 +320,12 @@ fn read_dissimilarities(values: &Bound<'_, PyAny>) -> PyResult<Matrix> {
             "dissimilarities must be square, not of shape ({rows}, {columns})"
         )));
     }
-    if let Ok(matrix) = values.extract::<PyReadonlyArray2<'_, i64>>() {
-        let matrix = Dissimilarity::from_square(&row_major(&matrix), rows).map_err(value_error)?;
+    if let Ok(matrix) = array.extract::<PyReadonlyArray2<'_, i64>>() {
+        let matrix = Dissimilarity::from_square(matrix.as_slice()?, rows).map_err(value_error)?;
         return Ok(Matrix::Int64(matrix));
     }
-    if let Ok(matrix) = values.extract::<PyReadonlyArray2<'_, f64>>() {
-        let matrix = Dissimilarity::from_square(&row_major(&matrix), rows).map_err(value_error)?;
+    if let Ok(matrix) = array.extract::<PyReadonlyArray2<'_, f64>>() {
+        let matrix = Dissimilarity::from_square(matrix.as_slice()?, rows).map_err(value_error)?;
         return Ok(Matrix::Float64(matrix));
     }
     Err(PyTypeError::new_err(format!(
@@ -455,14 +448,30 @@ where
 /// Runs DBSCAN without the GIL and returns each object's cluster, or -1 for noise. On an
 /// `int64` matrix, `eps` counts as its floor, which keeps the same neighbours.
 #[pyfunction]
-fn dbscan(py: Python<'_>, dissimilarities: &Bound<'_, PyAny>, eps: f64, min_points: usize) -> PyResult<Py<PyAny>> {
-    if eps.is_nan() {
-        return Err(value_error(solvers::dbscan::InstanceError::InvalidEps));
-    }
+fn dbscan(
+    py: Python<'_>,
+    dissimilarities: &Bound<'_, PyAny>,
+    eps: &Bound<'_, PyAny>,
+    min_points: usize,
+) -> PyResult<Py<PyAny>> {
     let clustering = match read_dissimilarities(dissimilarities)? {
-        // The conversion saturates, so a huge eps becomes `i64::MAX`, which is infinite.
-        Matrix::Int64(matrix) => solve_dbscan(py, &matrix, eps.floor() as i64, min_points)?,
-        Matrix::Float64(matrix) => solve_dbscan(py, &matrix, eps, min_points)?,
+        Matrix::Int64(matrix) => {
+            let radius = if eps.is_instance_of::<PyInt>() {
+                if eps.lt(0)? {
+                    return Err(value_error(solvers::dbscan::InstanceError::InvalidEps));
+                }
+                // A positive integer outside i64 covers every finite distance.
+                eps.extract::<i64>().unwrap_or(i64::MAX)
+            } else {
+                let value = eps.extract::<f64>()?;
+                if value.is_nan() {
+                    return Err(value_error(solvers::dbscan::InstanceError::InvalidEps));
+                }
+                value.floor() as i64
+            };
+            solve_dbscan(py, &matrix, radius, min_points)?
+        }
+        Matrix::Float64(matrix) => solve_dbscan(py, &matrix, eps.extract()?, min_points)?,
     };
     let labels = clustering
         .labels

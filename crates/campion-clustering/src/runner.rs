@@ -45,7 +45,7 @@
 //! of its training batches and of its final assignment pass. e-means's is an
 //! `EMeansCertificate`, which adds its planned schedule as well. The cost is the partition
 //! SSE, which the [checker](crate::kmeans) recomputes from the labels. Every adapter
-//! honours `Limits.time`, and brute force `Limits.nodes` as well, as their solvers
+//! honours `Limits.time`, and brute force, Lloyd and Hamerly also honour `Limits.nodes`, as their solvers
 //! describe. More clusters than points, more points than brute force takes, points in
 //! more than one dimension for the exact one-dimensional solver, or arithmetic out of
 //! range is an error, which the runner reports as a failed solve.

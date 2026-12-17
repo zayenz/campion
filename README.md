@@ -18,6 +18,49 @@ Every algorithm's maturity is tracked in [`algorithms.toml`](algorithms.toml),
 and the [documentation index](docs/README.md) is the starting point for reading
 the repository.
 
+## Solve and check
+
+Send two units along a single arc. The solver returns the flow and the node
+potentials. The checker verifies feasibility and optimality and returns the
+total cost.
+
+```rust
+use campion::flow::{Arc, FlowOutcome, Network, ssp};
+use campion::graph::Digraph;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let graph = Digraph::from_edges(2, &[0], &[1])?;
+    let arc = Arc { lower: 0, capacity: 3, cost: 4_i64 };
+    let network = Network::new(graph, vec![2, -2], vec![arc])?;
+    let FlowOutcome::Optimal(solution) = ssp::solve(&network)? else {
+        panic!("this network has enough capacity");
+    };
+    assert_eq!(network.check_optimal(&solution), Ok(8));
+    Ok(())
+}
+```
+
+## Choosing a solver
+
+- **Paths.** Use breadth-first search for unit lengths, Dijkstra for
+  nonnegative lengths and topological order for a directed acyclic graph.
+  Bellman–Ford handles signed lengths and detects reachable negative cycles.
+  For many point-to-point queries on a fixed road network, consider
+  preprocessing a contraction hierarchy.
+- **Matching.** Use maximum matching to pair as many vertices as possible,
+  assignment to minimise the cost of a pairing, and stable matching when
+  participants rank partners. For quotas and supplies, use minimum-cost flow.
+  When a network changes, `SspWorkspace::reoptimise` can reuse the previous flow.
+- **Discrete choices.** For costs on individual choices and pairs of choices,
+  start with PBQP's exact `DFS_BAB_WDEG_EDAC` preset. For maximum clique, use
+  branch and bound. Reserve exhaustive search for checking small examples.
+- **Clustering.** Use the exact one-dimensional algorithm for scalar k-means.
+  For vectors, Lloyd and Hamerly give local solutions. DBSCAN finds dense
+  regions and can leave isolated points unassigned.
+
+The [algorithm guide](docs/algorithms/README.md) lists the available
+interfaces, assumptions and checks for each solver.
+
 ## Problem families
 
 | Crate | Scope | Algorithm pages |

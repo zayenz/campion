@@ -94,8 +94,8 @@ public:
          */
         CostOverflow = 8,
         /**
-         * Rounding on `double` made a cycle of infinite edges seem negative. That cannot
-         * happen on `int64_t`.
+         * Rounding on `double` invalidated a negative cycle or the final potentials.
+         * This cannot happen on `int64_t`.
          */
         Rounding = 9,
         /**

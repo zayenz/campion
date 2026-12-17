@@ -739,3 +739,14 @@ proptest! {
         prop_assert_eq!(dense.weight, minimum_spanning_forest(&graph, &weights).unwrap().weight);
     }
 }
+
+#[test]
+fn lexicographic_tree_sums_check_trailing_priorities() {
+    let m = (1_i64 << 62) + 1;
+    let tree = graph(4, &[(0, 1), (1, 2), (2, 3)]);
+    let weights = [[0, m], [0, m], [1, -m]].map(campion_core::Lex::new);
+    assert_eq!(
+        minimum_spanning_forest(&tree, &weights).unwrap_err(),
+        ForestError::Overflow
+    );
+}

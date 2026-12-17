@@ -550,3 +550,24 @@ fn a_re_solve_after_one_arc_closes_sends_fewer_paths_than_a_solve_from_scratch()
     assert_eq!(checked_kind(&network, &outcome), cold_kind(&network));
     assert!(re_solve_paths < scratch_paths, "{re_solve_paths} >= {scratch_paths}");
 }
+
+#[test]
+fn rounding_cannot_leave_a_negative_residual_cost_in_an_optimum() {
+    let graph = Digraph::from_edges(3, &[0, 1], &[1, 2]).unwrap();
+    let arcs = [0.1, 0.2].map(|cost| Arc {
+        lower: 0,
+        capacity: 2,
+        cost,
+    });
+    let network = Network::new(graph, vec![1, 0, -1], arcs.to_vec()).unwrap();
+    assert!(matches!(solve(&network), Err(campion_flow::ssp::Rounding)));
+}
+
+#[test]
+fn opposite_arc_costs_cancel_before_narrowing() {
+    let graph = Digraph::from_edges(2, &[0, 1], &[1, 0]).unwrap();
+    let flow = 10_000_000_000;
+    let arcs = [1_000_000_000, -1_000_000_000].map(|cost| arc(flow, flow, cost));
+    let network = Network::new(graph, vec![0, 0], arcs.to_vec()).unwrap();
+    assert_eq!(network.check_flow(&[flow, flow]), Ok(0));
+}

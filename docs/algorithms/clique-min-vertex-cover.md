@@ -68,7 +68,7 @@ check, as a property test, that renaming the nodes keeps the optimum.
 ## Command line
 
 ```sh
-cargo run --release -p campion-cli -- clique solve --problem min-vertex-cover --algorithm branch-and-bound crates/campion-clique/tests/fixtures/two-triangles.dimacs
+cargo run --release -p campion-cli -- clique solve --problem min-vertex-cover crates/campion-clique/tests/fixtures/two-triangles.dimacs
 ```
 
 ```text
@@ -78,8 +78,9 @@ assignment: 1 2 4 5
 ```
 
 The command reads DIMACS `p edge` and `p col` files and PACE `.gr` files by their `p`
-line, compressed or not, and the assignment counts nodes from zero. Without `--algorithm`
-it runs the brute-force oracle. `--time-limit SECONDS` stops the solve with the best cover
+line, compressed or not, and the assignment counts nodes from zero. Branch and bound is
+the default. Use `--algorithm brute-force` for the exhaustive oracle on graphs of
+at most 32 nodes. `--time-limit SECONDS` stops the solve with the best cover
 so far, and `--json` prints the run record instead.
 
 ## Rust

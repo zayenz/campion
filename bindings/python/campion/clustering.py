@@ -3,8 +3,8 @@ groups.
 
 The k-means solvers take points as an array of shape (n, d) with dtype
 `float32` or `float64` in the machine's byte order, and compute in that type.
-A C-contiguous array is read where it lies, without a copy; any other layout is
-copied first. Other dtypes raise `TypeError`, since nothing is cast implicitly,
+An aligned C-contiguous array is read in place. Other layouts are copied
+first. Other dtypes raise `TypeError`, since nothing is cast implicitly,
 and a list becomes the array NumPy gives it. The solve runs without the GIL, so
 do not change the points while it runs.
 
@@ -201,18 +201,21 @@ def kcenter(
     return _native.kcenter(np.asarray(dissimilarities), k, start or 0, seed, metric)
 
 
-def dbscan(dissimilarities: npt.ArrayLike, eps: float, min_points: int) -> npt.NDArray[np.int64]:
+def dbscan(dissimilarities: npt.ArrayLike, eps: float | np.integer, min_points: int) -> npt.NDArray[np.int64]:
     """Returns each object's cluster, numbered from 0, or -1 for noise, from
     preview DBSCAN.
 
     Objects at most `eps` apart are neighbours, and an object with at least
     `min_points` neighbours, itself included, is a core object, as in
-    scikit-learn. On an `int64` matrix, `eps` counts as its floor.
+    scikit-learn. On an `int64` matrix, an integer radius is exact and a
+    floating-point radius counts as its floor.
 
     Raises `ValueError` for a matrix that is not square or not a valid
     dissimilarity matrix, if `eps` is negative or NaN, or if `min_points` is
     zero. Raises `TypeError` for another dtype.
     """
+    if isinstance(eps, np.integer):
+        eps = int(eps)
     return _native.dbscan(np.asarray(dissimilarities), eps, min_points)
 
 

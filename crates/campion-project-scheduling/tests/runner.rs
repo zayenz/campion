@@ -118,6 +118,20 @@ fn serial_sgs_records_a_feasible_schedule_under_its_rule() {
 }
 
 #[test]
+fn the_resource_bound_can_prove_optimality_or_rule_out_a_deadline() {
+    use campion_runner::Adapter;
+
+    // Two independent activities need the same machine for two units each.
+    let solver = SerialSgs::default();
+    for (deadline, status) in [(4, Status::Optimal), (3, Status::Infeasible)] {
+        let input = format!("project 2 1 0\ndeadline {deadline}\nresource 0 1\nactivity 0 2 1\nactivity 1 2 1\n");
+        let project = solver.read("project", input.as_bytes()).unwrap();
+        let report = solver.solve(&project, Limits::default()).unwrap();
+        assert_eq!(report.outcome.status(), status);
+    }
+}
+
+#[test]
 fn serial_sgs_reports_a_maximum_lag_as_an_error() {
     let error = run(
         &SerialSgs::default(),

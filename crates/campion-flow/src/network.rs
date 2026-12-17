@@ -60,8 +60,10 @@
 //! range of [`campion_path_search`](https://docs.rs/campion-path-search).
 //!
 //! The total cost of a flow is not bounded by either rule, because it multiplies
-//! amounts by costs. A check computes it with checked products and sums instead, and
-//! refuses a flow whose total is not a finite cost as [`Violation::CostOverflow`].
+//! amounts by costs. The integer check sums products in checked `i128` and narrows
+//! once. It returns [`Violation::CostOverflow`] on accumulator overflow or if the
+//! final total is outside the finite `i64` range. Floating-point products and
+//! partial sums must each stay finite in edge order.
 //!
 //! # Certificates
 //!
@@ -106,6 +108,7 @@ use crate::FlowCost;
 
 mod check;
 
+pub(crate) use check::confirm_reduced_costs;
 pub use check::{FlowOutcome, InfeasibleCut, OptimalFlow, UnboundedCycle, Violation};
 
 /// The capacity of an edge whose flow has no upper limit.

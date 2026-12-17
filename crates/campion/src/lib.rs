@@ -8,13 +8,17 @@
 ///
 /// ```
 /// use campion::pbqp::Instance;
+/// use campion::pbqp::exact::{self, Config, Inputs};
 ///
 /// let mut builder = Instance::<i64>::builder();
 /// builder.add_node(vec![1, 2])?;
 /// let instance = builder.build()?;
 ///
-/// assert_eq!(instance.offset(), 0);
-/// # Ok::<(), campion::pbqp::BuildError>(())
+/// let solved = exact::solve(&instance, Config::DFS_BAB_WDEG_EDAC, &Inputs::default())?;
+/// let solution = solved.report.outcome.solution().unwrap();
+/// assert_eq!(solution.assignment(), &[0]);
+/// assert_eq!(solution.cost(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[cfg(feature = "pbqp")]
 pub use campion_pbqp as pbqp;
@@ -70,13 +74,11 @@ pub use campion_network as network;
 /// graphs, from `campion-clique`.
 ///
 /// ```
-/// use campion::clique::brute_force::solve;
-/// use campion::clique::{Instance, Problem};
+/// use campion::clique::max_clique::solve;
 /// use campion::graph::Graph;
 ///
 /// let triangle = Graph::from_edges(3, &[0, 1, 2], &[1, 2, 0])?;
-/// let instance = Instance::new(&triangle, Problem::MaxClique);
-/// let report = solve(&instance, Default::default())?;
+/// let report = solve(&triangle, Default::default());
 ///
 /// assert_eq!(report.outcome.solution().map(|clique| clique.cost()), Some(3));
 /// # Ok::<(), Box<dyn std::error::Error>>(())

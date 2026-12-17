@@ -40,7 +40,7 @@ impl From<single_source::PathError> for ffi::PathError {
 
         match error {
             Refusal::WeightCount { .. } => Self::WeightCount,
-            Refusal::InvalidWeight { .. } => Self::InvalidWeight,
+            Refusal::InvalidWeight { .. } | Refusal::VectorWeights => Self::InvalidWeight,
             Refusal::UnknownSource { .. } => Self::UnknownSource,
             Refusal::Overflow => Self::Overflow,
         }

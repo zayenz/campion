@@ -557,3 +557,12 @@ pub use traversal::{
     directed_dfs_visit,
 };
 pub use union_find::UnionFind;
+
+/// The largest component magnitude bounds every priority, even for negative
+/// trailing components of lexicographically positive costs. Scalars use their
+/// existing range checks.
+fn component_magnitude<C: campion_core::Cost>(cost: C) -> u64 {
+    cost.components()
+        .and_then(|parts| parts.iter().map(|x| x.unsigned_abs()).max())
+        .unwrap_or(0)
+}

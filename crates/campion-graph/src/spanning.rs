@@ -25,6 +25,9 @@
 //!
 //! # Totals
 //!
+//! For lexicographic costs the sum of the selected edges' largest absolute
+//! components must stay below `i64::MAX`, which bounds every intermediate sum.
+//!
 //! Only the reported weight needs arithmetic, and it is summed in edge id order,
 //! so an `f64` total repeats exactly. [`Cost::plus`] saturates, so the total has
 //! two parts, the non-negative weights and the magnitudes of the negative ones,
@@ -197,9 +200,11 @@ impl Error for ForestError {}
 /// Sums `costs`, none of which may be infinite, or returns `None` if the sum
 /// could have saturated, as the [module documentation](self#totals) describes.
 pub(crate) fn checked_total<C: Cost>(costs: impl Iterator<Item = C>) -> Option<C> {
+    let mut remaining = i64::MAX as u64 - 1;
     let mut gains = C::ZERO;
     let mut losses = C::ZERO;
     for cost in costs {
+        remaining = remaining.checked_sub(crate::component_magnitude(cost))?;
         if cost < C::ZERO {
             losses = losses.plus(C::ZERO.minus(cost));
         } else {

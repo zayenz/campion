@@ -73,6 +73,7 @@
 //!
 //! # Range
 //!
+//! A cycle time must fit in `i64`, so nT must fit even when every cost is zero.
 //! Let W be the largest magnitude of a finite weight, T the largest time of an edge of
 //! finite weight, or one if that is zero, and k be 4n rounded up to a power of two. Then
 //! [`Instance::new`] applies the [range rule of `single_source`](crate::single_source#range)
@@ -174,6 +175,8 @@ impl<'a> Instance<'a> {
             .unwrap_or(0)
             .max(1);
         let n = i64::from(nodes);
+        // A zero cost makes the product below zero even when a cycle's time overflows.
+        n.checked_mul(longest).ok_or(PathError::Overflow)?;
         // 4n²WT², checking each product, because n² alone can overflow.
         let largest_scaled = [4 * n, n, longest, longest]
             .into_iter()

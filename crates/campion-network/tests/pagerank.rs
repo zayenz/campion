@@ -305,3 +305,26 @@ fn the_checker_rejects_a_short_bound_and_malformed_scores() {
         PageRankViolation::NotFinite { node: NodeId::new(2) }
     );
 }
+
+#[test]
+fn dangling_rows_are_normalised_even_close_to_unit_damping() {
+    let graph = Digraph::from_edges(1, &[], &[]).unwrap();
+    let options = PageRankOptions {
+        personalisation: Some(&[1.0 + 2.0_f64.powi(-31)]),
+        alpha: 1.0 - 2.0_f64.powi(-30),
+        max_iterations: 0,
+        ..PageRankOptions::default()
+    };
+    let result = pagerank::solve((&graph).into(), &options).unwrap();
+    assert_eq!(result.error_bound, 0.0);
+    check((&graph).into(), &options, &result).unwrap();
+}
+
+#[test]
+fn an_overflowing_norm_cannot_justify_a_zero_residual() {
+    let graph = Digraph::from_edges(2, &[0, 1], &[0, 1]).unwrap();
+    let options = PageRankOptions::default();
+    let mut result = pagerank::solve((&graph).into(), &options).unwrap();
+    result.scores.fill(f64::MAX);
+    assert!(check((&graph).into(), &options, &result).is_err());
+}

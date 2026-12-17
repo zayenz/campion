@@ -174,6 +174,7 @@ pub struct PageRankOptions<'a> {
     pub alpha: f64,
     /// The personalisation vector v, one non-negative weight per node that sum to one,
     /// or `None` for the uniform vector, which is the default.
+    /// Accepted weights are divided by their sum before iteration.
     pub personalisation: Option<&'a [f64]>,
     /// Where a dangling node sends its score. The default follows the personalisation
     /// vector, as NetworkX does.
@@ -260,9 +261,9 @@ impl PageRankWorkspace {
     /// Solves `links` under `options`, as [`solve`] does, and returns the result, which
     /// replaces the previous one.
     pub fn solve(&mut self, links: Links<'_>, options: &PageRankOptions<'_>) -> Result<&PageRank, PageRankError> {
-        validate(links.node_count(), options)?;
+        let sum = validate(links.node_count(), options)?;
         let nodes = links.node_count() as usize;
-        let jumps = Jumps::new(nodes, options);
+        let jumps = Jumps::new(nodes, options, sum);
         self.index_arcs(links);
         self.shares.resize(nodes, 0.0);
         self.next.resize(nodes, 0.0);
@@ -390,12 +391,14 @@ impl InArcs {
 struct Jumps<'a> {
     personalisation: Option<&'a [f64]>,
     uniform: f64,
+    sum: f64,
     dangling: Dangling,
 }
 
 impl<'a> Jumps<'a> {
-    fn new(nodes: usize, options: &PageRankOptions<'a>) -> Self {
+    fn new(nodes: usize, options: &PageRankOptions<'a>, sum: f64) -> Self {
         Self {
+            sum,
             personalisation: options.personalisation,
             uniform: 1.0 / nodes as f64,
             dangling: options.dangling,
@@ -404,7 +407,8 @@ impl<'a> Jumps<'a> {
 
     /// Returns v at `node`.
     fn personalisation(self, node: usize) -> f64 {
-        self.personalisation.map_or(self.uniform, |weights| weights[node])
+        self.personalisation
+            .map_or(self.uniform, |weights| weights[node] / self.sum)
     }
 
     /// Returns the share of a dangling node's score that `node` receives.
@@ -416,8 +420,8 @@ impl<'a> Jumps<'a> {
     }
 }
 
-/// Confirms that `options` are valid for a graph of `nodes` nodes.
-pub(crate) fn validate(nodes: u32, options: &PageRankOptions<'_>) -> Result<(), PageRankError> {
+/// Validates the options and returns the normalising sum for personalisation.
+pub(crate) fn validate(nodes: u32, options: &PageRankOptions<'_>) -> Result<f64, PageRankError> {
     let alpha = options.alpha;
     // Written so that NaN fails each test.
     let alpha_in_range = alpha > 0.0 && alpha < 1.0;
@@ -430,7 +434,7 @@ pub(crate) fn validate(nodes: u32, options: &PageRankOptions<'_>) -> Result<(), 
         return Err(PageRankError::Tolerance { tolerance });
     }
     let Some(weights) = options.personalisation else {
-        return Ok(());
+        return Ok(1.0);
     };
     if weights.len() != nodes as usize {
         return Err(PageRankError::PersonalisationLength {
@@ -451,7 +455,7 @@ pub(crate) fn validate(nodes: u32, options: &PageRankOptions<'_>) -> Result<(), 
     if nodes > 0 && (sum - 1.0).abs() > SUM_TOLERANCE {
         return Err(PageRankError::PersonalisationSum { sum });
     }
-    Ok(())
+    Ok(sum)
 }
 
 /// The reason the options of a solve are invalid.

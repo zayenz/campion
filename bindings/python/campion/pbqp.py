@@ -263,13 +263,14 @@ def solve(
       every one before.
     - `on_bound(bound)`: called each time the lower bound rises. The bound
       is a lower bound because PBQP minimises.
-    - `proof`: the files, created or truncated, to which the solve writes
+    - `proof`: the two output paths. The solver writes
       the OPB model of the graph under the assumptions and a VeriPB proof of
       the result's bounds. The two files must differ. Only `int64` graphs
       have exact costs and take it, and a solve with a proof takes no
       callbacks. `"phbfs_wdeg_edac"` writes no proof, since proofs log a
-      sequential search. A refused solve leaves both files untouched; after
-      an `OSError`, discard both.
+      sequential search. A refused solve leaves both files untouched.
+      The two files are replaced separately after the writes succeed.
+      After an `OSError`, verify the pair before using it.
 
     The solve releases the GIL, and takes it back for each callback, which
     runs on the calling thread, also when `"phbfs_wdeg_edac"` searches on

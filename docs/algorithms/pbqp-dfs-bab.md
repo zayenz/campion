@@ -18,9 +18,12 @@ A finished search proves its answer: the outcome is optimal, or infeasible.
 If `Limits` stop it early, the outcome is feasible with the best solution so
 far, or unknown if it has none. Once propagation at the root has finished
 stable, an `i64` result's dual witness is the root's lower bound with its
-certificate, which `Certificate::check` confirms from the instance alone. The
-witness proves the root bound it states, which can be below the reported
-bound that search raised. A limit that stops the solve before the root has
+certificate. `Certificate::check` verifies the bound over the options the
+certificate keeps. It takes the domain restrictions as given. For example,
+if a node costs 0 or 5, a bound of 5 can pass the check when the first option
+is excluded. A global bound needs a justification for the exclusions. For
+independent verification, check the OPB model and proof with VeriPB.
+Search can raise the final bound above the root bound. A limit that stops the solve before the root has
 propagated, or a root that fails, leaves it without one; `exact::root_bound`
 computes the root bound and certificate without searching. A run record keeps
 the root bound as its witness, `{ "root_bound": N }`. Asked to, it also keeps

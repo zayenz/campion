@@ -141,6 +141,19 @@ fn a_cap_or_an_expired_limit_stops_with_a_feasible_clustering() {
     accepted(&instance, &report);
     assert_eq!(report.statistics.nodes, 1);
 
+    let mut limits = Limits {
+        nodes: Some(1),
+        ..Limits::default()
+    };
+    let one = solve(&instance, Options::default(), limits).unwrap();
+    assert_eq!(one.outcome, report.outcome);
+    assert_eq!(one.statistics.nodes, 1);
+
+    limits.nodes = Some(0);
+    let zero = solve(&instance, Options::default(), limits).unwrap();
+    assert_eq!(zero.outcome.status(), Status::Unknown);
+    assert_eq!(zero.statistics.nodes, 0);
+
     let expired = Limits {
         time: Some(Duration::ZERO),
         ..Limits::default()

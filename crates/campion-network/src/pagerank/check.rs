@@ -25,7 +25,7 @@ use super::{Dangling, Links, PageRank, PageRankError, PageRankOptions, validate}
 /// nothing. It allocates a buffer per node.
 pub fn check(links: Links<'_>, options: &PageRankOptions<'_>, result: &PageRank) -> Result<(), PageRankViolation> {
     let nodes = links.node_count() as usize;
-    validate(links.node_count(), options).map_err(PageRankViolation::Options)?;
+    let sum = validate(links.node_count(), options).map_err(PageRankViolation::Options)?;
     let scores = &result.scores;
     if scores.len() != nodes {
         return Err(PageRankViolation::Length {
@@ -39,11 +39,13 @@ pub fn check(links: Links<'_>, options: &PageRankOptions<'_>, result: &PageRank)
         });
     }
 
-    let (found, arcs) = residual(links, options, scores);
+    let (found, arcs) = residual(links, options, scores, sum);
     let norm: f64 = scores.iter().map(|score| score.abs()).sum();
     let allowance = 8.0 * (nodes + arcs) as f64 * f64::EPSILON * norm.max(1.0);
-    // Each comparison is written so that a NaN claim fails it.
-    let residual_holds = found <= result.residual + allowance;
+    let residual_holds = found.is_finite()
+        && (result.residual + allowance).is_finite()
+        && result.residual >= 0.0
+        && found <= result.residual + allowance;
     if !residual_holds {
         return Err(PageRankViolation::ResidualAboveClaim {
             claimed: result.residual,
@@ -51,7 +53,7 @@ pub fn check(links: Links<'_>, options: &PageRankOptions<'_>, result: &PageRank)
         });
     }
     let needed = result.residual / (1.0 - options.alpha);
-    let bound_holds = result.error_bound >= needed;
+    let bound_holds = result.error_bound.is_finite() && result.error_bound >= needed;
     if !bound_holds {
         return Err(PageRankViolation::BoundBelowResidual {
             error_bound: result.error_bound,
@@ -63,7 +65,7 @@ pub fn check(links: Links<'_>, options: &PageRankOptions<'_>, result: &PageRank)
 
 /// Returns the residual of `scores`, computed from the definition, and the number of
 /// arcs.
-fn residual(links: Links<'_>, options: &PageRankOptions<'_>, scores: &[f64]) -> (f64, usize) {
+fn residual(links: Links<'_>, options: &PageRankOptions<'_>, scores: &[f64], sum: f64) -> (f64, usize) {
     let nodes = scores.len();
     let alpha = options.alpha;
     let mut out_degrees = vec![0_u64; nodes];
@@ -73,7 +75,7 @@ fn residual(links: Links<'_>, options: &PageRankOptions<'_>, scores: &[f64]) -> 
         arcs += 1;
     }
     let uniform = 1.0 / nodes as f64;
-    let jump = |node: usize| options.personalisation.map_or(uniform, |weights| weights[node]);
+    let jump = |node: usize| options.personalisation.map_or(uniform, |weights| weights[node] / sum);
     let dangling_mass: f64 = (scores.iter().zip(&out_degrees))
         .filter(|&(_, &degree)| degree == 0)
         .map(|(score, _)| score)

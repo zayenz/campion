@@ -513,3 +513,26 @@ fn a_sum_fits_until_it_reaches_infinity() {
     assert_eq!(distance_sum(&[INFINITE - 1, 1]), None);
     assert_eq!(distance_sum::<f64>(&[f64::MAX, f64::MAX]), None);
 }
+
+#[test]
+fn lexicographic_order_does_not_bound_partial_path_sums() {
+    let m = (1_i64 << 62) + 1;
+    let from = [0, 1, 2, 0, 3];
+    let to = [1, 2, 3, 3, 0];
+    let weights = [[0, m], [0, m], [1, -m], [1, m - 1], [2, 0]].map(campion_core::Lex::new);
+    let source = NodeId::new(0);
+    let directed = Digraph::from_edges(4, &from, &to).unwrap();
+    let undirected = Graph::from_edges(4, &from, &to).unwrap();
+    assert_eq!(
+        Instance::directed(&directed, &weights, source).unwrap_err(),
+        PathError::VectorWeights
+    );
+    assert_eq!(
+        Instance::undirected(&undirected, &weights, source).unwrap_err(),
+        PathError::VectorWeights
+    );
+    assert_eq!(
+        campion_path_search::all_pairs::Instance::directed(&directed, &weights).unwrap_err(),
+        PathError::VectorWeights
+    );
+}

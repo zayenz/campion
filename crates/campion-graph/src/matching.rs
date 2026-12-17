@@ -222,6 +222,9 @@
 //!
 //! # Range
 //!
+//! The weighted solvers require [`HalvableCost`], implemented for `i64` and
+//! `f64`. Lexicographic weights cannot enter the blossom search.
+//!
 //! All three weighted solvers refuse weights that could reach the end of the cost range,
 //! with [`WeightError::Overflow`]. Write W for the largest magnitude of a usable weight, which
 //! is one on an edge that is neither infinite nor a self-loop, and k for 16n rounded up to

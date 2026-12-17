@@ -24,13 +24,13 @@ import { LinkCard, CardGrid } from '@astrojs/starlight/components';
 ## What Campion is
 
 Campion is a project for the long-term development of algorithms and solvers.
-Its scope is combinatorial optimisation, graphs and inference,
-and later proofs.
+It covers combinatorial optimisation, graphs and inference.
+The PBQP and maximum-clique solvers can write proofs for VeriPB.
 Each part should be specified clearly, tested thoroughly
 and measured on problems where it is meant to help.
 
 The core is written in Rust.
-Python and C++ bindings expose the same algorithms,
+Python and C++ bindings expose selected algorithms,
 so a solver can be called from a modelling script
 or embedded in an existing C++ system
 without being rewritten.

@@ -62,7 +62,7 @@ use campion_path_search::single_source::{self, PathError};
 #[derive(Debug, Clone)]
 pub struct Instance<'a> {
     topology: Topology<'a>,
-    weights: Option<&'a [i64]>,
+    paths: Option<single_source::Instance<'a, i64>>,
 }
 
 /// The graph of an [`Instance`] and the simple graph underneath it.
@@ -77,7 +77,7 @@ impl<'a> Instance<'a> {
     pub fn undirected(graph: &'a Graph) -> Self {
         Self {
             topology: Topology::undirected(graph),
-            weights: None,
+            paths: None,
         }
     }
 
@@ -86,7 +86,7 @@ impl<'a> Instance<'a> {
     pub fn directed(graph: &'a Digraph) -> Self {
         Self {
             topology: Topology::directed(graph),
-            weights: None,
+            paths: None,
         }
     }
 
@@ -95,12 +95,13 @@ impl<'a> Instance<'a> {
     /// describes.
     pub fn weighted_undirected(graph: &'a Graph, weights: &'a [i64]) -> Result<Self, WeightError> {
         confirm_weights(graph.edge_count(), weights)?;
-        if graph.node_count() > 0 {
-            single_source::Instance::undirected(graph, weights, NodeId::new(0)).map_err(overflow_only)?;
-        }
+        let paths = (graph.node_count() > 0)
+            .then(|| single_source::Instance::undirected(graph, weights, NodeId::new(0)))
+            .transpose()
+            .map_err(overflow_only)?;
         Ok(Self {
             topology: Topology::undirected(graph),
-            weights: Some(weights),
+            paths,
         })
     }
 
@@ -109,12 +110,13 @@ impl<'a> Instance<'a> {
     /// [the module](self#weights) describes.
     pub fn weighted_directed(graph: &'a Digraph, weights: &'a [i64]) -> Result<Self, WeightError> {
         confirm_weights(graph.edge_count(), weights)?;
-        if graph.node_count() > 0 {
-            single_source::Instance::directed(graph, weights, NodeId::new(0)).map_err(overflow_only)?;
-        }
+        let paths = (graph.node_count() > 0)
+            .then(|| single_source::Instance::directed(graph, weights, NodeId::new(0)))
+            .transpose()
+            .map_err(overflow_only)?;
         Ok(Self {
             topology: Topology::directed(graph),
-            weights: Some(weights),
+            paths,
         })
     }
 
@@ -143,7 +145,7 @@ impl<'a> Instance<'a> {
     /// Returns the length of `edge`: its weight, or 1 without weights.
     pub(crate) fn edge_length(&self, edge: EdgeId) -> u64 {
         // A confirmed weight is positive, so it converts exactly.
-        self.weights.map_or(1, |weights| weights[edge.index()] as u64)
+        self.paths.map_or(1, |paths| paths.weights()[edge.index()] as u64)
     }
 
     /// Returns each edge's ends, in the order of its [`EdgeId`], and its length: its
@@ -160,7 +162,7 @@ impl<'a> Instance<'a> {
         let successors = self.topology.successors(node);
         successors.iter().enumerate().map(move |(index, &to)| {
             let edges = self.topology.successor_edges(node, index);
-            let length = match self.weights {
+            let length = match self.paths {
                 None => 1,
                 Some(_) => (edges.iter().map(|&edge| self.edge_length(edge)).min())
                     .expect("a simple graph's entry stands for at least one edge"),
@@ -333,9 +335,10 @@ impl SearchWorkspace {
         self.distances.resize(nodes, UNREACHED);
         self.predecessors.clear();
         self.predecessors.resize(nodes, None);
-        match instance.weights {
+        self.queue.clear();
+        match instance.paths {
             None => self.breadth_first(instance.topology(), source),
-            Some(weights) => self.dijkstra(instance.topology(), weights, source),
+            Some(paths) => self.dijkstra(instance.edges(), paths.with_source(source)),
         }
         self.reach()
     }
@@ -352,8 +355,12 @@ impl SearchWorkspace {
         self.predecessors[node.index()]
     }
 
+    /// The last breadth-first traversal in non-decreasing distance order.
+    pub(crate) fn breadth_first_order(&self) -> &[NodeId] {
+        &self.queue
+    }
+
     fn breadth_first(&mut self, topology: &Topology<'_>, source: NodeId) {
-        self.queue.clear();
         self.queue.reserve(self.distances.len());
         self.distances[source.index()] = 0;
         self.queue.push(source);
@@ -373,17 +380,7 @@ impl SearchWorkspace {
 
     /// Runs Dijkstra's algorithm and copies its distances, and each parent edge as the
     /// node at its other end.
-    fn dijkstra(&mut self, topology: &Topology<'_>, weights: &[i64], source: NodeId) {
-        let (from_source, edges) = match topology {
-            Topology::Undirected { graph, .. } => (
-                single_source::Instance::undirected(graph, weights, source),
-                graph.edges(),
-            ),
-            Topology::Directed { graph, .. } => {
-                (single_source::Instance::directed(graph, weights, source), graph.edges())
-            }
-        };
-        let from_source = from_source.expect("the instance's weights passed these checks for node 0");
+    fn dijkstra(&mut self, edges: &[[NodeId; 2]], from_source: single_source::Instance<'_, i64>) {
         self.dijkstra
             .solve(&from_source)
             .expect("the instance's weights are positive");

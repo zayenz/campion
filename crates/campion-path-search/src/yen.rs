@@ -65,7 +65,9 @@
 //!
 //! The nodes and edges are hidden with two [`Mask`]s, flipped back after each spur search,
 //! so the graph is never copied. With n nodes and m edges, each path brings at most n spur
-//! searches of O((n + m) log m) time, so k paths take O(kn(n + m) log m) time.
+//! searches of O((n + m) log m) time. For each spur, comparing the root with up
+//! to k earlier paths takes another O(kn) time. Over k paths these searches
+//! and prefix comparisons take O(kn(n + m) log m + k²n²) time.
 //!
 //! The range rule of the [instance](crate::single_source#range) keeps every length of a
 //! simple path below L, and every label of a search below L plus the largest weight, so no

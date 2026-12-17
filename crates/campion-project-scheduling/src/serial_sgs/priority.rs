@@ -56,7 +56,11 @@ pub(crate) fn ordered_activities(project: &Project, rule: Rule, analysis: &Analy
 pub(crate) fn priority_order(project: &Project, rule: Rule, analysis: &Analysis) -> Vec<ActivityId> {
     let successors = successor_lists(project);
     let keys = priority_keys(project, rule, analysis, &successors);
-    let mut order: Vec<ActivityId> = (0..project.activity_count()).map(ActivityId).collect();
+    by_priority(&keys)
+}
+
+pub(crate) fn by_priority(keys: &[i64]) -> Vec<ActivityId> {
+    let mut order: Vec<ActivityId> = (0..keys.len()).map(ActivityId).collect();
     order.sort_by_key(|activity| (keys[activity.0], activity.0));
     order
 }
@@ -77,7 +81,7 @@ pub(crate) fn successor_lists(project: &Project) -> Vec<Vec<usize>> {
 
 /// Returns each activity's key under `rule`, where a smaller key has a higher
 /// priority.
-fn priority_keys(project: &Project, rule: Rule, analysis: &Analysis, successors: &[Vec<usize>]) -> Vec<i64> {
+pub(crate) fn priority_keys(project: &Project, rule: Rule, analysis: &Analysis, successors: &[Vec<usize>]) -> Vec<i64> {
     let durations = (0..project.activity_count()).map(|index| project.duration(ActivityId(index)));
     match rule {
         Rule::Lft => analysis

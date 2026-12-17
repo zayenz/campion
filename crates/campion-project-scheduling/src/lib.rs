@@ -74,6 +74,7 @@ pub mod formats;
 pub mod forward_backward;
 #[cfg(feature = "generators")]
 pub mod generators;
+mod heuristic;
 mod lag_checks;
 pub mod lower_bounds;
 mod model;
@@ -87,4 +88,5 @@ pub mod stn;
 
 pub use builder::{BuildError, ProjectBuilder};
 pub use check::Violation;
+pub use heuristic::Heuristic;
 pub use model::{ActivityId, Precedence, PrecedenceId, Project, ResourceId, Schedule};

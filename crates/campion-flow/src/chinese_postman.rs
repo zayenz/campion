@@ -448,12 +448,7 @@ fn odd_pairs(odd_nodes: &[NodeId], paths: &[ShortestPaths<i64>]) -> (Graph, Vec<
 /// Returns the total weight of traversing each edge `traversals` times, or `None` if it is
 /// not a finite `i64`.
 fn walk_weight(weights: &[i64], traversals: &[i64]) -> Option<i64> {
-    weights
-        .iter()
-        .zip(traversals)
-        .try_fold(0_i64, |total, (&weight, &count)| {
-            total.checked_plus(weight.times(count)?)
-        })
+    i64::total(weights.iter().copied().zip(traversals.iter().copied()))
 }
 
 /// Returns an Euler circuit of the edges of `graph`, each taken `traversals` times, which

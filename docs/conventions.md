@@ -131,11 +131,9 @@ deviations remain in the codebase:
 ## Open design points
 
 - **What `Limits::nodes` counts in a heuristic.** Scheduling counts one tabu
-  iteration as one node so a node budget reproduces runs. Clustering keeps
-  iteration caps in each algorithm's `Options` (such as
-  `lloyd::Options::max_iterations`) and does not reinterpret `Limits::nodes`,
-  though its run records still report completed iterations in
-  `statistics.nodes`.
+  iteration as one node. Lloyd and Hamerly count completed iterations and
+  apply the tighter of `Limits::nodes` and `Options::max_iterations`. Other
+  heuristics still need to define which work their node budgets cover.
 - **Cancellation.** `campion-core` lists cancellation in its solving vocabulary,
   but `Limits` currently holds only `time` and `nodes` and no solver supports
   external cancellation yet.

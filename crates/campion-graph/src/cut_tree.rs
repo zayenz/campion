@@ -48,6 +48,9 @@
 //!
 //! # Range
 //!
+//! For lexicographic input the total used in the range check sums each
+//! finite non-loop edge's largest absolute component.
+//!
 //! Entry applies the rule of [`flow`](crate::flow#range): with T the total of the weights
 //! of edges that are not self-loops, 4T must stay finite, or the outcome is
 //! [`CutTreeError::Overflow`]. So the largest `i64` total accepted is 2⁶¹ − 1.

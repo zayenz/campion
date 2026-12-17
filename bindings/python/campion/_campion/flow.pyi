@@ -67,7 +67,7 @@ class SspWorkspace:
         costs: _Costs,
         lower_bounds: _Amounts | None = None,
         *,
-        warm: bool,
+        start: str,
     ) -> OptimalFlow | InfeasibleCut | UnboundedCycle: ...
     def set_potentials(self, potentials: _Costs) -> None: ...
 

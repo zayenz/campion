@@ -282,6 +282,9 @@
 //!
 //! # Range
 //!
+//! For lexicographic costs the magnitude used here is the largest absolute
+//! component. The same factor must keep every priority below `i64::MAX`.
+//!
 //! [`Cost::plus`] saturates, so entry refuses costs that could reach the end of the
 //! range, as [`AssignmentError::Overflow`], even when the optimum would fit. With r
 //! nodes on the smaller side and M the largest magnitude of a finite cost, kM must
@@ -714,11 +717,16 @@ fn confirm_range<C: Cost>(rows: u32, costs: impl Iterator<Item = C>) -> Result<(
 /// Returns whether kM stays finite, for M the largest magnitude of the finite `costs`
 /// and k the product of 16 and `count`, rounded up to a power of two. [`Cost`] has no
 /// multiplication, so this doubles M.
-pub(crate) fn fits_range<C: Cost>(count: u32, costs: impl Iterator<Item = C>) -> bool {
+pub(crate) fn fits_range<C: Cost>(count: u32, mut costs: impl Iterator<Item = C>) -> bool {
+    let factor = (16 * u64::from(count.max(1))).next_power_of_two();
+    if C::ZERO.components().is_some() {
+        let limit = (i64::MAX as u64 - 1) / factor;
+        return costs.all(|cost| crate::component_magnitude(cost) <= limit);
+    }
     let mut limit = costs
         .map(magnitude)
         .fold(C::ZERO, |largest, cost| if cost > largest { cost } else { largest });
-    let doublings = (16 * u64::from(count.max(1))).next_power_of_two().ilog2();
+    let doublings = factor.ilog2();
     for _ in 0..doublings {
         limit = limit.plus(limit);
     }

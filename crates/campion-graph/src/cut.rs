@@ -109,6 +109,9 @@
 //!
 //! # Range
 //!
+//! For lexicographic input the total used in the range check sums each
+//! finite non-loop edge's largest absolute component.
+//!
 //! [`Cost::plus`] saturates, so entry refuses weights that could reach the end of the
 //! range, as [`CutError::Overflow`], even when the cut would fit. Let T be the total of
 //! the finite weights of edges that are not self-loops. Infinite weights and self-loops do
@@ -344,6 +347,9 @@ fn confirm_weights<C: Cost>(edges: &[[NodeId; 2]], weights: &[C]) -> Result<(), 
 
 /// Confirms the rule of the [module documentation](self#range) for an [`Instance`].
 fn confirm_range<C: Cost>(graph: &Graph, weights: &[C]) -> Result<(), CutError> {
+    if !crate::flow::components_fit(graph.edges(), weights, 2) {
+        return Err(CutError::Overflow);
+    }
     let total = zip(graph.edges(), weights)
         .filter(|&(&[first, second], weight)| first != second && !weight.is_infinite())
         .fold(C::ZERO, |sum, (_, &weight)| sum.plus(weight));

@@ -87,6 +87,10 @@ impl Jobs {
         let mut free = i64::MIN;
         let mut makespan = None;
         for &job in order {
+            if self.processing_times[job] == 0 {
+                makespan = makespan.max(Some(self.heads[job] + self.tails[job]));
+                continue;
+            }
             free = free.max(self.heads[job]) + self.processing_times[job];
             makespan = makespan.max(Some(free + self.tails[job]));
         }
@@ -101,6 +105,11 @@ impl Jobs {
         let mut makespan = None;
         for job in sequence.iter().map(|job| job.index()) {
             let start = starts[job];
+            if self.processing_times[job] == 0 {
+                assert_eq!(start, self.heads[job]);
+                makespan = makespan.max(Some(start + self.tails[job]));
+                continue;
+            }
             assert!(start >= self.heads[job].max(free));
             free = start + self.processing_times[job];
             makespan = makespan.max(Some(free + self.tails[job]));
@@ -130,6 +139,19 @@ fn signed_jobs(max_jobs: usize) -> impl Strategy<Value = Jobs> {
                 tails,
             })
     })
+}
+
+#[test]
+fn an_empty_job_can_complete_during_another_job() {
+    let mut builder = Instance::builder(Machines::Single, Objective::MaxLateness);
+    let long = builder.add_job(10).unwrap();
+    let empty = builder.add_job(0).unwrap();
+    builder.set_due_date(long, 10).unwrap();
+    builder.set_release_date(empty, 5).unwrap();
+    builder.set_due_date(empty, 5).unwrap();
+    let instance = builder.build().unwrap();
+    assert_eq!(optimum(&instance), 0);
+    assert_eq!(checked_solve(&instance, Limits::default()).outcome.bound(), Some(0));
 }
 
 proptest! {

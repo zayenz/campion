@@ -1220,3 +1220,14 @@ fn violations_and_errors_explain_themselves() {
     distinct.dedup();
     assert_eq!(distinct.len(), messages.len());
 }
+
+#[test]
+fn lexicographic_parallel_capacities_can_overflow_before_cancellation() {
+    let m = (1_i64 << 62) + 1;
+    let graph = Digraph::from_edges(2, &[0; 3], &[1; 3]).unwrap();
+    let capacities = [[0, m], [0, m], [1, -m]].map(campion_core::Lex::new);
+    assert_eq!(
+        Instance::directed(&graph, &capacities, node(0), node(1)).unwrap_err(),
+        FlowError::Overflow
+    );
+}

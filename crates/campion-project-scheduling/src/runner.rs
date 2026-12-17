@@ -38,13 +38,11 @@
 //! [`SerialSgs`] reads PSPLIB single-mode files when the extension is `.sm`,
 //! and the native format otherwise. It records the makespan of the serial
 //! scheme's schedule under its priority rule as its cost, and the starts, in
-//! activity order, as its certificate. The scheme is a heuristic, so it
-//! reports the schedule as feasible, with max(LB0, LB1) of [`lower_bounds`] as
-//! its bound. Its id is the same for every rule, and the record's solver
-//! configuration holds `rule`, such as `lft`. The scheme ignores the deadline:
-//! a deadline below the critical path duration makes the project infeasible,
-//! and a schedule that misses a later deadline leaves the outcome unknown, with
-//! the same bound. A project that is not classical RCPSP, a cycle of
+//! activity order, as its certificate. A schedule meeting max(LB0, LB1) of
+//! [`lower_bounds`] is optimal. A deadline below that bound proves infeasibility.
+//! Otherwise a schedule within the deadline is feasible and a missed deadline
+//! leaves the outcome unknown. The configuration records the rule, such as
+//! `lft`. A project that is not classical RCPSP, a cycle of
 //! precedences and times beyond the range of the critical path method are
 //! errors.
 //!
@@ -73,13 +71,14 @@ use campion_core::{Direction, Limits, Outcome, Report, Solution, Statistics};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 use serde::Serialize;
 
-use crate::Project;
 use crate::brute_force;
 use crate::cpm::{self, CpmError};
 use crate::formats::{project, psplib, rcpsp_max};
-use crate::serial_sgs::{self, Rule, SgsError, SgsSchedule};
+use crate::serial_sgs::Rule;
 use crate::stn::{self, Consistency, MinimalNetwork, Options, StnError};
-use crate::{forward_backward, lower_bounds, multipass, parallel_sgs};
+use crate::{Heuristic, Project};
+#[cfg(doc)]
+use crate::{forward_backward, lower_bounds, multipass, parallel_sgs, serial_sgs};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
@@ -266,8 +265,7 @@ impl Adapter for SerialSgs {
     }
 
     fn solve(&self, project: &Project, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
-        let start = Instant::now();
-        heuristic_report(project, serial_sgs::solve(project, self.rule), start)
+        Ok(Heuristic::Serial(self.rule).solve(project)?)
     }
 }
 
@@ -313,8 +311,7 @@ impl Adapter for ParallelSgs {
     }
 
     fn solve(&self, project: &Project, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
-        let start = Instant::now();
-        heuristic_report(project, parallel_sgs::solve(project, self.rule), start)
+        Ok(Heuristic::Parallel(self.rule).solve(project)?)
     }
 }
 
@@ -349,9 +346,7 @@ impl Adapter for Multipass {
     }
 
     fn solve(&self, project: &Project, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
-        let start = Instant::now();
-        let best = multipass::solve(project).map(|best| best.schedule);
-        heuristic_report(project, best, start)
+        Ok(Heuristic::Multipass.solve(project)?)
     }
 }
 
@@ -386,8 +381,7 @@ impl Adapter for ForwardBackward {
     }
 
     fn solve(&self, project: &Project, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
-        let start = Instant::now();
-        heuristic_report(project, forward_backward::solve(project), start)
+        Ok(Heuristic::ForwardBackward.solve(project)?)
     }
 }
 
@@ -433,39 +427,6 @@ fn read_rcpsp(format: &str, bytes: &[u8]) -> Result<Project, FamilyError> {
         "sm" => Ok(psplib::read(bytes)?),
         _ => Ok(project::read(bytes)?),
     }
-}
-
-/// Turns the result of an RCPSP heuristic, which ignores the deadline, into a
-/// report: feasible if the schedule meets the deadline and unknown if it misses
-/// it, both with max(LB0, LB1) as the bound, and infeasible if the deadline is
-/// below the critical path duration. Other errors fail the solve.
-fn heuristic_report(
-    project: &Project,
-    result: Result<SgsSchedule, SgsError>,
-    start: Instant,
-) -> Result<Report<i64, Vec<i64>>, FamilyError> {
-    let outcome = match result {
-        Ok(schedule) => {
-            let bound = Some(lower_bounds::lower_bound(project)?.into());
-            if project.deadline().is_some_and(|deadline| schedule.makespan > deadline) {
-                Outcome::Unknown { bound }
-            } else {
-                Outcome::Feasible {
-                    solution: Solution::new(schedule.starts, schedule.makespan).expect("a makespan is finite"),
-                    bound,
-                }
-            }
-        }
-        Err(SgsError::Cpm(CpmError::DeadlineBelowDuration { .. })) => Outcome::Infeasible,
-        Err(error) => return Err(error.into()),
-    };
-    Ok(Report {
-        outcome,
-        statistics: Statistics {
-            nodes: 0,
-            elapsed: start.elapsed(),
-        },
-    })
 }
 
 /// Splits the n × n lags of `network` into one row per activity.

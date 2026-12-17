@@ -1,7 +1,7 @@
 //! The `campion::flow` part of the bridge.
 //!
-//! Every solve takes the opaque `Digraph` or `Graph` of `campion::graph`, and builds and
-//! checks its network from copies of the caller's spans, as Python does. A network crosses
+//! Solves take the opaque `Digraph` or `Graph` of `campion::graph`. SSP workspaces
+//! borrow the graph and spans only during the call. A network crosses
 //! as a supply per node and a capacity, a cost and a lower bound per edge. Node, edge and
 //! arc ids cross as `uint32_t` values. Each cost type has its own result types, and each
 //! solve is overloaded on the cost span. Network simplex and the Chinese postman take
@@ -15,7 +15,7 @@ use std::iter::zip;
 use campion_flow::bipartite::{self, BuildError, CostOverflow, Link, Outcome, Quota};
 use campion_flow::chinese_postman::{self, Instance, InstanceError};
 use campion_flow::ssp::{self, Rounding, SspOutcome};
-use campion_flow::{Arc, FlowCost, FlowOutcome, Network, NetworkError, Violation, network_simplex};
+use campion_flow::{Arc, FlowCost, FlowOutcome, Network, NetworkError, network_simplex};
 use campion_graph::{Digraph, EdgeId, GraphError};
 
 impl From<NetworkError> for ffi::FlowError {
@@ -93,16 +93,6 @@ fn build_network<C: FlowCost>(
     Ok(Network::new(graph.clone(), supplies.to_vec(), arcs)?)
 }
 
-/// Returns the total cost of a solver's optimal `flows`, or `CostOverflow` if it is not a
-/// finite cost.
-fn optimal_cost<C: FlowCost>(network: &Network<C>, flows: &[i64]) -> Result<C, ffi::FlowError> {
-    match network.check_flow(flows) {
-        Ok(cost) => Ok(cost),
-        Err(Violation::CostOverflow) => Err(ffi::FlowError::CostOverflow),
-        Err(violation) => panic!("a solver's optimal flow is feasible, but: {violation}"),
-    }
-}
-
 /// Returns a borrowed view of `outcome`, in the shape a workspace solve gives.
 fn view<C>(outcome: &FlowOutcome<C>) -> SspOutcome<'_, C> {
     match outcome {
@@ -142,16 +132,20 @@ impl<C: FlowCost> FlowResult<C> {
     /// Returns the result of a one-shot solve of `network`.
     fn from_outcome(network: &Network<C>, outcome: &FlowOutcome<C>) -> Result<(ffi::FlowStatus, Self), ffi::FlowError> {
         let mut result = Self::new();
-        let status = result.record(network, view(outcome))?;
+        let status = result.record(network.arcs().iter().map(|arc| arc.cost), view(outcome))?;
         Ok((status, result))
     }
 
-    /// Replaces this result with `outcome`, a solve's outcome on `network`, reusing the
+    /// Replaces this result with `outcome`, pricing the flow in edge order, reusing the
     /// buffers, and returns its status. A refusal leaves this result as it was.
-    fn record(&mut self, network: &Network<C>, outcome: SspOutcome<'_, C>) -> Result<ffi::FlowStatus, ffi::FlowError> {
+    fn record(
+        &mut self,
+        costs: impl Iterator<Item = C>,
+        outcome: SspOutcome<'_, C>,
+    ) -> Result<ffi::FlowStatus, ffi::FlowError> {
         Ok(match outcome {
             SspOutcome::Optimal { flows, potentials } => {
-                let cost = optimal_cost(network, flows)?;
+                let cost = C::total(costs.zip(flows.iter().copied())).ok_or(ffi::FlowError::CostOverflow)?;
                 self.replace(flows, potentials, &[], &[]);
                 self.cost = cost;
                 ffi::FlowStatus::Optimal
@@ -308,6 +302,7 @@ fn solve_chinese_postman(instance: &Instance) -> Result<PostmanResult, ffi::Flow
 #[diplomat::abi_rename = "campion_flow_{0}"]
 #[diplomat::attr(auto, namespace = "flow")]
 pub mod ffi {
+    use campion_flow::NetworkView;
     use campion_flow::chinese_postman::Instance;
     use campion_flow::ssp::SspWorkspace;
 
@@ -346,8 +341,8 @@ pub mod ffi {
         /// The optimal cost is not a finite cost, which the range of a network does not
         /// rule out.
         CostOverflow,
-        /// Rounding on `double` made a cycle of infinite edges seem negative. That cannot
-        /// happen on `int64_t`.
+        /// Rounding on `double` invalidated a negative cycle or the final potentials.
+        /// This cannot happen on `int64_t`.
         Rounding,
         /// A supply, demand or degree of a builder is negative.
         NegativeAmount,
@@ -549,9 +544,9 @@ pub mod ffi {
                     lower_bounds: &[i64],
                 ) -> Result<FlowStatus, FlowError> {
                     guarded(FlowError::Panic, || {
-                        let network = build_network(&graph.0, supplies, capacities, costs, lower_bounds)?;
-                        let outcome = self.solver.solve(&network)?;
-                        self.result.record(&network, outcome)
+                        let network = NetworkView::new(&graph.0, supplies, lower_bounds, capacities, costs)?;
+                        let outcome = self.solver.solve_view(&network)?;
+                        self.result.record(costs.iter().copied(), outcome)
                     })
                 }
 
@@ -569,9 +564,27 @@ pub mod ffi {
                     lower_bounds: &[i64],
                 ) -> Result<FlowStatus, FlowError> {
                     guarded(FlowError::Panic, || {
-                        let network = build_network(&graph.0, supplies, capacities, costs, lower_bounds)?;
-                        let outcome = self.solver.solve_warm(&network)?;
-                        self.result.record(&network, outcome)
+                        let network = NetworkView::new(&graph.0, supplies, lower_bounds, capacities, costs)?;
+                        let outcome = self.solver.solve_warm_view(&network)?;
+                        self.result.record(costs.iter().copied(), outcome)
+                    })
+                }
+
+                /// Re-solves from the held flow and potentials after costs, bounds or
+                /// supplies change. A different graph is allowed. A different edge
+                /// count starts flows at the new lower bounds. No input span is kept.
+                pub fn reoptimise(
+                    &mut self,
+                    graph: &Digraph,
+                    supplies: &[i64],
+                    capacities: &[i64],
+                    costs: &[$cost],
+                    lower_bounds: &[i64],
+                ) -> Result<FlowStatus, FlowError> {
+                    guarded(FlowError::Panic, || {
+                        let network = NetworkView::new(&graph.0, supplies, lower_bounds, capacities, costs)?;
+                        let outcome = self.solver.reoptimise(&network)?;
+                        self.result.record(costs.iter().copied(), outcome)
                     })
                 }
 

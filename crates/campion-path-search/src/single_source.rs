@@ -42,6 +42,11 @@
 //!
 //! # Range
 //!
+//! This rule requires scalar costs. A lexicographic bound cannot bound the
+//! lower priorities of partial paths or of walks around a negative cycle.
+//! Both single-source and all-pairs instances refuse vector weights with
+//! [`PathError::VectorWeights`].
+//!
 //! [`Cost::plus`] saturates, so [`Instance::directed`] and [`Instance::undirected`]
 //! refuse weights that could reach the end of the range, as [`PathError::Overflow`]. Let
 //! W be the largest magnitude of a finite weight of any edge, self-loops and edges the
@@ -261,9 +266,10 @@ impl<'a, C: Cost> Instance<'a, C> {
         Self::with_valid_weights(network, weights, NodeId::new(0))
     }
 
-    /// Returns this instance with `source` in place of its own, which must be a node.
-    pub(crate) fn with_source(&self, source: NodeId) -> Self {
-        debug_assert!(
+    /// Reuses the validated weights with a new source in constant time.
+    /// Panics if `source` is outside the graph.
+    pub fn with_source(&self, source: NodeId) -> Self {
+        assert!(
             source.index() < self.network.node_count() as usize,
             "the source is a node"
         );
@@ -272,6 +278,9 @@ impl<'a, C: Cost> Instance<'a, C> {
 
     /// Builds the instance once [`confirm_weights`] has passed, applying the range rule.
     fn with_valid_weights(network: Network<'a>, weights: &'a [C], source: NodeId) -> Result<Self, PathError> {
+        if C::ZERO.components().is_some() {
+            return Err(PathError::VectorWeights);
+        }
         let edge_at = |position: usize| EdgeId::new(position as u32);
         let distance_limit =
             distance_limit(largest_magnitude(weights), network.node_count()).ok_or(PathError::Overflow)?;
@@ -294,7 +303,8 @@ impl<'a, C: Cost> Instance<'a, C> {
         self.network
     }
 
-    pub(crate) fn weights(&self) -> &'a [C] {
+    /// Returns the validated weights in edge order.
+    pub fn weights(&self) -> &'a [C] {
         self.weights
     }
 
@@ -561,6 +571,8 @@ pub fn distance_sum<C: Cost>(distances: &[C]) -> Option<C> {
 /// The reason an [`Instance`] could not be built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PathError {
+    /// A vector weight has no scalar range guarantee.
+    VectorWeights,
     /// The slice does not have one weight per edge.
     WeightCount { edges: usize, weights: usize },
     /// The weight of this edge is NaN or negative infinity.
@@ -586,6 +598,7 @@ impl Display for PathError {
                     source.index()
                 )
             }
+            Self::VectorWeights => write!(formatter, "path search requires scalar weights"),
             Self::Overflow => write!(formatter, "the weights could overflow the cost type"),
         }
     }

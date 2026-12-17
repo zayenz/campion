@@ -62,6 +62,9 @@
 //! what they are given; a family that computes the numbers checks its own
 //! arithmetic against this range.
 
+mod files;
+pub use files::write_files;
+
 use std::fmt::{self, Display, Formatter};
 use std::io::{self, Write};
 

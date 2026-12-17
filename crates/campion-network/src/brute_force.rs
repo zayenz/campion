@@ -516,12 +516,12 @@ fn sum(first: Ratio, second: Ratio) -> Option<Ratio> {
 /// linear system, or why the options are invalid. It ignores the tolerance and the
 /// iteration limit.
 pub fn pagerank(links: Links<'_>, options: &PageRankOptions<'_>) -> Result<Vec<f64>, PageRankError> {
-    validate(links.node_count(), options)?;
+    let sum = validate(links.node_count(), options)?;
     let nodes = links.node_count() as usize;
     let alpha = options.alpha;
     let uniform = 1.0 / nodes as f64;
     let jump: Vec<f64> = match options.personalisation {
-        Some(weights) => weights.to_vec(),
+        Some(weights) => weights.iter().map(|weight| weight / sum).collect(),
         None => vec![uniform; nodes],
     };
     let dangling: Vec<f64> = match options.dangling {

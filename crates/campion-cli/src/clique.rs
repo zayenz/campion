@@ -43,7 +43,7 @@ pub(crate) struct CliqueSolveArgs {
     /// problems it first reduces the graph with degree, degree-2 folding, domination and
     /// twin rules and the Nemhauser-Trotter kernel, then solves each remaining component,
     /// of at most 2048 nodes, as max-clique on its complement
-    #[arg(long, value_enum, default_value_t = CliqueAlgorithm::BruteForce)]
+    #[arg(long, value_enum, default_value_t = CliqueAlgorithm::BranchAndBound)]
     algorithm: CliqueAlgorithm,
 
     /// Stop the solve after this many seconds, with the best solution found
@@ -59,7 +59,7 @@ pub(crate) struct CliqueSolveArgs {
     /// the objective value -k. A finished solve proves it optimal, concluding
     /// `BOUNDS -k : id -k`; a stopped one proves only the bounds -n and -k for a graph of
     /// n nodes. Only branch-and-bound on max-clique writes proofs.
-    /// Both files are removed if the solve fails
+    /// A failed solve leaves existing files untouched
     #[arg(long, value_name = "PATH", requires = "opb")]
     proof: Option<PathBuf>,
 
@@ -92,6 +92,12 @@ fn solve_clique(args: &CliqueSolveArgs) -> ExitCode {
         CliqueProblem::MinVertexCover => Problem::MinVertexCover,
     };
     let proof_files = args.opb.clone().zip(args.proof.clone());
+    if let Some((opb, proof)) = &proof_files
+        && crate::overwrites_input(&args.instance, opb, proof)
+    {
+        eprintln!("error: the model and proof must differ from the input file");
+        return ExitCode::from(crate::ERROR_EXIT);
+    }
     match (args.algorithm, problem) {
         (CliqueAlgorithm::BruteForce, _) if proof_files.is_some() => Cli::command()
             .error(ErrorKind::ArgumentConflict, "only branch-and-bound writes proofs")

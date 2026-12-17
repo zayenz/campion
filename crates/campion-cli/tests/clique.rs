@@ -45,7 +45,7 @@ fn solve_finds_a_maximum_clique_by_default() {
     let output = solve(&two_triangles(), &[]);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 3\nassignment: 0 1 2\n");
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 3\nassignment: 3 4 5\n");
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn solve_reads_col_and_vertex_cover_files() {
         let output = solve(&instance, &["--problem", "min-vertex-cover"]);
 
         assert_eq!(output.status.code(), Some(0), "{}", instance.display());
-        assert_eq!(text(&output.stdout), "status: Optimal\ncost: 4\nassignment: 0 1 3 4\n");
+        assert_eq!(text(&output.stdout), "status: Optimal\ncost: 4\nassignment: 1 2 4 5\n");
     }
 }
 
@@ -77,7 +77,15 @@ fn solve_takes_each_problem() {
 fn the_json_option_prints_the_run_record() {
     let output = solve(
         &two_triangles(),
-        &["--problem", "min-vertex-cover", "--time-limit", "60", "--json"],
+        &[
+            "--problem",
+            "min-vertex-cover",
+            "--algorithm",
+            "brute-force",
+            "--time-limit",
+            "60",
+            "--json",
+        ],
     );
 
     assert_eq!(output.status.code(), Some(0));
@@ -146,7 +154,9 @@ fn branch_and_bound_searches_the_petersen_graph() {
 
 #[test]
 fn a_graph_too_large_for_brute_force_cannot_be_solved() {
-    let output = solve(&fixture("tests/fixtures/thirty-three-nodes.dimacs"), &[]);
+    let graph = fixture("tests/fixtures/thirty-three-nodes.dimacs");
+    assert!(solve(&graph, &[]).status.success());
+    let output = solve(&graph, &["--algorithm", "brute-force"]);
 
     assert_eq!(output.status.code(), Some(ERROR_EXIT));
     let error = text(&output.stderr);
@@ -200,7 +210,14 @@ fn only_branch_and_bound_writes_proofs() {
 
     let output = solve(
         &two_triangles(),
-        &["--opb", opb.to_str().unwrap(), "--proof", proof.to_str().unwrap()],
+        &[
+            "--algorithm",
+            "brute-force",
+            "--opb",
+            opb.to_str().unwrap(),
+            "--proof",
+            proof.to_str().unwrap(),
+        ],
     );
 
     assert_eq!(output.status.code(), Some(USAGE_EXIT));

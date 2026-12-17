@@ -59,8 +59,8 @@
 //!   last, has the column's degree as both bounds, or its quota. A b-matching whose row
 //!   and column degrees have different totals is then infeasible rather than refused.
 //!
-//! No cycle of these networks is made of infinite edges, so none is unbounded, and an
-//! `f64` solve never returns [`Rounding`](crate::ssp::Rounding).
+//! No cycle of these networks is made of infinite edges, so none is unbounded.
+//! [`CostOverflow`] also covers an `f64` solve whose potentials fail the rounding check.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -340,7 +340,8 @@ fn solve_network<C: FlowCost, S>(
             })
         }
         Ok(FlowOutcome::Infeasible(cut)) => Ok(Outcome::Infeasible(cut)),
-        Ok(FlowOutcome::Unbounded(_)) | Err(ssp::Rounding) => {
+        Err(ssp::Rounding) => Err(CostOverflow),
+        Ok(FlowOutcome::Unbounded(_)) => {
             unreachable!("no cycle of a builder's network is made of infinite edges")
         }
     }
@@ -349,11 +350,7 @@ fn solve_network<C: FlowCost, S>(
 /// Returns the cost of `flows`, summed in ascending edge id order from zero, or `None` if
 /// it is not a finite cost.
 fn total_cost<C: FlowCost>(network: &Network<C>, flows: &[i64]) -> Option<C> {
-    network
-        .arcs()
-        .iter()
-        .zip(flows)
-        .try_fold(C::ZERO, |total, (arc, &flow)| total.checked_plus(arc.cost.times(flow)?))
+    C::total(network.arcs().iter().zip(flows).map(|(arc, &flow)| (arc.cost, flow)))
 }
 
 /// The rows or the columns of a problem.
@@ -427,14 +424,16 @@ impl From<NetworkError> for BuildError {
     }
 }
 
-/// The error of a solve whose optimal cost is not a finite cost, which the
-/// [range](crate::network#range) of a network does not rule out.
+/// The cost left the finite range or rounding invalidated the optimality certificate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CostOverflow;
 
 impl Display for CostOverflow {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        write!(formatter, "the optimal cost is not a finite cost")
+        write!(
+            formatter,
+            "the optimal cost or potentials cannot be represented reliably"
+        )
     }
 }
 

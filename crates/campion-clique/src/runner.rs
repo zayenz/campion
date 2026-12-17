@@ -38,11 +38,7 @@
 
 use std::collections::BTreeMap;
 #[cfg(feature = "proof")]
-use std::fs::{self, File};
-#[cfg(feature = "proof")]
-use std::io::BufWriter;
-#[cfg(feature = "proof")]
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use campion_core::{Bound, Direction, Limits, Outcome, Report};
 use campion_graph::formats;
@@ -204,10 +200,8 @@ impl Adapter for MinVertexCover {
 /// [`Problem::MaxClique`], and writes the OPB model to `opb` and the VeriPB proof to
 /// `proof`. Its solver id is that of [`MaxClique`], which runs the same solve.
 ///
-/// The two paths must name different files. They are created only after the instance
-/// has been read, and if the solve then fails, the adapter removes the files it
-/// created, since they hold no proof. Destinations it never created are left
-/// untouched.
+/// The two paths must name different files. The solver writes temporary
+/// files and replaces the destinations only after both writes succeed.
 #[cfg(feature = "proof")]
 #[derive(Debug, Clone)]
 pub struct ProvedMaxClique {
@@ -239,48 +233,12 @@ impl Adapter for ProvedMaxClique {
     }
 
     fn solve(&self, graph: &Graph, limits: Limits) -> Result<Report<i64, Vec<usize>, Self::Witness>, FamilyError> {
-        if same_destination(&self.opb, &self.proof) {
-            return Err(format!(
-                "the model and the proof need different files, not {}",
-                self.opb.display()
-            )
-            .into());
-        }
-        let opb = create(&self.opb)?;
-        let proof = create(&self.proof).inspect_err(|_| remove(&[&self.opb]))?;
         let instance = Instance::new(graph, Problem::MaxClique);
-        crate::proof::solve(&instance, limits, opb, proof)
-            .map(with_colours)
-            .map_err(|error| {
-                remove(&[&self.opb, &self.proof]);
-                error.into()
-            })
+        let report = campion_proof::write_files(&self.opb, &self.proof, |opb, proof| {
+            crate::proof::solve(&instance, limits, opb, proof)
+        })?;
+        Ok(with_colours(report))
     }
-}
-
-#[cfg(feature = "proof")]
-fn create(path: &Path) -> Result<BufWriter<File>, String> {
-    File::create(path)
-        .map(BufWriter::new)
-        .map_err(|error| format!("cannot create {}: {error}", path.display()))
-}
-
-#[cfg(feature = "proof")]
-fn remove(paths: &[&Path]) {
-    for path in paths {
-        let _ = fs::remove_file(path);
-    }
-}
-
-/// Returns whether two paths name the same file: equal as written, or, when both
-/// exist, after resolving links and relative parts.
-#[cfg(feature = "proof")]
-fn same_destination(first: &Path, second: &Path) -> bool {
-    first == second
-        || matches!(
-            (fs::canonicalize(first), fs::canonicalize(second)),
-            (Ok(first), Ok(second)) if first == second
-        )
 }
 
 fn solver_info(id: &str, problem: Problem) -> SolverInfo {

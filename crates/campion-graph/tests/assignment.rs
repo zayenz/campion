@@ -1576,3 +1576,13 @@ fn forced_costs_of_another_shape_solve_it_first_and_a_solve_clears_them() {
     workspace.solve(&tall.instance());
     assert!(workspace.forced_costs().is_empty());
 }
+
+#[test]
+fn lexicographic_potentials_can_overflow_with_finite_totals() {
+    let m = (1_i64 << 62) + 1;
+    let costs = [m, m - 1, -m, -m].map(|v| campion_core::Lex::new([0, v]));
+    assert_eq!(
+        dense_minimum_assignment(2, 2, &costs).unwrap_err(),
+        AssignmentError::Overflow
+    );
+}

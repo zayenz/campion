@@ -10,6 +10,7 @@ use std::fmt::{self, Display, Formatter};
 /// assert_eq!((half.numerator(), half.denominator()), (1, 2));
 /// assert_eq!(half.to_f64(), 0.5);
 /// assert_eq!(Ratio::new(1, 0), None);
+/// assert_eq!(Ratio::new(0, i128::MIN), Some(Ratio::from_integer(0)));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Ratio {
@@ -24,6 +25,9 @@ impl Ratio {
     pub fn new(numerator: i128, denominator: i128) -> Option<Self> {
         if denominator == 0 {
             return None;
+        }
+        if numerator == 0 {
+            return Some(Self::from_integer(0));
         }
         // The divisor is at least 1, and at most the magnitude of the denominator. It
         // fits in an `i128` unless both parts are `i128::MIN`, whose ratio is 1.

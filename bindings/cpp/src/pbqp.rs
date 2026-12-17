@@ -1,7 +1,6 @@
 //! The `campion::pbqp` part of the bridge.
 
-use std::fs::{self, File};
-use std::io::{self, BufWriter, Write};
+use std::io;
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::ops::ControlFlow;
 use std::path::Path;
@@ -101,6 +100,7 @@ impl From<ProofError> for ffi::SolveError {
                 unreachable!("the C++ bridge offers no configuration with bucket elimination")
             }
             ProofError::Solve(error) => error.into(),
+            ProofError::Io(error) if error.kind() == io::ErrorKind::InvalidInput => Self::SameProofFile,
             ProofError::Io(_) => Self::Io,
         }
     }
@@ -278,8 +278,8 @@ fn run_parallel_hbfs<C: ExactCost>(
 }
 
 /// Runs the exact configuration `config` under the inputs, writing the OPB
-/// model to the file at `opb` and its proof to the file at `proof`. Each
-/// file is created or truncated only once writing begins.
+/// model to the file at `opb` and its proof to the file at `proof`. Both
+/// files are staged until the solve succeeds.
 fn run_exact_with_proof<C: ProofCost>(
     instance: &Instance<C>,
     config: exact::Config,
@@ -288,52 +288,9 @@ fn run_exact_with_proof<C: ProofCost>(
     proof: &[u8],
 ) -> Result<Report<C, Assignment>, ffi::SolveError> {
     let (opb, proof) = (Path::new(utf8_path(opb)?), Path::new(utf8_path(proof)?));
-    if same_destination(opb, proof) {
-        return Err(ffi::SolveError::SameProofFile);
-    }
-    let mut opb = LazyFile::new(opb);
-    let mut proof = LazyFile::new(proof);
-    let solved = proof::solve_exact(instance, config, inputs, &mut opb, &mut proof)?;
-    opb.flush()?;
-    proof.flush()?;
-    Ok(without_root_bound(solved))
-}
-
-/// A file that is created, or truncated, only when the first bytes reach it,
-/// so a solve that refuses its inputs leaves the destination untouched.
-struct LazyFile<'a> {
-    path: &'a Path,
-    file: Option<BufWriter<File>>,
-}
-
-impl<'a> LazyFile<'a> {
-    fn new(path: &'a Path) -> Self {
-        Self { path, file: None }
-    }
-}
-
-impl Write for LazyFile<'_> {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        let file = match &mut self.file {
-            Some(file) => file,
-            None => self.file.insert(BufWriter::new(File::create(self.path)?)),
-        };
-        file.write(bytes)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.file.as_mut().map_or(Ok(()), Write::flush)
-    }
-}
-
-/// Returns whether two paths name the same file: equal as written, or, when
-/// both exist, after resolving links and relative parts.
-fn same_destination(first: &Path, second: &Path) -> bool {
-    first == second
-        || matches!(
-            (fs::canonicalize(first), fs::canonicalize(second)),
-            (Ok(first), Ok(second)) if first == second
-        )
+    Ok(without_root_bound(proof::solve_exact_to_files(
+        instance, config, inputs, opb, proof,
+    )?))
 }
 
 /// Reads a path from C++, whose strings can hold any bytes.
@@ -847,13 +804,13 @@ pub mod ffi {
             /// Solves `graph` like `solve_exact` above, without callbacks,
             /// and writes the OPB model of `graph` under `assumptions` to the
             /// file at `opb_path` and a VeriPB proof of the result's bounds to
-            /// the file at `proof_path`, creating or truncating both.
+            /// the file at `proof_path`. The two files are replaced separately
+            /// once both writes succeed.
             ///
             /// Only `int64_t` costs are exact: `double` costs give
             /// `InexactCosts`, and the same file for both gives
             /// `SameProofFile`. Refused inputs leave both files untouched.
-            /// A file that cannot be written gives `Io`, after which discard
-            /// both files.
+            /// After an `Io` error, verify the pair before using it.
             #[diplomat::attr(cpp, rename = "solve_exact_with_proof")]
             pub fn $solve_exact_with_proof(
                 graph: &$graph,

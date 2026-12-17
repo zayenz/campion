@@ -23,7 +23,6 @@
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
-use std::mem;
 use std::ops::ControlFlow;
 use std::time::Instant;
 
@@ -191,14 +190,13 @@ impl<'a> Search<'a> {
             .map(|predecessor| self.completions[predecessor.index()])
             .max()
             .unwrap_or(0);
-        let start = self
-            .instance
-            .release_date(job)
-            .max(predecessors_done)
-            .max(self.machine_free_times[machine.index()]);
+        let ready = self.instance.release_date(job).max(predecessors_done);
+        let duration = self.instance.duration(job, machine);
+        let free = self.machine_free_times[machine.index()];
+        let start = if duration == 0 { ready } else { ready.max(free) };
         // Each start is at most the largest release date plus the durations
         // placed before, so every end stays within the builder's horizon.
-        let end = start + self.instance.duration(job, machine);
+        let end = start + duration;
         self.completions[job.index()] = end;
         self.is_placed[job.index()] = true;
         for successor in &self.successors[job.index()] {
@@ -210,7 +208,10 @@ impl<'a> Search<'a> {
             start,
             end,
         });
-        mem::replace(&mut self.machine_free_times[machine.index()], end)
+        if duration > 0 {
+            self.machine_free_times[machine.index()] = end;
+        }
+        free
     }
 
     /// Undoes the [`place`](Self::place) of `job` on `machine`, which must be

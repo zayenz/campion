@@ -174,7 +174,8 @@ print(result.labels, result.centroids.tolist(), result.cost)
 The keyword arguments `seeding`, `seed`, `batch_size` and `max_iterations` are the
 options above, with the same defaults, and the centroids are the trained ones. The result
 leaves out the training and final-pass counts. The points are an `(n, d)` NumPy array of `float32` or `float64`, which the solver reads
-in place when it is C-contiguous and copies otherwise; any other dtype raises `TypeError`.
+in place when it is aligned and C-contiguous. It copies other layouts. Any other dtype
+raises `TypeError`.
 The labels are an `int64` array, the centroids a `(k, d)` array of the points' dtype, and
 the cost a `float`, all exactly as in Rust and on the command line. The solve releases the
 GIL, and Python has no limits and no checker.

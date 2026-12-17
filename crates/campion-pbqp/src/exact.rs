@@ -19,7 +19,7 @@
 //!
 //! The result holds the core [`Report`], whose dual witness is, for i64, the
 //! root's lower bound with its [`Certificate`], which [`Certificate::check`]
-//! confirms from the instance alone. [`root_bound`] computes that bound
+//! checks over the retained options. [`root_bound`] computes that bound
 //! without searching:
 //!
 //! ```
@@ -87,13 +87,12 @@
 //!
 //! # Certificates
 //!
-//! An exact solve's dual witness is the root bound, a [`Bound`] whose value
-//! is the bound that the root's Δ-certificate proves, in the caller's scale,
-//! and whose witness is the certificate. Search can raise the outcome's
-//! bound beyond the root's, so the witness proves the root bound it states,
-//! not the outcome's bound, and an `Optimal` outcome's witness proves the
-//! optimum only when the two are equal. A portfolio's witness is the root
-//! bound of the worker whose root bound is highest.
+//! An exact solve's dual witness is a [`Bound`] in the caller's scale with
+//! a Δ-certificate. [`Certificate::check`] confirms the bound over retained
+//! options. The solver's assumptions and reasons for excluding options are
+//! separate from the certificate. Use a checked proof for an independent
+//! global claim. Search can raise the reported bound beyond the root bound.
+//! A portfolio keeps the highest root bound among its workers.
 //!
 //! Only i64 solves carry one. It is `None` for f64, when a limit stops
 //! the search before the root propagates, when the root fails, which with an
@@ -1872,7 +1871,7 @@ pub fn solve_portfolio_observed<C: ExactCost, O: Observer<C> + ?Sized>(
 /// The root runs what every search node runs (hard ∞ constraints, R0, RE, RI
 /// and `consistency`, with its root DAC passes) with no upper bound, so the
 /// bound holds for every assignment that satisfies the assumptions, and
-/// [`Certificate::check`] confirms it from the instance alone. It runs none
+/// [`Certificate::check`] checks its arithmetic on the retained domains. The root runs none
 /// of the configurable root passes: RII and RM would leave it without a
 /// certificate, and dead-end elimination and improving substitutions remove
 /// options that the bound would then not cover. VAC and the LAP clique bound
@@ -1905,7 +1904,8 @@ pub fn root_bound(
         ..Inputs::default()
     };
     let solved = solve(instance, config, &inputs)?;
-    Ok(solved.report.outcome.witness().cloned().flatten())
+    let (_, witness) = solved.report.outcome.into_solution_and_witness();
+    Ok(witness.flatten())
 }
 
 /// The observer of an unobserved solve.

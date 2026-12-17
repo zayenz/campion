@@ -24,8 +24,9 @@ PageRank any other.
 `PageRankOptions` holds:
 
 - `alpha`, strictly between 0 and 1, by default 0.85;
-- `personalisation`, one non-negative weight per node that sum to one within 1e-9, or
-  `None` for the uniform vector, the default;
+- `personalisation`, one non-negative weight per node, or `None` for the uniform
+  vector, the default. The weights must sum to one within 1e-9. The solver,
+  checker and oracle divide each weight by the actual sum before using it.
 - `dangling`, where a node without out-links sends its score: `Dangling::Personalisation`
   along v, the default and what NetworkX does, or `Dangling::Uniform` to every node
   equally. Gleich calls these strongly and weakly preferential;
@@ -70,7 +71,8 @@ steps taken.
 Pᵀ does not increase the 1-norm of a vector, so x − x* = αPᵀ(x − x*) + (x − T(x)) gives
 ‖x − x*‖₁ ≤ r/(1−α), whether or not the solve converged. That is `error_bound`.
 
-`pagerank::check` requires valid options, one finite score per node, a residual
+`pagerank::check` requires valid options, one finite score per node, finite
+residual and error claims and a finite rounding allowance. It requires a residual
 recomputed from the definition at most the claimed one, and an error bound at least the
 claimed residual over 1 − α. It recomputes the residual by pushing each link's share
 along `Links::arcs`, in another order than the solve, so it allows 8 (n + m) ε max(1, ‖x‖₁)

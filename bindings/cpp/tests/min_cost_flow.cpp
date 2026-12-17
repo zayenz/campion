@@ -158,6 +158,15 @@ void one_workspace_solves_several_networks_in_turn() {
     expect(workspace->cost() == 8);
     expect(holds<int64_t>(workspace->flows(), {3, 3, 1}));
 
+    auto reduced = tiny.capacities;
+    reduced[0] = 2;
+    auto repriced = tiny.costs;
+    repriced[2] = 3;
+    expect(value_of(workspace->reoptimise(*tiny.digraph, tiny.supplies, reduced, repriced, tiny.lower_bounds)) ==
+           FlowStatus::Optimal);
+    const auto updated = value_of(flow::ssp(*tiny.digraph, tiny.supplies, reduced, repriced, tiny.lower_bounds));
+    expect(workspace->cost() == updated->cost());
+
     // Each warm solve starts from the potentials of the solve before it, and ends with the
     // optimal cost of a cold one.
     const std::vector<std::vector<int64_t>> costs{{2, -1, 0}, {2, 3, 1}, {0, -2, 7}};
@@ -171,10 +180,15 @@ void one_workspace_solves_several_networks_in_turn() {
     }
     expect(workspace->cost() == 1);
 
-    // Another network, of other nodes, in the same workspace.
-    const auto infeasible = read_network("infeasible");
-    expect(value_of(workspace->solve_warm(*infeasible.digraph, infeasible.supplies, infeasible.capacities,
-                                          infeasible.costs, infeasible.lower_bounds)) == FlowStatus::Infeasible);
+    // Change to a single arc, then reduce its capacity below the required flow.
+    auto other = read_network("infeasible");
+    other.capacities[0] = 3;
+    expect(value_of(workspace->reoptimise(*other.digraph, other.supplies, other.capacities, other.costs,
+                                          other.lower_bounds)) == FlowStatus::Optimal);
+    expect(workspace->cost() == value_of(ssp(other))->cost());
+    other.capacities[0] = 2;
+    expect(value_of(workspace->solve_warm(*other.digraph, other.supplies, other.capacities, other.costs,
+                                          other.lower_bounds)) == FlowStatus::Infeasible);
     expect(holds<bool>(workspace->inside(), {false, true}));
     const auto unbounded = read_network("unbounded");
     expect(value_of(workspace->solve(*unbounded.digraph, unbounded.supplies, unbounded.capacities, unbounded.costs,

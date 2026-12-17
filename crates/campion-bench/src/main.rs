@@ -340,97 +340,15 @@ fn run_pbqp<C: FileCost + RecordedCost + ExactCost>(
     manifest: &Manifest,
     runner: &mut impl EntryRunner,
 ) -> Option<Result<usize, BenchError>> {
+    if let Some(adapter) = Exact::<C>::from_id(solver) {
+        return Some(runner.run(|options| exact_adapter(options, adapter), manifest));
+    }
     Some(match solver {
         "pbqp.brute_force" => runner.run(no_options(BruteForce::<C>::default()), manifest),
         "pbqp.rn_llvm" => runner.run(no_options(Heuristic::<C>::RN_LLVM), manifest),
         "pbqp.rn_early_llvm" => runner.run(no_options(Heuristic::<C>::RN_EARLY_LLVM), manifest),
         "pbqp.rn_early_ratio" => runner.run(no_options(Heuristic::<C>::RN_EARLY_RATIO), manifest),
         "pbqp.rn_beam" => runner.run(beam_adapter::<C>, manifest),
-        "pbqp.dfs_bab" => runner.run(|options| exact_adapter(options, Exact::<C>::DFS_BAB), manifest),
-        "pbqp.dfs_bab_rii" => runner.run(|options| exact_adapter(options, Exact::<C>::DFS_BAB_RII), manifest),
-        "pbqp.dfs_bab_wdeg" => runner.run(|options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG), manifest),
-        "pbqp.dfs_bab_fdac" => runner.run(|options| exact_adapter(options, Exact::<C>::DFS_BAB_FDAC), manifest),
-        "pbqp.dfs_bab_edac" => runner.run(|options| exact_adapter(options, Exact::<C>::DFS_BAB_EDAC), manifest),
-        "pbqp.dfs_bab_ratio" => runner.run(|options| exact_adapter(options, Exact::<C>::DFS_BAB_RATIO), manifest),
-        "pbqp.dfs_bab_max_degree" => runner.run(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_MAX_DEGREE),
-            manifest,
-        ),
-        "pbqp.dfs_bab_wdeg_fdac" => runner.run(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_FDAC),
-            manifest,
-        ),
-        "pbqp.dfs_bab_wdeg_edac" => runner.run(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC),
-            manifest,
-        ),
-        "pbqp.dfs_bab_wdeg_fdac_rii" => runner.run(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_FDAC_RII),
-            manifest,
-        ),
-        "pbqp.dfs_bab_wdeg_edac_rii" => runner.run(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_RII),
-            manifest,
-        ),
-        "pbqp.hbfs_wdeg_edac" => runner.run(|options| exact_adapter(options, Exact::<C>::HBFS_WDEG_EDAC), manifest),
-        "pbqp.dfs_bab_wdeg_edac_luby" => runner.run(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_LUBY),
-            manifest,
-        ),
-        "pbqp.dfs_bab_wdeg_fdac_alt" => runner.run(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_FDAC_ALT),
-            manifest,
-        ),
-        "pbqp.dfs_bab_wdeg_edac_alt" => runner.run(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_ALT),
-            manifest,
-        ),
-        "pbqp.dfs_bab_wdeg_edac_dee" => runner.run(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_DEE),
-            manifest,
-        ),
-        "pbqp.dfs_bab_wdeg_edac_dee_sns" => runner.run(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_DEE_SNS),
-            manifest,
-        ),
-        "pbqp.dfs_bab_max_degree_edac" => runner.run(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_MAX_DEGREE_EDAC),
-            manifest,
-        ),
-        "pbqp.dfs_bab_edac_luby" => runner.run(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_EDAC_LUBY),
-            manifest,
-        ),
-        "pbqp.dfs_bab_max_degree_edac_luby" => runner.run(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_MAX_DEGREE_EDAC_LUBY),
-            manifest,
-        ),
-        "pbqp.hbfs_edac" => runner.run(|options| exact_adapter(options, Exact::<C>::HBFS_EDAC), manifest),
-        "pbqp.hbfs_max_degree_edac" => runner.run(
-            |options| exact_adapter(options, Exact::<C>::HBFS_MAX_DEGREE_EDAC),
-            manifest,
-        ),
-        "pbqp.dfs_bab_wdeg_vac_root" => runner.run(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_VAC_ROOT),
-            manifest,
-        ),
-        "pbqp.dfs_bab_wdeg_vac" => runner.run(|options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_VAC), manifest),
-        "pbqp.dfs_bab_wdeg_edac_ls" => runner.run(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_LS),
-            manifest,
-        ),
-        "pbqp.dfs_bab_wdeg_edac_lap" => runner.run(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_LAP),
-            manifest,
-        ),
-        "pbqp.dfs_bab_wdeg_edac_subst" => runner.run(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_SUBST),
-            manifest,
-        ),
-        "pbqp.dfs_bab_wdeg_edac_be" => runner.run(
-            |options| exact_adapter(options, Exact::<C>::DFS_BAB_WDEG_EDAC_BE),
-            manifest,
-        ),
         "pbqp.phbfs_wdeg_edac" => runner.run(phbfs_adapter::<C>, manifest),
         "pbqp.dhbfs_wdeg_edac" => runner.run(dhbfs_adapter::<C>, manifest),
         "pbqp.portfolio" => runner.run(portfolio_adapter::<C>, manifest),
@@ -587,8 +505,11 @@ fn run_compared_entries<A: Adapter>(
             &record,
             agreement.as_ref(),
         );
-        let json = serde_json::to_string(&line).expect("a bench record has only JSON-safe values");
-        writeln!(out, "{json}").map_err(BenchError::Output)?;
+        let mut writer = io::BufWriter::new(&mut *out);
+        serde_json::to_writer(&mut writer, &line).map_err(|error| BenchError::Output(error.into()))?;
+        writeln!(writer)
+            .and_then(|()| writer.flush())
+            .map_err(BenchError::Output)?;
         if let Some(message) = contradiction {
             eprintln!("contradiction: {}: {message}", entry.name);
             contradictions += 1;

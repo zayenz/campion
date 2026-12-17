@@ -98,7 +98,7 @@ pub(crate) struct SolveArgs {
     /// own, which can differ from `convert --fold`'s, a stopped solve proves
     /// the root's bound under every algorithm, and a step whose order the
     /// fold does not keep stops the solve with an error.
-    /// Both files are removed if the solve fails
+    /// A failed solve leaves existing files untouched
     #[arg(long, value_name = "PATH", requires = "opb")]
     proof: Option<PathBuf>,
 
@@ -207,6 +207,10 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
             .exit();
     }
     if let (Some(opb), Some(proof)) = (&args.opb, &args.proof) {
+        if crate::overwrites_input(&args.instance, opb, proof) {
+            eprintln!("error: the model and proof must differ from the input file");
+            return ExitCode::from(crate::ERROR_EXIT);
+        }
         if sequential_exact::<i64>(args.algorithm).is_none() {
             Cli::command()
                 .error(

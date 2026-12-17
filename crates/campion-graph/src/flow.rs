@@ -116,6 +116,9 @@
 //!
 //! # Range
 //!
+//! For lexicographic input the total used in the range check sums each
+//! finite non-loop edge's largest absolute component.
+//!
 //! [`Cost::plus`] saturates, so entry refuses capacities that could reach the end of
 //! the range, as [`FlowError::Overflow`], even when the flow would fit. With T the total
 //! of the finite capacities of edges that are not self-loops, 4T must stay finite. So
@@ -435,12 +438,30 @@ pub(crate) fn confirm_terminals(network: Network<'_>, source: NodeId, sink: Node
 
 /// Confirms the rule of the [module documentation](self#range).
 pub(crate) fn confirm_range<C: Cost>(network: Network<'_>, capacities: &[C]) -> Result<(), FlowError> {
+    if !components_fit(network.edges(), capacities, 4) {
+        return Err(FlowError::Overflow);
+    }
     let total = finite_total(network, capacities);
     let doubled = total.plus(total);
     if doubled.plus(doubled).is_infinite() {
         return Err(FlowError::Overflow);
     }
     Ok(())
+}
+
+/// Checks the same factor on the sum of component magnitudes before any
+/// vector addition. A small leading priority can hide a large trailing one.
+pub(crate) fn components_fit<C: Cost>(edges: &[[NodeId; 2]], capacities: &[C], factor: u64) -> bool {
+    if C::ZERO.components().is_none() {
+        return true;
+    }
+    let limit = (i64::MAX as u64 - 1) / factor;
+    zip(edges, capacities)
+        .filter(|&(&[first, second], capacity)| first != second && !capacity.is_infinite())
+        .try_fold(limit, |remaining, (_, &cost)| {
+            remaining.checked_sub(crate::component_magnitude(cost))
+        })
+        .is_some()
 }
 
 /// Returns T of the [module documentation](self#range): the total of the finite

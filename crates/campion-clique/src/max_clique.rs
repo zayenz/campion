@@ -106,7 +106,7 @@ use std::time::Instant;
 
 use campion_core::{Bound, Limits, Outcome, Report, Solution, Statistics};
 use campion_graph::colouring::{self, Colouring};
-use campion_graph::{BitGraph, Graph, InducedSubgraph, NodeId, degeneracy};
+use campion_graph::{BitGraph, Graph, NodeId, degeneracy};
 
 /// The report of a maximum clique solve. The witness is the colouring that proves the
 /// bound, which an optimal solve that the search finishes does not have.
@@ -154,11 +154,11 @@ pub(crate) fn solve_observed(graph: &Graph, limits: Limits, observer: &mut impl 
         };
     }
 
-    let SearchOrder { kept, dropped } = search_order(graph, incumbent.len());
-    let InducedSubgraph {
-        graph: subgraph,
-        originals,
-    } = BitGraph::from(graph).induced(&kept);
+    let SearchOrder {
+        kept: originals,
+        dropped,
+    } = search_order(graph, incumbent.len());
+    let subgraph = BitGraph::from_induced(graph, &originals);
     observer.search_ordered(&dropped, &originals);
     let mut search = Search {
         graph: &subgraph,

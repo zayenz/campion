@@ -107,21 +107,25 @@ lower bound: 6
 
 `campion project rcpsp` reads Campion's native project format, which
 `crates/campion-project-scheduling/formats/project.md` specifies, or a PSPLIB single-mode file
-if the name ends in `.sm`. Either may be compressed as `.gz`, `.xz` or `.zst`. `--algorithm` is
-`serial-sgs`, which is the default, and `--rule` is `lft`, `lst`, `mts` or `grpw`, `lft` by
-default. The status is `Feasible`, since the heuristic proves no optimum. The `cost` line gives
-the makespan, the `assignment` line each activity's start in file order, and the `lower bound`
-line max(LB0, LB1) of `campion_project_scheduling::lower_bounds`: the critical path duration
-and, over the resources, the demanded energy divided by the capacity and rounded up.
+if the name ends in `.sm`. Either may be compressed as `.gz`, `.xz` or `.zst`. `--algorithm`
+is `serial-sgs`, which is the default, and `--rule` is `lft`, `lst`, `mts` or `grpw`, `lft` by
+default. The status is `Optimal` when the makespan meets the lower bound and `Feasible` when a
+gap remains. The `cost` line gives the makespan, the `assignment` line each activity's start
+in file order, and the `lower bound` line max(LB0, LB1) of
+`campion_project_scheduling::lower_bounds`: the critical path duration and, over the
+resources, the demanded energy divided by the capacity and rounded up.
 
 `--json` prints the run record instead of the summary, with the rule in the solver's
-configuration, and `--help` lists the exit codes. A deadline below the critical path
-duration makes the project infeasible, with exit code 3, and a schedule that misses a later
-deadline leaves the status unknown. A file that cannot be read, a project that is not
-classical RCPSP and a cycle of precedences print an error and exit with code 1.
-`statistics.nodes` is zero.
+configuration, and `--help` lists the exit codes. A deadline below max(LB0, LB1) makes the
+project infeasible, with exit code 3, and a schedule that misses a later deadline leaves the
+status unknown. A file that cannot be read, a project that is not classical RCPSP and a cycle
+of precedences print an error and exit with code 1. `statistics.nodes` is zero.
 
 ## Rust
+
+Use `Heuristic::Serial(Rule::Lft).solve(&project)` from `campion_project_scheduling`
+to get the same deadline and optimality checks as the command line.
+The direct call below returns the schedule.
 
 ```rust
 use campion_core::{Solution, SolutionChecker};

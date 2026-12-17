@@ -71,10 +71,10 @@ impl Default for Options {
 /// the clusters' means as its centroids.
 ///
 /// Each iteration is an assignment step and a centroid update. The statistics count
-/// completed iterations as nodes, which a seed repeats exactly. Only `limits.time`
-/// applies: after each iteration, the solve stops if the time is up, so even an expired
-/// limit gives a clustering after one iteration. Iterations are capped by
-/// [`Options::max_iterations`] instead of `limits.nodes`.
+/// completed iterations as nodes. The tighter of `limits.nodes` and
+/// [`Options::max_iterations`] applies. A zero node budget returns [`Outcome::Unknown`].
+/// The time limit is checked after each iteration, so even an expired time limit
+/// allows the first iteration when the node budget permits it.
 ///
 /// The cost is the partition SSE of the labels, as the checker computes it, so the two
 /// agree exactly. Returns [`NumericRangeError`] if the arithmetic leaves its finite
@@ -182,6 +182,15 @@ pub(crate) fn iterate<T: Coordinate>(
     budget: Budget,
     step: &mut impl AssignmentStep<T>,
 ) -> Result<Report<f64, Clustering<T>>, NumericRangeError> {
+    if budget.limits.nodes == Some(0) {
+        return Ok(Report {
+            outcome: Outcome::Unknown { bound: None },
+            statistics: Statistics {
+                nodes: 0,
+                elapsed: budget.started.elapsed(),
+            },
+        });
+    }
     let points = instance.points();
     let mut centroids: Vec<T> = centres
         .iter()
@@ -211,8 +220,7 @@ pub(crate) fn iterate<T: Coordinate>(
         let is_capped = budget
             .max_iterations
             .is_some_and(|cap| statistics.nodes >= u64::from(cap.get()));
-        let is_out_of_time = budget.limits.time.is_some_and(|time| statistics.elapsed >= time);
-        if is_capped || is_out_of_time {
+        if is_capped || budget.limits.is_reached_by(&statistics) {
             break;
         }
     }

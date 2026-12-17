@@ -80,6 +80,7 @@ impl Profile {
 
     /// Places an activity that holds `demand` units from `start` for
     /// `duration`. An activity of duration zero holds nothing.
+    /// Panics if an accumulated load exceeds the range of `i64`.
     pub fn add(&mut self, start: i64, duration: i64, demand: i64) {
         if duration == 0 || demand == 0 {
             return;
@@ -87,7 +88,7 @@ impl Profile {
         let first = self.insert_step(start);
         let finish = self.insert_step(start + duration);
         for step in &mut self.steps[first..finish] {
-            step.load += demand;
+            step.load = step.load.checked_add(demand).expect("the load must fit in i64");
         }
     }
 
@@ -112,7 +113,7 @@ impl Profile {
             if step.time >= start + duration {
                 break;
             }
-            if step.load + demand > self.capacity {
+            if step.load > self.capacity - demand {
                 // The last step has load zero, so an overloaded step has a next one.
                 start = self.steps[index + 1].time;
             }
@@ -138,7 +139,7 @@ impl Profile {
         self.steps[first..]
             .iter()
             .take_while(|step| step.time < start + duration)
-            .all(|step| step.load + demand <= self.capacity)
+            .all(|step| step.load <= self.capacity - demand)
     }
 
     /// Returns the index of the step at `time`, inserting one with the load in

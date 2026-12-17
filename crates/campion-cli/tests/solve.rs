@@ -517,17 +517,25 @@ fn a_failed_proof_run_leaves_no_files() {
 }
 
 #[test]
-fn an_unreadable_instance_keeps_existing_output_files() {
+fn a_refused_proof_keeps_existing_output_files() {
     let (opb, proof) = (output("kept.opb"), output("kept.pbp"));
     std::fs::write(&opb, "model").unwrap();
     std::fs::write(&proof, "proof").unwrap();
 
-    let output = solve(
-        &fixture("missing.pbqp"),
-        &["--opb", opb.to_str().unwrap(), "--proof", proof.to_str().unwrap()],
-    );
-
-    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    for (input, algorithm) in [(fixture("missing.pbqp"), "dfs-bab"), (tiny(), "dfs-bab-wdeg-edac-lap")] {
+        let output = solve(
+            &input,
+            &[
+                "--algorithm",
+                algorithm,
+                "--opb",
+                opb.to_str().unwrap(),
+                "--proof",
+                proof.to_str().unwrap(),
+            ],
+        );
+        assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    }
     assert_eq!(std::fs::read_to_string(&opb).unwrap(), "model");
     assert_eq!(std::fs::read_to_string(&proof).unwrap(), "proof");
 }
@@ -537,9 +545,15 @@ fn the_model_and_the_proof_need_different_files() {
     let path = output("same.out");
     let _ = std::fs::remove_file(&path);
 
+    let alias = path
+        .parent()
+        .unwrap()
+        .join("../")
+        .join(path.parent().unwrap().file_name().unwrap())
+        .join("same.out");
     let output = solve(
         &tiny(),
-        &["--opb", path.to_str().unwrap(), "--proof", path.to_str().unwrap()],
+        &["--opb", path.to_str().unwrap(), "--proof", alias.to_str().unwrap()],
     );
 
     assert_eq!(output.status.code(), Some(ERROR_EXIT));

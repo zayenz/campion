@@ -33,7 +33,9 @@ rust:
     cargo clippy --workspace --all-targets --locked -- -D warnings
     cargo test --workspace --locked
     cargo clippy -p campion-cli -p campion-bench --all-targets --locked --features campion-cli/clustering-experimental,campion-bench/clustering-experimental -- -D warnings
-    cargo test -p campion-cli -p campion-bench --locked --features campion-cli/clustering-experimental,campion-bench/clustering-experimental
+    # Only clustering changes with this feature. The workspace run covers the other families.
+    cargo test -p campion-cli --locked --features clustering-experimental --test clustering
+    cargo test -p campion-bench --locked --features clustering-experimental --bin campion-bench -- clustering e_means
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 
 # Test the Rust workspace with the minimum supported Rust version.

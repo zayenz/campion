@@ -24,6 +24,10 @@ A solver gets its registry entry, at experimental, in the task that makes it
 runnable through a runner adapter. A promotion task later changes the level;
 it does not add the entry. A test fails when a runnable solver has no entry.
 
+Each family lists the algorithms that need entries in `runner::SOLVER_IDS`.
+A benchmark preset that changes parameters of an existing algorithm shares
+its maturity. PBQP lists these presets separately in `runner::CONFIGURATION_IDS`.
+
 Ordinary new algorithms live at their final module path in their family's
 crate. Speculative work, which may well be deleted, lives under
 `experimental::` behind an `experimental` feature, excluded from default

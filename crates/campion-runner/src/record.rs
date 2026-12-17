@@ -138,7 +138,7 @@ pub struct RunRecord<A, W = ()> {
     pub trace: Option<Trace>,
 }
 
-impl<A: Clone, W: Clone> RunRecord<A, W> {
+impl<A, W> RunRecord<A, W> {
     pub(crate) fn new<C: RecordedCost>(
         instance: InstanceIdentity,
         solver: SolverInfo,
@@ -149,6 +149,9 @@ impl<A: Clone, W: Clone> RunRecord<A, W> {
         trace: Option<Trace>,
     ) -> Self {
         let Report { outcome, statistics } = report;
+        let status = outcome.status();
+        let bound = outcome.bound().map(RecordedCost::to_value);
+        let (solution, witness) = outcome.into_solution_and_witness();
         Self {
             schema_version: SCHEMA_VERSION,
             instance,
@@ -159,13 +162,13 @@ impl<A: Clone, W: Clone> RunRecord<A, W> {
                 digits,
             },
             direction,
-            status: outcome.status(),
-            solution: outcome.solution().map(|solution| RecordedSolution {
+            status,
+            solution: solution.map(|solution| RecordedSolution {
                 cost: solution.cost().to_value(),
-                certificate: solution.assignment().clone(),
+                certificate: solution.into_assignment(),
             }),
-            bound: outcome.bound().map(RecordedCost::to_value),
-            witness: outcome.witness().cloned(),
+            bound,
+            witness,
             statistics,
             trace,
         }

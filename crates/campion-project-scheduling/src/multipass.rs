@@ -35,7 +35,7 @@
 //! schemes accept, classical RCPSP, and refuses the rest with their
 //! [`SgsError`].
 
-use crate::cpm::{self, Analysis};
+use crate::cpm;
 use crate::model::Project;
 use crate::parallel_sgs;
 use crate::serial_sgs::{self, Rule, SgsError, SgsSchedule, check_classical, priority};
@@ -81,11 +81,13 @@ pub struct MultipassSchedule {
 pub fn solve(project: &Project) -> Result<MultipassSchedule, SgsError> {
     check_classical(project)?;
     let analysis = cpm::solve(project).map_err(SgsError::Cpm)?;
+    let successors = priority::successor_lists(project);
+    let priorities = Rule::ALL.map(|rule| (rule, priority::priority_keys(project, rule, &analysis, &successors)));
     let mut workspaces = Workspaces::default();
     let mut best: Option<MultipassSchedule> = None;
     for scheme in Scheme::ALL {
-        for rule in Rule::ALL {
-            let (starts, makespan) = workspaces.run(project, &analysis, scheme, rule)?;
+        for &(rule, ref keys) in &priorities {
+            let (starts, makespan) = workspaces.run(project, &successors, scheme, keys)?;
             if best.as_ref().is_none_or(|best| makespan < best.schedule.makespan) {
                 best = Some(MultipassSchedule {
                     schedule: SgsSchedule {
@@ -109,23 +111,23 @@ struct Workspaces {
 }
 
 impl Workspaces {
-    /// Runs `scheme` under `rule` and returns the starts and makespan of its
-    /// schedule. `analysis` is the critical path analysis of `project`.
+    /// Runs `scheme` with the given priorities and returns the starts and makespan of its
+    /// schedule. The two schemes share `keys` for each rule.
     fn run(
         &mut self,
         project: &Project,
-        analysis: &Analysis,
+        successors: &[Vec<usize>],
         scheme: Scheme,
-        rule: Rule,
+        keys: &[i64],
     ) -> Result<(&[i64], i64), SgsError> {
         match scheme {
             Scheme::Serial => {
-                let list = priority::ordered_activities(project, rule, analysis);
+                let list = priority::eligible_order(successors, keys);
                 self.serial.decode(project, &list)?;
                 Ok((self.serial.starts(), self.serial.makespan()))
             }
             Scheme::Parallel => {
-                let priorities = priority::priority_order(project, rule, analysis);
+                let priorities = priority::by_priority(keys);
                 self.parallel.schedule(project, &priorities)?;
                 Ok((self.parallel.starts(), self.parallel.makespan()))
             }

@@ -44,13 +44,12 @@ clusters and the noise, so the result is reported as optimal.
    One query per object finds the core objects.
 2. The objects are visited in index order. Each core object not yet labelled starts the
    next cluster.
-3. The cluster grows depth first from a stack: it pops an object, labels it unless it is
-   already labelled, and if it is a core object, runs its range query and pushes its
-   unlabelled neighbours in index order.
+3. Each core object on the stack supplies one range query. Label every newly
+   discovered neighbour immediately and push only core neighbours. Each object
+   enters the stack at most once, even when every pair is within the radius.
 
-This is scikit-learn's expansion order, so a border object within `eps` of core objects
-of two clusters goes to the cluster that reaches it first, and the clusters are numbered
-as scikit-learn numbers them. It takes O(n²) time and O(n) space beyond the matrix. The
+As in scikit-learn, a border object shared by two clusters goes to the first
+cluster that reaches it. The seed order determines the cluster numbers. It takes O(n²) time and O(n) space beyond the matrix. The
 run record counts the range queries as search nodes: n, plus one per core object. It
 runs to the end whatever the limits.
 
@@ -204,7 +203,9 @@ print(clustering.dbscan(distances, 1.0, 2))
 [0 0 1 1]
 ```
 
-On an `int64` matrix, `eps` counts as its floor, as on the command line. The dissimilarities are a square NumPy array of `int64` or `float64`, checked as
+On an `int64` matrix, Python and NumPy integer radii are exact even above 2⁵³.
+A floating-point radius counts as its floor. The dissimilarities are a square NumPy array of
+`int64` or `float64`, checked as
 `Dissimilarity::from_square` checks them; any other dtype raises `TypeError`. Results
 match Rust and the command line exactly, and the solve releases the GIL. Python has no
 checker.
@@ -281,8 +282,8 @@ just bench benchmarks/clustering-dbscan-plane.toml > target/clustering-dbscan-pl
 
 These figures were measured on the change that added the plane path, based on commit
 `d93fb6b0`, on the same Apple M1 Max, shared with other work, with the manifest's
-60-second time limit. The time is that of the solve alone, R-tree build included, from
-one run of each instance.
+60-second time limit. Each time covers one solve. The adapter builds the R-tree
+before the timer starts, so these numbers exclude index construction.
 
 | Instance | eps | min_points | Clusters | Noise | Range queries | Seconds |
 |---|---:|---:|---:|---:|---:|---:|

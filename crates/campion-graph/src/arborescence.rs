@@ -91,6 +91,9 @@
 //!
 //! # Range
 //!
+//! For lexicographic weights the entry check takes W over the absolute
+//! values of all components, as in [assignment](crate::assignment#range).
+//!
 //! [`Cost::plus`] saturates, so entry refuses weights that could reach the end of the
 //! range, as [`ArborescenceError::Overflow`], even when the arborescence would fit. With W
 //! the largest magnitude of a usable weight and k the product of 16 and n rounded up to

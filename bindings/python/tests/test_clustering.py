@@ -101,6 +101,24 @@ def test_kcenter_bounds_the_radius_of_a_metric():
     assert clustering.kcenter(matrix, 2, start=3).lower_bound is None
 
 
+def test_packed_coordinates_keep_their_byte_stride():
+    records = np.zeros(3, dtype=[("value", "f8"), ("flag", "u1")])
+    records["value"] = [1.0, 2.0, 3.0]
+    points = records["value"].reshape(3, 1)
+    result = clustering.lloyd(points, 1)
+    assert result.centroids.tolist() == [[2.0]]
+    assert result.cost == 2.0
+
+
+def test_dbscan_keeps_integer_radii_exact():
+    distance = 2**53 + 1
+    matrix = np.array([[0, distance], [distance, 0]], dtype=np.int64)
+    for radius in (distance, np.int64(distance), np.uint64(distance)):
+        assert clustering.dbscan(matrix, radius, 2).tolist() == [0, 0]
+    assert clustering.dbscan(matrix, distance - 1, 2).tolist() == [-1, -1]
+    assert clustering.dbscan(matrix, float(distance), 2).tolist() == [-1, -1]
+
+
 def test_dbscan_labels_clusters_and_noise():
     matrix = distances(read_points("two-pairs"))
 

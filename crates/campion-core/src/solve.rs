@@ -41,6 +41,11 @@ impl<C: Cost, A> Solution<C, A> {
         &self.assignment
     }
 
+    /// Takes the assignment without copying it.
+    pub fn into_assignment(self) -> A {
+        self.assignment
+    }
+
     /// Returns the cost of the assignment.
     pub fn cost(&self) -> C {
         self.cost
@@ -120,8 +125,8 @@ pub enum Outcome<C, A, W = ()> {
     /// direction. `witness` is the evidence that no assignment does better,
     /// or for the weaker bound that it states.
     Optimal { solution: Solution<C, A>, witness: W },
-    /// The solution is the best the solver found. The optimal cost is no worse
-    /// than `bound`, if the solver has one.
+    /// The best solution found. When a bound is present, minimisation gives
+    /// bound ≤ optimum ≤ solution cost. Maximisation reverses both inequalities.
     Feasible {
         solution: Solution<C, A>,
         bound: Option<Bound<C, W>>,
@@ -129,8 +134,8 @@ pub enum Outcome<C, A, W = ()> {
     /// Every assignment has infinite cost, which is forbidden in either
     /// direction.
     Infeasible,
-    /// The solver found nothing conclusive. The optimal cost is no worse than
-    /// `bound`, if the solver has one.
+    /// The solver found no solution. A bound, if present, is a lower bound
+    /// for minimisation and an upper bound for maximisation.
     Unknown { bound: Option<Bound<C, W>> },
 }
 
@@ -170,6 +175,16 @@ impl<C: Cost, A, W> Outcome<C, A, W> {
             Self::Optimal { witness, .. } => Some(witness),
             Self::Feasible { bound, .. } | Self::Unknown { bound } => bound.as_ref().map(|bound| &bound.witness),
             Self::Infeasible => None,
+        }
+    }
+
+    /// Takes the solution and the evidence for the bound without copying them.
+    pub fn into_solution_and_witness(self) -> (Option<Solution<C, A>>, Option<W>) {
+        match self {
+            Self::Optimal { solution, witness } => (Some(solution), Some(witness)),
+            Self::Feasible { solution, bound } => (Some(solution), bound.map(|b| b.witness)),
+            Self::Unknown { bound } => (None, bound.map(|b| b.witness)),
+            Self::Infeasible => (None, None),
         }
     }
 

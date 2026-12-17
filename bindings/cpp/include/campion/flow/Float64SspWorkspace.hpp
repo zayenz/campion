@@ -29,6 +29,9 @@ namespace capi {
     typedef struct campion_flow_Float64SspWorkspace_solve_warm_result {union {campion::flow::capi::FlowStatus ok; campion::flow::capi::FlowError err;}; bool is_ok;} campion_flow_Float64SspWorkspace_solve_warm_result;
     campion_flow_Float64SspWorkspace_solve_warm_result campion_flow_Float64SspWorkspace_solve_warm(campion::flow::capi::Float64SspWorkspace* self, const campion::graph::capi::Digraph* graph, campion::diplomat::capi::DiplomatI64View supplies, campion::diplomat::capi::DiplomatI64View capacities, campion::diplomat::capi::DiplomatF64View costs, campion::diplomat::capi::DiplomatI64View lower_bounds);
 
+    typedef struct campion_flow_Float64SspWorkspace_reoptimise_result {union {campion::flow::capi::FlowStatus ok; campion::flow::capi::FlowError err;}; bool is_ok;} campion_flow_Float64SspWorkspace_reoptimise_result;
+    campion_flow_Float64SspWorkspace_reoptimise_result campion_flow_Float64SspWorkspace_reoptimise(campion::flow::capi::Float64SspWorkspace* self, const campion::graph::capi::Digraph* graph, campion::diplomat::capi::DiplomatI64View supplies, campion::diplomat::capi::DiplomatI64View capacities, campion::diplomat::capi::DiplomatF64View costs, campion::diplomat::capi::DiplomatI64View lower_bounds);
+
     void campion_flow_Float64SspWorkspace_set_potentials(campion::flow::capi::Float64SspWorkspace* self, campion::diplomat::capi::DiplomatF64View potentials);
 
     campion::diplomat::capi::DiplomatI64View campion_flow_Float64SspWorkspace_flows(const campion::flow::capi::Float64SspWorkspace* self);
@@ -64,6 +67,16 @@ inline campion::diplomat::result<campion::flow::FlowStatus, campion::flow::FlowE
 
 inline campion::diplomat::result<campion::flow::FlowStatus, campion::flow::FlowError> campion::flow::Float64SspWorkspace::solve_warm(const campion::graph::Digraph& graph, campion::diplomat::span<const int64_t> supplies, campion::diplomat::span<const int64_t> capacities, campion::diplomat::span<const double> costs, campion::diplomat::span<const int64_t> lower_bounds) {
     auto result = campion::flow::capi::campion_flow_Float64SspWorkspace_solve_warm(this->AsFFI(),
+        graph.AsFFI(),
+        {supplies.data(), supplies.size()},
+        {capacities.data(), capacities.size()},
+        {costs.data(), costs.size()},
+        {lower_bounds.data(), lower_bounds.size()});
+    return result.is_ok ? campion::diplomat::result<campion::flow::FlowStatus, campion::flow::FlowError>(campion::diplomat::Ok<campion::flow::FlowStatus>(campion::flow::FlowStatus::FromFFI(result.ok))) : campion::diplomat::result<campion::flow::FlowStatus, campion::flow::FlowError>(campion::diplomat::Err<campion::flow::FlowError>(campion::flow::FlowError::FromFFI(result.err)));
+}
+
+inline campion::diplomat::result<campion::flow::FlowStatus, campion::flow::FlowError> campion::flow::Float64SspWorkspace::reoptimise(const campion::graph::Digraph& graph, campion::diplomat::span<const int64_t> supplies, campion::diplomat::span<const int64_t> capacities, campion::diplomat::span<const double> costs, campion::diplomat::span<const int64_t> lower_bounds) {
+    auto result = campion::flow::capi::campion_flow_Float64SspWorkspace_reoptimise(this->AsFFI(),
         graph.AsFFI(),
         {supplies.data(), supplies.size()},
         {capacities.data(), capacities.size()},

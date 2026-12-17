@@ -128,6 +128,27 @@ def test_a_reused_workspace_matches_cold_solves():
     assert warm.flows.tolist() == cold.flows.tolist() == [1, 1, 3]
 
 
+@pytest.mark.parametrize("dtype", [np.int64, np.float64])
+def test_reoptimise_after_an_update_and_a_change_of_graph(dtype: Any):
+    network = read_network("tiny", dtype)
+    workspace = flow.SspWorkspace()
+    workspace.solve(**network)
+    network["capacities"] = [2, INF, 4]
+    network["costs"][2] = 3
+    other: dict[str, Any] = {
+        "graph": graph.Digraph(2, [0], [1]),
+        "supplies": [1, -1],
+        "capacities": [2],
+        "costs": np.array([4], dtype=dtype),
+    }
+    for case in (network, other):
+        updated = workspace.reoptimise(**case)
+        cold = flow.ssp(**case)
+        assert isinstance(updated, flow.OptimalFlow)
+        assert isinstance(cold, flow.OptimalFlow)
+        assert updated.cost == cold.cost
+
+
 def test_set_potentials_seeds_a_warm_solve_without_trusting_it():
     network = read_network("tiny")
     workspace = flow.SspWorkspace()

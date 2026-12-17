@@ -6,7 +6,7 @@ use std::iter::zip;
 use campion_core::{Direction, SolutionChecker};
 use campion_graph::{ArcId, EdgeId, NodeId};
 
-use super::Network;
+use super::{FlowProblem, Network};
 use crate::FlowCost;
 
 /// A flow and node potentials that prove it optimal, as
@@ -98,7 +98,7 @@ impl<C: FlowCost> Network<C> {
     pub fn check_optimal(&self, optimal: &OptimalFlow<C>) -> Result<C, Violation> {
         let cost = self.check_flow(&optimal.flows)?;
         self.confirm_potentials(&optimal.potentials)?;
-        self.confirm_reduced_costs(&optimal.flows, &optimal.potentials)?;
+        confirm_reduced_costs(self, &optimal.flows, &optimal.potentials)?;
         Ok(cost)
     }
 
@@ -249,10 +249,7 @@ impl<C: FlowCost> Network<C> {
 
     /// Returns the cost of `flows`, as [`check_flow`](Self::check_flow) sums it.
     fn flow_cost(&self, flows: &[i64]) -> Result<C, Violation> {
-        zip(flows, &self.arcs).try_fold(C::ZERO, |total, (&flow, arc)| {
-            let product = arc.cost.times(flow).ok_or(Violation::CostOverflow)?;
-            total.checked_plus(product).ok_or(Violation::CostOverflow)
-        })
+        C::total(zip(flows, &self.arcs).map(|(&flow, arc)| (arc.cost, flow))).ok_or(Violation::CostOverflow)
     }
 
     fn confirm_potentials(&self, potentials: &[C]) -> Result<(), Violation> {
@@ -273,28 +270,33 @@ impl<C: FlowCost> Network<C> {
             None => Ok(()),
         }
     }
+}
 
-    /// Confirms that no residual arc has a negative reduced cost. A forward arc is
-    /// residual below the capacity, and its reduced cost is c + π(tail) − π(head). A
-    /// backward arc is residual above the lower bound, with the opposite reduced cost.
-    fn confirm_reduced_costs(&self, flows: &[i64], potentials: &[C]) -> Result<(), Violation> {
-        for (index, (&[tail, head], (&flow, arc))) in zip(self.graph.edges(), zip(flows, &self.arcs)).enumerate() {
-            let edge = EdgeId::new(index as u32);
-            let forward = ArcId::new(2 * edge.index() as u32);
-            let sign = arc
-                .cost
-                .reduced_cost_sign(potentials[tail.index()], potentials[head.index()])
-                .ok_or(Violation::ReducedCostRange { edge })?;
-            let has_forward_room = arc.is_infinite() || flow < arc.capacity;
-            if has_forward_room && sign == Ordering::Less {
-                return Err(Violation::NegativeReducedCost { arc: forward });
-            }
-            if flow > arc.lower && sign == Ordering::Greater {
-                return Err(Violation::NegativeReducedCost { arc: forward.rev() });
-            }
+/// Confirms that no residual arc has a negative reduced cost. A forward arc is
+/// residual below the capacity, and its reduced cost is c + π(tail) − π(head). A
+/// backward arc is residual above the lower bound, with the opposite reduced cost.
+pub(crate) fn confirm_reduced_costs<C: FlowCost>(
+    network: &impl FlowProblem<C>,
+    flows: &[i64],
+    potentials: &[C],
+) -> Result<(), Violation> {
+    for (index, (&[tail, head], &flow)) in zip(network.graph().edges(), flows).enumerate() {
+        let arc = network.arc(index);
+        let edge = EdgeId::new(index as u32);
+        let forward = ArcId::new(2 * edge.index() as u32);
+        let sign = arc
+            .cost
+            .reduced_cost_sign(potentials[tail.index()], potentials[head.index()])
+            .ok_or(Violation::ReducedCostRange { edge })?;
+        let has_forward_room = arc.is_infinite() || flow < arc.capacity;
+        if has_forward_room && sign == Ordering::Less {
+            return Err(Violation::NegativeReducedCost { arc: forward });
         }
-        Ok(())
+        if flow > arc.lower && sign == Ordering::Greater {
+            return Err(Violation::NegativeReducedCost { arc: forward.rev() });
+        }
     }
+    Ok(())
 }
 
 /// The reason a check refused a claimed result.

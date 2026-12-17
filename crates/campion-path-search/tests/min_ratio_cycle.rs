@@ -381,3 +381,12 @@ fn ratios_compare_as_rationals() {
     assert_eq!(Ratio::new(1, 0), None);
     assert_eq!(Ratio::new(1, -1), None);
 }
+
+#[test]
+fn zero_costs_do_not_hide_a_time_overflow() {
+    let graph = Digraph::from_edges(2, &[0, 1], &[1, 0]).unwrap();
+    assert_eq!(
+        Instance::new(&graph, &[0, 0], &[i64::MAX, 1]).unwrap_err(),
+        RatioError::Path(PathError::Overflow)
+    );
+}

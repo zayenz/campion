@@ -21,9 +21,9 @@
 //! once and the unused ones are non-positive. The cliques are node-disjoint,
 //! so the bound is Σ uᵢ plus every clique's Σ u′ᵢ + Σ v_r.
 //!
-//! [`Certificate::check`] reads only the instance and the certificate and
-//! sums in i128, so a solver mistake cannot hide in it and no sum can
-//! overflow. Certificates are i64 only.
+//! [`Certificate::check`] recomputes the bound in i128 over the declared
+//! domains. It cannot verify the reasons for removing options. Certificates
+//! are i64 only.
 //!
 //! **Scale.** A certificate of a search on the instance scaled by K for root
 //! VAC reparametrises K times the normalised tables, and its raw bound
@@ -60,8 +60,12 @@ pub(crate) use substitution::{SubstitutionCertificate, zero_closure};
 /// A claimed lower bound and the reparametrisation that proves it over the
 /// live options.
 ///
-/// [`check`](Self::check) confirms it from the instance alone, so it needs no
-/// trust in the solver that produced it. With the `runner` feature it
+/// [`check`](Self::check) takes the live domains as given. To infer a bound
+/// for the full instance, the caller must also justify the excluded options.
+/// For example, keeping only the second choice of a node with costs 0 and 5
+/// permits a bound of 5 on that domain even though the full optimum is 0.
+///
+/// With the `runner` feature it
 /// serializes to the self-describing JSON form that a run record keeps when
 /// the run asks for the certificate, and reads back from it:
 ///
@@ -203,8 +207,12 @@ impl Certificate {
         }
     }
 
-    /// Checks that the certificate proves its bound for `instance`: that it
-    /// matches the instance, that its amounts sum to the bound, and that every
+    /// Checks the bound for assignments within the certificate's domains.
+    /// The caller must separately justify every domain restriction before
+    /// using the bound for the original instance. A checked VeriPB proof can
+    /// establish a global bound independently.
+    ///
+    /// Checks that the certificate matches the instance, its amounts sum to the bound, and every
     /// reparametrised unary cost of a live option and every reparametrised
     /// cost of a pair of live options is non-negative. ∞ costs count as
     /// non-negative. With cliques, it also checks that they are disjoint,

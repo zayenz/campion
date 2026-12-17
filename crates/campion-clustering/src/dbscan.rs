@@ -48,9 +48,8 @@
 //!
 //! - It visits the objects in index order. Each core object not yet labelled starts the
 //!   next cluster, numbered from zero.
-//! - It grows the cluster depth first from a stack. It labels the object it pops, unless
-//!   it is already labelled, and if that object is a core object, pushes its unlabelled
-//!   neighbours in index order. The object pushed last is popped first.
+//! - It labels each neighbour on discovery. Only newly labelled core objects
+//!   go on the stack, so each core object is pushed and expanded once.
 //!
 //! So a border object goes to the first cluster that reaches it. The checker accepts any
 //! border object's cluster that the definitions allow.
@@ -244,18 +243,17 @@ fn grow_clusters(neighbourhoods: &impl Neighbourhoods, is_core: &[bool]) -> Vec<
         if labels[seed].is_some() || !is_core[seed] {
             continue;
         }
+        labels[seed] = Some(clusters);
         stack.push(seed);
         while let Some(object) = stack.pop() {
-            if labels[object].is_some() {
-                continue;
-            }
-            labels[object] = Some(clusters);
-            if is_core[object] {
-                stack.extend(
-                    neighbourhoods
-                        .neighbours(object)
-                        .filter(|&neighbour| labels[neighbour].is_none()),
-                );
+            for neighbour in neighbourhoods.neighbours(object) {
+                if labels[neighbour].is_none() {
+                    // Label on discovery so a core point enters the stack only once.
+                    labels[neighbour] = Some(clusters);
+                    if is_core[neighbour] {
+                        stack.push(neighbour);
+                    }
+                }
             }
         }
         clusters += 1;

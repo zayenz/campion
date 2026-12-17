@@ -60,6 +60,13 @@ public:
   inline campion::diplomat::result<campion::flow::FlowStatus, campion::flow::FlowError> solve_warm(const campion::graph::Digraph& graph, campion::diplomat::span<const int64_t> supplies, campion::diplomat::span<const int64_t> capacities, campion::diplomat::span<const double> costs, campion::diplomat::span<const int64_t> lower_bounds);
 
   /**
+   * Re-solves from the held flow and potentials after costs, bounds or
+   * supplies change. A different graph is allowed. A different edge
+   * count starts flows at the new lower bounds. No input span is kept.
+   */
+  inline campion::diplomat::result<campion::flow::FlowStatus, campion::flow::FlowError> reoptimise(const campion::graph::Digraph& graph, campion::diplomat::span<const int64_t> supplies, campion::diplomat::span<const int64_t> capacities, campion::diplomat::span<const double> costs, campion::diplomat::span<const int64_t> lower_bounds);
+
+  /**
    * Replaces the held potentials with a copy of `potentials`, one per node,
    * for the next `solve_warm`. The last result stays as it was.
    */

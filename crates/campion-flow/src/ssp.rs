@@ -179,7 +179,8 @@
 //! exact when the costs are integers and every sum stays within 2⁵³. Step 2 may find a
 //! cycle that is negative only through rounding. Since the check sums a cycle's costs from
 //! zero in cycle order, a solve that finds a cycle whose sum in that order is not negative
-//! returns [`Rounding`], and on `i64` it never does.
+//! returns [`Rounding`]. The same error covers a negative residual reduced cost
+//! after recentring. An `i64` solve never returns it.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -324,6 +325,12 @@ impl<C: FlowCost> SspWorkspace<C> {
         self.run(network, FlowStart::AtLowerBounds)
     }
 
+    /// Solves a borrowed network from the held potentials, as [`solve_warm`](Self::solve_warm) does.
+    pub fn solve_warm_view(&mut self, network: &NetworkView<'_, C>) -> Result<SspOutcome<'_, C>, Rounding> {
+        self.zero_unusable_potentials(network);
+        self.run(network, FlowStart::AtLowerBounds)
+    }
+
     /// Solves the borrowed `network` again from the held flow and potentials, those of the
     /// last call, after any change of its costs, bounds or supplies, as
     /// [the module](self#re-solving) describes. The outcome and the optimal cost are those
@@ -372,6 +379,9 @@ impl<C: FlowCost> SspWorkspace<C> {
         }
         self.recentre(network);
         if is_balanced {
+            if !C::EXACT {
+                crate::network::confirm_reduced_costs(network, &self.flows, &self.potentials).map_err(|_| Rounding)?;
+            }
             Ok(SspOutcome::Optimal {
                 flows: &self.flows,
                 potentials: &self.potentials,
@@ -607,15 +617,13 @@ impl<C: Copy> SspOutcome<'_, C> {
     }
 }
 
-/// The error of an `f64` solve that found a cycle of infinite edges that is negative only
-/// through rounding: its costs, summed from zero in cycle order, are not below zero. A
-/// solve on `i64` never returns it.
+/// Rounding invalidated the negative cycle or the final potentials of an `f64` solve.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rounding;
 
 impl Display for Rounding {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        write!(formatter, "rounding made a cycle of infinite edges seem negative")
+        write!(formatter, "rounding invalidated the cycle or optimality certificate")
     }
 }
 

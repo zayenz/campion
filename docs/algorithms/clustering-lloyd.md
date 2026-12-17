@@ -48,7 +48,9 @@ distinct points, the first giving the first centroid.
    limit has passed after an iteration.
 
 Each iteration takes O(n·k·d) time. The run record counts completed iterations as
-search nodes. A stopped run still returns a clustering that the checker accepts.
+search nodes. In Rust, the smaller of `Limits::nodes` and `Options::max_iterations`
+caps the iterations. A zero node budget returns `Unknown`. Once an iteration
+has completed, a stopped run returns a clustering that the checker accepts.
 
 ## Checking a result
 
@@ -146,7 +148,8 @@ print(result.labels, result.centroids.tolist(), result.cost)
 The keyword arguments `seeding`, `seed`, `max_iterations` and `initial_centres` are the
 options above, with the same defaults; `max_iterations=None` runs until no point moves.
 The points are an `(n, d)` NumPy array of `float32` or `float64`, which the solver reads
-in place when it is C-contiguous and copies otherwise; any other dtype raises `TypeError`.
+in place when it is aligned and C-contiguous. It copies other layouts. Any other dtype
+raises `TypeError`.
 The labels are an `int64` array, the centroids a `(k, d)` array of the points' dtype, and
 the cost a `float`, all exactly as in Rust and on the command line. The solve releases the
 GIL, and Python has no limits and no checker.
