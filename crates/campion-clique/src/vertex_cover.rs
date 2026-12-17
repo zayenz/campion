@@ -25,7 +25,7 @@ use campion_core::{Bound, Limits};
 use campion_graph::{Graph, NodeId};
 
 use crate::clique_cover::DoubleCliqueCover;
-use crate::independent_set::{self, ComponentTooLarge, SetReport};
+use crate::independent_set::{self, ComponentTooLarge, Found, SetReport};
 
 /// Finds a minimum vertex cover of `graph`, whose self-loops and parallel edges are
 /// inert.
@@ -37,7 +37,12 @@ use crate::independent_set::{self, ComponentTooLarge, SetReport};
 /// cover that the same witness proves: the number of nodes less the upper bound on an
 /// independent set.
 pub fn solve(graph: &Graph, limits: Limits) -> Result<SetReport, ComponentTooLarge> {
-    let found = independent_set::find(graph, limits)?;
+    Ok(cover_report(graph, independent_set::find(graph, limits)?))
+}
+
+/// Returns the report of the vertex cover of `graph` that the independent set `found`
+/// leaves: the nodes outside the set, with the bound on a cover that its witness proves.
+pub(crate) fn cover_report(graph: &Graph, found: Found) -> SetReport {
     let mut is_independent = vec![false; graph.node_count() as usize];
     for node in &found.set {
         is_independent[node.index()] = true;
@@ -47,7 +52,7 @@ pub fn solve(graph: &Graph, limits: Limits) -> Result<SetReport, ComponentTooLar
         .filter(|node| !is_independent[node.index()])
         .collect();
     let bound = found.bound.map(|bound| cover_bound(graph, bound));
-    Ok(independent_set::report(cover, bound, found.statistics))
+    independent_set::report(cover, bound, found.statistics)
 }
 
 /// Returns a lower bound on the size of a vertex cover of `graph` without searching: the

@@ -221,11 +221,96 @@ All four come from PACE's first publication of the public set. PACE later renumb
 set, and its later `vc-exact_175.gr` is a different graph of 3523 nodes. The solver refuses
 that one too, with a component of 3521 nodes.
 
+## The experimental branch and reduce solver
+
+Maturity: experimental. The module is `campion_clique::branch_and_reduce`, and its id in run
+records is `clique.branch_and_reduce`. `branch_and_reduce::solve` takes the same arguments
+as `vertex_cover::solve` and also returns a minimum vertex cover. Only Rust and
+`campion-bench` reach it. The command line and the bindings do not offer it, and it writes
+no proofs.
+
+`vertex_cover::solve` reduces the graph once and then searches the dense complement of each
+component. This solver stays on the sparse graph. At every search node it applies the
+kernel's rules again, splits the graph into components, and bounds each one. It then
+branches on a node of largest degree: first it puts the node's neighbours in the cover, then
+the node itself. It repeats the Nemhauser-Trotter rule only where the graph has lost a
+quarter of its nodes since the rule last ran. It hands a component of at most 128 nodes and
+at least 20% density to the maximum clique search on the complement.
+
+The bound that decides the instances below is a greedy double clique cover: overlapping
+maximal cliques that hold every node at least twice. An independent set has at most one node
+in each clique, so it has at most half as many nodes as there are cliques. The solver skips
+this bound on graphs of average degree above 40 and relies on a clique partition there. On
+`vc-exact_175`, of average degree 286, the greedy cover took 4.7 seconds to prove that an
+independent set has at most 260 nodes, and the partition 4 milliseconds to prove 100.
+
+One budget of time and search nodes covers the solve, and `statistics.nodes` counts the
+branches and the clique search's nodes. A stopped solve is `Feasible`. Its bound is computed
+on the input graph after the search stops, with a `DoubleCliqueCover` as its witness: the
+better of the bound of `vertex_cover::bound` and the greedy cover's. The solver takes graphs
+whose kernel components have at most 4096 nodes, and returns its own `ComponentTooLarge`
+otherwise.
+
+### Results against the current solver
+
+`benchmarks/clique-branch-and-reduce.toml` holds the 11 instances of the two manifests above
+with the same 60-second limit. All three manifests were measured on 17 December 2026 at the
+uncommitted change on `871863df`, one after the other, on an Apple M1 Max with 10 logical
+cores and 64 GiB of memory, running macOS. Each instance ran once. Other work kept the
+one-minute load between 53 and 121, so a quieter machine would search more nodes in the same
+time.
+
+```sh
+just bench benchmarks/clique-branch-and-reduce.toml > target/clique-branch-and-reduce.jsonl
+```
+
+| Instance | Solver | Status | Size found | Lower bound | Search nodes | Seconds |
+|---|---|---|---:|---:|---:|---:|
+| `vc-exact_001` | `branch_and_reduce` | Optimal | 132 | 132 | 0 | < 0.001 |
+| | `min_vertex_cover` | Optimal | 132 | 132 | 0 | < 0.001 |
+| `vc-exact_003` | `branch_and_reduce` | Optimal | 120 | 120 | 0 | < 0.001 |
+| | `min_vertex_cover` | Optimal | 120 | 120 | 0 | < 0.001 |
+| `vc-exact_005` | `branch_and_reduce` | Optimal | 126 | 126 | 0 | < 0.001 |
+| | `min_vertex_cover` | Optimal | 126 | 126 | 0 | < 0.001 |
+| `vc-exact_007` | `branch_and_reduce` | Optimal | 138 | 138 | 0 | < 0.001 |
+| | `min_vertex_cover` | Optimal | 138 | 138 | 0 | < 0.001 |
+| `vc-exact_011` | `branch_and_reduce` | Optimal | 98 | 98 | 0 | < 0.001 |
+| | `min_vertex_cover` | Optimal | 98 | 98 | 0 | < 0.001 |
+| `vc-exact_013` | `branch_and_reduce` | Optimal | 139 | 139 | 0 | < 0.001 |
+| | `min_vertex_cover` | Optimal | 139 | 139 | 0 | < 0.001 |
+| `vc-exact_015` | `branch_and_reduce` | Optimal | 98 | 98 | 0 | < 0.001 |
+| | `min_vertex_cover` | Optimal | 98 | 98 | 0 | < 0.001 |
+| `vc-exact_017` | `branch_and_reduce` | Optimal | 101 | 101 | 133 | 0.016 |
+| | `min_vertex_cover` | Feasible | 101 | 87 | 38,072,819 | 60.0 |
+| `vc-exact_019` | `branch_and_reduce` | Optimal | 113 | 113 | 475 | 0.060 |
+| | `min_vertex_cover` | Feasible | 113 | 98 | 49,262,299 | 60.0 |
+| `vc-exact_009` | `branch_and_reduce` | Feasible | 138 | 117 | 178,502 | 60.0 |
+| | `min_vertex_cover` | Feasible | 141 | 102 | 21,727,233 | 60.0 |
+| `vc-exact_175` | `branch_and_reduce` | Feasible | 3924 | 3900 | 144,613 | 60.1 |
+| | `min_vertex_cover` | refused | none | none | none | none |
+
+The figures of `min_vertex_cover` for 017 and 019 are from the challenge manifest. Its other
+manifest gave the same sizes and bounds, with 40,718,524 and 51,829,061 search nodes. No line
+reports a contradiction.
+
+- **`vc-exact_017` and `vc-exact_019`** are proved optimal, with covers of 101 and 113 nodes,
+  in under 0.1 seconds each.
+- **`vc-exact_175`** is accepted and searched, but not solved: the time limit stopped the
+  solver with a cover of 3924 nodes and a lower bound of 3900. A separate run of this
+  instance alone under `/usr/bin/time -l` peaked at 378 MB of resident memory and ended with a
+  cover of 3923 nodes.
+- **`vc-exact_009`** stays open, with a smaller cover and a higher lower bound than the
+  current solver's.
+
 ## References
 
 - G. L. Nemhauser and L. E. Trotter, Vertex packings: structural properties and
   algorithms, Mathematical Programming 8, 1975.
 - T. Akiba and Y. Iwata, Branch-and-reduce exponential/FPT algorithms in practice: a case
-  study of vertex cover, Theoretical Computer Science 609, 2016.
+  study of vertex cover, Theoretical Computer Science 609, 2016,
+  <https://arxiv.org/abs/1411.2680>.
+- D. Hespe, S. Lamm, C. Schulz and D. Strash, WeGotYouCovered: the winning solver from the
+  PACE 2019 challenge, vertex cover track, <https://arxiv.org/abs/1908.06795>: a portfolio of
+  branch and reduce and maximum clique search on the complement.
 - PACE 2019 vertex cover track, <https://pacechallenge.org/2019/vc/vc_exact/>, instances
   under CC BY 4.0, <https://doi.org/10.5281/zenodo.3354609>.

@@ -151,13 +151,7 @@ impl Rule {
 #[derive(Debug, Clone)]
 pub struct Kernel {
     graph: Graph,
-    /// Per node of `graph`, its residual node.
-    residual_nodes: Vec<NodeId>,
-    /// The number of residual nodes, input and merged.
-    residual_node_count: usize,
-    input_node_count: u32,
-    steps: Vec<Step>,
-    lift_gain: usize,
+    lift: Lift,
 }
 
 impl Kernel {
@@ -170,7 +164,7 @@ impl Kernel {
     /// Returns how much larger a maximum independent set of the input is than one of
     /// [`graph`](Self::graph), which is how many nodes [`lift`](Self::lift) adds.
     pub fn lift_gain(&self) -> usize {
-        self.lift_gain
+        self.lift.gain
     }
 
     /// Returns the independent set of the input that the distinct nodes `set`, an
@@ -182,6 +176,36 @@ impl Kernel {
     ///
     /// Panics if a node of `set` is not a node of [`graph`](Self::graph).
     pub fn lift(&self, set: &[NodeId]) -> Vec<NodeId> {
+        self.lift.apply(set)
+    }
+
+    /// Splits the kernel into its graph and its lift, so that a search can drop the graph
+    /// and keep the lift.
+    pub(crate) fn into_parts(self) -> (Graph, Lift) {
+        (self.graph, self.lift)
+    }
+}
+
+/// The steps that lift an independent set of a kernel's graph to one of the input graph.
+#[derive(Debug, Clone)]
+pub(crate) struct Lift {
+    /// Per node of the kernel's graph, its residual node.
+    residual_nodes: Vec<NodeId>,
+    /// The number of residual nodes, input and merged.
+    residual_node_count: usize,
+    input_node_count: u32,
+    steps: Vec<Step>,
+    gain: usize,
+}
+
+impl Lift {
+    /// Returns how many nodes [`apply`](Self::apply) adds to a set.
+    pub(crate) fn gain(&self) -> usize {
+        self.gain
+    }
+
+    /// Returns the lift of `set`, as [`Kernel::lift`] does.
+    pub(crate) fn apply(&self, set: &[NodeId]) -> Vec<NodeId> {
         let mut is_member = vec![false; self.residual_node_count];
         for node in set {
             is_member[self.residual_nodes[node.index()].index()] = true;
@@ -573,11 +597,13 @@ impl Residual {
             .expect("the kernel has no more edges than the input graph");
         Kernel {
             graph,
-            residual_nodes: live,
-            residual_node_count: self.is_live.len(),
-            input_node_count,
-            steps: self.steps,
-            lift_gain: self.lift_gain,
+            lift: Lift {
+                residual_nodes: live,
+                residual_node_count: self.is_live.len(),
+                input_node_count,
+                steps: self.steps,
+                gain: self.lift_gain,
+            },
         }
     }
 }

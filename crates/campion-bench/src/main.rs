@@ -21,7 +21,7 @@ use std::num::{NonZeroU32, NonZeroUsize};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use campion_clique::runner::{MaxClique, MaxIndependentSet, MinVertexCover};
+use campion_clique::runner::{BranchAndReduce, MaxClique, MaxIndependentSet, MinVertexCover};
 #[cfg(feature = "clustering-experimental")]
 use campion_clustering::experimental::e_means::{self, BatchSize, Epochs, PeakStep};
 use campion_clustering::kmeans::seeding::Seeding;
@@ -260,6 +260,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "clique.max_clique" => run_fixed(MaxClique, &manifest, &cache, out),
         "clique.max_independent_set" => run_fixed(MaxIndependentSet, &manifest, &cache, out),
         "clique.min_vertex_cover" => run_fixed(MinVertexCover, &manifest, &cache, out),
+        "clique.branch_and_reduce" => run_fixed(BranchAndReduce, &manifest, &cache, out),
         "clustering.lloyd" => run_kmeans_entries(lloyd_adapter, &manifest, &cache, out),
         "clustering.hamerly" => run_kmeans_entries(hamerly_adapter, &manifest, &cache, out),
         "clustering.minibatch" => run_kmeans_entries(minibatch_adapter, &manifest, &cache, out),

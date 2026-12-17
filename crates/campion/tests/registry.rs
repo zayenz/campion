@@ -104,6 +104,7 @@ checked_modules!(
     campion_network::leiden,
     campion_network::louvain,
     campion_network::pagerank,
+    campion_clique::branch_and_reduce,
     campion_clique::brute_force,
     campion_clique::independent_set,
     campion_clique::max_clique,

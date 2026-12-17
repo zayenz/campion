@@ -33,6 +33,8 @@
 //!   graph and solves what remains as maximum clique on the complement.
 //! - [`vertex_cover`] holds the exact minimum vertex cover solver, which returns the nodes
 //!   outside a maximum independent set.
+//! - [`branch_and_reduce`] holds an experimental exact minimum vertex cover solver, which
+//!   branches on the sparse kernel and reduces it again at every search node.
 //! - [`clique_cover`] holds the upper bounds on independent sets, and lower bounds on
 //!   vertex covers, that stopped independent set and vertex cover solves report, with the
 //!   cliques that prove them and their check.
@@ -46,6 +48,7 @@
 //! adapters, which read graph files, DIMACS `p edge` or `p col` and PACE `.gr` among them,
 //! through `campion_graph::formats::read_graph`.
 
+pub mod branch_and_reduce;
 pub mod brute_force;
 pub mod clique_cover;
 #[cfg(feature = "generators")]

@@ -3,7 +3,7 @@ schema_version = 1
 id = "clique-019"
 key = "sparse-branch-and-reduce"
 area = "clique"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -31,11 +31,22 @@ Feeding the complement's bit rows straight to the clique search (a 4,000² bit m
 
 ## Done when
 
-- [ ] The solver agrees with the brute-force oracle on small generated graphs, and every interrupted lifted incumbent checks as a cover of the input graph with a bound valid on the original graph.
-- [ ] It has an experimental registry entry and a runner adapter.
-- [ ] A documentation section reports its results against the current solver on the vertex-cover manifests and the challenge manifest, from release runs.
+- [x] The solver agrees with the brute-force oracle on small generated graphs, and every interrupted lifted incumbent checks as a cover of the input graph with a bound valid on the original graph.
+- [x] It has an experimental registry entry and a runner adapter.
+- [x] A documentation section reports its results against the current solver on the vertex-cover manifests and the challenge manifest, from release runs.
 
 ## Validation
 
 - `just rust`
 - A release run of the vertex-cover manifests with `just bench`.
+
+## Result
+
+The experimental clique.branch_and_reduce solver searches the sparse kernel with a double clique cover bound. Release runs prove vc-exact_017 and vc-exact_019 optimal in under 0.1 s each; vc-exact_175 is searched and ends Feasible at 60 s with a cover of 3924 and a lower bound of 3900.
+
+Validation:
+
+- just rust passed
+- just bench on the branch-and-reduce manifest wrote 11 records without contradictions
+- just bench on both existing vertex-cover manifests ran as documented, with the expected refusal of vc-exact_175
+- Independent verifier passed with snapshot W765a735deafb1dde, including 13,120 node-limited solves on generated graphs

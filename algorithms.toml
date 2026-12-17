@@ -542,6 +542,13 @@ maturity = "preview"
 source = "The nodes outside a maximum independent set from clique.max_independent_set"
 
 [[algorithm]]
+id = "clique.branch_and_reduce"
+family = "clique"
+module = "campion_clique::branch_and_reduce"
+maturity = "experimental"
+source = "Minimum vertex cover by branching and reducing again at every search node: Akiba and Iwata, Branch-and-reduce exponential/FPT algorithms in practice: a case study of vertex cover, 2016, with the reductions of clique.max_independent_set; clique.max_clique on the complement of small dense components, after the portfolio of Hespe, Lamm, Schulz and Strash, WeGotYouCovered: the winning solver from the PACE 2019 challenge, vertex cover track, arXiv 1908.06795; bounded by a greedy double clique cover written for Campion"
+
+[[algorithm]]
 id = "clique.brute_force"
 family = "clique"
 module = "campion_clique::brute_force"

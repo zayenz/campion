@@ -3,9 +3,9 @@
 # Tasks: clique
 
 - Total: 19
-- Ready: 2
+- Ready: 1
 - Blocked: 1
-- Done: 16
+- Done: 17
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -27,4 +27,4 @@
 | [clique-016](tasks/016-default-the-clique-command-to-branch-and-bound-and-keep-the.md) | Default the clique command to branch and bound and keep the hard cases in a challenge set | done | — |
 | [clique-017](tasks/017-prove-the-colouring-bound-when-a-logged-maximum-clique-searc.md) | Prove the colouring bound when a logged maximum-clique search stops | ready | — |
 | [clique-018](tasks/018-measure-where-maximum-clique-search-and-proof-time-go-before.md) | Measure where maximum-clique search and proof time go before changing the colouring | blocked | clique-016, clique-017 |
-| [clique-019](tasks/019-try-sparse-branch-and-reduce-for-minimum-vertex-cover-on-the.md) | Try sparse branch and reduce for minimum vertex cover on the unresolved PACE cases | ready | clique-016 |
+| [clique-019](tasks/019-try-sparse-branch-and-reduce-for-minimum-vertex-cover-on-the.md) | Try sparse branch and reduce for minimum vertex cover on the unresolved PACE cases | done | clique-016 |

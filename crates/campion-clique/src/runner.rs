@@ -15,8 +15,10 @@
 //!
 //! [`BruteForce`] runs the oracle on any of the three problems, [`MaxClique`] runs
 //! [`max_clique::solve`], [`MaxIndependentSet`] runs [`independent_set::solve`] and
-//! [`MinVertexCover`] runs [`vertex_cover::solve`]. With the `proof` feature, `ProvedMaxClique` runs
-//! `proof::solve` and writes the OPB model and the VeriPB proof to two files.
+//! [`MinVertexCover`] runs [`vertex_cover::solve`]. [`BranchAndReduce`] runs the experimental
+//! [`branch_and_reduce::solve`], also for a minimum vertex cover. With the `proof` feature,
+//! `ProvedMaxClique` runs `proof::solve` and writes the OPB model and the VeriPB proof to
+//! two files.
 //!
 //! The adapters read graphs with [`formats::read_graph`]. A DIMACS `p edge` or `p col` file
 //! and a PACE 2019 vertex cover `.gr` file, whose line says `p td`, are read by their `p`
@@ -31,9 +33,9 @@
 //! clique and an independent set maximise. The adapters honour [`Limits`], and a solve
 //! that a limit stops is feasible or unknown. [`MaxClique`] then records the bound of its
 //! colouring, whose witness is each node's colour, counting from zero.
-//! [`MaxIndependentSet`] and [`MinVertexCover`] record a bound whose witness is the cliques
-//! of its [`DoubleCliqueCover`], each as a list of nodes counting from zero. The oracle
-//! records no bound. A graph that the solver refuses is an error, which the runner reports
+//! [`MaxIndependentSet`], [`MinVertexCover`] and [`BranchAndReduce`] record a bound whose
+//! witness is the cliques of its [`DoubleCliqueCover`], each as a list of nodes counting
+//! from zero. The oracle records no bound. A graph that the solver refuses is an error, which the runner reports
 //! as a failed solve.
 
 use std::collections::BTreeMap;
@@ -49,11 +51,12 @@ use crate::clique_cover::DoubleCliqueCover;
 use crate::independent_set::SetReport;
 use crate::max_clique::CliqueReport;
 use crate::model::{Instance, Problem};
-use crate::{brute_force, independent_set, max_clique, vertex_cover};
+use crate::{branch_and_reduce, brute_force, independent_set, max_clique, vertex_cover};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
 pub const SOLVER_IDS: &[&str] = &[
+    "clique.branch_and_reduce",
     "clique.brute_force",
     "clique.max_clique",
     "clique.max_independent_set",
@@ -193,6 +196,37 @@ impl Adapter for MinVertexCover {
 
     fn solve(&self, graph: &Graph, limits: Limits) -> Result<Report<i64, Vec<usize>, Self::Witness>, FamilyError> {
         Ok(with_cover_indices(vertex_cover::solve(graph, limits)?))
+    }
+}
+
+/// Runs [`branch_and_reduce::solve`] on graph files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BranchAndReduce;
+
+impl Adapter for BranchAndReduce {
+    type Instance = Graph;
+    type Cost = i64;
+    type Assignment = Vec<usize>;
+    type Witness = Option<Vec<Vec<usize>>>;
+
+    fn direction(&self) -> Direction {
+        Problem::MinVertexCover.direction()
+    }
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("clique.branch_and_reduce", Problem::MinVertexCover)
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Graph, FamilyError> {
+        Ok(formats::read_graph(format, bytes)?)
+    }
+
+    fn digits(&self, _graph: &Graph) -> u32 {
+        0
+    }
+
+    fn solve(&self, graph: &Graph, limits: Limits) -> Result<Report<i64, Vec<usize>, Self::Witness>, FamilyError> {
+        Ok(with_cover_indices(branch_and_reduce::solve(graph, limits)?))
     }
 }
 

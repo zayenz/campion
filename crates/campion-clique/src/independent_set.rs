@@ -101,7 +101,7 @@ pub fn bound(graph: &Graph) -> Bound<i64, DoubleCliqueCover> {
     clique_cover::independence_bound(graph)
 }
 
-/// An independent set from [`find`].
+/// The independent set of a solve, before it becomes a report.
 pub(crate) struct Found {
     /// The set's nodes, in ascending order.
     pub(crate) set: Vec<NodeId>,
@@ -113,11 +113,7 @@ pub(crate) struct Found {
 
 /// Finds an independent set of `graph` as [`solve`] does.
 pub(crate) fn find(graph: &Graph, limits: Limits) -> Result<Found, ComponentTooLarge> {
-    let mut budget = Budget {
-        limits,
-        start: Instant::now(),
-        nodes: 0,
-    };
+    let mut budget = Budget::new(limits);
     let kernel = kernel::reduce(graph);
     let components = components(kernel.graph());
     if let Some(component) = components
@@ -188,29 +184,37 @@ pub(crate) fn report(
     Report { outcome, statistics }
 }
 
-/// The limits of a whole solve and what it has spent of them, which the component
-/// searches share.
-struct Budget {
+/// The limits of a whole solve and what it has spent of them, which its searches share.
+pub(crate) struct Budget {
     limits: Limits,
     start: Instant,
-    /// The search nodes of the component searches so far.
-    nodes: u64,
+    /// The search nodes of the solve so far.
+    pub(crate) nodes: u64,
 }
 
 impl Budget {
-    fn spent(&self) -> Statistics {
+    /// Starts the clock of a solve under `limits`.
+    pub(crate) fn new(limits: Limits) -> Self {
+        Self {
+            limits,
+            start: Instant::now(),
+            nodes: 0,
+        }
+    }
+
+    pub(crate) fn spent(&self) -> Statistics {
         Statistics {
             nodes: self.nodes,
             elapsed: self.start.elapsed(),
         }
     }
 
-    fn is_exhausted(&self) -> bool {
+    pub(crate) fn is_exhausted(&self) -> bool {
         self.limits.is_reached_by(&self.spent())
     }
 
     /// Returns the limits left for the next step.
-    fn remaining(&self) -> Limits {
+    pub(crate) fn remaining(&self) -> Limits {
         let spent = self.spent();
         Limits {
             time: self.limits.time.map(|time| time.saturating_sub(spent.elapsed)),
@@ -219,16 +223,16 @@ impl Budget {
     }
 }
 
-/// A connected component of the kernel graph.
-struct Component {
+/// A connected component of a kernel graph.
+pub(crate) struct Component {
     /// The component, in which node `i` is `kernel_nodes[i]`.
-    graph: Graph,
+    pub(crate) graph: Graph,
     /// The component's nodes in the kernel graph, in ascending order.
-    kernel_nodes: Vec<NodeId>,
+    pub(crate) kernel_nodes: Vec<NodeId>,
 }
 
 /// Returns the connected components of `graph`, ordered by their smallest node.
-fn components(graph: &Graph) -> Vec<Component> {
+pub(crate) fn components(graph: &Graph) -> Vec<Component> {
     let Components { count, labels } = campion_graph::components(graph);
     let mut kernel_nodes = vec![Vec::new(); count as usize];
     // Each node's id in its component.
@@ -268,7 +272,7 @@ fn components(graph: &Graph) -> Vec<Component> {
 
 /// Returns the complement of `graph`, in which two different nodes are adjacent exactly
 /// when they are not adjacent in `graph`.
-fn complement(graph: &Graph) -> Graph {
+pub(crate) fn complement(graph: &Graph) -> Graph {
     let complement = BitGraph::from(graph).complement();
     let (sources, targets): (Vec<u32>, Vec<u32>) = (0..graph.node_count())
         .flat_map(|first| (first + 1..graph.node_count()).map(move |second| (first, second)))

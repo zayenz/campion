@@ -52,6 +52,24 @@
 //!
 //! The kernel's reductions can prove a tighter bound, but on a graph of its own, which a
 //! reader of the input cannot check, so the solvers report this one.
+//!
+//! # The greedy cover
+//!
+//! [`branch_and_reduce::solve`](crate::branch_and_reduce::solve) also builds one cover
+//! from larger cliques that overlap. On a sparse graph it is often tighter than both
+//! covers above, and it costs more to build:
+//!
+//! 1. The candidates are maximal cliques. Each edge that no candidate so far holds starts
+//!    one, which grows by the common neighbour adjacent to most of the other common
+//!    neighbours. An isolated node is a candidate alone.
+//! 2. Each step chooses the candidate with most nodes that are in fewer than two chosen
+//!    cliques. A candidate can be chosen twice, but ties go to the one chosen least often.
+//! 3. A chosen clique goes if all its nodes are in at least three.
+//!
+//! The line graph of a cubic graph shows the gain. Each of its nodes is in two triangles,
+//! one per end of the edge it stands for, so the triangles are a double cover by two
+//! thirds as many cliques as nodes, and the bound is a third of the nodes where the
+//! relaxation gives half.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -61,6 +79,10 @@ use campion_graph::{Components, Graph, NodeId, SimpleGraph};
 
 use crate::kernel::match_double_cover;
 use crate::model::{Instance, Problem, Violation};
+
+mod greedy;
+
+pub(crate) use greedy::greedy_cover;
 
 /// A list of cliques that holds every node of a graph at least twice, which proves an
 /// upper bound on the size of its independent sets, as the [module](self) describes.
@@ -92,8 +114,15 @@ impl DoubleCliqueCover {
                 node: NodeId::new(node as u32),
             });
         }
-        let groups = groups(graph.node_count(), &self.cliques);
-        Ok(group_bounds(&groups, &self.cliques).iter().sum())
+        Ok(self.proven_bound(graph.node_count()))
+    }
+
+    /// Returns the upper bound that the cliques prove on the size of an independent set of
+    /// their graph, of `node_count` nodes, if they are a cover that [`check`](Self::check)
+    /// accepts.
+    pub(crate) fn proven_bound(&self, node_count: u32) -> u32 {
+        let groups = groups(node_count, &self.cliques);
+        group_bounds(&groups, &self.cliques).iter().sum()
     }
 }
 
@@ -210,7 +239,7 @@ fn component_bounds_of_matched(components: &Components, matched: &[Vec<NodeId>])
 /// A node tries each clique at most once, and a try stops at the first member that is not
 /// a neighbour, so the node does O(deg) binary searches and the partition takes
 /// O(n + m log n) time.
-fn clique_partition(graph: &SimpleGraph) -> Vec<Vec<NodeId>> {
+pub(crate) fn clique_partition(graph: &SimpleGraph) -> Vec<Vec<NodeId>> {
     let mut cliques: Vec<Vec<NodeId>> = Vec::new();
     let mut clique_of: Vec<Option<usize>> = vec![None; graph.node_count() as usize];
     // The last node that tried each clique, so that a node skips a clique it rejected.

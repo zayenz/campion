@@ -10,7 +10,7 @@
 use std::path::{Path, PathBuf};
 
 use campion_clique::Problem;
-use campion_clique::runner::{BruteForce, MaxClique, MaxIndependentSet, MinVertexCover};
+use campion_clique::runner::{BranchAndReduce, BruteForce, MaxClique, MaxIndependentSet, MinVertexCover};
 use campion_core::{Limits, Status};
 use campion_runner::{Adapter, CostValue, RecordedSolution, run};
 
@@ -109,6 +109,26 @@ fn a_stopped_kernel_solver_records_its_bound_and_witness() {
         let covered = cliques.iter().flatten().count();
         assert!(covered >= 2 * 10, "{cliques:?}");
     }
+}
+
+#[test]
+fn branch_and_reduce_records_a_smallest_cover_and_a_stopped_solve_its_witness() {
+    let finished = run(&BranchAndReduce, &fixture(), Limits::default()).unwrap();
+    // The edges of two disjoint 5-cycles cover the Petersen graph twice. Each cycle holds at
+    // most 2 nodes of an independent set, so a vertex cover has at least 6 of the 10 nodes.
+    let limits = Limits {
+        nodes: Some(0),
+        ..Limits::default()
+    };
+    let stopped = run(&BranchAndReduce, &fixture_named("petersen.dimacs"), limits).unwrap();
+
+    assert_eq!(finished.solver.id, "clique.branch_and_reduce");
+    assert_eq!(finished.solver.configuration["problem"], "min-vertex-cover");
+    assert_eq!(finished.status, Status::Optimal);
+    assert_eq!(finished.solution.unwrap().cost, CostValue::Integer(4));
+    assert_eq!(stopped.status, Status::Feasible);
+    assert_eq!(stopped.bound, Some(CostValue::Integer(6)));
+    assert!(stopped.witness.flatten().is_some());
 }
 
 #[test]
