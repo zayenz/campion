@@ -3,7 +3,7 @@ schema_version = 1
 id = "clique-017"
 key = "interrupted-colour-bound-proof"
 area = "clique"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -28,11 +28,21 @@ The OPB objective minimises −(clique size), so a colouring with c colour class
 
 ## Done when
 
-- [ ] A stopped logged solve whose colouring uses fewer colours than nodes concludes `BOUNDS -c : id -k` with c the colour count, and otherwise keeps −n.
-- [ ] A VeriPB test accepts the proof on a graph and limit where clique size < colours < n.
-- [ ] `proof.rs`, the CLI help and `docs/algorithms/clique-max-clique.md` describe the new stopped bound.
+- [x] A stopped logged solve whose colouring uses fewer colours than nodes concludes `BOUNDS -c : id -k` with c the colour count, and otherwise keeps −n.
+- [x] A VeriPB test accepts the proof on a graph and limit where clique size < colours < n.
+- [x] `proof.rs`, the CLI help and `docs/algorithms/clique-max-clique.md` describe the new stopped bound.
 
 ## Validation
 
 - `just rust`
 - `just veripb`
+
+## Result
+
+A stopped proof-logged maximum-clique solve now concludes BOUNDS -c : id -k, with c the initial colouring's colour count, derived from the colour classes' at-most-ones without a contradiction. The CLI help, module docs and the algorithm page describe it.
+
+Validation:
+
+- just rust passed
+- just veripb passed, including VeriPB accepting stopped solves with clique < colours < n
+- Independent verifier passed with snapshot W7a2bce1416d47665

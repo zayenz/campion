@@ -99,7 +99,7 @@ fn a_proof_logs_improving_cliques_and_concludes_the_optimum() {
 }
 
 #[test]
-fn a_stopped_proof_concludes_the_node_count_and_the_clique() {
+fn a_stopped_proof_concludes_the_colour_count_and_the_clique() {
     let graph = gnp(80, 80, 5).unwrap();
     let limits = Limits {
         nodes: Some(50),
@@ -108,9 +108,16 @@ fn a_stopped_proof_concludes_the_node_count_and_the_clique() {
 
     let proved = solve(&graph, limits);
 
-    assert!(matches!(proved.report.outcome, Outcome::Feasible { .. }));
+    let Outcome::Feasible {
+        solution: clique,
+        bound: Some(bound),
+    } = &proved.report.outcome
+    else {
+        panic!("the node limit stops the solve: {:?}", proved.report.outcome);
+    };
     assert_eq!(proved.report.statistics.nodes, 50);
-    assert_eq!(concluded_bounds(&proved.proof), (-80, -cost(&proved.report)));
+    assert!(clique.cost() < bound.value && bound.value < 80);
+    assert_eq!(concluded_bounds(&proved.proof), (-bound.value, -clique.cost()));
 }
 
 #[test]

@@ -12,8 +12,9 @@
 //! A clique of k nodes, which reports and run records give as the cost k, appears in the
 //! proof as `soli … : -k ;`. A finished solve concludes `BOUNDS -k : id -k ;`, which
 //! proves the clique optimal. A solve that a limit stops concludes
-//! `BOUNDS -n : id -k ;` for a graph of n nodes, a lower bound no stronger than the
-//! solver reports, which is none.
+//! `BOUNDS -c : id -k ;`, where c is the number of colours of the initial DSATUR
+//! colouring. It proves the bound that the solver reports: no clique has more than c
+//! nodes.
 //!
 //! # Model
 //!
@@ -37,6 +38,8 @@
 //!   at-most-one of each colour class left to the last solution's bound, and for each
 //!   search node whose subtree closes, the RUP clause that its clique is not all
 //!   true. The root's clause is the empty one, a contradiction;
+//! - if a limit stopped the search, a `pol` that adds up the at-most-one of each class of
+//!   the DSATUR colouring, over all nodes of the graph, which proves the lower bound -c;
 //! - `conclusion BOUNDS`, as above.
 //!
 //! A class's at-most-one comes from its non-edges by Gocht et al.'s cutting planes: for

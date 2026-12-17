@@ -2,8 +2,8 @@
 //!
 //! It must accept the proofs of the two-triangles fixture, of graphs that the initial
 //! colouring settles, of generated graphs at several sizes and densities, and of solves
-//! that a node limit stops. It must reject a proof whose colour-bound step leaves out a
-//! colour class.
+//! that a node limit stops, which prove the initial colouring's bound. It must reject a
+//! proof whose colour-bound step leaves out a colour class.
 //!
 //! The tests are ignored, so ordinary test runs do not need VeriPB. `just veripb`
 //! installs the pinned VeriPB and runs them.
@@ -15,8 +15,8 @@ use std::process::{Command, Output};
 
 use campion_clique::generators::gnp;
 use campion_clique::runner::MaxClique;
-use campion_clique::{Instance, Problem, proof};
-use campion_core::Limits;
+use campion_clique::{Instance, Problem, max_clique, proof};
+use campion_core::{Limits, Outcome};
 use campion_graph::Graph;
 
 fn veripb() -> PathBuf {
@@ -98,7 +98,23 @@ fn veripb_accepts_the_proofs_of_stopped_solves() {
             nodes: Some(nodes),
             ..Limits::default()
         };
-        assert_accepted(&directory, &format!("gnp-80-80-5-limit-{nodes}"), &graph, limits);
+        let report = max_clique::solve(&graph, limits);
+        let Outcome::Feasible {
+            solution: clique,
+            bound: Some(bound),
+        } = &report.outcome
+        else {
+            panic!("the node limit stops the solve: {:?}", report.outcome);
+        };
+        assert!(clique.cost() < bound.value && bound.value < i64::from(graph.node_count()));
+
+        let (model, proof) = write_proof(&directory, &format!("gnp-80-80-5-limit-{nodes}"), &graph, limits);
+        let output = run_veripb(&model, &proof);
+
+        let explanation = describe(&output);
+        assert!(output.status.success(), "limit {nodes}: {explanation}");
+        let verified = format!("VERIFIED BOUNDS -{} <= obj <= -{}", bound.value, clique.cost());
+        assert!(explanation.contains(&verified), "limit {nodes}: {explanation}");
     }
 }
 

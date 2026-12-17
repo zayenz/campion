@@ -64,8 +64,9 @@ following Gocht, McCreesh and Nordström. Only maximum clique has proofs: the ot
 problems return `ProofError::Unsupported`. The model has a variable `x{v}` per node, a
 constraint per non-adjacent pair and the objective minus the clique size, so a clique of k
 nodes appears as `-k`. A finished solve concludes `BOUNDS -k : id -k`, which proves it
-optimal; a stopped one proves only the bounds `-n` and `-k` for a graph of n nodes. The
-rustdoc of `proof` gives the model and the proof steps.
+optimal. A stopped solve concludes `BOUNDS -c : id -k`, where c is the number of colours of
+the [initial colouring](#limits), so the proof certifies the bound that the solver reports.
+The rustdoc of `proof` gives the model and the proof steps.
 
 Proof logging is opt-in because it is slow: Gocht et al. report mean slowdowns of 28.6 to
 298.9 times. The facade does not turn the feature on, so depend on `campion-clique` with

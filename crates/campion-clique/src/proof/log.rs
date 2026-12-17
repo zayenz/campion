@@ -12,6 +12,10 @@
 //!
 //! A node's clause is kept until its parent's clause is derived, and the root's clause
 //! is the empty one, the contradiction that proves the incumbent optimal.
+//!
+//! A solve that a limit stops derives no contradiction. It concludes with the sum of the
+//! at-most-ones of the initial colouring's classes, which bounds every clique by the number
+//! of colours without the objective bound.
 
 use std::io::{self, Write};
 use std::mem;
@@ -63,7 +67,7 @@ impl<'a, W: Write> ProofLog<'a, W> {
 
     /// Writes the conclusion for the solve's `outcome` and flushes the proof, or returns
     /// the first error the log met.
-    pub(super) fn finish<Witness>(mut self, outcome: &Outcome<i64, Vec<NodeId>, Witness>) -> io::Result<()> {
+    pub(super) fn finish(mut self, outcome: &Outcome<i64, Vec<NodeId>, Option<Colouring>>) -> io::Result<()> {
         if let Some(error) = self.error {
             return Err(error);
         }
@@ -78,11 +82,20 @@ impl<'a, W: Write> ProofLog<'a, W> {
                     upper: value,
                 }
             }
-            Outcome::Feasible { solution: clique, .. } => Conclusion::Bounds {
-                lower: Bound::Value(-i128::from(self.encoding.node_count())),
-                hint: self.writer.pol(&self.node_count_bound())?,
-                upper: Bound::Value(-i128::from(clique.cost())),
-            },
+            Outcome::Feasible {
+                solution: clique,
+                bound,
+            } => {
+                let colouring = bound
+                    .as_ref()
+                    .and_then(|bound| bound.witness.as_ref())
+                    .expect("a stopped solve has the initial colouring as its witness");
+                Conclusion::Bounds {
+                    lower: Bound::Value(-i128::from(colouring.colour_count)),
+                    hint: self.writer.pol(&self.colour_count_bound(colouring))?,
+                    upper: Bound::Value(-i128::from(clique.cost())),
+                }
+            }
             Outcome::Infeasible | Outcome::Unknown { .. } => {
                 unreachable!("the greedy clique gives every solve a clique")
             }
@@ -118,11 +131,7 @@ impl<'a, W: Write> ProofLog<'a, W> {
     /// Derives the contradiction that `colouring`, with as many colours as the incumbent
     /// has nodes, proves.
     fn refute_by_colouring(&mut self, colouring: &Colouring) -> io::Result<()> {
-        let mut classes = vec![Vec::new(); colouring.colour_count as usize];
-        for (index, &colour) in colouring.colours.iter().enumerate() {
-            classes[colour as usize].push(NodeId::new(index as u32));
-        }
-        let bound = self.colour_bound(&classes);
+        let bound = self.colour_bound(&colour_classes(colouring));
         self.contradiction = Some(self.writer.pol(&bound)?);
         Ok(())
     }
@@ -214,14 +223,24 @@ impl<'a, W: Write> ProofLog<'a, W> {
         derivation
     }
 
-    /// Returns `Σ ~x >= 0` over every node, which bounds the objective by minus the
-    /// node count.
-    fn node_count_bound(&self) -> Pol {
-        (0..self.encoding.node_count())
-            .map(|index| Pol::axiom(Literal::negative(Variable(NodeId::new(index)))))
+    /// Returns the sum of the at-most-ones of the classes of `colouring`,
+    /// `Σ ~x >= n - c` over all n nodes for c colours, which bounds the objective by -c.
+    fn colour_count_bound(&self, colouring: &Colouring) -> Pol {
+        colour_classes(colouring)
+            .iter()
+            .map(|class| self.at_most_one(class))
             .reduce(Pol::plus)
             .expect("a solve that searches has a node")
     }
+}
+
+/// Returns the nodes of each colour of `colouring`.
+fn colour_classes(colouring: &Colouring) -> Vec<Vec<NodeId>> {
+    let mut classes = vec![Vec::new(); colouring.colour_count as usize];
+    for (index, &colour) in colouring.colours.iter().enumerate() {
+        classes[colour as usize].push(NodeId::new(index as u32));
+    }
+    classes
 }
 
 impl<W: Write> SearchObserver for ProofLog<'_, W> {

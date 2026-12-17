@@ -57,8 +57,9 @@ pub(crate) struct CliqueSolveArgs {
 
     /// Write a VeriPB proof of the result, with `--opb`. A clique of size k appears as
     /// the objective value -k. A finished solve proves it optimal, concluding
-    /// `BOUNDS -k : id -k`; a stopped one proves only the bounds -n and -k for a graph of
-    /// n nodes. Only branch-and-bound on max-clique writes proofs.
+    /// `BOUNDS -k : id -k`; a stopped one concludes `BOUNDS -c : id -k`, where c is
+    /// the number of colours of the initial colouring, so no clique has more than c nodes.
+    /// Only branch-and-bound on max-clique writes proofs.
     /// A failed solve leaves existing files untouched
     #[arg(long, value_name = "PATH", requires = "opb")]
     proof: Option<PathBuf>,
