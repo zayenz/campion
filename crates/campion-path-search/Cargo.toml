@@ -8,6 +8,8 @@ repository.workspace = true
 description = "Shortest paths on Campion graphs"
 readme = "../../README.md"
 
+# `formats` is not a default: most dependents use default features, and a
+# default `formats` would pull Iris into each of them (see docs/conventions.md).
 [features]
 formats = ["dep:gecode-iris", "campion-graph/formats"]
 runner = ["dep:campion-runner", "formats"]

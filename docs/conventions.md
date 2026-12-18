@@ -126,6 +126,13 @@ deviations remain in the codebase:
   `Communities` with an exact `i128` quality; their runner adapters report
   `Feasible`. Leiden's refinement draws with `f64` `exp`, so a seed repeats on
   one platform but not necessarily across platforms.
+- **Opt-in `formats`:** `campion-path-search` has no default features, so its
+  `formats` feature is off by default. `campion-flow`,
+  `campion-project-scheduling`, `campion-network`, the `campion` facade and the
+  Python and C++ bindings depend on it with default features, and a default
+  `formats` would pull Iris and `campion-graph/formats` into each of them.
+  Those crates must disable default features before `formats` can become a
+  default.
 
 ## Deliberate exceptions
 
