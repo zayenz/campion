@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 101
-- Ready: 9
+- Ready: 8
 - Blocked: 8
-- Done: 84
+- Done: 85
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -108,5 +108,5 @@
 | [graph-097](tasks/097-refuse-lexicographic-costs-whose-trailing-components-could-o.md) | Refuse lexicographic costs whose trailing components could overflow in campion-graph | ready | — |
 | [graph-098](tasks/098-check-strongly-connected-components-computed-under-a-view.md) | Check strongly connected components computed under a view | ready | — |
 | [graph-099](tasks/099-measure-graph-preparation-against-the-work-of-degeneracy-tri.md) | Measure graph preparation against the work of degeneracy, triangles and k-truss | ready | — |
-| [graph-100](tasks/100-record-in-adr-0014-that-assignment-and-matching-stay-in-camp.md) | Record in ADR 0014 that assignment and matching stay in campion-graph | ready | — |
+| [graph-100](tasks/100-record-in-adr-0014-that-assignment-and-matching-stay-in-camp.md) | Record in ADR 0014 that assignment and matching stay in campion-graph | done | — |
 | [graph-101](tasks/101-revisit-parked-graph-tasks.md) | Revisit parked graph tasks | ready | — |

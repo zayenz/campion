@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-100"
 key = "assignment-placement-adr"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "low"
@@ -25,8 +25,16 @@ ADR 0014's "Condition to revisit" (`docs/adr/0014-graph-algorithms-in-a-foundati
 
 ## Done when
 
-- [ ] ADR 0014 states that assignment, matching and graph storage stay in campion-graph by decision, gives the reasons above, and names the condition that would reopen it: a standalone assignment model or a dependency that campion-graph should not carry.
+- [x] ADR 0014 states that assignment, matching and graph storage stay in campion-graph by decision, gives the reasons above, and names the condition that would reopen it: a standalone assignment model or a dependency that campion-graph should not carry.
 
 ## Validation
 
 - Run `git diff --check`.
+
+## Result
+
+Added a 2026-12-18 amendment to ADR 0014 recording that assignment meets the split trigger but stays in campion-graph by decision, with the reasons and the conditions that would reopen it.
+
+Validation:
+
+- git diff --check passed; independent verification passed against snapshot Wac462d65579646b5.

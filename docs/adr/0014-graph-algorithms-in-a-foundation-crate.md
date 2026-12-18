@@ -54,3 +54,13 @@ solver already runs its own Dijkstra-like search inside `campion-graph`
 
 Split a module of `campion-graph` into a family when it grows a model and
 formats of its own, as matching or flows might.
+
+Assignment meets this condition: it has the `p asn` format and several solvers
+(shortest augmenting path, bottleneck, k-best and forced-pair costs). It stays
+in `campion-graph` by decision, with matching and graph storage, after the
+external review of 2026-12-12. Graph matching, dense potentials and shared edge
+ids remain central to assignment, and a new crate would touch PBQP's
+`search/clique_slot.rs`, machine scheduling, the bindings and format routing
+without changing an algorithm. Reopen this when assignment needs a standalone
+model of its own or a dependency that `campion-graph` should not carry
+(amended 2026-12-18).
