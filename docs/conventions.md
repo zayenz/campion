@@ -120,13 +120,22 @@ deviations remain in the codebase:
   `campion-machine-scheduling` uses `machine.*`.
 - **Shadowed `Outcome`:** `campion-flow::bipartite::Outcome` shadows
   `campion_core::Outcome`.
-- **Fixed cost type:** `campion-graph::closure` is fixed to `i64` instead of
-  generic over `Cost`.
 - **Heuristics without `Limits`:** `campion-network::louvain` and
   `campion-network::leiden` run to completion without taking `Limits` and return
   `Communities` with an exact `i128` quality; their runner adapters report
   `Feasible`. Leiden's refinement draws with `f64` `exp`, so a seed repeats on
   one platform but not necessarily across platforms.
+
+## Deliberate exceptions
+
+- **Exact `i64` closure:** `campion-graph::closure` takes `i64` weights rather
+  than being generic over `Cost`. `maximum_weight_closure` refuses weights of
+  magnitude `i64::MAX` and relies on the flow range rule that four times the
+  total weight magnitude stays below `i64::MAX`, and `densest_subgraph` scales
+  node and edge counts into integral weights and compares cut values exactly;
+  a generic signature would not carry these arguments, and floating-point
+  weights would break the exact comparison. Revisit this when a second caller
+  needs another numeric type.
 
 ## Open design points
 

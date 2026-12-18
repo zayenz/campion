@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-095"
 key = "closure-generic-cost"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "low"
@@ -25,8 +25,17 @@ The task first asked to make `maximum_weight_closure` and `MaximumClosure` gener
 
 ## Done when
 
-- [ ] `docs/conventions.md` describes `campion_graph::closure` as a deliberate exact-`i64` exception, says why (checked magnitude sums and the exact integral scaling of the densest-subgraph search), and names the condition for revisiting it: a second caller that needs another numeric type.
+- [x] `docs/conventions.md` describes `campion_graph::closure` as a deliberate exact-`i64` exception, says why (checked magnitude sums and the exact integral scaling of the densest-subgraph search), and names the condition for revisiting it: a second caller that needs another numeric type.
 
 ## Validation
 
 - Run `git diff --check`.
+
+## Result
+
+Recorded exact i64 closure as a deliberate exception in docs/conventions.md, giving why maximum_weight_closure and densest_subgraph stay on i64 and when to revisit the choice.
+
+Validation:
+
+- git diff --check exited 0
+- Independent verification passed against snapshot Wd4627ea89c2fa20f

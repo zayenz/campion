@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 101
-- Ready: 10
+- Ready: 9
 - Blocked: 8
-- Done: 83
+- Done: 84
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -103,7 +103,7 @@
 | [graph-092](tasks/092-return-a-hall-set-when-a-bipartite-matching-leaves-a-left-no.md) | Return a Hall set when a bipartite matching leaves a left node free | done | — |
 | [graph-093](tasks/093-re-solve-a-circulation-from-the-previous-flow-after-arcs-clo.md) | Re-solve a circulation from the previous flow after arcs close | ready | graph-057 |
 | [graph-094](tasks/094-compute-dominators-under-a-view-without-allocating.md) | Compute dominators under a view without allocating | done | graph-050 |
-| [graph-095](tasks/095-make-campion-graph-closure-generic-over-cost.md) | Record campion_graph::closure as a deliberate exact-i64 exception | ready | — |
+| [graph-095](tasks/095-make-campion-graph-closure-generic-over-cost.md) | Record campion_graph::closure as a deliberate exact-i64 exception | done | — |
 | [graph-096](tasks/096-make-weightedmatchingworkspace-duals-zero-allocation.md) | Make WeightedMatchingWorkspace::duals zero-allocation | done | — |
 | [graph-097](tasks/097-refuse-lexicographic-costs-whose-trailing-components-could-o.md) | Refuse lexicographic costs whose trailing components could overflow in campion-graph | ready | — |
 | [graph-098](tasks/098-check-strongly-connected-components-computed-under-a-view.md) | Check strongly connected components computed under a view | ready | — |
