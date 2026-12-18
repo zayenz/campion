@@ -107,6 +107,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [Moore and Hodgson's algorithm](machine-moore-hodgson.md)
 - [Smith's rule](machine-smith.md)
 - [The assignment reduction for R‖ΣCj](machine-assignment.md)
+- [The dynamic program over job subsets](machine-subset-dp.md)
 - [The longest processing time rule](machine-lpt.md)
 - [The shortest processing time rule](machine-spt.md)
 - [Weighted interval scheduling](machine-weighted-intervals.md)

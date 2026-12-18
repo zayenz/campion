@@ -47,6 +47,8 @@ pub enum SingleMachineObjective {
     LateJobs,
     #[serde(rename = "sum-wu")]
     WeightedLateJobs,
+    #[serde(rename = "sum-wt")]
+    WeightedTardiness,
     #[serde(rename = "fmax")]
     MaxCost,
 }
@@ -67,6 +69,7 @@ impl GeneratedSingleMachine {
             SingleMachineObjective::WeightedCompletion => MachineObjective::WeightedCompletion,
             SingleMachineObjective::LateJobs => MachineObjective::LateJobs,
             SingleMachineObjective::WeightedLateJobs => MachineObjective::WeightedLateJobs,
+            SingleMachineObjective::WeightedTardiness => MachineObjective::WeightedTardiness,
             SingleMachineObjective::MaxCost => MachineObjective::MaxCost,
         };
         let parameters = MachineParameters {
@@ -232,10 +235,10 @@ mod tests {
     use campion_machine_scheduling::intervals::IntervalId;
     use campion_machine_scheduling::runner::{
         ActivitySelection, Assignment, Carlier, Edd, IntervalPartitioning, Jps, Lawler, LawlerMoore, List, Lpt,
-        McNaughton, MooreHodgson, Placement, Smith, Spt, Stretch, WeightedIntervals,
+        McNaughton, MooreHodgson, Placement, Smith, Spt, Stretch, SubsetDp, WeightedIntervals,
     };
     use campion_machine_scheduling::{
-        JobId, Piece, Schedule, Sequence, activity_selection, assignment, brute_force, carlier, edd,
+        JobId, MachineId, Piece, Schedule, Sequence, activity_selection, assignment, brute_force, carlier, edd,
         interval_partitioning, jps, lawler, lawler_moore, list, lpt, mcnaughton, moore_hodgson, smith, spt,
         weighted_intervals,
     };
@@ -398,6 +401,60 @@ mod tests {
                 entry.name
             );
             assert_eq!(solution.certificate, placements(result.assignment()), "{}", entry.name);
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Runs the subset dynamic program on each entry of its manifest, checks the schedule
+    /// of its run record with the instance's checker and confirms the optimum of small
+    /// entries with the brute-force oracle. The program is not run twice, since its largest
+    /// entry takes seconds in a debug build.
+    #[test]
+    fn the_subset_dp_manifest_holds_checked_results() {
+        let name = "machine-subset-dp";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, SubsetDp.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&SubsetDp, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(record.status, Status::Optimal, "{}", entry.name);
+
+            let Source::SingleMachine(generator) = &entry.source else {
+                panic!("{} is not generated on one machine", entry.name);
+            };
+            let instance = generator.instance().unwrap();
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has a cost that is not an integer", entry.name);
+            };
+            let cost = i64::try_from(cost).unwrap();
+            let schedule: Schedule = solution
+                .certificate
+                .iter()
+                .enumerate()
+                .map(|(job, placement)| {
+                    let job = JobId::new(job);
+                    Piece {
+                        machine: MachineId::new(placement.machine),
+                        job,
+                        start: placement.start,
+                        end: placement.start + instance.processing_time(job).unwrap(),
+                    }
+                })
+                .collect();
+            let checked = Solution::new(schedule, cost).unwrap();
+            assert_eq!(instance.check(&checked), Ok(()), "{}", entry.name);
+            if instance.job_count() <= ORACLE_JOBS {
+                let oracle = brute_force::solve(&instance, Limits::default()).unwrap();
+                assert_eq!(oracle.outcome.status(), Status::Optimal, "{}", entry.name);
+                assert_eq!(oracle.outcome.solution().unwrap().cost(), cost, "{}", entry.name);
+            }
         }
         fs::remove_dir_all(directory).unwrap();
     }

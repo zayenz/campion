@@ -44,7 +44,7 @@ use campion_graph::runner::{
 };
 use campion_machine_scheduling::runner::{
     ActivitySelection, Assignment, Carlier, Edd, IntervalPartitioning, Jps, Lawler, LawlerMoore, List, Lpt, McNaughton,
-    MooreHodgson, Smith, Spt, WeightedIntervals,
+    MooreHodgson, Smith, Spt, SubsetDp, WeightedIntervals,
 };
 use campion_network::runner::{
     Brandes, ClosenessSearch, HitsIteration, Ifub, KatzIteration, Leiden, Louvain, PowerIteration,
@@ -248,6 +248,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "machine.mcnaughton" => run_fixed(McNaughton, &manifest, &cache, out),
         "machine.jps" => run_fixed(Jps, &manifest, &cache, out),
         "machine.carlier" => run_fixed(Carlier, &manifest, &cache, out),
+        "machine.subset_dp" => run_fixed(SubsetDp, &manifest, &cache, out),
         "machine.list" => run_fixed(List, &manifest, &cache, out),
         "machine.lpt" => run_fixed(Lpt, &manifest, &cache, out),
         "machine.spt" => run_fixed(Spt, &manifest, &cache, out),

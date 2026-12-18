@@ -1,0 +1,89 @@
+# Generated single-machine instances of 1||sum wjTj for the dynamic program over job subsets.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format, and
+# campion_machine_scheduling::generators::generate the instances: jobs on one machine with
+# processing times from 0 to max_processing_time, due dates from 0 to max_due_date and
+# weights from 0 to max_weight, without release dates or precedences. max_due_date is about
+# half the expected total processing time, so many jobs are tardy.
+#
+# The program's table holds one i64 per subset of the jobs, 8 * 2^n bytes for n jobs, and it
+# refuses an instance above 2^26 bytes, 64 MiB. The sizes rise to 23 jobs, the most the
+# limit allows, whose table takes exactly 64 MiB.
+#
+# The recorded cost is the weighted tardiness, and the certificate each job's placement. The
+# program is exact, so each optimum is the solver's own result, which the manifest test
+# confirms with the instance's checker, and with the brute-force oracle on the smallest
+# entry.
+#
+# Each sha256 pins generate and the output of the native machine-scheduling writer. A
+# change to either must update this file in the same commit, and earlier results are then
+# not comparable. The recorded run belongs to the task that promotes the program.
+
+solver = "machine.subset_dp"
+time_limit_seconds = 60
+
+[[instance]]
+name = "single-machine-sum-wt-8-1.machine"
+sha256 = "01818c0c6e4acc470819966201bf7c5c263eeca75aa9f7919035b35539028c60"
+known = { optimum = "406" }
+
+[instance.source.single_machine]
+seed = 1
+jobs = 8
+objective = "sum-wt"
+max_processing_time = 100
+max_due_date = 200
+max_weight = 10
+
+[[instance]]
+name = "single-machine-sum-wt-12-1.machine"
+sha256 = "86b9f79c4bcb27a3eff6c956a436fd6c0a9ff05e41c0dfd3a6deded8c394b29a"
+known = { optimum = "1140" }
+
+[instance.source.single_machine]
+seed = 1
+jobs = 12
+objective = "sum-wt"
+max_processing_time = 100
+max_due_date = 300
+max_weight = 10
+
+[[instance]]
+name = "single-machine-sum-wt-16-1.machine"
+sha256 = "d0359f9beb84299cc64aa5ece6ab381d42d4aa37fee8f2ed9b67c748d782b593"
+known = { optimum = "1158" }
+
+[instance.source.single_machine]
+seed = 1
+jobs = 16
+objective = "sum-wt"
+max_processing_time = 100
+max_due_date = 400
+max_weight = 10
+
+[[instance]]
+name = "single-machine-sum-wt-20-1.machine"
+sha256 = "0ab385857a1bd525a22a23238bb8fe1b5646cd7773627bf10b83e3621d12dedc"
+known = { optimum = "1417" }
+
+[instance.source.single_machine]
+seed = 1
+jobs = 20
+objective = "sum-wt"
+max_processing_time = 100
+max_due_date = 500
+max_weight = 10
+
+[[instance]]
+name = "single-machine-sum-wt-23-1.machine"
+sha256 = "08368dbe1b31e44c2bdc37019057a8430108dabd056b5070b0ccbf08ab917c41"
+known = { optimum = "5553" }
+
+[instance.source.single_machine]
+seed = 1
+jobs = 23
+objective = "sum-wt"
+max_processing_time = 100
+max_due_date = 575
+max_weight = 10

@@ -143,6 +143,7 @@ checked_modules!(
     campion_machine_scheduling::moore_hodgson,
     campion_machine_scheduling::smith,
     campion_machine_scheduling::spt,
+    campion_machine_scheduling::subset_dp,
     campion_machine_scheduling::weighted_intervals,
     campion_project_scheduling::brute_force,
     campion_project_scheduling::cpm,

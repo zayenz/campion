@@ -81,6 +81,14 @@
 //! [`SolveError`](carlier::SolveError). The [`unary`] module holds the search
 //! as a workspace over heads, processing times and tails.
 //!
+//! [`subset_dp`] solves 1‖ΣwjTj on small instances by a dynamic program over
+//! the subsets of the jobs. It honours [`Limits`](campion_core::Limits) and
+//! returns a [`Report`](campion_core::Report) whose schedule is optimal, or an
+//! unknown outcome if the limits stopped it. It returns a
+//! [`SubsetDpError`](subset_dp::SubsetDpError) for an instance outside its
+//! class or whose table would take more than
+//! [`MAX_TABLE_BYTES`](subset_dp::MAX_TABLE_BYTES).
+//!
 //! The identical-machine rules also accept one machine. The exact ones return
 //! a [`ParallelSchedule`], the heuristics an [`Approximation`] with a lower
 //! bound, and each a [`ClassError`] for an instance outside its class:
@@ -144,6 +152,7 @@ pub mod runner;
 mod sequence;
 pub mod smith;
 pub mod spt;
+pub mod subset_dp;
 pub mod unary;
 pub mod weighted_intervals;
 

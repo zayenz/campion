@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use campion_machine_scheduling::runner::{
     ActivitySelection, Assignment, BruteForce, Carlier, Edd, IntervalPartitioning, Jps, Lawler, LawlerMoore, List, Lpt,
-    McNaughton, MooreHodgson, Smith, Spt, WeightedIntervals,
+    McNaughton, MooreHodgson, Smith, Spt, SubsetDp, WeightedIntervals,
 };
 use clap::{Args, Subcommand, ValueEnum};
 
@@ -35,6 +35,7 @@ pub(crate) fn run(command: Command) -> ExitCode {
             MachineAlgorithm::Mcnaughton => solve(&McNaughton, &args.instance, args.json),
             MachineAlgorithm::Jps => solve(&Jps, &args.instance, args.json),
             MachineAlgorithm::Carlier => solve(&Carlier, &args.instance, args.json),
+            MachineAlgorithm::SubsetDp => solve(&SubsetDp, &args.instance, args.json),
             MachineAlgorithm::List => solve(&List, &args.instance, args.json),
             MachineAlgorithm::Lpt => solve(&Lpt, &args.instance, args.json),
             MachineAlgorithm::Spt => solve(&Spt, &args.instance, args.json),
@@ -61,7 +62,9 @@ pub(crate) struct MachineSolveArgs {
     /// as job:start-end@machine, and SPT solves P||sum Cj. Jackson's preemptive schedule
     /// solves 1|rj,pmtn|Lmax, printing its pieces in time order and recording as the witness
     /// a set of jobs whose bound min r + sum p - max d equals the maximum lateness. Carlier's
-    /// branch and bound solves 1|rj|Lmax without preemption. List scheduling and LPT
+    /// branch and bound solves 1|rj|Lmax without preemption. The subset dynamic program
+    /// solves 1||sum wjTj and refuses more than 23 jobs, whose table of 8 * 2^n bytes for
+    /// n jobs would exceed 2^26 bytes. List scheduling and LPT
     /// approximate P||Cmax within 2 - 1/m and 4/3 - 1/(3m) and report a feasible schedule
     /// with a lower bound. The assignment reduction solves R||sum Cj, recording its
     /// potentials as the witness, and refuses a cost matrix of more than 2^24 cells.
@@ -85,6 +88,7 @@ enum MachineAlgorithm {
     Mcnaughton,
     Jps,
     Carlier,
+    SubsetDp,
     List,
     Lpt,
     Spt,

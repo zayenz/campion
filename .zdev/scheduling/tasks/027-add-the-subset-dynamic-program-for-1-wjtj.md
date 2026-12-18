@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-027"
 key = "subset-dp"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -25,12 +25,21 @@ This is not a competitor for the OR-Library wt40, wt50 and wt100 sets: no subset
 
 ## Done when
 
-- [ ] The program agrees with the oracle on small generated instances, and permuting the input order leaves the optimum unchanged.
-- [ ] An instance whose tables would exceed the byte limit is refused before any table is allocated, with a typed error that names the size, and a test shows the runner reports this differently from a solve stopped by a time or node limit.
-- [ ] It refuses release dates, precedences, parallel machines and other objectives with typed errors.
-- [ ] It runs from `campion machine`, `benchmarks/machine-subset-dp.toml` holds generated instances of rising size up to its limit and runs through `campion-bench`, it has a page that states the byte limit, and `algorithms.toml` has an experimental `machine.subset_dp` entry with class `1||ΣwjTj`.
+- [x] The program agrees with the oracle on small generated instances, and permuting the input order leaves the optimum unchanged.
+- [x] An instance whose tables would exceed the byte limit is refused before any table is allocated, with a typed error that names the size, and a test shows the runner reports this differently from a solve stopped by a time or node limit.
+- [x] It refuses release dates, precedences, parallel machines and other objectives with typed errors.
+- [x] It runs from `campion machine`, `benchmarks/machine-subset-dp.toml` holds generated instances of rising size up to its limit and runs through `campion-bench`, it has a page that states the byte limit, and `algorithms.toml` has an experimental `machine.subset_dp` entry with class `1||ΣwjTj`.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on `benchmarks/machine-subset-dp.toml`; a dirty-checkout warning is expected here.
+
+## Result
+
+Added the subset dynamic program for 1||ΣwjTj with a 64 MiB table limit, runner, CLI and bench wiring, benchmark manifest, docs and an experimental algorithms.toml entry.
+
+Validation:
+
+- just rust exited 0 (fmt, clippy, tests, docs)
+- just bench benchmarks/machine-subset-dp.toml exited 0 with five optimal records matching the manifest costs

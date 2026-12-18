@@ -152,6 +152,17 @@ fn carlier_prints_the_largest_lateness_and_the_placements() {
 }
 
 #[test]
+fn subset_dp_prints_the_weighted_tardiness_and_the_placements() {
+    let output = solve(&fixture("tardiness.machine"), "subset-dp", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 4\nassignment: 4@0 1@0 0@0\n"
+    );
+}
+
+#[test]
 fn list_and_lpt_print_a_feasible_makespan_with_the_lower_bound() {
     for algorithm in ["list", "lpt"] {
         let output = solve(&fixture("identical-makespan.machine"), algorithm, &["--json"]);

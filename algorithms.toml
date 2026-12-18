@@ -752,6 +752,14 @@ maturity = "experimental"
 source = "Carlier, The one-machine sequencing problem, EJOR 11(1), 1982: branch and bound for 1|rj|Lmax with Schrage's schedule as the upper bound and Jackson's preemptive schedule as the lower bound"
 
 [[algorithm]]
+id = "machine.subset_dp"
+family = "machine-scheduling"
+module = "campion_machine_scheduling::subset_dp"
+maturity = "experimental"
+class = "1||ΣwjTj"
+source = "Held and Karp, A dynamic programming approach to sequencing problems, Journal of SIAM 10(1), 1962: the dynamic program over job subsets, here for 1||sum wjTj"
+
+[[algorithm]]
 id = "machine.list"
 family = "machine-scheduling"
 module = "campion_machine_scheduling::list"

@@ -1,9 +1,10 @@
-//! Runs the brute-force, Smith, EDD, McNaughton, JPS, Carlier, list
-//! scheduling, SPT and assignment adapters on native machine-scheduling files, and the activity
+//! Runs the brute-force, Smith, EDD, McNaughton, JPS, Carlier, subset dynamic
+//! program, list scheduling, SPT and assignment adapters on native machine-scheduling files, and the activity
 //! selection, weighted interval and interval partitioning adapters on native
 //! fixed-interval files.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use campion_core::{Direction, Limits, Status};
 use campion_machine_scheduling::activity_selection::NonUnitWeight;
@@ -11,8 +12,9 @@ use campion_machine_scheduling::brute_force::BruteForceError;
 use campion_machine_scheduling::intervals::IntervalId;
 use campion_machine_scheduling::runner::{
     ActivitySelection, Assignment, BruteForce, Carlier, Edd, IntervalPartitioning, Jps, List, McNaughton, Placement,
-    Smith, Spt, Stretch, WeightedIntervals,
+    Smith, Spt, Stretch, SubsetDp, WeightedIntervals,
 };
+use campion_machine_scheduling::subset_dp::SubsetDpError;
 use campion_machine_scheduling::{ClassError, Objective};
 use campion_runner::{CostValue, RecordedSolution, RunError, run};
 
@@ -197,6 +199,54 @@ fn carlier_stopped_by_a_node_limit_records_schrage_s_schedule_with_a_bound() {
     assert_eq!(record.statistics.nodes, 1);
     assert_eq!(record.solution.unwrap().cost, CostValue::Integer(11));
     assert_eq!(record.bound, Some(CostValue::Integer(2)));
+}
+
+#[test]
+fn subset_dp_records_the_optimum_the_placements_and_its_nodes() {
+    let record = run(&SubsetDp, &fixture("tardiness.machine"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "machine.subset_dp");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.statistics.nodes, 7);
+    let certificate = [4, 1, 0].map(|start| Placement { machine: 0, start }).to_vec();
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(4),
+            certificate,
+        })
+    );
+}
+
+#[test]
+fn subset_dp_reports_a_refused_table_apart_from_a_solve_that_limits_stopped() {
+    let error = run(
+        &SubsetDp,
+        &fixture("twenty-four-jobs-tardiness.machine"),
+        Limits::default(),
+    )
+    .unwrap_err();
+    let RunError::Solve { source, .. } = error else {
+        panic!("a refused table is a failed solve, not {error}")
+    };
+    assert_eq!(
+        source.downcast_ref::<SubsetDpError>(),
+        Some(&SubsetDpError::TableTooLarge { jobs: 24 })
+    );
+
+    let nodes = Limits {
+        nodes: Some(2),
+        ..Limits::default()
+    };
+    let time = Limits {
+        time: Some(Duration::ZERO),
+        ..Limits::default()
+    };
+    for limits in [nodes, time] {
+        let record = run(&SubsetDp, &fixture("tardiness.machine"), limits).unwrap();
+        assert_eq!(record.status, Status::Unknown);
+        assert_eq!(record.solution, None);
+    }
 }
 
 #[test]

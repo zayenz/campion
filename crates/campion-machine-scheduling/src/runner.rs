@@ -52,6 +52,15 @@
 //! [`SolveError`](carlier::SolveError), which the runner reports as a failed
 //! solve.
 //!
+//! [`SubsetDp`] honours [`Limits`] and counts each subset of jobs that it
+//! evaluates as a node. It proves its schedule optimal unless the limits stop
+//! it, when the outcome is unknown and the run record's status `unknown`. An
+//! instance outside its class, or whose table would take more than
+//! [`MAX_TABLE_BYTES`](subset_dp::MAX_TABLE_BYTES), is a
+//! [`SubsetDpError`](subset_dp::SubsetDpError), which the runner reports as a
+//! failed solve rather than a record, so a refusal cannot be mistaken for a
+//! solve that the limits stopped.
+//!
 //! [`Assignment`] also ignores [`Limits`] and visits no nodes. It proves its
 //! schedule optimal with [`SlotPotentials`] as the run record's witness. An
 //! instance outside its class, or too large or with costs too large for its
@@ -87,7 +96,7 @@ use crate::formats::{intervals, machine};
 use crate::intervals::{IntervalId, IntervalInstance};
 use crate::{
     Approximation, ClassError, Instance, Schedule, Sequence, activity_selection, assignment, brute_force, carlier, edd,
-    interval_partitioning, jps, lawler, lawler_moore, list, lpt, mcnaughton, moore_hodgson, smith, spt,
+    interval_partitioning, jps, lawler, lawler_moore, list, lpt, mcnaughton, moore_hodgson, smith, spt, subset_dp,
     weighted_intervals,
 };
 
@@ -103,6 +112,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "machine.mcnaughton",
     "machine.jps",
     "machine.carlier",
+    "machine.subset_dp",
     "machine.list",
     "machine.lpt",
     "machine.spt",
@@ -404,6 +414,42 @@ impl Adapter for Carlier {
         let report = carlier::solve(instance, limits)?;
         Ok(Report {
             // Carlier's schedule has one piece per job, in job order.
+            outcome: report.outcome.map_assignment(|schedule| placements(&schedule)),
+            statistics: report.statistics,
+        })
+    }
+}
+
+/// Runs [`subset_dp::solve`] on native machine-scheduling files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SubsetDp;
+
+impl Adapter for SubsetDp {
+    type Instance = Instance;
+    type Cost = i64;
+    type Assignment = Vec<Placement>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("machine.subset_dp")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Instance, FamilyError> {
+        Ok(machine::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &Instance) -> u32 {
+        0
+    }
+
+    fn solve(&self, instance: &Instance, limits: Limits) -> Result<Report<i64, Vec<Placement>>, FamilyError> {
+        let report = subset_dp::solve(instance, limits)?;
+        Ok(Report {
+            // The program's schedule has one piece per job, in job order.
             outcome: report.outcome.map_assignment(|schedule| placements(&schedule)),
             statistics: report.statistics,
         })
