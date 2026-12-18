@@ -2,7 +2,8 @@
 
 Maturity: preview. The function is `campion_graph::assignment::bottleneck_assignment`,
 reached through the facade as `campion::graph::assignment::bottleneck_assignment`, and its
-id in run records is `graph.bottleneck_assignment`. It has no Python or C++ binding yet.
+id in run records is `graph.bottleneck_assignment`. Python reaches it as
+`campion.graph.bottleneck_assignment`. It has no C++ binding yet.
 
 ## What it does
 
@@ -134,6 +135,30 @@ assert_eq!(found.bottleneck, 3);
 let instance = Instance::new(&graph, &sides, &costs)?;
 assert_eq!(instance.check_bottleneck(&found.edges, &found.violator), Ok(3));
 ```
+
+## Python
+
+`campion.graph.bottleneck_assignment` takes the graph, sides and costs of
+[`minimum_assignment`](graph-assignment.md#python), which also says how they are read:
+
+```python
+from campion import graph
+
+bipartite = graph.Graph(4, [0, 1, 0, 1], [2, 3, 3, 2])
+
+found = graph.bottleneck_assignment(bipartite, [False, False, True, True], [0, 5, 3, 3])
+print(found.bottleneck, found.edges, found.violator)
+```
+
+```text
+3 [2 3] [1]
+```
+
+An optimal result is a `BottleneckAssignment`, with the fields of Rust's. `edges` and the
+certificate `violator` are read-only `int64` arrays, and `bottleneck` an `int` or a
+`float`. They match Rust's exactly. An infeasible result is a `HallViolator`, as for
+`minimum_assignment`, and it refuses what that function refuses. Python has no checker, so
+to check a result, use `Instance::check_bottleneck`.
 
 ## Measured results
 

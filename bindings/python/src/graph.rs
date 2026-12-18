@@ -20,6 +20,7 @@ use pyo3::exceptions::{PyOverflowError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
+mod assignments;
 mod circulation;
 mod classics;
 mod measures;
@@ -952,6 +953,12 @@ pub mod graph {
         maximum_bipartite_matching, maximum_cardinality_matching, maximum_flow, maximum_matching,
         maximum_weight_matching, minimum_arborescence, minimum_assignment, minimum_cut_tree, minimum_spanning_forest,
         minimum_weight_perfect_matching, strongly_connected_components, topological_order,
+    };
+
+    #[pymodule_export]
+    use super::assignments::{
+        BottleneckAssignment, CostedAssignment, bottleneck_assignment, dense_forced_pair_costs, forced_pair_costs,
+        k_best_assignments,
     };
 
     #[pymodule_export]

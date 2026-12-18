@@ -61,6 +61,8 @@ BipartiteMatching = _native.BipartiteMatching
 GeneralMatching = _native.GeneralMatching
 Assignment = _native.Assignment
 HallViolator = _native.HallViolator
+BottleneckAssignment = _native.BottleneckAssignment
+CostedAssignment = _native.CostedAssignment
 Duals = _native.Duals
 WeightedMatching = _native.WeightedMatching
 LargestWeightedMatching = _native.LargestWeightedMatching
@@ -91,12 +93,14 @@ __all__ = [
     "Assignment",
     "Barrier",
     "BipartiteMatching",
+    "BottleneckAssignment",
     "ChordlessCycle",
     "Clustering",
     "Colouring",
     "ColouringAlgorithm",
     "Condensation",
     "CoreDecomposition",
+    "CostedAssignment",
     "CutAlgorithm",
     "CutTree",
     "Cycle",
@@ -126,14 +130,18 @@ __all__ = [
     "Unbalanced",
     "Unreachable",
     "WeightedMatching",
+    "bottleneck_assignment",
     "clustering",
     "condensation",
     "core_decomposition",
+    "dense_forced_pair_costs",
     "dominator_tree",
     "euler_trail",
     "feasible_circulation",
+    "forced_pair_costs",
     "global_minimum_cut",
     "greedy_colouring",
+    "k_best_assignments",
     "maximum_bipartite_matching",
     "maximum_cardinality_matching",
     "maximum_flow",
@@ -365,6 +373,97 @@ def minimum_assignment(graph: Graph, is_right: npt.ArrayLike, costs: npt.ArrayLi
     of `costs`, or if `graph` is a `Digraph`.
     """
     return _native.minimum_assignment(graph, is_right, _cost_array(costs))
+
+
+def forced_pair_costs(graph: Graph, is_right: npt.ArrayLike, costs: npt.ArrayLike) -> list[int | float | None]:
+    """Returns, per edge, the least cost of an assignment of `graph` that uses
+    it, from the preview shortest augmenting path solver.
+
+    Takes the input of `minimum_assignment` and solves it once. Entry `e` of the
+    list is the forced cost of edge `e`, an `int` or a `float` as `costs`
+    chooses, so unequal parallel edges get their own costs. It is `None` when no
+    assignment covering the smaller side uses edge `e`: a self-loop, an infinite
+    edge, an edge whose forcing leaves a node of the smaller side without a
+    partner, and every edge when no assignment exists. A finite forced cost is
+    never `None`, however large.
+
+    Forced costs have the range and the rounding of `minimum_assignment`, and
+    this raises what that function raises.
+    """
+    return _native.forced_pair_costs(graph, is_right, _cost_array(costs))
+
+
+def dense_forced_pair_costs(costs: npt.ArrayLike) -> list[list[int | float | None]]:
+    """Returns, per pair of a cost matrix, the least cost of an assignment that
+    uses it, from the preview shortest augmenting path solver.
+
+    `costs` is a two-dimensional array with one cost per row and column, and an
+    infinite cost forbids its pair. An assignment pairs every row or every
+    column, whichever are fewer, the rows on a tie. Entry `[r][c]` of the result
+    is the forced cost of row `r` with column `c`, an `int` or a `float` as
+    `costs` chooses, or `None` when no assignment uses that pair, a forbidden
+    one included, and for every pair when no assignment exists.
+
+    Forced costs have the range and the rounding of `minimum_assignment`, with
+    the fewer of the rows and columns as the smaller side. Raises `ValueError`
+    if `costs` is not two-dimensional, if a cost is NaN or negative infinity, if
+    the costs are past that range, or if rows and columns together exceed
+    2**32 - 1, and `TypeError` for any other dtype.
+    """
+    return _native.dense_forced_pair_costs(_cost_matrix(costs))
+
+
+def _cost_matrix(costs: npt.ArrayLike) -> np.ndarray:
+    """Returns `costs` as a two-dimensional array whose dtype is unchanged."""
+    array = np.require(costs, requirements="A")
+    if array.ndim != 2:
+        raise ValueError(f"expected an array with 2 dimensions, not {array.ndim}")
+    return array
+
+
+def bottleneck_assignment(
+    graph: Graph, is_right: npt.ArrayLike, costs: npt.ArrayLike
+) -> BottleneckAssignment | HallViolator:
+    """Returns an assignment of `graph` whose largest pair cost is least, from
+    the preview threshold search.
+
+    Takes the input of `minimum_assignment`. `BottleneckAssignment.edges` holds
+    the chosen edge ids in ascending order as a read-only `int64` array, and
+    `bottleneck` is their largest cost, an `int` or a `float` as `costs`
+    chooses, or zero when the smaller side is empty. `violator` is the
+    certificate: nodes of the smaller side, in ascending order as a read-only
+    `int64` array, with fewer neighbours than members along the pairs that cost
+    less than `bottleneck`, so no assignment has a smaller largest cost. It is
+    empty when the smaller side is. Only comparisons touch the costs, so the
+    result is exact on `float64` too.
+
+    If no assignment covers the smaller side, the result is a `HallViolator`,
+    as in `minimum_assignment`. Raises what `minimum_assignment` raises, costs
+    past its range included.
+    """
+    return _native.bottleneck_assignment(graph, is_right, _cost_array(costs))
+
+
+def k_best_assignments(
+    graph: Graph, is_right: npt.ArrayLike, costs: npt.ArrayLike, k: int
+) -> list[CostedAssignment] | HallViolator:
+    """Returns the `k` cheapest distinct assignments of `graph`, from preview
+    Murty partitioning.
+
+    Takes the input of `minimum_assignment`. The list holds a
+    `CostedAssignment` per assignment, in non-decreasing order of cost. Its
+    `edges` are the chosen edge ids in ascending order as a read-only `int64`
+    array, and its `cost` is their total, summed in that order, an `int` or a
+    `float` as `costs` chooses. Two assignments are distinct when their edges
+    differ, so parallel edges give distinct assignments. If fewer than `k`
+    exist, the list holds them all, and with `k` zero it is empty. Equal costs
+    come in a deterministic order. On `float64` the costs can round.
+
+    If no assignment covers the smaller side, the result is a `HallViolator`,
+    as in `minimum_assignment`, whatever `k` is. Raises what
+    `minimum_assignment` raises, and `ValueError` if `k` is negative.
+    """
+    return _native.k_best_assignments(graph, is_right, _cost_array(costs), k)
 
 
 def maximum_weight_matching(graph: Graph, weights: npt.ArrayLike) -> WeightedMatching:

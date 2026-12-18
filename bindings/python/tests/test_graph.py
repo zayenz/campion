@@ -640,6 +640,128 @@ def test_assignment_refuses_other_types():
         graph.minimum_assignment(graph.Digraph(2, [0], [1]), [False, True], [1])  # ty: ignore[invalid-argument-type]
 
 
+def read_assignment(path: Path) -> tuple[Any, list[bool], list[int]]:
+    """Reads a DIMACS `p asn` file as a graph, its sides and its costs."""
+    bipartite, costs = read_graph(path)
+    left = read_left_nodes(path)
+    return bipartite, [node not in left for node in range(bipartite.node_count)], costs
+
+
+@pytest.mark.parametrize(("dtype", "value_type"), COST_TYPES)
+def test_bottleneck_assignment_solves_the_cli_fixture(dtype: Any, value_type: type):
+    bipartite, is_right, costs = read_assignment(FIXTURES / "bottleneck-asn.dimacs")
+
+    found = graph.bottleneck_assignment(bipartite, is_right, costs_of(costs, dtype))
+
+    # The command-line test of this fixture expects the same edges and bottleneck.
+    assert isinstance(found, graph.BottleneckAssignment)
+    assert found.edges.tolist() == [2, 3]
+    assert found.bottleneck == 3
+    assert type(found.bottleneck) is value_type
+    # Below 3 only edge 0 is left, so node 1 has no partner.
+    assert found.violator.dtype == np.int64
+    assert found.violator.tolist() == [1]
+
+
+@pytest.mark.parametrize(("dtype", "value_type"), COST_TYPES)
+def test_k_best_assignments_solve_the_cli_fixture(dtype: Any, value_type: type):
+    bipartite, is_right, costs = read_assignment(FIXTURES / "k-best-asn.dimacs")
+
+    found = graph.k_best_assignments(bipartite, is_right, costs_of(costs, dtype), 10)
+
+    # The command-line test of this fixture expects the same assignments, of which
+    # the first two differ only in a parallel edge.
+    assert isinstance(found, list)
+    assert [assignment.edges.tolist() for assignment in found] == [[0, 2], [1, 2], [3, 4]]
+    assert [assignment.cost for assignment in found] == [3, 6, 6]
+    assert all(type(assignment.cost) is value_type for assignment in found)
+    assert found[0].edges.dtype == np.int64
+
+
+def test_k_best_assignments_stop_at_k():
+    bipartite, is_right, costs = read_assignment(FIXTURES / "k-best-asn.dimacs")
+
+    found = graph.k_best_assignments(bipartite, is_right, costs, 2)
+
+    assert isinstance(found, list)
+    assert [assignment.cost for assignment in found] == [3, 6]
+    assert graph.k_best_assignments(bipartite, is_right, costs, 0) == []
+
+
+@pytest.mark.parametrize("dtype", [np.int64, np.float64])
+def test_forced_pair_costs_solve_the_fixture(dtype: Any):
+    bipartite, is_right, costs = read_assignment(FIXTURES / "k-best-asn.dimacs")
+
+    forced = graph.forced_pair_costs(bipartite, is_right, costs_of(costs, dtype))
+
+    # Each edge costs what the cheapest assignment that k-best lists with it does.
+    assert forced == [3, 6, 3, 6, 6]
+
+
+def test_a_forced_pair_with_no_completion_is_none():
+    # Edges 0 and 1 join the same pair, edge 1 at a large but finite cost, and
+    # forcing edge 2 leaves node 1 with no partner.
+    bipartite = graph.Graph(4, [0, 0, 0, 1], [2, 2, 3, 3])
+    expensive = 2**50
+
+    forced = graph.forced_pair_costs(bipartite, [False, False, True, True], [1, expensive, 2, 3])
+
+    assert forced == [4, expensive + 3, None, 4]
+
+
+def test_a_dense_forced_pair_with_no_completion_is_none():
+    # Row 1 can only take column 0, so pairing row 0 with it leaves row 1 without one.
+    costs = np.array([[1, 2, graph.INF], [3, graph.INF, graph.INF]])
+
+    forced = graph.dense_forced_pair_costs(costs)
+
+    assert forced == [[None, 5, None], [5, None, None]]
+
+
+def test_dense_forced_pair_costs_of_float_costs_keep_their_type():
+    forced = graph.dense_forced_pair_costs(np.array([[1.0, math.inf], [2.0, 4.0]]))
+
+    assert forced == [[5.0, None], [None, 5.0]]
+    assert all(type(cost) is float for row in forced for cost in row if cost is not None)
+
+
+def test_forced_pair_costs_of_an_infeasible_assignment_are_none():
+    bipartite = graph.Graph(4, [0, 0, 1, 1], [2, 3, 2, 3])
+
+    forced = graph.forced_pair_costs(bipartite, [False, False, True, True], [1, 2, graph.INF, graph.INF])
+
+    assert forced == [None, None, None, None]
+
+
+def test_assignment_extensions_return_a_hall_violator_when_infeasible():
+    # Without its finite edges, node 1 has no partner.
+    bipartite = graph.Graph(4, [0, 0, 1, 1], [2, 3, 2, 3])
+    is_right = [False, False, True, True]
+    costs = [1, 2, graph.INF, graph.INF]
+
+    bottleneck = graph.bottleneck_assignment(bipartite, is_right, costs)
+    k_best = graph.k_best_assignments(bipartite, is_right, costs, 3)
+
+    assert isinstance(bottleneck, graph.HallViolator)
+    assert bottleneck.nodes.tolist() == [1]
+    assert isinstance(k_best, graph.HallViolator)
+    assert k_best.nodes.tolist() == [1]
+
+
+def test_assignment_extensions_refuse_what_rust_refuses():
+    bipartite = graph.Graph(2, [0], [1])
+    with pytest.raises(ValueError):
+        graph.bottleneck_assignment(bipartite, [False, True], [1, 2])
+    with pytest.raises(ValueError):
+        graph.k_best_assignments(bipartite, [False, True], [1], -1)
+    with pytest.raises(ValueError):
+        graph.forced_pair_costs(bipartite, [False, True], [math.nan])
+    with pytest.raises(ValueError):
+        graph.dense_forced_pair_costs([1, 2])
+    with pytest.raises(TypeError):
+        graph.dense_forced_pair_costs(np.array([[1]], dtype=np.int32))
+
+
 @pytest.mark.parametrize(("dtype", "value_type"), COST_TYPES)
 def test_maximum_weight_matching_solves_the_cli_fixture(dtype: Any, value_type: type):
     path, weights = read_graph(FIXTURES / "tiny-weighted.dimacs")

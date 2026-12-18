@@ -2,7 +2,8 @@
 
 Maturity: preview. The function is `campion_graph::assignment::k_best_assignments`,
 reached through the facade as `campion::graph::assignment::k_best_assignments`, and its
-id in run records is `graph.k_best_assignment`. It has no Python or C++ binding yet.
+id in run records is `graph.k_best_assignment`. Python reaches it as
+`campion.graph.k_best_assignments`. It has no C++ binding yet.
 
 ## What it does
 
@@ -166,6 +167,31 @@ let instance = Instance::new(&graph, &sides, &costs)?;
 let claimed: Vec<Vec<EdgeId>> = found.into_iter().map(|assignment| assignment.edges).collect();
 assert_eq!(instance.check_k_best(&claimed), Ok(found_costs));
 ```
+
+## Python
+
+`campion.graph.k_best_assignments` takes the graph, sides and costs of
+[`minimum_assignment`](graph-assignment.md#python), which also says how they are read,
+and k:
+
+```python
+from campion import graph
+
+bipartite = graph.Graph(4, [0, 0, 1, 0, 1], [2, 2, 3, 3, 2])
+
+found = graph.k_best_assignments(bipartite, [False, False, True, True], [1, 4, 2, 3, 3], 5)
+print([(assignment.cost, assignment.edges.tolist()) for assignment in found])
+```
+
+```text
+[(3, [0, 2]), (6, [1, 2]), (6, [3, 4])]
+```
+
+A feasible result is a list of `CostedAssignment`, in the order Rust lists them, each with
+the read-only `int64` array `edges` and the `int` or `float` `cost` of Rust's. The
+partition queue stays inside the solve. An infeasible result is a `HallViolator`, as for
+`minimum_assignment`. It refuses what that function refuses, and a negative k raises
+`ValueError`. Python has no checker, so to check a list, use `Instance::check_k_best`.
 
 ## Measured results
 

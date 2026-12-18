@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_graph::assignment`, reached through the facade
 as `campion::graph::assignment`, and its id in run records is `graph.assignment`. Python
 reaches its sparse form as `campion.graph.minimum_assignment`, and C++ as
-`campion::graph::minimum_assignment`.
+`campion::graph::minimum_assignment`. Python reaches forced-pair costs as
+`campion.graph.forced_pair_costs` and `campion.graph.dense_forced_pair_costs`.
 
 ## What it does
 
@@ -261,12 +262,13 @@ print(forbidden.nodes)
 [1]
 ```
 
-Python has the sparse form only. The ends may be NumPy arrays of any integer dtype or
-lists of integers. `is_right` holds one `bool` per node, `True` for the right side, as a
-list or a NumPy `bool` array, and its elements are not cast. The dtype of the costs
-chooses the cost type, which must be `int64` or `float64` in the machine's byte order,
-and nothing is cast implicitly. A list becomes the array NumPy gives it. An infinite cost
-is `graph.INF` in an `int64` array and `math.inf` in a `float64` array.
+Python solves the sparse form only, though forced-pair costs take either form. The ends
+may be NumPy arrays of any integer dtype or lists of integers. `is_right` holds one
+`bool` per node, `True` for the right side, as a list or a NumPy `bool` array, and its
+elements are not cast. The dtype of the costs chooses the cost type, which must be
+`int64` or `float64` in the machine's byte order, and nothing is cast implicitly. A list
+becomes the array NumPy gives it. An infinite cost is `graph.INF` in an `int64` array and
+`math.inf` in a `float64` array.
 
 An optimal result is an `Assignment`, with the fields of Rust's. `edges` is a read-only
 `int64` array in ascending order, `potentials` a read-only array of the costs' dtype,
@@ -275,6 +277,26 @@ An optimal result is an `Assignment`, with the fields of Rust's. `edges` is a re
 potentials prove it only as [the `f64` section](#f64) says. An infeasible result is a
 `HallViolator`, whose `nodes` are a read-only `int64` array of Rust's `violator`. Python
 has no checker, so to check an assignment, use the Rust one.
+
+`forced_pair_costs` takes the same input and returns, per edge, its
+[forced cost](#forced-pair-costs), and `dense_forced_pair_costs` takes a two-dimensional
+cost array and returns them as a list per row. Each call solves once, so Python has no
+workspace. Where Rust's forced cost is infinite, the list holds `None`, so a pair that no
+complete assignment can use stays apart from a finite but expensive one:
+
+```python
+bipartite = graph.Graph(4, [0, 0, 0, 1], [2, 2, 3, 3])
+print(graph.forced_pair_costs(bipartite, [False, False, True, True], [1, 4, 2, 3]))
+print(graph.dense_forced_pair_costs([[1, 2, graph.INF], [3, graph.INF, graph.INF]]))
+```
+
+```text
+[4, 7, None, 4]
+[[None, 5, None], [5, None, None]]
+```
+
+The costs are Python `int` or `float` values, as the dtype chooses. After an infeasible
+solve every entry is `None`.
 
 Everything that Rust refuses raises `ValueError`: an unknown node in the graph, ends that
 do not pair up, sides that do not fit the graph, the wrong number of costs, an invalid

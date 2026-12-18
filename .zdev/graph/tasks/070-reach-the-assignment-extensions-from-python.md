@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-070"
 key = "python-assignment"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -25,9 +25,17 @@ Follow `python-directed` (`graph-033`): `bindings/python/src/graph.rs`, `binding
 
 ## Done when
 
-- [ ] Each exposed solver has a pytest on a committed fixture, and a CLI test asserts the same expected result.
-- [ ] A pytest shows a forced pair with no completion returning `None` and a finite expensive pair returning its cost.
+- [x] Each exposed solver has a pytest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] A pytest shows a forced pair with no completion returning `None` and a finite expensive pair returning its cost.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+Expose forced-pair costs (sparse and dense, None for no completion), bottleneck assignment with its Hall-set certificate, and k-best assignment from campion.graph, with stubs, pytests and docs.
+
+Validation:
+
+- just check exited 0; git diff --check and git diff --cached --check clean; independent verification passed against snapshot W49092ed0955ee211.
