@@ -22,9 +22,12 @@ Related guides:
 - **Thin shared core.** Only vocabulary shared by every family goes in
   `campion-core`. Reusable building blocks such as graphs, geometry, and proof
   writers live in their own foundation crates.
-- **No constraint programming engine.** Campion has no propagation framework or
-  search-tree engine. Constraint programming belongs to vallmo, which may depend
-  on Campion ([ADR 0011](adr/0011-vallmo-depends-on-campion.md)).
+- **No constraint programming engine.** Campion has no general propagation or
+  search engine for other code to build on. A family solver may propagate and
+  search inside itself for its own problem class, as PBQP branch and bound and
+  the maximum-clique branch and bound do. A framework for general constraint
+  models belongs to vallmo, which may depend on Campion
+  ([ADR 0011](adr/0011-vallmo-depends-on-campion.md)).
 
 ## Crates and layers
 
@@ -212,8 +215,8 @@ the minor version.
 
 - Every family checks claimed solutions through `campion_core::SolutionChecker`.
 - Optimality and infeasibility proofs use pseudo-Boolean proof logging in
-  [VeriPB](https://gitlab.com/MIAOresearch/software/VeriPB) format 3.0, which
-  has the formally verified checker CakePB
+  [VeriPB](https://gitlab.com/MIAOresearch/software/VeriPB) format 3.0. The
+  `just veripb` and `just proof-check` recipes check them with VeriPB 3.0.2
   ([ADR 0010](adr/0010-veripb-proof-logging.md)).
 - `campion-proof` writes OPB models and VeriPB proof steps (`soli`, `rup`,
   `pol`, `red` with witnesses and subproofs, `del`) and is independent of all

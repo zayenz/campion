@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-030"
 key = "vallmo-boundary-docs"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "normal"
@@ -31,10 +31,18 @@ The review that prompted this (2026-12-12) also lists what Campion may own and w
 
 ## Done when
 
-- [ ] The "No constraint programming engine" principle in `docs/architecture.md` says what amended ADR 0011 says: no general engine or framework for other code, with private propagation and search allowed inside a family's own solver.
-- [ ] ADR 0010 describes `campion-proof` and the families' `proof` features in the present tense, names VeriPB 3.0.2 as the checker the `veripb` and `proof-check` recipes run, and states that CakePB has not been tried.
-- [ ] The proofs section of `docs/architecture.md` no longer implies that Campion's proofs are checked by CakePB.
+- [x] The "No constraint programming engine" principle in `docs/architecture.md` says what amended ADR 0011 says: no general engine or framework for other code, with private propagation and search allowed inside a family's own solver.
+- [x] ADR 0010 describes `campion-proof` and the families' `proof` features in the present tense, names VeriPB 3.0.2 as the checker the `veripb` and `proof-check` recipes run, and states that CakePB has not been tried.
+- [x] The proofs section of `docs/architecture.md` no longer implies that Campion's proofs are checked by CakePB.
 
 ## Validation
 
 - `git diff --check`
+
+## Result
+
+docs/architecture.md's no-engine principle now matches amended ADR 0011 (no general propagation or search engine for other code; family solvers may propagate and search internally; general models belong to vallmo); the proofs section and ADR 0010 say just veripb and just proof-check check proofs with VeriPB 3.0.2, name campion-proof and the proof features in campion-clique and campion-pbqp, and no longer present CakePB.
+
+Validation:
+
+- git diff --check; independent verifier pass

@@ -13,14 +13,15 @@ solutions ([Proofs and certificates](../architecture.md#proofs-and-certificates)
 
 Every family checks solutions through the core checking trait. Proofs of
 optimality and infeasibility use pseudo-Boolean proof logging in the VeriPB
-format. `campion-proof` will provide OPB encoding helpers and a writer for
-proof steps, built when the first family needs it. Families opt in with a
-`proof` feature. Proofs are checked with VeriPB or CakePB in tier 2 tests.
+format. `campion-proof` provides OPB encoding helpers and a writer for proof
+steps. Families opt in with a `proof` feature; `campion-clique` and
+`campion-pbqp` have one. The `veripb` and `proof-check` recipes in the
+`justfile` check proofs with VeriPB 3.0.2. The format also has the formally
+verified checker CakePB, but Campion has not tried it.
 
 ## Consequences
 
-One proof format serves graph problems and optimisation problems, and has a
-formally verified checker. Proofs require exact integer costs.
+One proof format serves graph problems and optimisation problems. Proofs require exact integer costs.
 
 ## Alternatives considered
 
