@@ -24,8 +24,8 @@
 #
 # Every instance is feasible, because a known optimum treats infeasible as a
 # contradiction. A new seed must keep it so: the geometric graph's seed is 6
-# because seed 5 gives no complete assignment at this size. The recorded run belongs
-# to the task that promotes the assignment stage.
+# because seed 5 gives no complete assignment at this size.
+# docs/algorithms/graph-k-best-assignment.md records a clean run.
 
 solver = "graph.k_best_assignment"
 time_limit_seconds = 60

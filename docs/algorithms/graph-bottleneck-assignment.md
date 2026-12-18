@@ -1,6 +1,6 @@
 # Bottleneck assignment
 
-Maturity: experimental. The function is `campion_graph::assignment::bottleneck_assignment`,
+Maturity: preview. The function is `campion_graph::assignment::bottleneck_assignment`,
 reached through the facade as `campion::graph::assignment::bottleneck_assignment`, and its
 id in run records is `graph.bottleneck_assignment`. It has no Python or C++ binding yet.
 
@@ -143,8 +143,26 @@ geometric 2000 × 2000 entry of `graph-assignment.toml`. The first optimum comes
 oracle and the others from the solver's checked results. The manifest's test solves each
 entry again and confirms the recorded edges with the checker and the new violator.
 `just crosscheck` compares each bottleneck with a threshold search over SciPy's
-`maximum_bipartite_matching`. The task that promotes the assignment stage records the
-measured figures here.
+`maximum_bipartite_matching`.
+
+The figures below come from that manifest, which has a 60-second time limit. They were
+measured at commit `e87f4d8e` on an Apple M1 Max with 10 logical cores and 64 GiB of
+memory, running macOS, while other work kept the load average at about 550. The time is
+that of the solve alone, from one run of each instance. To reproduce them, run this from a
+clean checkout. The output is evidence, so it is not committed.
+
+```sh
+just bench benchmarks/graph-bottleneck-assignment.toml > target/graph-bottleneck-assignment.jsonl
+```
+
+| Instance | Left × right | Edges | Bottleneck | Microseconds |
+|---|---:|---:|---:|---:|
+| `bottleneck-8-1.dimacs` | 8 × 8 | 30 | 862541 | 109.583 |
+| `bottleneck-1010-1.dimacs` | 1,010 × 1,000 | 12,000 | 529361 | 3,186.958 |
+| `bottleneck-2000-1.dimacs` | 2,000 × 2,000 | 28,000 | 584635 | 7,557.125 |
+| `bottleneck-geometric-2000-1.dimacs` | 2,000 × 2,000 | 28,000 | 692588 | 8,066.292 |
+
+All four runs finished with an optimal outcome and no contradiction.
 
 ## References
 

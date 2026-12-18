@@ -20,8 +20,8 @@
 # are then not comparable.
 #
 # Every instance is feasible, because a known optimum treats infeasible as a
-# contradiction. A new seed must keep it so. The recorded run belongs to the task
-# that promotes the assignment stage.
+# contradiction. A new seed must keep it so. docs/algorithms/graph-bottleneck-assignment.md
+# records a clean run.
 
 solver = "graph.bottleneck_assignment"
 time_limit_seconds = 60

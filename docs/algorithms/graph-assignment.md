@@ -340,22 +340,33 @@ the costs.
 ## Measured results
 
 These figures come from `benchmarks/graph-assignment.toml`, which has a 60-second time limit.
-They were measured at commit `419db77e`, before the initialisation and the last nine
-entries were added, on an Apple M1 Max with 10 logical cores and 64 GiB of memory, running
-macOS. The time is that of the solve alone, from one run of each instance. To reproduce them, run this from a clean checkout. The output is evidence, so it
-is not committed.
+They were measured at commit `e87f4d8e` on an Apple M1 Max with 10 logical cores and 64 GiB
+of memory, running macOS. The time is that of the solve alone, from one run of each
+instance. Other work shared the machine, at a load average of about 550, so single times
+can be several times the medians of [the initialisation study](#jonker-volgenant-initialisation),
+as on `assignment-2000-1.dimacs` and `assignment-geometric-1000-1.dimacs`. To reproduce
+them, run this from a clean checkout. The output is evidence, so it is not committed.
 
 ```sh
 just bench benchmarks/graph-assignment.toml > target/graph-assignment.jsonl
 ```
 
-| Instance | Edges | Cost | Microseconds |
-|---|---:|---:|---:|
-| `assignment-8-1.dimacs` | 30 | -149212 | 46.792 |
-| `assignment-1010-1.dimacs` | 12,000 | -36074406 | 13,128.000 |
-| `assignment-2000-1.dimacs` | 28,000 | -76015326 | 58,422.041 |
+| Instance | Left × right | Edges | Cost | Microseconds |
+|---|---:|---:|---:|---:|
+| `assignment-8-1.dimacs` | 8 × 8 | 30 | -149212 | 77.083 |
+| `assignment-1010-1.dimacs` | 1,010 × 1,000 | 12,000 | -36074406 | 2,728.041 |
+| `assignment-2000-1.dimacs` | 2,000 × 2,000 | 28,000 | -76015326 | 119,425.000 |
+| `assignment-ties-8-1.dimacs` | 8 × 8 | 30 | 27 | 6.125 |
+| `assignment-ties-1000-1.dimacs` | 1,000 × 1,000 | 12,000 | 858 | 3,233.542 |
+| `assignment-ties-2000-1.dimacs` | 2,000 × 2,000 | 28,000 | 1385 | 20,009.542 |
+| `assignment-geometric-8-1.dimacs` | 8 × 8 | 30 | 2897741 | 5.042 |
+| `assignment-geometric-1000-1.dimacs` | 1,000 × 1,000 | 12,000 | 216398928 | 43,283.875 |
+| `assignment-geometric-2000-1.dimacs` | 2,000 × 2,000 | 28,000 | 414366901 | 11,496.875 |
+| `assignment-product-8-1.dimacs` | 8 × 8 | 30 | 138 | 5.125 |
+| `assignment-product-1000-1.dimacs` | 1,000 × 1,000 | 12,000 | 172358356 | 192,128.709 |
+| `assignment-product-2000-1.dimacs` | 2,000 × 2,000 | 28,000 | 1364792746 | 390,515.208 |
 
-All three runs finished with an optimal outcome and no contradiction.
+All twelve runs finished with an optimal outcome and no contradiction.
 
 The manifest holds twelve generated instances, three of rising size in each of four cost
 classes. A file of `p asn` is sparse, so the manifest measures the sparse form. Each
@@ -431,5 +442,5 @@ were up to four times slower on the product entries than with no limit. The limi
 per pass was chosen from those runs. On these instances neither it nor the floor on
 potentials is ever reached.
 
-These are comparison figures from a dirty checkout. The figures of a clean commit
-belong to the task that promotes the assignment solver.
+These are comparison figures from a dirty checkout. [Measured results](#measured-results)
+gives those of a clean commit.

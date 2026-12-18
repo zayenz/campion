@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-069"
 key = "promote-assignment"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -23,13 +23,21 @@ What the k-best evidence proves. `Instance::check_k_best` (`crates/campion-graph
 
 ## Done when
 
-- [ ] A clean run of the assignment, bottleneck-assignment and k-best-assignment manifests gives lines with `dirty` false and no contradiction.
-- [ ] Each solver has a preview entry in `algorithms.toml`, its module is checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
-- [ ] The documentation pages state the measured figures and their commit, including refreshed figures for `graph.assignment`.
-- [ ] `just crosscheck` compares the entire k-best cost list with an exhaustive enumeration on the small k-best instance, and the comparison reports a mismatch when fed that list with its second assignment removed.
+- [x] A clean run of the assignment, bottleneck-assignment and k-best-assignment manifests gives lines with `dirty` false and no contradiction.
+- [x] Each solver has a preview entry in `algorithms.toml`, its module is checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
+- [x] The documentation pages state the measured figures and their commit, including refreshed figures for `graph.assignment`.
+- [x] `just crosscheck` compares the entire k-best cost list with an exhaustive enumeration on the small k-best instance, and the comparison reports a mismatch when fed that list with its second assignment removed.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just crosscheck`.
 - Run `zdev check graph`.
+
+## Result
+
+Promoted bottleneck and k-best assignment to preview with clean benchmark figures at e87f4d8, refreshed graph.assignment figures, and made the Tier 2 crosscheck compare the whole k-best cost list with an exhaustive enumeration on instances with at most 10 nodes a side.
+
+Validation:
+
+- just rust passed; just crosscheck reported 0 mismatches, including k best assignments 10 values on k-best-8-1, and flagged a list with its second assignment removed; zdev check graph and git diff --check passed; independent verification passed.

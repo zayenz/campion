@@ -34,10 +34,12 @@ distinct finite costs for the least one at which SciPy's `maximum_bipartite_matc
 the pairs that cost no more covers the smaller side.
 
 For `graph.k_best_assignment` it runs `campion graph k-best-assignment` with its default k
-and compares the cost of the first assignment that the certificate lists, summed from the
-arc costs of the `p asn` file read with Iris and campion-graph's own reader spec, with
-SciPy's `min_weight_full_bipartite_matching`, as for `graph.assignment`. SciPy has no k-best
-assignment, so the later costs rest on the brute-force oracle of the Rust tests.
+and sums the cost of each assignment that the certificate lists from the arc costs of the
+`p asn` file, read with Iris and campion-graph's own reader spec. It compares the first
+cost with SciPy's `min_weight_full_bipartite_matching`, as for `graph.assignment`. SciPy has
+no k-best assignment, so on an instance with at most ten nodes a side it also compares the
+whole list of costs with the k least of an exhaustive enumeration, in which parallel edges
+give distinct assignments. A missing or extra assignment then shows as a mismatch.
 
 For `graph.push_relabel` it runs `campion graph max-flow --algorithm push-relabel`, with
 and without `--fifo`, and compares each flow value with NetworkX's `maximum_flow_value`, as
@@ -210,6 +212,8 @@ MIN_COST_SPEC = Path("crates/campion-graph/formats/min.iris")
 EDGE_SPEC = Path("crates/campion-graph/formats/edge.iris")
 SHORTEST_PATH_SPEC = Path("crates/campion-graph/formats/sp.iris")
 ASSIGNMENT_SPEC = Path("crates/campion-graph/formats/asn.iris")
+# The node limit of campion_graph::brute_force's assignment oracles.
+MAX_ENUMERATED_NODES = 10
 CNF_SPEC = Path("crates/campion-graph/formats/dimacs-cnf.iris")
 RATIO_SPEC = Path("crates/campion-path-search/formats/ratio.iris")
 PAGERANK_TOLERANCE = 1e-10
@@ -426,12 +430,51 @@ def arc_costs(path: Path) -> list[int]:
     return [cost for first, cost in zip(data.ints("first"), data.ints("cost"), strict=True) if first != 0]
 
 
-def first_listed_cost(record: dict[str, Any], path: Path) -> int:
-    """Returns the cost of the first assignment of a k-best certificate, which lists each
-    assignment's edge count and then its edge ids."""
+def listed_costs(record: dict[str, Any], path: Path) -> list[int]:
+    """Returns the cost of each assignment of a k-best certificate, in its order. The
+    certificate lists each assignment's edge count and then its edge ids."""
     listed = certificate(record)
     costs = arc_costs(path)
-    return sum(costs[edge] for edge in listed[1 : 1 + listed[0]])
+    totals: list[int] = []
+    start = 0
+    while start < len(listed):
+        end = start + 1 + listed[start]
+        totals.append(sum(costs[edge] for edge in listed[start + 1 : end]))
+        start = end
+    return totals
+
+
+@cache
+def enumerated_assignment_costs(path: Path) -> list[int] | None:
+    """Returns the cost of every assignment that covers the smaller side, in ascending
+    order, trying every edge of each node of that side, or None above
+    MAX_ENUMERATED_NODES nodes on either side. Parallel edges give distinct assignments
+    and a self-loop is never chosen, as in `campion_graph::brute_force`."""
+    nodes, edges, designators = read_dimacs(path)
+    left = {v for v, _ in designators}
+    right = set(range(1, nodes + 1)) - left
+    if max(len(left), len(right)) > MAX_ENUMERATED_NODES:
+        return None
+    smaller = left if len(left) <= len(right) else right
+    choices: dict[int, list[tuple[int, int]]] = {v: [] for v in smaller}
+    for u, v, w in finite(edges):
+        if u == v:
+            continue
+        near, far = (u, v) if u in smaller else (v, u)
+        choices[near].append((far, w))
+    order = sorted(smaller)
+    totals: list[int] = []
+
+    def extend(depth: int, used: set[int], total: int) -> None:
+        if depth == len(order):
+            totals.append(total)
+            return
+        for far, w in choices[order[depth]]:
+            if far not in used:
+                extend(depth + 1, used | {far}, total + w)
+
+    extend(0, set(), 0)
+    return sorted(totals)
 
 
 @cache
@@ -1333,7 +1376,12 @@ def checks(binary: str, solver: str, path: Path, options: dict[str, Any]) -> Ite
             yield "bottleneck assignment", cost(record), bottleneck_assignment(path)
         case "graph.k_best_assignment":
             record = campion(binary, "k-best-assignment", path)
-            yield "first of the k best assignments", first_listed_cost(record, path), assignment(path)
+            listed = listed_costs(record, path)
+            yield "first of the k best assignments", listed[0], assignment(path)
+            enumerated = enumerated_assignment_costs(path)
+            if enumerated is not None:
+                k = int(record["solver"]["configuration"]["k"])
+                yield "k best assignments", listed, enumerated[:k]
         case "graph.dinic":
             yield "max flow", cost(campion(binary, "max-flow", path)), max_flow(path)
         case "graph.push_relabel":

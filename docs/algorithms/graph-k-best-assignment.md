@@ -1,6 +1,6 @@
 # k-best assignments
 
-Maturity: experimental. The function is `campion_graph::assignment::k_best_assignments`,
+Maturity: preview. The function is `campion_graph::assignment::k_best_assignments`,
 reached through the facade as `campion::graph::assignment::k_best_assignments`, and its
 id in run records is `graph.k_best_assignment`. It has no Python or C++ binding yet.
 
@@ -103,17 +103,19 @@ the list of assignments and returns their costs when all of these hold:
 
 It refuses a list that breaks one of them, naming the entry, as a `KBestViolation`.
 
-The checker does **not** prove that the list holds the k cheapest assignments, or that a
-shorter list holds every one. The listed assignments together with a lower bound for each
-remaining child of the partition would form such a certificate, but that is design
-inference that no checker confirms yet. Instead, the tests compare the costs with
-`brute_force::k_best_assignment_costs`, which tries every assignment, parallel edges apart,
-on small generated multigraphs with self-loops, forbidden pairs, ties and negative costs,
+So the checker validates the list, but it does **not** prove that the list holds the k
+cheapest assignments, or that a shorter list holds every one. The listed assignments
+together with a lower bound for each remaining child of the partition would form such a
+certificate, but that is design inference that no checker confirms yet. The rank of the
+list rests on comparisons with oracles instead. The tests compare the whole list of costs
+with `brute_force::k_best_assignment_costs`, which tries every assignment, parallel edges
+apart, on small generated multigraphs with self-loops, forbidden pairs, ties and negative costs,
 square and rectangular, for several k up to more than exist. Every list there passes the
 checker, and every infeasible outcome passes `check_violator`. Other tests check that
 permuting the edges keeps the list of costs, that assignments differing only in a parallel
 edge are listed apart, and that the checker refuses incomplete, repeated and out-of-order
-lists.
+lists. `just crosscheck` compares the whole list of costs with an exhaustive enumeration
+in Python on the manifest's 8 × 8 entry, as [Measured results](#measured-results) says.
 
 ## Command line
 
@@ -175,8 +177,31 @@ other assignment manifests. The 8 × 8 optimum, the sum of the ten costs, comes 
 oracle and the others from the solver's checked results. The manifest's test confirms each
 recorded list with the checker, its first cost with the least-cost solver, and the first
 entry with the oracle. `just crosscheck` compares each first cost with SciPy's
-`min_weight_full_bipartite_matching`. The task that promotes the assignment stage records
-the measured figures here.
+`min_weight_full_bipartite_matching`. On the 8 × 8 entry it also enumerates every
+assignment in Python, parallel edges apart, and compares the whole list of ten costs with
+the ten least, so a missing or extra assignment shows as a mismatch. The larger entries
+are too large to enumerate, so their later costs rest on the checker and the oracle
+comparisons of the tests.
+
+The figures below come from that manifest, which has a 60-second time limit. They were
+measured at commit `e87f4d8e` on an Apple M1 Max with 10 logical cores and 64 GiB of
+memory, running macOS, while other work kept the load average at about 550. The time is
+that of the solve alone, from one run of each instance, and covers all ten assignments.
+To reproduce them, run this from a clean checkout. The output is evidence, so it is not
+committed.
+
+```sh
+just bench benchmarks/graph-k-best-assignment.toml > target/graph-k-best-assignment.jsonl
+```
+
+| Instance | Left × right | Edges | Sum of ten costs | Microseconds |
+|---|---:|---:|---:|---:|
+| `k-best-8-1.dimacs` | 8 × 8 | 30 | 31205958 | 158.750 |
+| `k-best-110-1.dimacs` | 110 × 100 | 1,200 | 129614731 | 11,280.208 |
+| `k-best-300-1.dimacs` | 300 × 300 | 4,200 | 360048758 | 381,357.209 |
+| `k-best-geometric-300-1.dimacs` | 300 × 300 | 4,200 | 625964246 | 492,842.375 |
+
+All four runs finished with an optimal outcome and no contradiction.
 
 ## References
 
