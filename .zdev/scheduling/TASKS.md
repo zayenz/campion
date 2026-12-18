@@ -4,8 +4,8 @@
 
 - Total: 59
 - Ready: 8
-- Blocked: 24
-- Done: 27
+- Blocked: 23
+- Done: 28
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -39,7 +39,7 @@
 | [scheduling-028](tasks/028-promote-machine-scheduling-to-preview.md) | Promote machine scheduling to preview by completed group | blocked | scheduling-018, scheduling-019, scheduling-020, scheduling-021, scheduling-022, scheduling-023, scheduling-024, scheduling-025, scheduling-026, scheduling-050 |
 | [scheduling-029](tasks/029-reach-machine-scheduling-from-python.md) | Reach machine scheduling from Python | blocked | scheduling-028 |
 | [scheduling-030](tasks/030-reach-machine-scheduling-from-c.md) | Reach machine scheduling from C++ | blocked | scheduling-028 |
-| [scheduling-031](tasks/031-add-campion-shop-scheduling-with-its-model-checker-and-gener.md) | Add campion-shop-scheduling with its model, checker and generator | blocked | scheduling-047 |
+| [scheduling-031](tasks/031-add-campion-shop-scheduling-with-its-model-checker-and-gener.md) | Add campion-shop-scheduling with its model, checker and generator | ready | scheduling-047 |
 | [scheduling-032](tasks/032-add-the-incremental-disjunctive-graph-evaluator.md) | Add the disjunctive-graph evaluator | blocked | scheduling-031 |
 | [scheduling-033](tasks/033-read-job-shop-taillard-and-native-shop-files.md) | Read job-shop, Taillard and native shop files | blocked | scheduling-031 |
 | [scheduling-034](tasks/034-add-the-brute-force-oracle-for-shop-scheduling.md) | Add the brute-force oracle for shop scheduling | blocked | scheduling-033 |
@@ -55,7 +55,7 @@
 | [scheduling-044](tasks/044-reach-shop-scheduling-from-python.md) | Reach the flow-shop solvers from Python | blocked | scheduling-043 |
 | [scheduling-045](tasks/045-reach-shop-scheduling-from-c.md) | Reach the flow-shop solvers from C++ | blocked | scheduling-043 |
 | [scheduling-046](tasks/046-promote-cpm-and-temporal-networks-to-preview.md) | Promote CPM and temporal networks to preview | done | — |
-| [scheduling-047](tasks/047-record-the-scheduling-crate-split-in-an-adr.md) | Record the scheduling crate split in an ADR | ready | — |
+| [scheduling-047](tasks/047-record-the-scheduling-crate-split-in-an-adr.md) | Record the scheduling crate split in an ADR | done | — |
 | [scheduling-048](tasks/048-add-trees-and-trees-over-task-slices.md) | Add Θ-trees and Θ-Λ trees over task slices | ready | scheduling-025 |
 | [scheduling-049](tasks/049-move-cpm-check-and-stn-check-onto-project-and-network.md) | Move cpm::check and stn::check onto Project | ready | — |
 | [scheduling-050](tasks/050-give-campion-machine-solve-a-time-limit-and-a-node-limit.md) | Give campion machine solve a time limit and a node limit | ready | — |

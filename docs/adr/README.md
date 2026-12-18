@@ -21,3 +21,4 @@ These records give the reasons for the structure in
 | 0013 | [Repository layout](0013-repository-layout.md) | Accepted |
 | 0014 | [Graph algorithms in a foundation crate](0014-graph-algorithms-in-a-foundation-crate.md) | Accepted |
 | 0015 | [Parallelism policy](0015-parallelism-policy.md) | Accepted |
+| 0016 | [Scheduling crates by model shape](0016-scheduling-crates-by-model-shape.md) | Accepted |

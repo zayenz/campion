@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-047"
 key = "scheduling-adr"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "normal"
@@ -25,8 +25,17 @@ The roadmap's stage SC0 (`.zdev/_notes/roadmap-2026-11.md`, section 6) asked for
 
 ## Done when
 
-- [ ] The ADR states the three crates, the model shape each holds, the alternatives the brief rejected, the shared-crate rule and the vallmo boundary as amended in ADR 0011, and `docs/adr/README.md` lists it.
+- [x] The ADR states the three crates, the model shape each holds, the alternatives the brief rejected, the shared-crate rule and the vallmo boundary as amended in ADR 0011, and `docs/adr/README.md` lists it.
 
 ## Validation
 
 - Run `git diff --check`.
+
+## Result
+
+Recorded ADR 0016: scheduling crates split by model shape (machine-scheduling, shop-scheduling, resource-scheduling), with rejected alternatives, the shared-crate rule and the vallmo boundary from ADR 0011's amendment; indexed in docs/adr/README.md.
+
+Validation:
+
+- git diff --check exited 0
+- Independent verification passed against snapshot W3b1883b5d74f4929
