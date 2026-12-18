@@ -116,14 +116,17 @@
 //!
 //! # Range
 //!
-//! For lexicographic input the total used in the range check sums each
-//! finite non-loop edge's largest absolute component.
-//!
 //! [`Cost::plus`] saturates, so entry refuses capacities that could reach the end of
 //! the range, as [`FlowError::Overflow`], even when the flow would fit. With T the total
 //! of the finite capacities of edges that are not self-loops, 4T must stay finite. So
 //! the largest `i64` total accepted is 2⁶¹ − 1. Infinite capacities and self-loops do
 //! not count towards T.
+//!
+//! For a lexicographic cost the rule also bounds each component on its own, because
+//! [`Cost::plus`] saturates only the leading one and a small leading component can hide
+//! a large trailing one. With T taken as the sum of the largest absolute component of
+//! each finite capacity of an edge that is not a self-loop, 4T must stay below
+//! `i64::MAX`, or the outcome is [`FlowError::Overflow`].
 //!
 //! This covers the arithmetic of a solve:
 //!
@@ -449,19 +452,24 @@ pub(crate) fn confirm_range<C: Cost>(network: Network<'_>, capacities: &[C]) -> 
     Ok(())
 }
 
-/// Checks the same factor on the sum of component magnitudes before any
-/// vector addition. A small leading priority can hide a large trailing one.
+/// Returns whether `factor` times T stays below `i64::MAX` for every component of a
+/// lexicographic cost, with T the sum over the finite `capacities` of edges that are not
+/// self-loops of their largest absolute component. Scalar costs always pass, because
+/// their rule sums the costs themselves. A small leading component can hide a large
+/// trailing one, and [`Cost::plus`] does not saturate trailing components.
 pub(crate) fn components_fit<C: Cost>(edges: &[[NodeId; 2]], capacities: &[C], factor: u64) -> bool {
-    if C::ZERO.components().is_none() {
-        return true;
-    }
-    let limit = (i64::MAX as u64 - 1) / factor;
-    zip(edges, capacities)
+    component_total(edges, capacities).is_none_or(|total| total.saturating_mul(u128::from(factor)) < i64::MAX as u128)
+}
+
+/// Returns the sum that [`components_fit`] bounds, exactly, or `None` for a scalar
+/// cost.
+pub(crate) fn component_total<C: Cost>(edges: &[[NodeId; 2]], capacities: &[C]) -> Option<u128> {
+    C::ZERO.components()?;
+    let total = zip(edges, capacities)
         .filter(|&(&[first, second], capacity)| first != second && !capacity.is_infinite())
-        .try_fold(limit, |remaining, (_, &cost)| {
-            remaining.checked_sub(crate::component_magnitude(cost))
-        })
-        .is_some()
+        .map(|(_, &capacity)| u128::from(crate::component_magnitude(capacity)))
+        .sum();
+    Some(total)
 }
 
 /// Returns T of the [module documentation](self#range): the total of the finite

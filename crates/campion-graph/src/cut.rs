@@ -109,9 +109,6 @@
 //!
 //! # Range
 //!
-//! For lexicographic input the total used in the range check sums each
-//! finite non-loop edge's largest absolute component.
-//!
 //! [`Cost::plus`] saturates, so entry refuses weights that could reach the end of the
 //! range, as [`CutError::Overflow`], even when the cut would fit. Let T be the total of
 //! the finite weights of edges that are not self-loops. Infinite weights and self-loops do
@@ -126,6 +123,12 @@
 //! infinite edge the largest `i64` total accepted is 2⁶¹ − 1. All excess comes from
 //! saturating the arcs out of the source set, and an edge's flow is at most its capacity,
 //! so every excess is at most T', and every residual and every sum of a cut at most 2T'.
+//!
+//! For a lexicographic cost both rules also bound each component on its own, because
+//! [`Cost::plus`] saturates only the leading one and a small leading component can hide
+//! a large trailing one. With T taken as the sum of the largest absolute component of
+//! each finite edge that is not a self-loop, 2T for [`Instance`] and 4T' for [`Network`]
+//! must stay below `i64::MAX`, or the outcome is [`CutError::Overflow`].
 //!
 //! The last doubling of each rule is a margin for `f64`, whose sums depend on their order:
 //! the check sums in id order and a search in another, and with fewer than 2³² terms
@@ -317,11 +320,18 @@ impl<'a, C: Cost> Network<'a, C> {
 /// Confirms the rule of the [module documentation](self#range) for a [`Network`]: 4T'
 /// must be finite.
 fn confirm_network_range<C: Cost>(network: flow::Network<'_>, capacities: &[C]) -> Result<(), CutError> {
+    let infinite_edges = zip(network.edges(), capacities)
+        .filter(|&(&[first, second], capacity)| first != second && capacity.is_infinite())
+        .count();
+    if let Some(component_total) = flow::component_total(network.edges(), capacities) {
+        let component_search_total = component_total.saturating_mul(1 + 2 * infinite_edges as u128);
+        if component_search_total.saturating_mul(4) >= i64::MAX as u128 {
+            return Err(CutError::Overflow);
+        }
+    }
     let total = flow::finite_total(network, capacities);
     let stand_in = total.plus(total);
-    let search_total = zip(network.edges(), capacities)
-        .filter(|&(&[first, second], capacity)| first != second && capacity.is_infinite())
-        .fold(total, |sum, _| sum.plus(stand_in));
+    let search_total = (0..infinite_edges).fold(total, |sum, _| sum.plus(stand_in));
     let doubled = search_total.plus(search_total);
     if doubled.plus(doubled).is_infinite() {
         return Err(CutError::Overflow);

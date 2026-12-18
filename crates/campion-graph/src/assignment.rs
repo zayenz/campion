@@ -271,8 +271,9 @@
 //! compare the costs with the brute-force oracle instead.
 //!
 //! Each cost is summed in ascending id order and is exact with `i64`. Every subproblem only
-//! raises costs to infinity, so the [range](#range) check of the instance covers it, but
-//! nothing bounds the sum of k costs. With `f64` the costs can round, as a solve's can,
+//! raises costs to infinity, so the [range](#range) check of the instance, which bounds
+//! each component of a lexicographic cost, covers it, but nothing bounds the sum of k
+//! costs. With `f64` the costs can round, as a solve's can,
 //! so the list can be out of order or miss an assignment, and the result is advisory.
 //!
 //! - K. G. Murty, An algorithm for ranking all the assignments in order of increasing cost,
@@ -282,9 +283,6 @@
 //!
 //! # Range
 //!
-//! For lexicographic costs the magnitude used here is the largest absolute
-//! component. The same factor must keep every priority below `i64::MAX`.
-//!
 //! [`Cost::plus`] saturates, so entry refuses costs that could reach the end of the
 //! range, as [`AssignmentError::Overflow`], even when the optimum would fit. With r
 //! nodes on the smaller side and M the largest magnitude of a finite cost, kM must
@@ -292,6 +290,11 @@
 //! magnitude accepted is 2⁵⁹ − 1 for one node, 2⁵⁷ − 1 for three and 2⁵⁶ − 1 for
 //! eight. The factor of r is real, because potentials can reach 2rM. Infinite costs
 //! and self-loops do not count towards M.
+//!
+//! For a lexicographic cost the rule also bounds each component on its own, because
+//! [`Cost::plus`] saturates only the leading one and a small leading component can hide
+//! a large trailing one. With M taken as the largest absolute component of a finite
+//! cost, kM must stay below `i64::MAX`.
 //!
 //! A re-solve stays within the same bound with M taken over every instance since the
 //! last solve from scratch, because each of them passed this check with the same r.

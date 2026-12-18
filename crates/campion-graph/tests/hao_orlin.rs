@@ -405,6 +405,14 @@ fn entry_refuses_capacities_past_the_range() {
 }
 
 #[test]
+fn entry_refuses_lexicographic_capacities_whose_trailing_components_could_overflow() {
+    let m = (1_i64 << 62) + 1;
+    let graph = digraph(2, &[(0, 1), (0, 1), (1, 0)]);
+    let capacities = [[0, m], [0, m], [1, -m]].map(campion_core::Lex::new);
+    assert_eq!(Network::directed(&graph, &capacities).unwrap_err(), CutError::Overflow);
+}
+
+#[test]
 fn the_largest_total_solves_without_saturating() {
     let graph = digraph(3, &[(0, 1), (1, 2), (2, 0), (2, 1)]);
     let capacities = [LARGEST_TOTAL - 10, 6, 3, 1];

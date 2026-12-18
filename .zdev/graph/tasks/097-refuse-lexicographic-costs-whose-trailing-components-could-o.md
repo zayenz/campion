@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-097"
 key = "lex-range-audit"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -31,12 +31,21 @@ Where to start. `Cost::components()` (`crates/campion-core/src/cost.rs:107`) ret
 
 ## Done when
 
-- [ ] Each range rule of assignment, k-best assignment, arborescence, max flow, cut and cut tree checks every component of a `Lex` cost, and the module documentation of each says so.
-- [ ] A `Lex<2>` regression with small leading and near-2⁶² trailing components is refused with the algorithm's overflow error, or gets the exact optimum, for assignment and for max flow; the tests pass under both `cargo test` and `cargo test --release`.
-- [ ] The weighted blossom's unreachability for `Lex` is stated in its range documentation.
-- [ ] PBQP's lexicographic tests still pass, so no instance the PBQP builder accepts is refused.
+- [x] Each range rule of assignment, k-best assignment, arborescence, max flow, cut and cut tree checks every component of a `Lex` cost, and the module documentation of each says so.
+- [x] A `Lex<2>` regression with small leading and near-2⁶² trailing components is refused with the algorithm's overflow error, or gets the exact optimum, for assignment and for max flow; the tests pass under both `cargo test` and `cargo test --release`.
+- [x] The weighted blossom's unreachability for `Lex` is stated in its range documentation.
+- [x] PBQP's lexicographic tests still pass, so no instance the PBQP builder accepts is refused.
 
 ## Validation
 
 - Run `just rust`.
 - Run `cargo test -p campion-graph --release --locked`.
+
+## Result
+
+campion-graph range rules reachable by Lex costs now bound each component: cut's Network entry adds a per-component check (confirm_network_range) alongside the scalar check, the Range docs of assignment, arborescence, flow, cut and cut tree say the rule bounds each component, and a Lex<2> regression with near-2^62 trailing components covers the cut Network.
+
+Validation:
+
+- just rust exited 0 (fmt check, clippy -D warnings, workspace tests, feature-gated clustering checks, rustdoc -D warnings)
+- cargo test -p campion-graph --release --locked exited 0; the Lex<2> regressions for assignment, max flow and the cut Network pass
