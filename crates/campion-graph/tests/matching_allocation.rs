@@ -3,7 +3,9 @@
 //! allocator, so it holds only what needs it.
 
 use campion_graph::generators::{RandomBipartite, fill_weights, gnm, random_bipartite};
-use campion_graph::matching::{GeneralMatchingWorkspace, MatchingWorkspace, WeightedMatchingWorkspace};
+use campion_graph::matching::{
+    FlatDuals, GeneralMatchingWorkspace, MatchingWorkspace, WeightedInstance, WeightedMatchingWorkspace,
+};
 use campion_graph::{EdgeId, Graph, Mask, NodeId, View, two_colour};
 use campion_testkit::{CountingAllocator, allocations_in};
 
@@ -203,6 +205,27 @@ fn a_warm_weighted_workspace_repeats_a_solve_without_allocating() {
     assert_eq!(allocations, 0);
     assert!(workspace.blossoms() > 0);
     assert_eq!(workspace.duals().doubled_nodes.len(), 300);
+}
+
+#[test]
+fn a_warm_weighted_workspace_writes_its_duals_without_allocating() {
+    let (graph, weights) = weighted_gnm(300, 1500, 0);
+    let mut workspace = WeightedMatchingWorkspace::new();
+    let mut duals = FlatDuals::new();
+    workspace.maximum_weight(&graph, &weights).unwrap();
+    workspace.write_duals(&mut duals);
+
+    let allocations = allocations_in(|| {
+        for _ in 0..3 {
+            workspace.maximum_weight(&graph, &weights).unwrap();
+            workspace.write_duals(&mut duals);
+        }
+    });
+
+    assert_eq!(allocations, 0);
+    assert!(duals.blossoms().next().is_some());
+    let instance = WeightedInstance::new(&graph, &weights).unwrap();
+    assert_eq!(instance.check_maximum_weight_flat(workspace.edges(), &duals), Ok(()));
 }
 
 #[test]

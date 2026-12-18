@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-096"
 key = "weighted-blossom-zero-alloc-duals"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -28,10 +28,19 @@ Add a reusable destination that the caller owns and the workspace refills: doubl
 
 ## Done when
 
-- [ ] An allocation-counting test confirms that repeated solve and dual extraction into a reused destination perform zero heap allocations once warm.
-- [ ] The weighted-matching checks accept the flat form and give the same verdicts as on `Duals<C>`, including on deliberately wrong duals.
-- [ ] `docs/conventions.md` removes the `WeightedMatchingWorkspace::duals` allocation caveat and names the allocation-free form.
+- [x] An allocation-counting test confirms that repeated solve and dual extraction into a reused destination perform zero heap allocations once warm.
+- [x] The weighted-matching checks accept the flat form and give the same verdicts as on `Duals<C>`, including on deliberately wrong duals.
+- [x] `docs/conventions.md` removes the `WeightedMatchingWorkspace::duals` allocation caveat and names the allocation-free form.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Weighted matching writes its duals into a reused FlatDuals without allocating, the weighted checks read the flat form directly, and the conventions drop the allocation caveat.
+
+Validation:
+
+- just rust: fmt --check, clippy -D warnings, workspace tests, clustering-feature checks and rustdoc -D warnings pass
+- Independent verification of graph-096 passed against snapshot W863dd0d10a2a517f

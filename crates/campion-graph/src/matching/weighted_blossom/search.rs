@@ -22,6 +22,7 @@ use std::iter::{successors, zip};
 
 use campion_core::HalvableCost;
 
+use crate::matching::FlatDuals;
 use crate::{ArcId, Graph, Mask, NodeId};
 
 use family::{BlossomId, Direction, Family};
@@ -165,14 +166,13 @@ impl<C: HalvableCost> Search<C> {
         &self.node_duals
     }
 
-    /// Calls `visit` with the nodes and the dual of each blossom of positive dual.
-    pub(super) fn for_each_blossom(&self, mut visit: impl FnMut(Vec<NodeId>, C)) {
+    /// Ends a blossom in `duals` for each blossom of positive dual, with its nodes.
+    pub(super) fn write_blossoms(&self, duals: &mut FlatDuals<C>) {
         for blossom in self.family.non_trivial_numbers() {
             let dual = self.blossom_duals[blossom.index()];
             if self.family.is_non_trivial(blossom) && dual > C::ZERO {
-                let mut nodes = Vec::new();
-                self.family.for_each_node(blossom, |node| nodes.push(node));
-                visit(nodes, dual);
+                self.family.for_each_node(blossom, |node| duals.push_blossom_node(node));
+                duals.end_blossom(dual);
             }
         }
     }

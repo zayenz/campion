@@ -59,6 +59,123 @@ pub struct Blossom<C> {
     pub dual: C,
 }
 
+/// The [`Duals`] of a weighted matching in flat buffers, which a caller can keep and
+/// [`WeightedMatchingWorkspace::write_duals`](super::WeightedMatchingWorkspace::write_duals)
+/// refills without allocating once they have grown to fit. The checks that end in `_flat`
+/// take it as it is, and it converts to and from [`Duals`], keeping the order of the
+/// blossoms.
+///
+/// ```
+/// use campion_graph::matching::{Blossom, Duals, FlatDuals};
+/// use campion_graph::NodeId;
+///
+/// let duals = Duals {
+///     doubled_nodes: vec![0_i64, 0, 0],
+///     blossoms: vec![Blossom {
+///         nodes: vec![NodeId::new(0), NodeId::new(1), NodeId::new(2)],
+///         dual: 2,
+///     }],
+/// };
+/// let flat = FlatDuals::from(&duals);
+///
+/// assert_eq!(flat.doubled_nodes(), [0, 0, 0]);
+/// assert_eq!(flat.blossoms().next(), Some((&duals.blossoms[0].nodes[..], 2)));
+/// assert_eq!(Duals::from(&flat), duals);
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+pub struct FlatDuals<C> {
+    doubled_nodes: Vec<C>,
+    blossom_duals: Vec<C>,
+    /// Per blossom, the end of its nodes in `blossom_nodes`, where the next one starts.
+    blossom_ends: Vec<usize>,
+    blossom_nodes: Vec<NodeId>,
+}
+
+impl<C> Default for FlatDuals<C> {
+    fn default() -> Self {
+        Self {
+            doubled_nodes: Vec::new(),
+            blossom_duals: Vec::new(),
+            blossom_ends: Vec::new(),
+            blossom_nodes: Vec::new(),
+        }
+    }
+}
+
+impl<C: Copy> FlatDuals<C> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Returns, per node, twice its dual, as [`Duals::doubled_nodes`] holds it.
+    pub fn doubled_nodes(&self) -> &[C] {
+        &self.doubled_nodes
+    }
+
+    /// Returns the nodes and the dual of each blossom, as [`Duals::blossoms`] holds them.
+    pub fn blossoms(&self) -> impl ExactSizeIterator<Item = (&[NodeId], C)> + '_ {
+        (0..self.blossom_count()).map(|position| self.blossom(position))
+    }
+
+    fn blossom_count(&self) -> usize {
+        self.blossom_duals.len()
+    }
+
+    fn blossom(&self, position: usize) -> (&[NodeId], C) {
+        (self.blossom_nodes_of(position), self.blossom_duals[position])
+    }
+
+    fn blossom_nodes_of(&self, position: usize) -> &[NodeId] {
+        let start = position.checked_sub(1).map_or(0, |before| self.blossom_ends[before]);
+        &self.blossom_nodes[start..self.blossom_ends[position]]
+    }
+
+    /// Replaces the contents with `doubled_nodes` and no blossoms, keeping the capacity.
+    pub(super) fn reset(&mut self, doubled_nodes: &[C]) {
+        self.doubled_nodes.clear();
+        self.doubled_nodes.extend_from_slice(doubled_nodes);
+        self.blossom_duals.clear();
+        self.blossom_ends.clear();
+        self.blossom_nodes.clear();
+    }
+
+    /// Adds `node` to the blossom that the next [`end_blossom`](Self::end_blossom) ends.
+    pub(super) fn push_blossom_node(&mut self, node: NodeId) {
+        self.blossom_nodes.push(node);
+    }
+
+    /// Ends a blossom of the nodes pushed since the last one, with `dual`.
+    pub(super) fn end_blossom(&mut self, dual: C) {
+        self.blossom_duals.push(dual);
+        self.blossom_ends.push(self.blossom_nodes.len());
+    }
+}
+
+impl<C: Copy> From<&Duals<C>> for FlatDuals<C> {
+    fn from(duals: &Duals<C>) -> Self {
+        let mut flat = Self::new();
+        flat.reset(&duals.doubled_nodes);
+        for Blossom { nodes, dual } in &duals.blossoms {
+            flat.blossom_nodes.extend_from_slice(nodes);
+            flat.end_blossom(*dual);
+        }
+        flat
+    }
+}
+
+impl<C: Copy> From<&FlatDuals<C>> for Duals<C> {
+    fn from(flat: &FlatDuals<C>) -> Self {
+        let blossoms = flat.blossoms().map(|(nodes, dual)| Blossom {
+            nodes: nodes.to_vec(),
+            dual,
+        });
+        Self {
+            doubled_nodes: flat.doubled_nodes.clone(),
+            blossoms: blossoms.collect(),
+        }
+    }
+}
+
 impl<'a, C: Cost> WeightedInstance<'a, C> {
     /// Confirms that `weights` holds one valid weight per edge of `graph`. Any finite
     /// weight is accepted, and a check reports a weight too large to compute with as
@@ -86,6 +203,12 @@ impl<'a, C: Cost> WeightedInstance<'a, C> {
     /// conditions and says why they suffice. On `i64` this is a proof, and on `f64` only
     /// when the arithmetic is exact, as that documentation says.
     pub fn check_maximum_weight(&self, edges: &[EdgeId], duals: &Duals<C>) -> Result<(), Violation> {
+        self.check_maximum_weight_flat(edges, &FlatDuals::from(duals))
+    }
+
+    /// Checks as [`check_maximum_weight`](Self::check_maximum_weight) does, with the
+    /// duals in flat form.
+    pub fn check_maximum_weight_flat(&self, edges: &[EdgeId], duals: &FlatDuals<C>) -> Result<(), Violation> {
         self.confirm_well_formed(edges, duals)?;
         let is_negative = |dual: &C| *dual < C::ZERO;
         if let Some(position) = duals.doubled_nodes.iter().position(is_negative) {
@@ -112,6 +235,17 @@ impl<'a, C: Cost> WeightedInstance<'a, C> {
         duals: &Duals<C>,
         barrier: &[NodeId],
     ) -> Result<(), Violation> {
+        self.check_maximum_cardinality_flat(edges, &FlatDuals::from(duals), barrier)
+    }
+
+    /// Checks as [`check_maximum_cardinality`](Self::check_maximum_cardinality) does, with
+    /// the duals in flat form.
+    pub fn check_maximum_cardinality_flat(
+        &self,
+        edges: &[EdgeId],
+        duals: &FlatDuals<C>,
+        barrier: &[NodeId],
+    ) -> Result<(), Violation> {
         self.confirm_well_formed(edges, duals)?;
         let lower = |lowest: C, &dual: &C| if dual < lowest { dual } else { lowest };
         let free_dual = duals.doubled_nodes.iter().fold(C::ZERO, lower);
@@ -127,6 +261,12 @@ impl<'a, C: Cost> WeightedInstance<'a, C> {
     /// and says why they suffice. On `i64` this is a proof, and on `f64` only when the
     /// arithmetic is exact, as that documentation says.
     pub fn check_minimum_perfect(&self, edges: &[EdgeId], duals: &Duals<C>) -> Result<(), Violation> {
+        self.check_minimum_perfect_flat(edges, &FlatDuals::from(duals))
+    }
+
+    /// Checks as [`check_minimum_perfect`](Self::check_minimum_perfect) does, with the
+    /// duals in flat form.
+    pub fn check_minimum_perfect_flat(&self, edges: &[EdgeId], duals: &FlatDuals<C>) -> Result<(), Violation> {
         self.confirm_well_formed(edges, duals)?;
         let nodes = self.graph.node_count() as usize;
         if 2 * edges.len() != nodes {
@@ -136,7 +276,7 @@ impl<'a, C: Cost> WeightedInstance<'a, C> {
             });
         }
         self.confirm_slacks(&self.matched_flags(edges), duals, |weight| weight)?;
-        self.confirm_full(edges, &duals.blossoms)
+        self.confirm_full(edges, duals)
     }
 
     /// Checks that no matching of the finite edges covers every node, with `barrier` as
@@ -168,11 +308,11 @@ impl<'a, C: Cost> WeightedInstance<'a, C> {
 
     /// Confirms what does not depend on the mode: `edges` is a matching of finite edges,
     /// and `duals` has the right shape, in range.
-    fn confirm_well_formed(&self, edges: &[EdgeId], duals: &Duals<C>) -> Result<(), Violation> {
+    fn confirm_well_formed(&self, edges: &[EdgeId], duals: &FlatDuals<C>) -> Result<(), Violation> {
         self.confirm_matching(edges)?;
         self.confirm_node_duals(&duals.doubled_nodes)?;
-        self.confirm_blossoms(&duals.blossoms)?;
-        confirm_laminar(self.graph.node_count(), &duals.blossoms)
+        self.confirm_blossoms(duals)?;
+        confirm_laminar(self.graph.node_count(), duals)
     }
 
     fn confirm_matching(&self, edges: &[EdgeId]) -> Result<(), Violation> {
@@ -201,13 +341,13 @@ impl<'a, C: Cost> WeightedInstance<'a, C> {
 
     /// Confirms that each blossom holds an odd number of distinct known nodes, at least
     /// 3, and a dual in range that is not negative.
-    fn confirm_blossoms(&self, blossoms: &[Blossom<C>]) -> Result<(), Violation> {
+    fn confirm_blossoms(&self, duals: &FlatDuals<C>) -> Result<(), Violation> {
         let mut is_member = vec![false; self.graph.node_count() as usize];
-        for (position, Blossom { nodes, dual }) in blossoms.iter().enumerate() {
-            if !is_finite(*dual) {
+        for (position, (nodes, dual)) in duals.blossoms().enumerate() {
+            if !is_finite(dual) {
                 return Err(Violation::BlossomDualRange { blossom: position });
             }
-            if *dual < C::ZERO {
+            if dual < C::ZERO {
                 return Err(Violation::NegativeBlossomDual { blossom: position });
             }
             if nodes.len() < 3 || nodes.len() % 2 == 0 {
@@ -231,11 +371,11 @@ impl<'a, C: Cost> WeightedInstance<'a, C> {
     /// Confirms conditions 2 to 4 of the
     /// [module documentation](super#checking-weighted-matchings), on a well-formed claim
     /// whose free nodes must carry the doubled dual `free_dual`.
-    fn confirm_complementary(&self, edges: &[EdgeId], duals: &Duals<C>, free_dual: C) -> Result<(), Violation> {
+    fn confirm_complementary(&self, edges: &[EdgeId], duals: &FlatDuals<C>, free_dual: C) -> Result<(), Violation> {
         // A weight whose negation saturates makes a slack infinite, so it fails too.
         self.confirm_slacks(&self.matched_flags(edges), duals, |weight| C::ZERO.minus(weight))?;
         self.confirm_free_nodes(edges, &duals.doubled_nodes, free_dual)?;
-        self.confirm_full(edges, &duals.blossoms)
+        self.confirm_full(edges, duals)
     }
 
     fn matched_flags(&self, edges: &[EdgeId]) -> Vec<bool> {
@@ -252,10 +392,10 @@ impl<'a, C: Cost> WeightedInstance<'a, C> {
     fn confirm_slacks(
         &self,
         is_matched: &[bool],
-        duals: &Duals<C>,
+        duals: &FlatDuals<C>,
         lost_weight: impl Fn(C) -> C,
     ) -> Result<(), Violation> {
-        let shared = self.shared_blossom_duals(&duals.blossoms);
+        let shared = self.shared_blossom_duals(duals);
         for (position, &[first, second]) in self.graph.edges().iter().enumerate() {
             let weight = self.weights[position];
             if first == second || weight.is_infinite() {
@@ -285,10 +425,10 @@ impl<'a, C: Cost> WeightedInstance<'a, C> {
     /// Returns, per edge, the total dual of the blossoms that hold both its ends. A
     /// total that saturates is infinite, and the slack refuses it. Duals are not
     /// negative here, so a total cannot saturate and then come back.
-    fn shared_blossom_duals(&self, blossoms: &[Blossom<C>]) -> Vec<C> {
+    fn shared_blossom_duals(&self, duals: &FlatDuals<C>) -> Vec<C> {
         let mut shared = vec![C::ZERO; self.graph.edge_count() as usize];
         let mut is_member = vec![false; self.graph.node_count() as usize];
-        for Blossom { nodes, dual } in blossoms {
+        for (nodes, dual) in duals.blossoms() {
             mark(&mut is_member, nodes);
             for &node in nodes {
                 for &arc in self.graph.arcs(node) {
@@ -296,7 +436,7 @@ impl<'a, C: Cost> WeightedInstance<'a, C> {
                     // The lower end alone counts an edge, and a self-loop never counts.
                     if node < head && is_member[head.index()] {
                         let total = &mut shared[arc.edge().index()];
-                        *total = total.plus(*dual);
+                        *total = total.plus(dual);
                     }
                 }
             }
@@ -321,10 +461,10 @@ impl<'a, C: Cost> WeightedInstance<'a, C> {
 
     /// Confirms that each blossom with a positive dual holds as many matched edges as
     /// an odd set can.
-    fn confirm_full(&self, edges: &[EdgeId], blossoms: &[Blossom<C>]) -> Result<(), Violation> {
+    fn confirm_full(&self, edges: &[EdgeId], duals: &FlatDuals<C>) -> Result<(), Violation> {
         let mut is_member = vec![false; self.graph.node_count() as usize];
-        for (position, Blossom { nodes, dual }) in blossoms.iter().enumerate() {
-            if *dual <= C::ZERO {
+        for (position, (nodes, dual)) in duals.blossoms().enumerate() {
+            if dual <= C::ZERO {
                 continue;
             }
             mark(&mut is_member, nodes);
@@ -383,20 +523,20 @@ fn unmark(is_member: &mut [bool], nodes: &[NodeId]) {
 /// Confirms that any two of `blossoms`, whose nodes are known and distinct, are disjoint
 /// or nest strictly. Going up in size, a blossom must swallow whole each blossom that it
 /// touches, and nothing of the same size.
-fn confirm_laminar<C>(node_count: u32, blossoms: &[Blossom<C>]) -> Result<(), Violation> {
-    let mut by_size: Vec<usize> = (0..blossoms.len()).collect();
-    by_size.sort_by_key(|&position| blossoms[position].nodes.len());
+fn confirm_laminar<C: Copy>(node_count: u32, duals: &FlatDuals<C>) -> Result<(), Violation> {
+    let mut by_size: Vec<usize> = (0..duals.blossom_count()).collect();
+    by_size.sort_by_key(|&position| duals.blossom_nodes_of(position).len());
 
     let mut outermost: Vec<Option<usize>> = vec![None; node_count as usize];
-    let mut nodes_swallowed = vec![0; blossoms.len()];
+    let mut nodes_swallowed = vec![0; duals.blossom_count()];
     for &outer in &by_size {
-        let nodes = &blossoms[outer].nodes;
+        let nodes = duals.blossom_nodes_of(outer);
         for inner in nodes.iter().filter_map(|node| outermost[node.index()]) {
             nodes_swallowed[inner] += 1;
         }
         for node in nodes {
             if let Some(inner) = outermost[node.index()] {
-                let size = blossoms[inner].nodes.len();
+                let size = duals.blossom_nodes_of(inner).len();
                 if nodes_swallowed[inner] != size || size == nodes.len() {
                     return Err(Violation::NotLaminar {
                         first: inner.min(outer),

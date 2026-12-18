@@ -11,7 +11,7 @@ use campion_graph::brute_force::{
     BestMatching, BruteForceError, MAX_EDGES, maximum_cardinality_matching, maximum_matching_size,
     maximum_weight_matching,
 };
-use campion_graph::matching::{Blossom, Duals, Violation, WeightError, WeightedInstance, maximum_matching};
+use campion_graph::matching::{Blossom, Duals, FlatDuals, Violation, WeightError, WeightedInstance, maximum_matching};
 use campion_graph::spanning::ForestError;
 use campion_graph::{EdgeId, Graph, NodeId};
 use campion_testkit::property_config;
@@ -126,6 +126,54 @@ fn hand_built_maximum_cardinality_claims_pass() {
         instance.check_maximum_cardinality(&edges(&[1]), &triangle_duals(), &[]),
         Ok(())
     );
+}
+
+/// Each check gives the same verdict on the flat form as on the nested one, for passing
+/// claims and for wrong ones of every kind of fault.
+#[test]
+fn the_flat_checks_agree_with_the_nested_checks() {
+    let path = path();
+    let path_instance = WeightedInstance::new(&path, &PATH_WEIGHTS).unwrap();
+    let nested = nested_graph();
+    let nested_instance = WeightedInstance::new(&nested, &NESTED_WEIGHTS).unwrap();
+    let crossing = Duals {
+        doubled_nodes: vec![0; 5],
+        blossoms: vec![blossom(&[0, 1, 2], 0), blossom(&[2, 3, 4], 0)],
+    };
+    let mut not_full = nested_duals();
+    not_full.blossoms[1].dual = 2;
+    let claims = [
+        (&nested_instance, edges(&[0, 3]), nested_duals(), Ok(())),
+        (&nested_instance, edges(&[1]), nested_duals(), Err(())),
+        (&nested_instance, edges(&[0, 3]), crossing, Err(())),
+        (&nested_instance, edges(&[0, 3]), not_full, Err(())),
+        (&path_instance, edges(&[1]), node_duals(vec![0, 10, 10, 0]), Ok(())),
+        (&path_instance, edges(&[1]), node_duals(vec![0, 0, 20, 0]), Err(())),
+        (
+            &path_instance,
+            edges(&[0, 2]),
+            node_duals(vec![-8, 10, 10, -8]),
+            Err(()),
+        ),
+        (&path_instance, edges(&[1]), node_duals(vec![0, 10, 10]), Err(())),
+    ];
+
+    for (instance, claimed, duals, expected) in claims {
+        let flat = FlatDuals::from(&duals);
+        assert_eq!(Duals::from(&flat), duals);
+
+        let verdict = instance.check_maximum_weight(&claimed, &duals);
+        assert_eq!(verdict.map_err(|_| ()), expected);
+        assert_eq!(instance.check_maximum_weight_flat(&claimed, &flat), verdict);
+        assert_eq!(
+            instance.check_maximum_cardinality_flat(&claimed, &flat, &[]),
+            instance.check_maximum_cardinality(&claimed, &duals, &[])
+        );
+        assert_eq!(
+            instance.check_minimum_perfect_flat(&claimed, &flat),
+            instance.check_minimum_perfect(&claimed, &duals)
+        );
+    }
 }
 
 #[test]

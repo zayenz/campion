@@ -75,7 +75,7 @@ or independent checker.
 |---|---|---|---|
 | `MatchingWorkspace` (Hopcroft-Karp) | `campion-graph` | Hall set of a free node (`hall_set`, `check_hall_set`) | König cover (`cover`, `check_cover`) |
 | `GeneralMatchingWorkspace` (Edmonds) | `campion-graph` | Not applicable | Gallai-Edmonds barrier (`barrier`, `check_barrier`) |
-| `WeightedMatchingWorkspace` (blossom) | `campion-graph` | Not applicable | Duals (`duals`, currently allocates) and, for maximum cardinality, a barrier |
+| `WeightedMatchingWorkspace` (blossom) | `campion-graph` | Not applicable | Duals (`duals`, or `write_duals` into a reused `FlatDuals` without allocating) and, for maximum cardinality, a barrier |
 | `AssignmentWorkspace`, `DenseAssignmentWorkspace` | `campion-graph` | Violator set (`violator`, `check_violator`) | Potentials (`check_potentials`) |
 | `FlowWorkspace` (Dinic) | `campion-graph` | Path of infinite arcs (`infinite_path`, `check_path`) | Minimum cuts (`closest_to_source`, `closest_to_sink`, `check_cut`) |
 | `PushRelabelWorkspace` | `campion-graph` | Path of infinite arcs (`infinite_path`, `check_path`) | Minimum cuts (`closest_to_source`, `closest_to_sink`, `check_cut`) |

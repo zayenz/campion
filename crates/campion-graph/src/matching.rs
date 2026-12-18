@@ -276,7 +276,7 @@ pub use edmonds::GeneralMatchingWorkspace;
 pub use hopcroft_karp::{HallSetError, MatchingWorkspace};
 pub use weighted_blossom::WeightedMatchingWorkspace;
 use weighted_blossom::confirm_input;
-pub use weighted_check::{Blossom, Duals, WeightError, WeightedInstance};
+pub use weighted_check::{Blossom, Duals, FlatDuals, WeightError, WeightedInstance};
 
 /// A maximum matching of a bipartite graph, with its proof.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -10,8 +10,8 @@ use campion_graph::assignment::{AssignmentOutcome, dense_minimum_assignment};
 use campion_graph::brute_force;
 use campion_graph::generators::{RandomBipartite, fill_weights, gnm, random_bipartite};
 use campion_graph::matching::{
-    LargestWeightedMatching, WeightError, WeightedInstance, WeightedMatching, WeightedMatchingWorkspace,
-    maximum_bipartite_matching, maximum_cardinality_matching, maximum_weight_matching,
+    Duals, FlatDuals, LargestWeightedMatching, WeightError, WeightedInstance, WeightedMatching,
+    WeightedMatchingWorkspace, maximum_bipartite_matching, maximum_cardinality_matching, maximum_weight_matching,
 };
 use campion_graph::{EdgeId, Graph, NodeId};
 use campion_testkit::{property_config, scrambled, shuffled};
@@ -820,6 +820,7 @@ fn a_workspace_gives_what_a_fresh_solve_gives() {
     let large_weights = generated_weights(240, 3);
     let small_weights = generated_weights(16, 4);
     let mut workspace = WeightedMatchingWorkspace::new();
+    let mut flat = FlatDuals::new();
 
     for (graph, weights) in [
         (&large, &large_weights),
@@ -838,6 +839,10 @@ fn a_workspace_gives_what_a_fresh_solve_gives() {
         assert_eq!(workspace.edges(), fresh.matching.edges);
         assert_eq!(workspace.barrier(), fresh.barrier);
         assert_eq!(workspace.duals(), fresh.matching.duals);
+
+        // Writing into a buffer that held a larger certificate gives the same duals.
+        workspace.write_duals(&mut flat);
+        assert_eq!(Duals::from(&flat), fresh.matching.duals);
     }
 }
 

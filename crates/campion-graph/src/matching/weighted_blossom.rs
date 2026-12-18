@@ -3,8 +3,8 @@ use std::iter::zip;
 use campion_core::{Cost, HalvableCost};
 
 use super::{
-    Blossom, Duals, GeneralMatching, GeneralMatchingWorkspace, LargestWeightedMatching, WeightError, WeightedInstance,
-    WeightedMatching,
+    Duals, FlatDuals, GeneralMatching, GeneralMatchingWorkspace, LargestWeightedMatching, WeightError,
+    WeightedInstance, WeightedMatching,
 };
 use crate::assignment::fits_range;
 use crate::spanning::checked_total;
@@ -108,15 +108,19 @@ impl<C: HalvableCost> WeightedMatchingWorkspace<C> {
 
     /// Builds the certificate of the last solve, which the checks of [`WeightedInstance`]
     /// take. This allocates, and a solve does not, so a caller who needs no proof does not
-    /// pay for one.
+    /// pay for one. [`write_duals`](Self::write_duals) gives it without allocating.
     pub fn duals(&self) -> Duals<C> {
-        let mut blossoms = Vec::new();
-        self.search
-            .for_each_blossom(|nodes, dual| blossoms.push(Blossom { nodes, dual }));
-        Duals {
-            doubled_nodes: self.search.doubled_nodes().to_vec(),
-            blossoms,
-        }
+        let mut flat = FlatDuals::new();
+        self.write_duals(&mut flat);
+        Duals::from(&flat)
+    }
+
+    /// Replaces the contents of `duals` with the certificate of the last solve, in the
+    /// same order as [`duals`](Self::duals) gives it. Once `duals` has held a certificate
+    /// at least as large, this allocates nothing.
+    pub fn write_duals(&self, duals: &mut FlatDuals<C>) {
+        duals.reset(self.search.doubled_nodes());
+        self.search.write_blossoms(duals);
     }
 
     /// Returns how many stages the last solve ran. Each stage but the last grew the
