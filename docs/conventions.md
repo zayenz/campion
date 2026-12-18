@@ -79,6 +79,7 @@ or independent checker.
 | `AssignmentWorkspace`, `DenseAssignmentWorkspace` | `campion-graph` | Violator set (`violator`, `check_violator`) | Potentials (`check_potentials`) |
 | `FlowWorkspace` (Dinic) | `campion-graph` | Path of infinite arcs (`infinite_path`, `check_path`) | Minimum cuts (`closest_to_source`, `closest_to_sink`, `check_cut`) |
 | `PushRelabelWorkspace` | `campion-graph` | Path of infinite arcs (`infinite_path`, `check_path`) | Minimum cuts (`closest_to_source`, `closest_to_sink`, `check_cut`) |
+| `CirculationWorkspace` | `campion-graph` | Barrier (`barrier`, `check_barrier`) | Not applicable; a flow (`check_flow`), and a separating set for each edge it reports fixed (`separating_set`) |
 | `SccWorkspace` | `campion-graph` | Cycle against a topological order (`cycle`, `check_cycle`) | Gap for the components |
 | `DecompositionWorkspace` (Dulmage-Mendelsohn) | `campion-graph` | Not applicable | Gap |
 | `TriangleWorkspace` | `campion-graph` | Not applicable | Gap |

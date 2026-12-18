@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-093"
 key = "circulation-repair"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -30,12 +30,20 @@ Which arcs to report. An arc whose lower and upper bounds are equal is always fi
 
 ## Done when
 
-- [ ] Once warm, a re-solve allocates nothing, shown by a test with a counting allocator. Recovering a separating set on demand may write into a caller-owned buffer.
-- [ ] A differential test applies random sequences of upper-bound decreases, and increases after a simulated rollback, to generated networks. Every re-solve agrees with `circulation::solve` from scratch on feasibility; feasible results pass graph-057's flow checker and infeasible results return a barrier that `Instance::check_barrier` accepts for the current bounds.
-- [ ] For arcs with lower < upper at a bound, whether the flow can move off it agrees with a brute-force oracle over all integer feasible circulations on tiny networks, including arcs whose flow lies strictly between their bounds (the u→v [0,2], v→u [1,1] case among them) and arcs whose bounds are equal, neither of which is reported. The residual component labels agree with `SccWorkspace` run on an explicitly built residual digraph.
-- [ ] For an arc reported fixed, the recovered set contains one end and not the other, and no residual arc leaves it.
-- [ ] On a sequence of single-arc closures, counters show that a re-solve both augments less and touches fewer arcs than a solve from scratch; the test or a short note in the module documentation states both figures.
+- [x] Once warm, a re-solve allocates nothing, shown by a test with a counting allocator. Recovering a separating set on demand may write into a caller-owned buffer.
+- [x] A differential test applies random sequences of upper-bound decreases, and increases after a simulated rollback, to generated networks. Every re-solve agrees with `circulation::solve` from scratch on feasibility; feasible results pass graph-057's flow checker and infeasible results return a barrier that `Instance::check_barrier` accepts for the current bounds.
+- [x] For arcs with lower < upper at a bound, whether the flow can move off it agrees with a brute-force oracle over all integer feasible circulations on tiny networks, including arcs whose flow lies strictly between their bounds (the u→v [0,2], v→u [1,1] case among them) and arcs whose bounds are equal, neither of which is reported. The residual component labels agree with `SccWorkspace` run on an explicitly built residual digraph.
+- [x] For an arc reported fixed, the recovered set contains one end and not the other, and no residual arc leaves it.
+- [x] On a sequence of single-arc closures, counters show that a re-solve both augments less and touches fewer arcs than a solve from scratch; the test or a short note in the module documentation states both figures.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+CirculationWorkspace re-solves a circulation from the previous flow after upper bounds change, with barriers valid for the current bounds, residual SCC labels, can_leave_bound and separating sets, allocating nothing once warm
+
+Validation:
+
+- just rust passed; differential, oracle and allocation tests; independent verifier passed

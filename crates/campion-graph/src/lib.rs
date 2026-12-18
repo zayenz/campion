@@ -261,7 +261,9 @@
 //! [`circulation::solve`] finds a flow on a [`Digraph`] that meets lower and upper bounds
 //! per edge and a supply per node, by one maximum flow, or a barrier set of nodes that
 //! proves that none exists, by Hoffman's condition. [`circulation::Instance`] checks
-//! either.
+//! either. [`circulation::CirculationWorkspace`] re-solves as upper bounds fall and rise,
+//! starting from its previous flow, and reports which edges no feasible flow can move off
+//! their bound, with a separating set of nodes for each.
 //!
 //! [`biconnectivity::decompose`] finds the bridges, cut vertices, biconnected and
 //! 2-edge-connected components and block-cut tree of a [`Graph`], with chains that let

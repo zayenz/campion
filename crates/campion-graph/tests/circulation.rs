@@ -1,12 +1,16 @@
 //! Feasible circulations against an oracle over integer flows, their checker against
-//! wrong claims, and the reading of `p min` files.
+//! wrong claims, the reading of `p min` files, and re-solves of a workspace against solves
+//! from scratch and an oracle over every feasible flow.
 
 use std::path::Path;
 
 use campion_graph::brute_force;
-use campion_graph::circulation::{CirculationError, CirculationOutcome, Instance, Violation, solve};
+use campion_graph::circulation::{
+    CirculationError, CirculationOutcome, CirculationStatus, CirculationWorkspace, Instance, Violation, solve,
+};
 use campion_graph::formats::min;
 use campion_graph::generators::planted_circulation;
+use campion_graph::scc::strongly_connected_components;
 use campion_graph::{Digraph, EdgeId, NodeId};
 use campion_testkit::{property_config, shuffled};
 use proptest::prelude::*;
@@ -359,5 +363,431 @@ proptest! {
         let planted = planted_circulation(nodes, edges, seed).unwrap();
         prop_assert_eq!(planted.instance.check_flow(&planted.flows), Ok(()));
         prop_assert!(checked_feasibility(&planted.instance));
+    }
+}
+
+/// One change of a search's upper bounds: lower one edge's upper bound, or go back to
+/// bounds saved before an earlier change.
+#[derive(Debug, Clone, Copy)]
+enum Step {
+    Lower { pick: u64, amount: u64 },
+    Rollback { pick: u64 },
+}
+
+fn steps(max_len: usize) -> impl Strategy<Value = Vec<Step>> {
+    let step = prop_oneof![
+        3 => (any::<u64>(), any::<u64>()).prop_map(|(pick, amount)| Step::Lower { pick, amount }),
+        1 => any::<u64>().prop_map(|pick| Step::Rollback { pick }),
+    ];
+    prop::collection::vec(step, 1..=max_len)
+}
+
+/// Returns the upper bounds of `instance` after each of `steps`. A lowered bound goes to
+/// the lower bound one time in three, and an infinite one becomes finite. A rollback
+/// returns to the bounds before a lowering, as a backtracking search does.
+fn upper_bound_sequence(instance: &Instance, steps: &[Step]) -> Vec<Vec<i64>> {
+    let lower_bounds = instance.lower_bounds();
+    let mut current = instance.upper_bounds().to_vec();
+    let mut saved: Vec<Vec<i64>> = Vec::new();
+    let mut sequence = Vec::new();
+    for &step in steps {
+        match step {
+            Step::Lower { pick, amount } if !current.is_empty() => {
+                let edge = (pick % current.len() as u64) as usize;
+                let lower = lower_bounds[edge];
+                let room = if current[edge] == INFINITE {
+                    100
+                } else {
+                    current[edge] - lower
+                };
+                saved.push(current.clone());
+                current[edge] = if amount % 3 == 0 {
+                    lower
+                } else {
+                    lower + (amount % (room as u64 + 1)) as i64
+                };
+            }
+            Step::Rollback { pick } if !saved.is_empty() => {
+                let depth = (pick % saved.len() as u64) as usize;
+                current = saved[depth].clone();
+                saved.truncate(depth);
+            }
+            _ => {}
+        }
+        sequence.push(current.clone());
+    }
+    sequence
+}
+
+/// Solves `workspace` for each bound of `sequence` and hands each status to `inspect`.
+fn replay(
+    workspace: &mut CirculationWorkspace,
+    sequence: &[Vec<i64>],
+    mut inspect: impl FnMut(&mut CirculationWorkspace, CirculationStatus),
+) {
+    for upper_bounds in sequence {
+        let status = workspace.solve(upper_bounds).unwrap();
+        inspect(workspace, status);
+    }
+}
+
+/// Confirms that the workspace's instance is `original` with the workspace's upper
+/// bounds, that its result passes the checker, and that a solve from scratch agrees on
+/// feasibility.
+fn assert_agrees_with_scratch(original: &Instance, workspace: &CirculationWorkspace, status: CirculationStatus) {
+    let current = workspace.instance();
+    let scratch = Instance::new(
+        original.graph().clone(),
+        original.supplies().to_vec(),
+        original.lower_bounds().to_vec(),
+        current.upper_bounds().to_vec(),
+    )
+    .unwrap();
+    assert_eq!(current, &scratch);
+    match status {
+        CirculationStatus::Feasible => {
+            assert_eq!(current.check_flow(workspace.flows()), Ok(()));
+            assert!(workspace.barrier().is_empty());
+        }
+        CirculationStatus::Infeasible => assert_eq!(current.check_barrier(workspace.barrier()), Ok(())),
+    }
+    let is_feasible = matches!(solve(&scratch), CirculationOutcome::Feasible { .. });
+    assert_eq!(is_feasible, status == CirculationStatus::Feasible);
+}
+
+/// The residual graph of `flows`: per edge, an arc along it below its upper bound and
+/// one against it above its lower bound.
+fn residual_digraph(instance: &Instance, flows: &[i64]) -> Digraph {
+    let mut tails = Vec::new();
+    let mut heads = Vec::new();
+    let bounds = instance.lower_bounds().iter().zip(instance.upper_bounds());
+    for ((&[tail, head], &flow), (&lower, &upper)) in instance.graph().edges().iter().zip(flows).zip(bounds) {
+        let (tail, head) = (tail.index() as u32, head.index() as u32);
+        if flow < upper {
+            tails.push(tail);
+            heads.push(head);
+        }
+        if flow > lower {
+            tails.push(head);
+            heads.push(tail);
+        }
+    }
+    Digraph::from_edges(instance.graph().node_count(), &tails, &heads).unwrap()
+}
+
+/// Confirms the components against a search of the residual graph built explicitly, and
+/// that each separating set holds the right end, not the other, and no residual arc
+/// leaves it.
+fn assert_residual_witnesses(workspace: &mut CirculationWorkspace) {
+    let instance = workspace.instance().clone();
+    let flows = workspace.flows().to_vec();
+    let residual = residual_digraph(&instance, &flows);
+    let expected: Vec<Option<u32>> = strongly_connected_components(&residual)
+        .labels
+        .into_iter()
+        .map(Some)
+        .collect();
+    assert_eq!(workspace.residual_labels(), expected);
+
+    let mut set = Vec::new();
+    for edge in (0..instance.graph().edge_count()).map(EdgeId::new) {
+        let separating = workspace.separating_set(edge, &mut set).map(<[NodeId]>::to_vec);
+        if workspace.can_leave_bound(edge) != Some(false) {
+            assert_eq!(separating, None);
+            continue;
+        }
+        let separating = separating.unwrap();
+        let [tail, head] = instance.graph().ends(edge);
+        let (inside, outside) = if flows[edge.index()] == instance.upper_bounds()[edge.index()] {
+            (tail, head)
+        } else {
+            (head, tail)
+        };
+        assert!(separating.contains(&inside));
+        assert!(!separating.contains(&outside));
+        for &[from, to] in residual.edges() {
+            assert!(!separating.contains(&from) || separating.contains(&to));
+        }
+    }
+}
+
+/// Per edge, the lowest and the highest flow among every integer feasible flow of
+/// `instance`, whose upper bounds are finite, or `None` if it has no feasible flow.
+fn flow_ranges(instance: &Instance) -> Option<Vec<[i64; 2]>> {
+    let lower_bounds = instance.lower_bounds();
+    let upper_bounds = instance.upper_bounds();
+    let mut ranges: Option<Vec<[i64; 2]>> = None;
+    // An odometer over the flows, the first edge turning fastest.
+    let mut flows = lower_bounds.to_vec();
+    loop {
+        if instance.check_flow(&flows).is_ok() {
+            let ranges = ranges.get_or_insert_with(|| flows.iter().map(|&flow| [flow, flow]).collect());
+            for (range, &flow) in ranges.iter_mut().zip(&flows) {
+                *range = [range[0].min(flow), range[1].max(flow)];
+            }
+        }
+        let Some(edge) = (0..flows.len()).find(|&edge| flows[edge] < upper_bounds[edge]) else {
+            return ranges;
+        };
+        flows[edge] += 1;
+        flows[..edge].copy_from_slice(&lower_bounds[..edge]);
+    }
+}
+
+/// Confirms feasibility and every edge's report against [`flow_ranges`].
+fn assert_reports_match_the_oracle(workspace: &CirculationWorkspace, status: CirculationStatus) {
+    let instance = workspace.instance();
+    let ranges = flow_ranges(instance);
+    assert_eq!(ranges.is_some(), status == CirculationStatus::Feasible);
+    let Some(ranges) = ranges else {
+        assert!((0..instance.graph().edge_count()).all(|edge| workspace.can_leave_bound(EdgeId::new(edge)).is_none()));
+        return;
+    };
+    for (index, [lowest, highest]) in ranges.into_iter().enumerate() {
+        let (lower, upper) = (instance.lower_bounds()[index], instance.upper_bounds()[index]);
+        let flow = workspace.flows()[index];
+        let expected = if lower == upper || (lower < flow && flow < upper) {
+            None
+        } else if flow == upper {
+            Some(lowest < upper)
+        } else {
+            Some(highest > lower)
+        };
+        assert_eq!(
+            workspace.can_leave_bound(EdgeId::new(index as u32)),
+            expected,
+            "edge {index}"
+        );
+    }
+}
+
+/// A network of at most `max_nodes` nodes and `max_arcs` arcs, as [`small_network`] but
+/// with every upper bound finite, so that [`flow_ranges`] can try every flow.
+fn tiny_finite_network(max_nodes: u32, max_arcs: usize) -> impl Strategy<Value = Instance> {
+    (1..=max_nodes).prop_flat_map(move |nodes| {
+        let arcs = prop::collection::vec((0..nodes, 0..nodes, 0..=2_i64, 0..=2_i64), 0..=max_arcs);
+        let supplies = prop::collection::vec(-2..=2_i64, nodes as usize - 1);
+        (arcs, supplies).prop_map(|(arcs, mut supplies)| {
+            supplies.push(-supplies.iter().sum::<i64>());
+            let arcs: Vec<Arc> = arcs
+                .into_iter()
+                .map(|(tail, head, lower, room)| arc(tail, head, lower, lower + room))
+                .collect();
+            instance(&supplies, &arcs)
+        })
+    })
+}
+
+fn feasible_workspace(instance: Instance) -> CirculationWorkspace {
+    let upper_bounds = instance.upper_bounds().to_vec();
+    let mut workspace = CirculationWorkspace::new(instance).unwrap();
+    assert_eq!(workspace.solve(&upper_bounds), Ok(CirculationStatus::Feasible));
+    workspace
+}
+
+#[test]
+fn an_edge_strictly_between_its_bounds_or_with_equal_bounds_is_not_reported() {
+    // Both flows are fixed at 1, yet the residual graph runs both ways between the nodes.
+    let workspace = feasible_workspace(instance(&[0, 0], &[arc(0, 1, 0, 2), arc(1, 0, 1, 1)]));
+
+    assert_eq!(workspace.flows(), [1, 1]);
+    assert_eq!(workspace.residual_labels(), [Some(0), Some(0)]);
+    assert_eq!(workspace.can_leave_bound(EdgeId::new(0)), None);
+    assert_eq!(workspace.can_leave_bound(EdgeId::new(1)), None);
+    assert_reports_match_the_oracle(&workspace, CirculationStatus::Feasible);
+}
+
+#[test]
+fn a_self_loop_can_always_leave_its_bound() {
+    let workspace = feasible_workspace(instance(&[1, -1], &[arc(0, 0, 0, 2), arc(0, 1, 0, 1)]));
+
+    assert_eq!(workspace.flows(), [0, 1]);
+    assert_eq!(workspace.can_leave_bound(EdgeId::new(0)), Some(true));
+    assert_eq!(workspace.can_leave_bound(EdgeId::new(1)), Some(false));
+    assert_reports_match_the_oracle(&workspace, CirculationStatus::Feasible);
+}
+
+#[test]
+fn an_edge_held_at_its_lower_bound_is_separated_from_its_tail() {
+    // Node 0 sends 1 to node 2 through node 1. Arc 2 runs back from node 2 to node 1, and
+    // can carry 1 only while arc 1 can carry 2.
+    let mut workspace = feasible_workspace(instance(
+        &[1, 0, -1],
+        &[arc(0, 1, 1, 1), arc(1, 2, 0, 3), arc(2, 1, 0, 1)],
+    ));
+    assert_eq!(workspace.flows(), [1, 1, 0]);
+    assert_eq!(workspace.can_leave_bound(EdgeId::new(2)), Some(true));
+
+    assert_eq!(workspace.solve(&[1, 1, 1]), Ok(CirculationStatus::Feasible));
+
+    assert_eq!(workspace.can_leave_bound(EdgeId::new(2)), Some(false));
+    let mut set = Vec::new();
+    assert_eq!(
+        workspace.separating_set(EdgeId::new(2), &mut set),
+        Some(&[NodeId::new(1)][..])
+    );
+    assert_residual_witnesses(&mut workspace);
+}
+
+#[test]
+fn bounds_that_rise_again_after_a_rollback_are_solved_afresh() {
+    // Two routes from node 0 to node 2. Closing the one in use moves the flow, and
+    // reopening it must not leave a stale residual.
+    let original = instance(&[2, 0, -2], &[arc(0, 2, 0, 2), arc(0, 1, 0, 2), arc(1, 2, 0, 2)]);
+    let mut workspace = CirculationWorkspace::new(original.clone()).unwrap();
+    let sequence = [
+        vec![2, 2, 2],
+        vec![0, 2, 2],
+        vec![0, 1, 2],
+        vec![2, 2, 2],
+        vec![1, 2, 2],
+    ];
+    let mut statuses = Vec::new();
+
+    replay(&mut workspace, &sequence, |workspace, status| {
+        assert_agrees_with_scratch(&original, workspace, status);
+        statuses.push(status);
+    });
+
+    use CirculationStatus::{Feasible, Infeasible};
+    assert_eq!(statuses, [Feasible, Feasible, Infeasible, Feasible, Feasible]);
+}
+
+#[test]
+fn refused_bounds_leave_the_workspace_as_it_was() {
+    let mut workspace = feasible_workspace(instance(&[1, -1], &[arc(0, 1, 1, 3)]));
+    let before = workspace.clone();
+
+    assert_eq!(
+        workspace.solve(&[3, 3]),
+        Err(CirculationError::BoundCount { edges: 1, bounds: 2 })
+    );
+    assert_eq!(
+        workspace.solve(&[0]),
+        Err(CirculationError::InvalidBounds { edge: EdgeId::new(0) })
+    );
+    assert_eq!(workspace.solve(&[1 << 61]), Err(CirculationError::Overflow));
+    assert_eq!(workspace.instance(), before.instance());
+    assert_eq!(workspace.flows(), before.flows());
+    assert_eq!(
+        workspace.can_leave_bound(EdgeId::new(0)),
+        before.can_leave_bound(EdgeId::new(0))
+    );
+}
+
+#[test]
+fn a_repair_past_the_flow_range_starts_from_the_lower_bounds() {
+    // A path of eight arcs with no upper bound carries 2⁵⁸. The instance is in range, but
+    // the room to cancel that flow totals 2⁶¹, which a repair cannot take.
+    let supply = 1_i64 << 58;
+    let path: Vec<Arc> = (0..8).map(|node| arc(node, node + 1, 0, INFINITE)).collect();
+    let mut supplies = vec![0; 9];
+    supplies[0] = supply;
+    supplies[8] = -supply;
+    let mut workspace = feasible_workspace(instance(&supplies, &path));
+    assert_eq!(workspace.flows(), [supply; 8]);
+
+    assert_eq!(workspace.solve(&[INFINITE; 8]), Ok(CirculationStatus::Feasible));
+
+    // A warm repair would have nothing to send.
+    assert_eq!(workspace.augmentations(), 1);
+    assert_eq!(workspace.instance().check_flow(workspace.flows()), Ok(()));
+}
+
+/// A global cardinality constraint as a b-flow: each of 30 variables sends 1 along an arc
+/// of [0, 1] to one of its 6 values, and each of 10 values passes on 1 to 5 to a sink
+/// that demands 30. Closing the arc that carries a variable's flow moves only that unit.
+#[test]
+fn closing_single_arcs_repairs_with_less_work_than_solving_afresh() {
+    let (variables, values, domain) = (30_u32, 10_u32, 6_u32);
+    let sink = variables + values;
+    let mut arcs = Vec::new();
+    for variable in 0..variables {
+        arcs.extend((0..domain).map(|offset| arc(variable, variables + (variable + offset) % values, 0, 1)));
+    }
+    arcs.extend((0..values).map(|value| arc(variables + value, sink, 1, 5)));
+    let mut supplies = vec![1; variables as usize];
+    supplies.extend(vec![0; values as usize]);
+    supplies.push(-(variables as i64));
+    let original = instance(&supplies, &arcs);
+    let mut warm = feasible_workspace(original.clone());
+
+    let mut upper_bounds = original.upper_bounds().to_vec();
+    let [
+        mut warm_augmentations,
+        mut warm_arcs,
+        mut fresh_augmentations,
+        mut fresh_arcs,
+    ] = [0; 4];
+    for variable in 0..20 {
+        let domain_arcs = (variable * domain) as usize..((variable + 1) * domain) as usize;
+        let used = domain_arcs.into_iter().find(|&edge| warm.flows()[edge] == 1).unwrap();
+        upper_bounds[used] = 0;
+        let mut fresh = CirculationWorkspace::new(original.clone()).unwrap();
+
+        assert_eq!(warm.solve(&upper_bounds), Ok(CirculationStatus::Feasible));
+        assert_eq!(fresh.solve(&upper_bounds), Ok(CirculationStatus::Feasible));
+        assert!(warm.augmentations() < fresh.augmentations());
+        assert!(warm.scanned_arcs() < fresh.scanned_arcs());
+        warm_augmentations += warm.augmentations();
+        warm_arcs += warm.scanned_arcs();
+        fresh_augmentations += fresh.augmentations();
+        fresh_arcs += fresh.scanned_arcs();
+    }
+
+    // The module documentation quotes these totals.
+    assert_eq!(
+        [warm_augmentations, fresh_augmentations, warm_arcs, fresh_arcs],
+        [20, 600, 21_168, 49_409]
+    );
+}
+
+proptest! {
+    #![proptest_config(property_config())]
+
+    #[test]
+    fn re_solves_agree_with_solves_from_scratch(
+        nodes in 2..30_u32,
+        edge_share in 0..=100_u32,
+        seed: u64,
+        steps in steps(16),
+    ) {
+        let edges = nodes * (nodes - 1) * edge_share / 100;
+        let original = planted_circulation(nodes, edges, seed).unwrap().instance;
+        let sequence = upper_bound_sequence(&original, &steps);
+        let mut workspace = CirculationWorkspace::new(original.clone()).unwrap();
+        workspace.solve(original.upper_bounds()).unwrap();
+
+        replay(&mut workspace, &sequence, |workspace, status| {
+            assert_agrees_with_scratch(&original, workspace, status);
+            if status == CirculationStatus::Feasible {
+                assert_residual_witnesses(workspace);
+            }
+        });
+    }
+
+    #[test]
+    fn re_solves_of_self_loops_and_parallel_arcs_agree_with_solves_from_scratch(
+        original in small_network(6, 12),
+        steps in steps(12),
+    ) {
+        let sequence = upper_bound_sequence(&original, &steps);
+        let mut workspace = CirculationWorkspace::new(original.clone()).unwrap();
+
+        replay(&mut workspace, &sequence, |workspace, status| {
+            assert_agrees_with_scratch(&original, workspace, status);
+            if status == CirculationStatus::Feasible {
+                assert_residual_witnesses(workspace);
+            }
+        });
+    }
+
+    #[test]
+    fn reported_edges_agree_with_every_feasible_flow(original in tiny_finite_network(4, 5), steps in steps(4)) {
+        let mut sequence = vec![original.upper_bounds().to_vec()];
+        sequence.extend(upper_bound_sequence(&original, &steps));
+        let mut workspace = CirculationWorkspace::new(original).unwrap();
+
+        replay(&mut workspace, &sequence, |workspace, status| assert_reports_match_the_oracle(workspace, status));
     }
 }

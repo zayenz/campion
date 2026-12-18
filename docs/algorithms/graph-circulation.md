@@ -48,6 +48,39 @@ no sum saturates.
 Permuting the edges can change which flow or barrier it returns, but never whether a
 flow exists.
 
+## Re-solving after bounds change
+
+`circulation::CirculationWorkspace` is a Rust building block for a constraint solver
+that propagates a global cardinality constraint on Régin's flow model. It has no command,
+registry entry or binding. `CirculationWorkspace::new` takes an `Instance`, and each
+`solve(upper_bounds)` replaces the upper bounds and returns `CirculationStatus::Feasible`
+or `Infeasible`. Lower bounds and supplies stay fixed. The solve lowers every flow above
+its new upper bound to it and repairs the surplus and deficit this leaves with one
+maximum flow on a network built once, holding a forward and a reversed copy of each edge.
+Every capacity comes from the flows and the current bounds on each solve, so bounds that
+rise again after a backtrack are handled like any others. A failed repair leaves a
+barrier that `check_barrier` accepts on `workspace.instance()`, which holds the current
+bounds. If the repair's capacities would break the maximum flow's range rule, the solve
+starts again from the lower bounds. Once warm, a solve allocates nothing.
+
+After a feasible solve, `residual_labels` gives each node's strongly connected component
+in the residual graph. For an edge with lower bound below upper bound and flow at one of
+them, `can_leave_bound` says whether some feasible flow moves it off that bound, which is
+exactly when its two ends share a component. Edges with equal bounds, and edges whose
+flow lies strictly between their bounds, get `None`, because components do not decide
+those: with zero supplies, u→v in [0, 2] and v→u in [1, 1] fix both flows at 1, yet the
+residual graph runs both ways between u and v. For an edge that cannot leave its bound,
+`separating_set` fills a caller's buffer with the nodes its tail reaches at the upper
+bound, or its head at the lower bound. That set holds that end and not the other, and
+no residual arc leaves it, which is what an explanation needs.
+
+Tests compare every re-solve with `solve` from scratch on random sequences of lowered
+bounds and rollbacks, compare the reports with every integer feasible flow of tiny
+networks, and compare the components with a search of the residual graph built
+explicitly. On a global cardinality constraint of 30 variables with 6 of 10 values each,
+closing the arc in use of 20 variables in turn took 20 augmentations and 21,168 arc
+scans in all, against 600 and 49,409 for solves from scratch.
+
 ## Checking a result
 
 `Instance::check_flow` confirms that a flow has a value per edge, each within its bounds

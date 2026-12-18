@@ -51,6 +51,10 @@ pub struct FlowWorkspace<C> {
     closest_to_sink: Vec<bool>,
     is_cut_unique: bool,
     phases: u32,
+    /// How many paths the last solve augmented along.
+    augmentations: u64,
+    /// How many arcs the last solve's searches examined.
+    scanned_arcs: u64,
 }
 
 impl<C: Cost> Default for FlowWorkspace<C> {
@@ -67,6 +71,8 @@ impl<C: Cost> Default for FlowWorkspace<C> {
             closest_to_sink: Vec::new(),
             is_cut_unique: false,
             phases: 0,
+            augmentations: 0,
+            scanned_arcs: 0,
         }
     }
 }
@@ -143,6 +149,18 @@ impl<C: Cost> FlowWorkspace<C> {
         self.phases
     }
 
+    /// Returns how many paths the last solve augmented along.
+    pub(crate) fn augmentations(&self) -> u64 {
+        self.augmentations
+    }
+
+    /// Returns how many arcs the last solve's searches examined: those its layerings
+    /// looked at, and those its path searches tried. The closing search for the cuts is
+    /// not counted.
+    pub(crate) fn scanned_arcs(&self) -> u64 {
+        self.scanned_arcs
+    }
+
     /// Turns the result of a solve that ended in `status` into an outcome.
     pub(super) fn into_outcome(self, status: FlowStatus) -> FlowOutcome<C> {
         match status {
@@ -186,6 +204,8 @@ impl<C: Cost> FlowWorkspace<C> {
         self.closest_to_sink.resize(node_count, true);
         self.is_cut_unique = false;
         self.phases = 0;
+        self.augmentations = 0;
+        self.scanned_arcs = 0;
     }
 
     /// Labels nodes with their distance from the source along arcs with a `usable`
@@ -204,6 +224,7 @@ impl<C: Cost> FlowWorkspace<C> {
             next += 1;
             let level = self.levels[node.index()] + 1;
             for &arc in instance.network.arcs(node) {
+                self.scanned_arcs += 1;
                 let head = instance.network.head(arc);
                 if self.levels[head.index()] != UNREACHED || !usable(self.residuals[arc.index()]) {
                     continue;
@@ -246,6 +267,7 @@ impl<C: Cost> FlowWorkspace<C> {
         let wanted_level = self.levels[node.index()] + 1;
         let position = &mut self.next_arcs[node.index()];
         while let Some(&arc) = arcs.get(*position as usize) {
+            self.scanned_arcs += 1;
             let head = instance.network.head(arc);
             if self.levels[head.index()] == wanted_level && usable(self.residuals[arc.index()]) {
                 return Some(arc);
@@ -260,6 +282,7 @@ impl<C: Cost> FlowWorkspace<C> {
     /// [range](super#range) makes the amount finite, and [`Cost::minus`] would panic if
     /// it were not.
     fn augment(&mut self) {
+        self.augmentations += 1;
         let amount = self.lowest_residual_on_path();
         for &arc in &self.path {
             self.residuals[arc.index()] = self.residuals[arc.index()].minus(amount);

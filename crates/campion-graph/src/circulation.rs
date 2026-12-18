@@ -38,6 +38,10 @@
 //! This solve runs to completion, so it takes no limits. Permuting the edges can change
 //! which flow or barrier it returns, but never whether a flow exists.
 //!
+//! [`CirculationWorkspace`] solves one instance again and again as its upper bounds fall
+//! and rise, starting each solve from the previous flow, and reports which edges no
+//! feasible flow can move off their bound, as [its section](self#re-solving) describes.
+//!
 //! # The algorithm
 //!
 //! One maximum flow, as LEMON's `Circulation` decides the same question. Each edge first
@@ -72,6 +76,69 @@
 //! barrier. Hoffman's theorem says that a barrier exists whenever no flow does. Both
 //! checks read the instance alone and share nothing with the solve.
 //!
+//! # Re-solving
+//!
+//! A [`CirculationWorkspace`] owns an instance and keeps its last flow. Each
+//! [`solve`](CirculationWorkspace::solve) takes new upper bounds, lowers every flow above
+//! its new upper bound to it, which leaves a surplus at one end of each such edge and a
+//! deficit at the other, and repairs that with one maximum flow on a network built once:
+//! each edge has a forward copy with room for its upper bound minus its flow and a
+//! reversed copy with room for its flow minus its lower bound, and a super source and a
+//! super sink connect to the nodes as above. A flow that saturates the super source,
+//! added to the lowered flows, meets every bound and every supply. Every capacity comes
+//! from the flows and the current bounds on each solve, so a bound that rises again after
+//! a rollback leaves no stale residual.
+//!
+//! When the repair falls short, the nodes outside the minimum cut closest to the super
+//! source are a barrier for the current bounds. With X those nodes, the cut's value is
+//! the surplus inside X, plus the deficit outside it, plus the room up to the upper
+//! bound of each edge entering X, plus the room down to the lower bound of each edge
+//! leaving X. That value is below the total surplus, and the flow terms cancel, which
+//! leaves the requirement of X above the upper bounds of the edges entering it minus the
+//! lower bounds of those leaving it: Hoffman's condition, which
+//! [`Instance::check_barrier`] confirms on [`CirculationWorkspace::instance`]. A cut of
+//! finite value has no infinite edge entering X.
+//!
+//! The capacities of a repair can break the [range](self#range) rule of the maximum flow
+//! even when the instance meets its own, because flows on edges with no upper bound can
+//! grow from one repair to the next and a clamp leaves imbalances measured against
+//! earlier bounds. A solve that would break it starts again from the lower bounds, which
+//! is a solve from scratch.
+//!
+//! After a feasible solve, the residual graph of the flow has an arc along each edge
+//! below its upper bound and against each edge above its lower bound.
+//! [`CirculationWorkspace::residual_labels`] numbers its strongly connected components.
+//! For an edge whose lower bound is below its upper bound and whose flow sits at one of
+//! them, the residual graph holds only one direction of the edge, so some feasible flow
+//! moves it off the bound exactly when the edge's two ends share a component, as
+//! [`CirculationWorkspace::can_leave_bound`] reports. A global cardinality constraint's
+//! variable-value arcs, bounded by 0 and 1, are always such edges.
+//!
+//! The components decide nothing for an edge whose flow lies strictly between its bounds.
+//! With zero supplies, an edge from u to v bounded by 0 and 2 and an edge from v to u
+//! bounded by 1 and 1 fix both flows at 1, yet the residual graph runs both ways between u
+//! and v. So such an edge, and an edge with equal bounds, gets `None`.
+//!
+//! For an edge whose flow cannot leave its bound,
+//! [`CirculationWorkspace::separating_set`] gives the nodes that its tail reaches at the
+//! upper bound, or its head at the lower bound, in the residual graph. The set holds that
+//! end and not the other, and no residual arc leaves it, which is what an explanation of
+//! the fixed edge needs.
+//!
+//! Clamping, setting the capacities, the closest cut and the components add O(n + m) to
+//! every solve. [`CirculationWorkspace::augmentations`] and
+//! [`CirculationWorkspace::scanned_arcs`] count the maximum flow's own work, which a
+//! repair saves. On a global cardinality constraint of 30 variables with 6 values each
+//! out of 10, closing the arc in use of each of 20 variables in turn took 20
+//! augmentations and 21,168 arc scans in all, against 600 and 49,409 for solves from
+//! scratch of the same bounds. A repair moves the one unit that lost its arc, but its
+//! layerings still search much of the network.
+//!
+//! - J.-C. Régin, Generalized arc consistency for global cardinality constraint, AAAI
+//!   1996, which repairs the previous flow after values are removed.
+//! - N. Downing, T. Feydy and P. J. Stuckey, Explaining flow-based propagation, CPAIOR
+//!   2012, <https://doi.org/10.1007/978-3-642-29828-8_10>.
+//!
 //! # Range
 //!
 //! Sums never saturate, so entry refuses an instance whose sums could reach the end of
@@ -92,8 +159,10 @@ use crate::flow::{self, FlowStatus, FlowWorkspace};
 use crate::{Digraph, EdgeId, NodeId};
 
 mod check;
+mod workspace;
 
 pub use check::Violation;
+pub use workspace::{CirculationStatus, CirculationWorkspace};
 
 /// A digraph with a supply per node and a lower and an upper bound per edge, validated as
 /// the [module documentation](self) describes.
@@ -213,8 +282,8 @@ impl Instance {
             upper_bounds,
         };
         instance.confirm_counts()?;
-        instance.confirm_bounds()?;
-        instance.confirm_range()?;
+        confirm_bounds(&instance.lower_bounds, &instance.upper_bounds)?;
+        confirm_range(&instance.supplies, &instance.lower_bounds, &instance.upper_bounds)?;
         let total: i64 = instance.supplies.iter().sum();
         if total != 0 {
             return Err(CirculationError::Unbalanced { total });
@@ -273,34 +342,48 @@ impl Instance {
         Ok(())
     }
 
-    fn confirm_bounds(&self) -> Result<(), CirculationError> {
-        let is_refused = |(&lower, &upper): (&i64, &i64)| lower < 0 || lower.is_infinite() || lower > upper;
-        match zip(&self.lower_bounds, &self.upper_bounds).position(is_refused) {
-            Some(position) => Err(CirculationError::InvalidBounds {
-                edge: EdgeId::new(position as u32),
-            }),
-            None => Ok(()),
+    /// Replaces the upper bounds with `upper_bounds` if they pass the checks of
+    /// [`new`](Self::new) against the supplies and lower bounds, and otherwise leaves the
+    /// instance as it was.
+    fn replace_upper_bounds(&mut self, upper_bounds: &[i64]) -> Result<(), CirculationError> {
+        if upper_bounds.len() != self.upper_bounds.len() {
+            let edges = self.graph.edge_count();
+            let bounds = upper_bounds.len();
+            return Err(CirculationError::BoundCount { edges, bounds });
         }
+        confirm_bounds(&self.lower_bounds, upper_bounds)?;
+        confirm_range(&self.supplies, &self.lower_bounds, upper_bounds)?;
+        self.upper_bounds.copy_from_slice(upper_bounds);
+        Ok(())
     }
+}
 
-    /// Confirms the rule of the [module documentation](self#range).
-    fn confirm_range(&self) -> Result<(), CirculationError> {
-        let supplies = self.supplies.iter().map(|supply| supply.checked_abs());
-        let lower_bounds = self.lower_bounds.iter().map(|lower| lower.checked_mul(2));
-        let upper_bounds = self
-            .upper_bounds
-            .iter()
-            .filter(|upper| !upper.is_infinite())
-            .copied()
-            .map(Some);
-        let total = supplies
-            .chain(lower_bounds)
-            .chain(upper_bounds)
-            .try_fold(0_i64, |sum, term| sum.checked_add(term?));
-        match total.and_then(|total| total.checked_mul(4)) {
-            Some(quadrupled) if !quadrupled.is_infinite() => Ok(()),
-            _ => Err(CirculationError::Overflow),
-        }
+fn confirm_bounds(lower_bounds: &[i64], upper_bounds: &[i64]) -> Result<(), CirculationError> {
+    let is_refused = |(&lower, &upper): (&i64, &i64)| lower < 0 || lower.is_infinite() || lower > upper;
+    match zip(lower_bounds, upper_bounds).position(is_refused) {
+        Some(position) => Err(CirculationError::InvalidBounds {
+            edge: EdgeId::new(position as u32),
+        }),
+        None => Ok(()),
+    }
+}
+
+/// Confirms the rule of the [module documentation](self#range).
+fn confirm_range(supplies: &[i64], lower_bounds: &[i64], upper_bounds: &[i64]) -> Result<(), CirculationError> {
+    let supplies = supplies.iter().map(|supply| supply.checked_abs());
+    let lower_bounds = lower_bounds.iter().map(|lower| lower.checked_mul(2));
+    let upper_bounds = upper_bounds
+        .iter()
+        .filter(|upper| !upper.is_infinite())
+        .copied()
+        .map(Some);
+    let total = supplies
+        .chain(lower_bounds)
+        .chain(upper_bounds)
+        .try_fold(0_i64, |sum, term| sum.checked_add(term?));
+    match total.and_then(|total| total.checked_mul(4)) {
+        Some(quadrupled) if !quadrupled.is_infinite() => Ok(()),
+        _ => Err(CirculationError::Overflow),
     }
 }
 
@@ -311,7 +394,9 @@ pub enum CirculationError {
     SupplyCount { nodes: u32, supplies: usize },
     /// There is not exactly one lower bound, or one upper bound, per edge.
     BoundCount { edges: u32, bounds: usize },
-    /// The graph is too large to add the super source, the super sink and an arc per node.
+    /// The graph is too large to add the super source, the super sink and an arc per node,
+    /// or, for a [`CirculationWorkspace`], a reversed copy of each edge and two arcs per
+    /// node.
     TooLarge,
     /// This edge's lower bound is negative, infinite or above its upper bound.
     InvalidBounds { edge: EdgeId },
