@@ -5,15 +5,22 @@
 //! which is vertex 0. In that numbering a node's dominators, semi-dominator and parent in
 //! the search all have lower numbers than the node.
 
-use crate::{Digraph, NodeId, directed_dfs};
+use super::Instance;
+use crate::NodeId;
 
 /// Marks a node the search does not reach, and a vertex with no ancestor in the linking
 /// forest. A preorder number is below the node count, which a `u32` holds, so it cannot
 /// equal this.
 const UNSET: u32 = u32::MAX;
 
-/// What the search finds, indexed by preorder number. Entry 0 is the root's, and only
-/// [`nodes`](Self::nodes) has a meaningful value there.
+/// What the search finds, indexed by preorder number, with the buffers it reuses between
+/// runs. Entry 0 is the root's, and only [`nodes`](Self::nodes) and
+/// [`depths`](Self::depths) have a meaningful value there.
+///
+/// After [`run`](Self::run) the public fields describe that run. Every buffer reserves
+/// room for a vertex per node of the graph, so a later run on a graph of no more nodes
+/// allocates nothing, whichever nodes it reaches.
+#[derive(Debug, Clone, Default)]
 pub(super) struct Search {
     /// The node of each vertex.
     pub(super) nodes: Vec<NodeId>,
@@ -29,74 +36,116 @@ pub(super) struct Search {
     /// 6.7 of Georgiadis and Tarjan.
     pub(super) relative_dominators: Vec<u32>,
     pub(super) immediate_dominators: Vec<u32>,
+    /// Each vertex's depth in the dominator tree, where the root has depth zero.
+    pub(super) depths: Vec<u32>,
+    /// Each node's preorder number, or [`UNSET`], indexed by [`NodeId`].
+    numbers: Vec<u32>,
+    frames: Vec<Frame>,
+    forest: Forest,
+    buckets: Buckets,
 }
 
-/// Searches `graph` from `root`, which is one of its nodes, and finds the dominators of
-/// every node it reaches.
-pub(super) fn search(graph: &Digraph, root: NodeId) -> Search {
-    let dfs = directed_dfs(graph, root);
-    let mut numbers = vec![UNSET; graph.node_count() as usize];
-    for (number, node) in dfs.order.iter().enumerate() {
-        numbers[node.index()] = number as u32;
-    }
-    let tree_parents = dfs
-        .order
-        .iter()
-        .map(|node| dfs.parents[node.index()].map_or(0, |parent| numbers[parent.node.index()]))
-        .collect();
-    let vertices = dfs.order.len() as u32;
-    let mut search = Search {
-        nodes: dfs.order,
-        tree_parents,
-        semidominators: (0..vertices).collect(),
-        last_arc_tails: vec![0; vertices as usize],
-        relative_dominators: (0..vertices).collect(),
-        immediate_dominators: vec![0; vertices as usize],
-    };
-    search.find_semidominators(graph, &numbers);
-    search.find_immediate_dominators();
-    search
+/// The depth-first search's place in one vertex: the position in its node's
+/// [`Digraph::out_arcs`](crate::Digraph::out_arcs) of the next arc to try.
+#[derive(Debug, Clone, Copy)]
+struct Frame {
+    vertex: u32,
+    next_arc: usize,
 }
 
 impl Search {
-    /// Returns each vertex's depth in the dominator tree, where the root has depth zero.
-    pub(super) fn depths(&self) -> Vec<u32> {
-        let mut depths = vec![0; self.nodes.len()];
-        for vertex in 1..depths.len() {
-            depths[vertex] = depths[self.immediate_dominators[vertex] as usize] + 1;
+    /// Searches what the view of `instance` shows from its root, which is visible, and
+    /// finds the dominators of every node it reaches.
+    pub(super) fn run(&mut self, instance: &Instance<'_>) {
+        self.reset(instance.graph.node_count());
+        self.number_in_preorder(instance);
+        let vertices = self.nodes.len();
+        self.semidominators.extend(0..vertices as u32);
+        self.last_arc_tails.resize(vertices, 0);
+        self.relative_dominators.extend(0..vertices as u32);
+        self.immediate_dominators.resize(vertices, 0);
+        self.find_semidominators(instance);
+        self.find_immediate_dominators();
+        self.find_depths();
+    }
+
+    /// Empties every result and reserves room for `node_count` vertices.
+    fn reset(&mut self, node_count: u32) {
+        let nodes = node_count as usize;
+        for buffer in [
+            &mut self.tree_parents,
+            &mut self.semidominators,
+            &mut self.last_arc_tails,
+            &mut self.relative_dominators,
+            &mut self.immediate_dominators,
+            &mut self.depths,
+        ] {
+            buffer.clear();
+            buffer.reserve(nodes);
         }
-        depths
+        self.nodes.clear();
+        self.nodes.reserve(nodes);
+        self.numbers.clear();
+        self.numbers.resize(nodes, UNSET);
+        self.frames.clear();
+        self.frames.reserve(nodes);
+        self.forest.reset(nodes);
+        self.buckets.reset(nodes);
+    }
+
+    /// Numbers the nodes the root reaches in the preorder of a depth-first search that
+    /// takes each node's visible arcs in [`Digraph::out_arcs`](crate::Digraph::out_arcs)
+    /// order, and records each vertex's parent in that search.
+    fn number_in_preorder(&mut self, instance: &Instance<'_>) {
+        let graph = instance.graph;
+        self.discover(instance.root, 0);
+        while let Some(frame) = self.frames.last_mut() {
+            let node = self.nodes[frame.vertex as usize];
+            let Some(&arc) = graph.out_arcs(node).get(frame.next_arc) else {
+                self.frames.pop();
+                continue;
+            };
+            frame.next_arc += 1;
+            let (parent, head) = (frame.vertex, graph.head(arc));
+            if self.numbers[head.index()] == UNSET && instance.view.shows_edge(arc.edge(), [node, head]) {
+                self.discover(head, parent);
+            }
+        }
+    }
+
+    fn discover(&mut self, node: NodeId, parent: u32) {
+        let vertex = self.nodes.len() as u32;
+        self.numbers[node.index()] = vertex;
+        self.nodes.push(node);
+        self.tree_parents.push(parent);
+        self.frames.push(Frame { vertex, next_arc: 0 });
     }
 
     /// Finds the semi-dominators, last arcs and relative dominators in reverse preorder.
-    /// `numbers` gives each node's preorder number, or [`UNSET`].
     ///
     /// A vertex w's semi-dominator is the lowest of the semi-dominators found by
-    /// evaluating each tail of an arc into w. A tail below w is still unlinked, so it
-    /// evaluates to itself. Once the search has linked w below its parent, every vertex
-    /// whose semi-dominator is that parent has its whole tree path below the parent
-    /// linked, which gives its relative dominator.
-    fn find_semidominators(&mut self, graph: &Digraph, numbers: &[u32]) {
-        let vertices = self.nodes.len();
-        let mut forest = Forest::new(vertices);
-        let mut buckets = Buckets::new(vertices);
-        for vertex in (1..vertices).rev() {
-            for &arc in graph.in_arcs(self.nodes[vertex]) {
-                let tail = numbers[graph.head(arc).index()];
+    /// evaluating each tail of a visible arc into w. A tail below w is still unlinked, so
+    /// it evaluates to itself. Once the search has linked w below its parent, every
+    /// vertex whose semi-dominator is that parent has its whole tree path below the
+    /// parent linked, which gives its relative dominator.
+    fn find_semidominators(&mut self, instance: &Instance<'_>) {
+        for vertex in (1..self.nodes.len()).rev() {
+            for source in instance.visible_sources(self.nodes[vertex]) {
+                let tail = self.numbers[source.index()];
                 if tail == UNSET || tail as usize == vertex {
                     continue;
                 }
-                let candidate = self.semidominators[forest.eval(tail, &self.semidominators) as usize];
+                let candidate = self.semidominators[self.forest.eval(tail, &self.semidominators) as usize];
                 if candidate < self.semidominators[vertex] {
                     self.semidominators[vertex] = candidate;
                     self.last_arc_tails[vertex] = tail;
                 }
             }
-            buckets.add(self.semidominators[vertex], vertex as u32);
+            self.buckets.add(self.semidominators[vertex], vertex as u32);
             let parent = self.tree_parents[vertex];
-            forest.link(parent, vertex);
-            while let Some(waiting) = buckets.take(parent) {
-                self.relative_dominators[waiting as usize] = forest.eval(waiting, &self.semidominators);
+            self.forest.link(parent, vertex);
+            while let Some(waiting) = self.buckets.take(parent) {
+                self.relative_dominators[waiting as usize] = self.forest.eval(waiting, &self.semidominators);
             }
         }
     }
@@ -114,9 +163,19 @@ impl Search {
             };
         }
     }
+
+    /// Finds each vertex's depth in the dominator tree. A dominator precedes its vertex,
+    /// so its depth is already known.
+    fn find_depths(&mut self) {
+        self.depths.resize(self.nodes.len(), 0);
+        for vertex in 1..self.nodes.len() {
+            self.depths[vertex] = self.depths[self.immediate_dominators[vertex] as usize] + 1;
+        }
+    }
 }
 
 /// The linking forest of Lengauer and Tarjan, with path compression and no balancing.
+#[derive(Debug, Clone, Default)]
 struct Forest {
     /// Each vertex's ancestor in the forest, which path compression moves up, or
     /// [`UNSET`] at a root.
@@ -129,12 +188,14 @@ struct Forest {
 }
 
 impl Forest {
-    fn new(vertices: usize) -> Self {
-        Self {
-            ancestors: vec![UNSET; vertices],
-            labels: (0..vertices as u32).collect(),
-            path: Vec::new(),
-        }
+    /// Makes every vertex below `vertices` a root of its own tree.
+    fn reset(&mut self, vertices: usize) {
+        self.ancestors.clear();
+        self.ancestors.resize(vertices, UNSET);
+        self.labels.clear();
+        self.labels.extend(0..vertices as u32);
+        self.path.clear();
+        self.path.reserve(vertices);
     }
 
     fn link(&mut self, parent: u32, child: usize) {
@@ -175,17 +236,19 @@ impl Forest {
 
 /// For each vertex, the vertices whose semi-dominator it is and whose relative dominator
 /// is still unknown, as linked lists.
+#[derive(Debug, Clone, Default)]
 struct Buckets {
     firsts: Vec<u32>,
     nexts: Vec<u32>,
 }
 
 impl Buckets {
-    fn new(vertices: usize) -> Self {
-        Self {
-            firsts: vec![UNSET; vertices],
-            nexts: vec![UNSET; vertices],
-        }
+    /// Empties the bucket of every vertex below `vertices`.
+    fn reset(&mut self, vertices: usize) {
+        self.firsts.clear();
+        self.firsts.resize(vertices, UNSET);
+        self.nexts.clear();
+        self.nexts.resize(vertices, UNSET);
     }
 
     fn add(&mut self, bucket: u32, vertex: u32) {

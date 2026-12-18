@@ -331,7 +331,8 @@
 //! [`dominators::dominator_tree`] finds the immediate dominator of every node that a root
 //! of a [`Digraph`] reaches, by Lengauer and Tarjan's algorithm, with a low-high order that
 //! [`dominators::Instance::check_low_high`] confirms in linear time without computing
-//! dominators:
+//! dominators. [`dominators::DominatorWorkspace`] repeats the solve without allocating,
+//! under a [`View`] that [`dominators::Instance::in_view`] applies:
 //!
 //! ```
 //! use campion_graph::dominators::{Instance, dominator_tree};

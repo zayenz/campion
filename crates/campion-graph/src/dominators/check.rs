@@ -6,8 +6,9 @@ use crate::{EdgeId, NodeId};
 
 impl Instance<'_> {
     /// Checks that `immediate_dominators`, indexed by [`NodeId`] with `None` for the root
-    /// and for nodes claimed unreachable, is the dominator tree, with `order` as a
-    /// low-high order of it. The [module documentation](super#checking) gives the
+    /// and for nodes claimed unreachable, is the dominator tree of what the instance's
+    /// view shows, with `order` as a low-high order of it. A hidden edge supports
+    /// nothing, so a hidden node can only be claimed unreachable. The [module documentation](super#checking) gives the
     /// conditions and says why they suffice. This takes O(n + m) time and computes no
     /// dominators.
     pub fn check_low_high(&self, immediate_dominators: &[Option<NodeId>], order: &[NodeId]) -> Result<(), Violation> {
@@ -74,11 +75,14 @@ impl Instance<'_> {
         }
     }
 
-    /// Confirms that every arc from a node of the tree satisfies the parent property, and
+    /// Confirms that every visible arc from a node of the tree satisfies the parent property, and
     /// that every node of the tree but the root has the arcs that make the order low-high.
     fn confirm_arcs(&self, tree: &ClaimedTree<'_>) -> Result<(), Violation> {
         let mut supports = vec![Support::default(); tree.parents.len()];
         for (edge, &[tail, head]) in (0..).map(EdgeId::new).zip(self.graph.edges()) {
+            if !self.view.shows_edge(edge, [tail, head]) {
+                continue;
+            }
             let Some(tail_position) = tree.positions[tail.index()] else {
                 continue;
             };

@@ -2,9 +2,9 @@
 //! claims.
 
 use campion_graph::brute_force::{self, MAX_REACHABILITY_NODES};
-use campion_graph::dominators::{Instance, UnknownRoot, Violation, dominator_tree};
+use campion_graph::dominators::{DominatorWorkspace, Instance, RefusedView, UnknownRoot, Violation, dominator_tree};
 use campion_graph::generators::directed_gnm;
-use campion_graph::{Digraph, EdgeId, NodeId};
+use campion_graph::{Digraph, EdgeId, Mask, NodeId, View, ViewError};
 use campion_testkit::{property_config, shuffled};
 use proptest::prelude::*;
 
@@ -74,6 +74,30 @@ fn with_edges_shuffled(graph: &Digraph, salt: u64) -> Digraph {
             let [source, target] = graph.edges()[position];
             (source.index() as u32, target.index() as u32)
         })
+        .collect();
+    digraph(graph.node_count(), &pairs)
+}
+
+/// Returns a mask of `len` flags that hides each index whose bit in `hidden` is set.
+fn mask_hiding(len: u32, hidden: u64) -> Mask {
+    let mut mask = Mask::showing_all(len);
+    for index in (0..len as usize).filter(|&index| hidden >> (index % 64) & 1 == 1) {
+        mask.hide(index);
+    }
+    mask
+}
+
+/// Returns a graph of the same nodes and only the edges that `view` shows.
+fn visible_subgraph(graph: &Digraph, view: View<'_>) -> Digraph {
+    let pairs: Vec<(u32, u32)> = graph
+        .edges()
+        .iter()
+        .enumerate()
+        .filter(|&(edge, &[source, target])| {
+            let shows = |mask: Option<&Mask>, index: usize| mask.is_none_or(|mask| mask.shows(index));
+            shows(view.edges, edge) && shows(view.nodes, source.index()) && shows(view.nodes, target.index())
+        })
+        .map(|(_, &[source, target])| (source.index() as u32, target.index() as u32))
         .collect();
     digraph(graph.node_count(), &pairs)
 }
@@ -218,6 +242,66 @@ fn a_path_of_a_million_nodes_does_not_overflow_the_stack() {
     assert_eq!(tree.depth_sum, u64::from(PATH_NODES) * u64::from(PATH_NODES - 1) / 2);
     assert_eq!(
         instance.check_low_high(&tree.immediate_dominators, &tree.low_high_order),
+        Ok(())
+    );
+}
+
+#[test]
+fn a_view_that_hides_the_root_is_refused() {
+    let graph = diamond();
+    let mut nodes = Mask::showing_all(4);
+    nodes.hide(0);
+    let short = Mask::showing_all(3);
+
+    let hidden_root = instance(&graph, 0).in_view(View {
+        nodes: Some(&nodes),
+        edges: None,
+    });
+    let unfit = instance(&graph, 1).in_view(View {
+        nodes: Some(&short),
+        edges: None,
+    });
+
+    assert_eq!(
+        hidden_root.unwrap_err(),
+        RefusedView::HidesRoot { root: NodeId::new(0) }
+    );
+    assert_eq!(
+        unfit.unwrap_err(),
+        RefusedView::View(ViewError::NodeCount { nodes: 4, flags: 3 })
+    );
+    assert!(
+        instance(&graph, 1)
+            .in_view(View {
+                nodes: Some(&nodes),
+                edges: None
+            })
+            .is_ok()
+    );
+}
+
+#[test]
+fn the_check_under_a_view_refuses_a_tree_that_needs_a_hidden_arc() {
+    // With the edge from node 2 to node 3 hidden, node 1 is the only way into node 3.
+    let graph = diamond();
+    let mut edges = Mask::showing_all(4);
+    edges.hide(3);
+    let viewed = instance(&graph, 0)
+        .in_view(View {
+            nodes: None,
+            edges: Some(&edges),
+        })
+        .unwrap();
+    let whole_tree = dominators(&[-1, 0, 0, 0]);
+    let order = ids(&[0, 1, 3, 2]);
+
+    assert_eq!(instance(&graph, 0).check_low_high(&whole_tree, &order), Ok(()));
+    assert_eq!(
+        viewed.check_low_high(&whole_tree, &order),
+        Err(Violation::NotLowHigh { node: NodeId::new(3) })
+    );
+    assert_eq!(
+        viewed.check_low_high(&dominators(&[-1, 0, 0, 1]), &ids(&[0, 1, 3, 2])),
         Ok(())
     );
 }
@@ -378,6 +462,32 @@ proptest! {
             dominator_tree(&instance(&shuffled, root)).immediate_dominators,
             dominator_tree(&instance(&graph, root)).immediate_dominators
         );
+    }
+
+    /// One workspace solves the whole graph and then a view of it, so the second solve
+    /// also shows that nothing of the first survives into it.
+    #[test]
+    fn dominators_under_a_view_match_those_of_the_visible_subgraph(
+        (graph, root) in rooted_digraph(12),
+        hidden_nodes: u64,
+        hidden_edges: u64,
+    ) {
+        let nodes = mask_hiding(graph.node_count(), hidden_nodes & !(1 << root));
+        let edges = mask_hiding(graph.edge_count(), hidden_edges);
+        let view = View { nodes: Some(&nodes), edges: Some(&edges) };
+        let viewed = instance(&graph, root).in_view(view).unwrap();
+        let mut workspace = DominatorWorkspace::new();
+        workspace.solve(&instance(&graph, root));
+
+        workspace.solve(&viewed);
+
+        let expected = dominator_tree(&instance(&visible_subgraph(&graph, view), root));
+        prop_assert_eq!(workspace.immediate_dominators(), &expected.immediate_dominators[..]);
+        prop_assert_eq!(workspace.depth_sum(), expected.depth_sum);
+        let hidden_with_dominator = (0..graph.node_count() as usize)
+            .find(|&node| !nodes.shows(node) && workspace.immediate_dominators()[node].is_some());
+        prop_assert_eq!(hidden_with_dominator, None);
+        prop_assert_eq!(viewed.check_low_high(workspace.immediate_dominators(), workspace.low_high_order()), Ok(()));
     }
 
     /// The dominator tree is unique, so any other parent for any node must be refused,

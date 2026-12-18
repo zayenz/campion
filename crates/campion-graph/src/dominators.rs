@@ -26,10 +26,18 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`DominatorWorkspace`] gives the same answers to a caller that solves again and again,
+//! because it keeps its buffers between solves. [`Instance::in_view`] restricts an
+//! instance to what a [`View`] shows, so a caller can hide nodes and edges between solves
+//! without rebuilding the graph. The solve then searches only visible arcs, in both
+//! directions, and the check confirms the result against the same arcs. A view that hides
+//! the root is refused with [`RefusedView::HidesRoot`].
+//!
 //! # Reachability and special arcs
 //!
 //! A node the root cannot reach has no dominator: its entry is `None`, as is the
-//! root's, and it is absent from the low-high order. Arcs from such a node change
+//! root's, and it is absent from the low-high order. A hidden node, and a node the root
+//! reaches only through hidden edges, counts as unreachable. Arcs from such a node change
 //! nothing. A self-loop is inert, as everywhere in this crate, and so is an arc into the
 //! root, because no path from the root needs to return to it. Parallel arcs count as one.
 //!
@@ -75,7 +83,7 @@
 //!
 //! 1. The claimed dominators form a tree rooted at the root, and the order is a
 //!    preorder of it.
-//! 2. Every arc from a node of the tree into another node but the root enters a node of
+//! 2. Every visible arc from a node of the tree into another node but the root enters a node of
 //!    the tree, whose claimed dominator is an ancestor of the arc's tail. This is the
 //!    *parent property*.
 //! 3. The order is low-high.
@@ -88,7 +96,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use crate::{Digraph, NodeId};
+use crate::{Digraph, NodeId, View, ViewError};
 
 mod check;
 mod lengauer_tarjan;
@@ -96,22 +104,54 @@ mod low_high;
 
 pub use check::Violation;
 
-/// A digraph with a root that is one of its nodes, which is what a solve takes and what
-/// a claimed dominator tree is checked against.
+/// A digraph with a root that is one of its nodes, and the view of the graph that a solve
+/// searches and a claimed dominator tree is checked against.
 #[derive(Debug, Clone, Copy)]
 pub struct Instance<'a> {
     graph: &'a Digraph,
     root: NodeId,
+    view: View<'a>,
 }
 
 impl<'a> Instance<'a> {
-    /// Checks that `root` is a node of `graph`.
+    /// Checks that `root` is a node of `graph`. The instance sees the whole graph.
     pub fn new(graph: &'a Digraph, root: NodeId) -> Result<Self, UnknownRoot> {
         let nodes = graph.node_count();
         if root.index() >= nodes as usize {
             return Err(UnknownRoot { root, nodes });
         }
-        Ok(Self { graph, root })
+        Ok(Self {
+            graph,
+            root,
+            view: View::ALL,
+        })
+    }
+
+    /// Returns this instance seeing only what `view` shows of the graph, in place of what
+    /// it saw before. A view that does not fit the graph, or that hides the root, is
+    /// refused: with no root there is no dominator tree to find or to check.
+    pub fn in_view<'v>(self, view: View<'v>) -> Result<Instance<'v>, RefusedView>
+    where
+        'a: 'v,
+    {
+        view.confirm_fits(self.graph.node_count(), self.graph.edge_count())?;
+        if !view.shows_node(self.root) {
+            return Err(RefusedView::HidesRoot { root: self.root });
+        }
+        Ok(Instance {
+            graph: self.graph,
+            root: self.root,
+            view,
+        })
+    }
+
+    /// Returns the sources of the visible edges into `node`, in
+    /// [`Digraph::in_arcs`] order.
+    fn visible_sources(&self, node: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        self.graph.in_arcs(node).iter().filter_map(move |&arc| {
+            let source = self.graph.head(arc);
+            self.view.shows_edge(arc.edge(), [source, node]).then_some(source)
+        })
     }
 }
 
@@ -133,18 +173,101 @@ pub struct DominatorTree {
 /// Finds the immediate dominator of every node that the root of `instance` reaches, and
 /// a low-high order of their tree.
 pub fn dominator_tree(instance: &Instance<'_>) -> DominatorTree {
-    let search = lengauer_tarjan::search(instance.graph, instance.root);
-    let depths = search.depths();
-    let order = low_high::order(instance.graph, &search, &depths);
-
-    let mut immediate_dominators = vec![None; instance.graph.node_count() as usize];
-    for (&node, &dominator) in search.nodes.iter().zip(&search.immediate_dominators).skip(1) {
-        immediate_dominators[node.index()] = Some(search.nodes[dominator as usize]);
-    }
+    let mut workspace = DominatorWorkspace::new();
+    workspace.solve(instance);
     DominatorTree {
-        immediate_dominators,
-        low_high_order: order.iter().map(|&vertex| search.nodes[vertex as usize]).collect(),
-        depth_sum: depths.iter().map(|&depth| u64::from(depth)).sum(),
+        immediate_dominators: workspace.immediate_dominators,
+        low_high_order: workspace.low_high_order,
+        depth_sum: workspace.depth_sum,
+    }
+}
+
+/// Dominator trees with reusable buffers, for a caller that solves again as the graph's
+/// view changes.
+///
+/// After [`solve`](Self::solve), the read methods answer as [`DominatorTree`]'s fields do
+/// for that solve, until the next one. Once the workspace has solved a graph, a solve of
+/// a graph with no more nodes allocates nothing, under any view. Before the first solve it
+/// reads as a graph with no nodes.
+///
+/// ```
+/// use campion_graph::dominators::{DominatorWorkspace, Instance};
+/// use campion_graph::{Digraph, Mask, NodeId, View};
+///
+/// // Node 3 is entered from node 1 and from node 2.
+/// let graph = Digraph::from_edges(4, &[0, 0, 1, 2], &[1, 2, 3, 3])?;
+/// let instance = Instance::new(&graph, NodeId::new(0))?;
+/// let mut workspace = DominatorWorkspace::new();
+///
+/// workspace.solve(&instance);
+/// assert_eq!(workspace.immediate_dominators()[3], Some(NodeId::new(0)));
+///
+/// // Hiding the edge from node 2 leaves node 1 the only way in.
+/// let mut edges = Mask::showing_all(graph.edge_count());
+/// edges.hide(3);
+/// let viewed = instance.in_view(View { nodes: None, edges: Some(&edges) })?;
+/// workspace.solve(&viewed);
+/// assert_eq!(workspace.immediate_dominators()[3], Some(NodeId::new(1)));
+/// assert_eq!(
+///     viewed.check_low_high(workspace.immediate_dominators(), workspace.low_high_order()),
+///     Ok(())
+/// );
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+pub struct DominatorWorkspace {
+    immediate_dominators: Vec<Option<NodeId>>,
+    low_high_order: Vec<NodeId>,
+    depth_sum: u64,
+    search: lengauer_tarjan::Search,
+    low_high: low_high::LowHighOrder,
+}
+
+impl DominatorWorkspace {
+    /// Creates a workspace with no buffers yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Finds the immediate dominator of every node that the root of `instance` reaches
+    /// along what its view shows, and a low-high order of their tree. A hidden node and a
+    /// node reached only through hidden edges has no dominator.
+    pub fn solve(&mut self, instance: &Instance<'_>) {
+        self.search.run(instance);
+        self.low_high.find(instance, &self.search);
+
+        let search = &self.search;
+        let nodes = instance.graph.node_count() as usize;
+        self.immediate_dominators.clear();
+        self.immediate_dominators.resize(nodes, None);
+        for (&node, &dominator) in search.nodes.iter().zip(&search.immediate_dominators).skip(1) {
+            self.immediate_dominators[node.index()] = Some(search.nodes[dominator as usize]);
+        }
+        self.low_high_order.clear();
+        self.low_high_order.reserve(nodes);
+        self.low_high_order.extend(
+            self.low_high
+                .order()
+                .iter()
+                .map(|&vertex| search.nodes[vertex as usize]),
+        );
+        self.depth_sum = search.depths.iter().map(|&depth| u64::from(depth)).sum();
+    }
+
+    /// Returns each node's immediate dominator, indexed by [`NodeId`], or `None` for the
+    /// root, for a hidden node and for each node the root cannot reach.
+    pub fn immediate_dominators(&self) -> &[Option<NodeId>] {
+        &self.immediate_dominators
+    }
+
+    /// Returns the nodes the root reaches, root first, in a low-high order of the tree.
+    pub fn low_high_order(&self) -> &[NodeId] {
+        &self.low_high_order
+    }
+
+    /// Returns the sum over the reachable nodes of their depth in the tree.
+    pub fn depth_sum(&self) -> u64 {
+        self.depth_sum
     }
 }
 
@@ -167,3 +290,29 @@ impl Display for UnknownRoot {
 }
 
 impl Error for UnknownRoot {}
+
+/// The reason [`Instance::in_view`] refused a view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefusedView {
+    /// The view's masks do not fit the graph.
+    View(ViewError),
+    /// The view hides the root.
+    HidesRoot { root: NodeId },
+}
+
+impl From<ViewError> for RefusedView {
+    fn from(error: ViewError) -> Self {
+        Self::View(error)
+    }
+}
+
+impl Display for RefusedView {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::View(error) => error.fmt(formatter),
+            Self::HidesRoot { root } => write!(formatter, "the view hides the root {}", root.index()),
+        }
+    }
+}
+
+impl Error for RefusedView {}

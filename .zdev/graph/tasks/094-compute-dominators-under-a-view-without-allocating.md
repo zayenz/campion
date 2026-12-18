@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-094"
 key = "dominator-workspace"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -28,11 +28,20 @@ Keep one implementation. `dominator_tree` (`crates/campion-graph/src/dominators.
 
 ## Done when
 
-- [ ] Once warm, repeated calls under changing views allocate nothing, shown by a test with a counting allocator.
-- [ ] On small generated digraphs with random views that hide both nodes and edges, immediate dominators equal graph-050's result on the visible subgraph built explicitly as a new `Digraph`, and nodes the view hides or the root cannot reach have none.
-- [ ] The low-high check under the view accepts every tree the workspace returns, and refuses a tree that is correct only if a hidden arc is used.
-- [ ] A hidden root gives the documented behaviour, shown by a test.
+- [x] Once warm, repeated calls under changing views allocate nothing, shown by a test with a counting allocator.
+- [x] On small generated digraphs with random views that hide both nodes and edges, immediate dominators equal graph-050's result on the visible subgraph built explicitly as a new `Digraph`, and nodes the view hides or the root cannot reach have none.
+- [x] The low-high check under the view accepts every tree the workspace returns, and refuses a tree that is correct only if a hidden arc is used.
+- [x] A hidden root gives the documented behaviour, shown by a test.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+A DominatorWorkspace computes immediate dominators under a View with no allocation once warm; dominator_tree wraps it with View::ALL, the low-high check takes the same view, and a hidden root is refused with RefusedView::HidesRoot.
+
+Validation:
+
+- just rust passed (fmt, clippy -D warnings, workspace tests, clustering feature runs, rustdoc -D warnings)
+- Independent verification passed against snapshot Wae34b4f2c02de5ee
