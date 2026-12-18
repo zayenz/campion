@@ -72,6 +72,11 @@
 //! partition numbered otherwise. [`Instance::check_topological_order`] and
 //! [`Instance::check_cycle`] confirm the other two results, and between them prove
 //! whether the graph has a cycle.
+//!
+//! [`Instance::in_view`] checks what a [`View`] shows, and
+//! [`Instance::check_labels`] takes the labels of [`SccWorkspace::solve_in`] as they
+//! are: each check then follows visible arcs only, and a hidden node must have no
+//! label. [`Instance::new`] is the case of [`View::ALL`].
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};

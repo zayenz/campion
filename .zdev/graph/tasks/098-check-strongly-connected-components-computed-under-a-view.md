@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-098"
 key = "scc-view-checker"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -28,10 +28,19 @@ Extend the existing checker rather than adding a new one: accept a view and labe
 
 ## Done when
 
-- [ ] The checker accepts every labelling that `SccWorkspace::solve_in` returns on small generated digraphs under random views that hide nodes and edges.
-- [ ] It refuses a label on a hidden node, a missing label on a visible node, a labelling correct only through a hidden arc, a merged pair of components and a numbering that falls along a visible edge.
-- [ ] The check runs in time linear in the graph, with no call into `scc.rs`.
+- [x] The checker accepts every labelling that `SccWorkspace::solve_in` returns on small generated digraphs under random views that hide nodes and edges.
+- [x] It refuses a label on a hidden node, a missing label on a visible node, a labelling correct only through a hidden arc, a merged pair of components and a numbering that falls along a visible edge.
+- [x] The check runs in time linear in the graph, with no call into `scc.rs`.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Extend the SCC checker with a view-aware check_labels that verifies labellings over visible nodes and arcs, and make topological-order and cycle checks respect the view
+
+Validation:
+
+- just rust passed: rustfmt check, clippy -D warnings, workspace tests including the SCC view proptest and refusal test, clustering-feature checks and rustdoc
+- Independent verification passed for snapshot Wa4ff60bf666a485f

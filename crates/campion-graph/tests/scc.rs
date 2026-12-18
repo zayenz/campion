@@ -416,6 +416,60 @@ fn a_view_that_does_not_fit_is_refused_and_leaves_the_last_result() {
 }
 
 #[test]
+fn the_view_checker_follows_only_what_the_view_shows() {
+    // Cycle {0, 1} feeds node 2, which feeds node 4. Edge 3, from 2 back to 0, is hidden,
+    // and so is node 3 with the edge to it.
+    let graph = digraph(5, &[(0, 1), (1, 0), (1, 2), (2, 0), (2, 3), (2, 4)]);
+    let mut nodes = Mask::showing_all(5);
+    nodes.hide(3);
+    let mut edges = Mask::showing_all(6);
+    edges.hide(3);
+    let view = View {
+        nodes: Some(&nodes),
+        edges: Some(&edges),
+    };
+    let instance = Instance::in_view(&graph, view).unwrap();
+    let check = |labels: [Option<u32>; 5]| instance.check_labels(&labels);
+
+    // The labels fall along hidden edge 3, which constrains nothing.
+    assert_eq!(check([Some(0), Some(0), Some(1), None, Some(2)]), Ok(3));
+    assert_eq!(
+        check([Some(0), Some(0), Some(1), Some(3), Some(2)]),
+        Err(Violation::HiddenNode { node: NodeId::new(3) })
+    );
+    assert_eq!(
+        check([Some(0), Some(0), Some(1), None, None]),
+        Err(Violation::UnlabelledNode { node: NodeId::new(4) })
+    );
+    // Right for the whole graph, where edge 3 closes the cycle {0, 1, 2}.
+    assert_eq!(Instance::new(&graph).recompute_cost(&vec![0, 0, 0, 1, 2]), Ok(3));
+    assert_eq!(
+        check([Some(0), Some(0), Some(0), None, Some(1)]),
+        Err(Violation::NotStronglyConnected { node: NodeId::new(2) })
+    );
+    assert_eq!(
+        check([Some(0), Some(0), Some(1), None, Some(1)]),
+        Err(Violation::NotStronglyConnected { node: NodeId::new(4) })
+    );
+    assert_eq!(
+        check([Some(1), Some(1), Some(0), None, Some(2)]),
+        Err(Violation::BackwardEdge { edge: EdgeId::new(2) })
+    );
+    assert_eq!(
+        instance.check_topological_order(&ids(&[0, 1, 2, 3])),
+        Err(Violation::HiddenNode { node: NodeId::new(3) })
+    );
+    assert_eq!(
+        instance.check_cycle(&[ArcId::new(0), ArcId::new(4), ArcId::new(6)]),
+        Err(Violation::HiddenArc { arc: ArcId::new(6) })
+    );
+    assert_eq!(
+        Instance::in_view(&digraph(4, &[]), view).unwrap_err(),
+        ViewError::NodeCount { nodes: 4, flags: 5 }
+    );
+}
+
+#[test]
 fn a_workspace_forgets_the_graph_before() {
     let cyclic = digraph(5, &[(0, 1), (1, 0), (3, 4), (4, 3)]);
     let chain = digraph(3, &[(0, 1), (1, 2)]);
@@ -565,6 +619,8 @@ proptest! {
 
         workspace.solve_in(&graph, view).unwrap();
 
+        let instance = Instance::in_view(&graph, view).unwrap();
+        prop_assert_eq!(instance.check_labels(workspace.labels()), Ok(workspace.count()));
         let expected = brute_force::strong_components(&visible).unwrap();
         let found: Vec<u32> = kept.iter().map(|&old| workspace.labels()[old as usize].unwrap()).collect();
         prop_assert_eq!(partition(&found), partition(&expected));
@@ -580,9 +636,10 @@ proptest! {
                     .map(NodeId::new)
                     .collect();
                 prop_assert_eq!(Instance::new(&visible).check_topological_order(&renamed), Ok(()));
+                prop_assert_eq!(instance.check_topological_order(order), Ok(()));
             }
             Err(arcs) => {
-                prop_assert_eq!(Instance::new(&graph).check_cycle(arcs), Ok(()));
+                prop_assert_eq!(instance.check_cycle(arcs), Ok(()));
                 for arc in arcs {
                     let [source, target] = graph.ends(arc.edge());
                     prop_assert!(edges.shows(arc.edge().index()));
