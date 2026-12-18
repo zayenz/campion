@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-028"
 key = "settle-parallelism-policy"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "normal"
@@ -33,9 +33,17 @@ Decision, 2026-12-12 after the external review:
 
 ## Done when
 
-- [ ] ADR 0015 records the decision above, closes its open points and keeps the revisit condition for a third family that fits neither pattern.
-- [ ] `docs/conventions.md` no longer lists the parallelism policy as an open design point and points to the ADR.
+- [x] ADR 0015 records the decision above, closes its open points and keeps the revisit condition for a third family that fits neither pattern.
+- [x] `docs/conventions.md` no longer lists the parallelism policy as an open design point and points to the ADR.
 
 ## Validation
 
 - `git diff --check`
+
+## Result
+
+ADR 0015 records the 2026-12-12 decision: shared workspace rules (Send state, per-task seeding, deterministic iteration, a reproducible path with the selected mode recorded), rayon in a caller-supplied pool for data-parallel work and scoped threads with an explicit worker count for searches, each family choosing opt-in and default determinism; open points closed. docs/conventions.md points to the ADR from a Parallel code section.
+
+Validation:
+
+- git diff --check; independent verifier pass

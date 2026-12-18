@@ -138,6 +138,12 @@ deviations remain in the codebase:
   weights would break the exact comparison. Revisit this when a second caller
   needs another numeric type.
 
+## Parallel code
+
+[ADR 0015](adr/0015-parallelism-policy.md) sets the rules for all parallel code
+and accepts two designs: rayon in a pool the caller supplies for data-parallel
+work, and scoped threads with an explicit worker count for searches.
+
 ## Open design points
 
 - **What `Limits::nodes` counts in a heuristic.** Scheduling counts one tabu
@@ -147,7 +153,3 @@ deviations remain in the codebase:
 - **Cancellation.** `campion-core` lists cancellation in its solving vocabulary,
   but `Limits` currently holds only `time` and `nodes` and no solver supports
   external cancellation yet.
-- **Parallelism policy.** [ADR 0015](adr/0015-parallelism-policy.md) lists five
-  unresolved differences between clustering (opt-in `parallel` feature on rayon,
-  always bit-identical to serial) and PBQP (always-built `std::thread::scope`
-  workers, explicit thread count, separate deterministic mode).

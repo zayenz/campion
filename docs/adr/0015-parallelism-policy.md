@@ -2,17 +2,19 @@
 
 ## Status
 
-Accepted, 2026-11-23. Records rules shared by clustering and PBQP; the open
-points below are not yet decided.
+Accepted, 2026-11-23. Settled 2026-12-12: the shared invariants are workspace
+rules and both existing designs are accepted.
 
 ## Context
 
 Two families added parallel execution with different designs:
 
 - `campion-clustering` puts parallel k-means assignment and distance-matrix
-  construction behind an opt-in `parallel` Cargo feature using rayon.
+  construction behind an opt-in `parallel` Cargo feature using rayon. Its
+  parallel build is bit-identical to its serial build.
 - `campion-pbqp` builds parallel hybrid best-first search and portfolios
-  unconditionally on `std::thread::scope`, with a separate deterministic mode.
+  unconditionally on `std::thread::scope`, takes an explicit thread count in
+  `Inputs::threads`, and offers a separate deterministic mode.
 
 Campion is also embedded in other solvers, which require deterministic results
 and no global mutable state
@@ -22,53 +24,50 @@ and no global mutable state
 
 These rules apply to all parallel code in Campion:
 
-- **No global state.** Library code keeps no global mutable state and does not
-  own or configure a global thread pool for the caller.
-- **Deterministic results are available.** Parallel code provides a reproducible
-  path: clustering's parallel build is bit-identical to its serial build, and
-  PBQP provides a deterministic mode for tests and benchmarks that reproduces
-  results and statistics.
-- **Splitting does not depend on scheduling.** Determinism comes from fixed work
-  splitting and fixed-order combination rather than timing: clustering splits
-  into fixed-size chunks independent of thread count and combines them in chunk
-  order; PBQP's deterministic mode runs bulk-synchronous rounds merged at a
-  barrier in task order, measures work in nodes rather than time, and fixes the
-  bound a task sees at start.
-- **Randomness is seeded.** Random choices come from a caller-seeded generator.
-- **Tests compare against the reference.** Tests verify that parallel or
-  deterministic runs match reference results bit for bit.
+- **No global state.** Library code keeps no global mutable state and never
+  configures a global thread pool.
+- **Solver state is `Send`.** Any solver state that crosses a thread boundary
+  implements `Send`.
+- **Randomness is seeded per task.** Random choices come from a generator seeded
+  per logical task or search path, derived from the caller's seed.
+- **Iteration order is deterministic.** Where output order matters, code does
+  not depend on `HashMap` iteration order or on thread scheduling. Determinism
+  comes from fixed work splitting and fixed-order combination: clustering
+  splits into fixed-size chunks independent of thread count and combines them
+  in chunk order; PBQP's deterministic mode runs bulk-synchronous rounds merged
+  at a barrier in task order, measures work in nodes rather than time, and
+  fixes the bound a task sees at start.
+- **A reproducible path exists and the mode is recorded.** Every parallel solver
+  offers a path that reproduces its results, and the selected mode is recorded
+  with the result. Tests compare that path against reference results bit for
+  bit.
 
-PBQP currently enforces two additional rules: solver state is `Send`, and random
-choices use a seeded generator per task or path with no dependence on `HashMap`
-iteration order. Whether those apply across all families is open below.
+Two designs are accepted:
 
-### Open points
+- **Rayon for data-parallel work.** Code runs in the rayon pool the caller
+  supplies; the library never builds or configures the global pool.
+- **Scoped threads for searches.** Code spawns workers with
+  `std::thread::scope` and takes an explicit worker count from the caller.
 
-- **Generalising PBQP's extra rules:** whether `Send` solver state,
-  per-task/path RNG seeding, and `HashMap`-order independence become workspace
-  rules.
-- **Build-time opt-in:** clustering gates parallelism behind an off-by-default
-  `parallel` Cargo feature; PBQP always builds its parallel solvers and selects
-  them at run time.
-- **Thread source:** clustering uses rayon (the caller's or rayon's global
-  pool); PBQP spawns scoped threads with `std::thread::scope`.
-- **Thread count:** clustering delegates thread count to rayon; PBQP takes an
-  explicit thread count in solver settings.
-- **Default determinism:** clustering's parallel build is always bit-identical
-  to serial; PBQP's fastest parallel modes are nondeterministic, with
-  determinism kept as a separate mode.
+Each family decides whether parallelism is a build-time opt-in and whether its
+default parallel mode is deterministic. Clustering's feature-gated,
+bit-identical build and PBQP's run-time modes with a separate deterministic mode
+both conform. The rules do not require identical wall time or scheduler
+statistics across modes.
 
 ## Consequences
 
-New parallel code follows the shared rules and the embedding contract. Until the
-open points are settled, a family may follow either clustering's or PBQP's
-position on each point and document which it chose.
+New parallel code follows the shared rules and the embedding contract, uses one
+of the two accepted designs, and documents its build-time opt-in and default
+determinism. A parallel row loop in network analysis, for example, fits the
+rayon design and needs no new decision. Clustering and PBQP need no code
+changes.
 
 ## Alternatives considered
 
-None were weighed here; this record codifies existing practice in two families.
+- **One design for all families.** Moving PBQP to rayon or clustering to scoped
+  threads would rewrite working code without fixing a known problem.
 
 ## Condition to revisit
 
-When the open points are decided, or when a third family adds parallel code that
-fits neither pattern.
+When a third family adds parallel code that fits neither accepted design.
