@@ -2,13 +2,14 @@
 
 use std::path::{Path, PathBuf};
 
-use campion_core::{Limits, Status};
+use campion_core::{Limits, Outcome, Status};
 use campion_project_scheduling::cpm::CpmError;
+use campion_project_scheduling::formats::project;
 use campion_project_scheduling::runner::{
     BruteForce, Cpm, ForwardBackward, Multipass, ParallelSgs, SerialSgs, Stn, StnCertificate,
 };
 use campion_project_scheduling::serial_sgs::{Rule, SgsError};
-use campion_runner::{CostValue, RecordedSolution, RunError, run};
+use campion_runner::{Adapter, CostValue, RecordedSolution, RunError, run};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
@@ -117,17 +118,49 @@ fn serial_sgs_records_a_feasible_schedule_under_its_rule() {
     assert_eq!(solution.certificate.len(), 4);
 }
 
-#[test]
-fn the_resource_bound_can_prove_optimality_or_rule_out_a_deadline() {
-    use campion_runner::Adapter;
+/// Returns the outcomes of the serial scheme, the parallel scheme, multipass
+/// and forward-backward on the native project `input`.
+fn heuristic_outcomes(input: &str) -> [Outcome<i64, Vec<i64>>; 4] {
+    let project = project::read(input.as_bytes()).unwrap();
+    let limits = Limits::default();
+    [
+        SerialSgs::default().solve(&project, limits).unwrap().outcome,
+        ParallelSgs::default().solve(&project, limits).unwrap().outcome,
+        Multipass.solve(&project, limits).unwrap().outcome,
+        ForwardBackward.solve(&project, limits).unwrap().outcome,
+    ]
+}
 
-    // Two independent activities need the same machine for two units each.
-    let solver = SerialSgs::default();
-    for (deadline, status) in [(4, Status::Optimal), (3, Status::Infeasible)] {
-        let input = format!("project 2 1 0\ndeadline {deadline}\nresource 0 1\nactivity 0 2 1\nactivity 1 2 1\n");
-        let project = solver.read("project", input.as_bytes()).unwrap();
-        let report = solver.solve(&project, Limits::default()).unwrap();
-        assert_eq!(report.outcome.status(), status);
+/// Two independent activities of duration 3 that each need the whole machine,
+/// so the critical path lasts 3 and the machine's energy needs 6.
+fn competing_pair(deadline: i64) -> String {
+    format!("project 2 1 0\ndeadline {deadline}\nresource 0 1\nactivity 0 3 1\nactivity 1 3 1\n")
+}
+
+#[test]
+fn every_heuristic_reports_a_deadline_below_the_resource_bound_as_infeasible() {
+    for outcome in heuristic_outcomes(&competing_pair(4)) {
+        assert_eq!(outcome, Outcome::Infeasible);
+    }
+}
+
+#[test]
+fn every_heuristic_reports_a_makespan_at_the_resource_bound_as_optimal() {
+    for outcome in heuristic_outcomes(&competing_pair(6)) {
+        assert_eq!(outcome.status(), Status::Optimal);
+        assert_eq!(outcome.solution().unwrap().cost(), 6);
+    }
+}
+
+#[test]
+fn every_heuristic_reports_a_missed_deadline_above_the_bound_as_unknown() {
+    // Every heuristic schedules the fixture in 8, above the deadline of 7 and
+    // the bound of 6.
+    let input = std::fs::read_to_string(fixture("rcpsp.project"))
+        .unwrap()
+        .replace("deadline none", "deadline 7");
+    for outcome in heuristic_outcomes(&input) {
+        assert_eq!(outcome, Outcome::Unknown { bound: Some(6.into()) });
     }
 }
 

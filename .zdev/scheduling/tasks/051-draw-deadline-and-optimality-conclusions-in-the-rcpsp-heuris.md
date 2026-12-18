@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-051"
 key = "rcpsp-evidence"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -26,11 +26,20 @@ Today the conclusion lives in the runner adapter: `heuristic_report` in `crates/
 
 ## Done when
 
-- [ ] On the two-activity example with deadline 4, every RCPSP heuristic reports infeasible without decoding a schedule.
-- [ ] A project whose heuristic makespan equals max(LB0, LB1) is reported optimal, and a schedule that misses the deadline while the bound is at most the deadline is reported unknown with that bound.
-- [ ] The runner adapters map the library result without deciding anything themselves, and the existing manifests still run with no contradiction.
+- [x] On the two-activity example with deadline 4, every RCPSP heuristic reports infeasible without decoding a schedule.
+- [x] A project whose heuristic makespan equals max(LB0, LB1) is reported optimal, and a schedule that misses the deadline while the bound is at most the deadline is reported unknown with that bound.
+- [x] The runner adapters map the library result without deciding anything themselves, and the existing manifests still run with no contradiction.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on `benchmarks/project-multipass.toml`; a dirty-checkout warning is expected here.
+
+## Result
+
+The heuristic runner adapters return outcomes judged against max(LB0, LB1): infeasible when the deadline is below the bound, optimal when the makespan meets it, feasible or unknown otherwise; documented and tested across all four adapters.
+
+Validation:
+
+- just rust exited 0 (fmt, clippy -D warnings, workspace tests, clustering-feature checks, rustdoc -D warnings)
+- just bench benchmarks/project-multipass.toml exited 0; all three instances feasible with costs 95, 269 and 1877 matching known best bounds

@@ -55,6 +55,8 @@
 //! rule. [`forward_backward`] improves a schedule, by default that of
 //! multipass, by repeated double justification, and [`lower_bounds`] gives the
 //! LB0 and LB1 bounds that the heuristics report beside their schedules.
+//! [`Heuristic`] runs any of these heuristics and concludes from the bound and
+//! the deadline whether the project is infeasible or the schedule optimal.
 //! [`brute_force`] finds an optimal makespan for small classical RCPSP projects
 //! by decoding every precedence-feasible activity list with the serial scheme.
 //!
