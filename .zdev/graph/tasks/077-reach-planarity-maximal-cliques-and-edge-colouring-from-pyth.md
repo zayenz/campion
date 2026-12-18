@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-077"
 key = "python-g12"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -21,8 +21,16 @@ Follow `python-directed` (`graph-033`): `bindings/python/src/graph.rs`, `binding
 
 ## Done when
 
-- [ ] Maximal clique enumeration has a pytest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] Maximal clique enumeration has a pytest on a committed fixture, and a CLI test asserts the same expected result.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+Python reaches maximal clique enumeration: campion.graph.maximal_cliques(graph, limit=None) enumerates in Rust with the GIL released, stops at the limit inside Rust, and returns read-only int64 arrays in the Rust callback order; k_best_assignments shares the new read_count helper.
+
+Validation:
+
+- just python (829 passed) and just rust passed on the integrated index; independent verifier pass

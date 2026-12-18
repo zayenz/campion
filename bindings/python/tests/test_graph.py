@@ -1270,6 +1270,38 @@ def test_order_results_are_read_only():
             array[0] = 0
 
 
+def test_maximal_cliques_solve_the_cli_fixture():
+    found = graph.maximal_cliques(read_edge_fixture("tiny-edge.dimacs"))
+
+    assert all(clique.dtype == np.int64 for clique in found)
+    assert sorted(clique.tolist() for clique in found) == [[0, 1, 3], [2]]
+    with pytest.raises(ValueError):
+        found[0][0] = 0
+
+
+def test_maximal_cliques_stop_at_the_limit():
+    # The command-line test of this fixture counts two cliques of two nodes and four
+    # triangles.
+    cut_graph = read_edge_fixture("cut-edge.dimacs")
+    every = sorted(clique.tolist() for clique in graph.maximal_cliques(cut_graph))
+
+    assert sorted(len(clique) for clique in every) == [2, 2, 3, 3, 3, 3]
+    first = graph.maximal_cliques(cut_graph, 4)
+    assert len(first) == 4
+    assert all(clique.tolist() in every for clique in first)
+    assert graph.maximal_cliques(cut_graph, 0) == []
+    assert sorted(clique.tolist() for clique in graph.maximal_cliques(cut_graph, 7)) == every
+
+
+def test_maximal_cliques_of_no_nodes_are_none():
+    assert graph.maximal_cliques(graph.Graph(0, [], [])) == []
+
+
+def test_maximal_cliques_refuse_a_negative_limit():
+    with pytest.raises(ValueError, match="limit"):
+        graph.maximal_cliques(graph.Graph(1, [], []), -1)
+
+
 @pytest.mark.parametrize("solve", [graph.greedy_colouring, graph.tree_decomposition])
 def test_an_unknown_algorithm_is_refused(solve: Any):
     with pytest.raises(ValueError, match="unknown"):
@@ -1278,7 +1310,13 @@ def test_an_unknown_algorithm_is_refused(solve: Any):
 
 @pytest.mark.parametrize(
     "solve",
-    [graph.core_decomposition, graph.greedy_colouring, graph.recognise_chordal, graph.tree_decomposition],
+    [
+        graph.core_decomposition,
+        graph.greedy_colouring,
+        graph.recognise_chordal,
+        graph.tree_decomposition,
+        graph.maximal_cliques,
+    ],
 )
 def test_orders_and_decompositions_refuse_digraphs(solve: Any):
     with pytest.raises(TypeError):

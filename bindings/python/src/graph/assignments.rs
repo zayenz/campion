@@ -11,11 +11,12 @@ use campion_graph::assignment::{
 use campion_graph::{NodeId, Sides};
 use pyo3::IntoPyObjectExt;
 use pyo3::buffer::PyUntypedBuffer;
-use pyo3::exceptions::{PyOverflowError, PyTypeError, PyValueError};
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 
 use super::{
-    Costs, Graph, HallViolator, ID_RANGE, edge_array, native_buffer, node_array, read_costs, read_sides, value_error,
+    Costs, Graph, HallViolator, ID_RANGE, edge_array, native_buffer, node_array, read_costs, read_count, read_sides,
+    value_error,
 };
 
 /// Solves the assignment of `graph` without the GIL and returns, per edge, the least
@@ -193,13 +194,7 @@ pub(crate) fn k_best_assignments(
     costs: &Bound<'_, PyAny>,
     k: &Bound<'_, PyAny>,
 ) -> PyResult<Py<PyAny>> {
-    let k: usize = k.extract().map_err(|error: PyErr| {
-        if error.is_instance_of::<PyOverflowError>(py) {
-            PyValueError::new_err("k must be a non-negative integer")
-        } else {
-            error
-        }
-    })?;
+    let k = read_count(k, "k")?;
     let sides = read_sides(graph, is_right)?;
     match read_costs(costs, "costs")? {
         Costs::Int64(costs) => solve_k_best(py, graph, &sides, &costs, k),

@@ -142,6 +142,7 @@ __all__ = [
     "global_minimum_cut",
     "greedy_colouring",
     "k_best_assignments",
+    "maximal_cliques",
     "maximum_bipartite_matching",
     "maximum_cardinality_matching",
     "maximum_flow",
@@ -720,6 +721,30 @@ def tree_decomposition(graph: Graph, algorithm: EliminationAlgorithm = "min_fill
     `Digraph`.
     """
     return _native.tree_decomposition(graph, algorithm)
+
+
+def maximal_cliques(graph: Graph, limit: int | None = None) -> list[npt.NDArray[np.int64]]:
+    """Returns the maximal cliques of `graph`, from preview Eppstein-Löffler-Strash
+    enumeration.
+
+    A clique is a set of nodes, each adjacent to all the others, and it is
+    maximal when no other node is adjacent to all of its nodes. Self-loops and
+    parallel edges change nothing, an isolated node is a maximal clique of its
+    own, and a graph with no nodes has none. Each clique is a read-only `int64`
+    array of its nodes in ascending order. The list holds the cliques in the
+    order the enumeration finds them, which is deterministic but not part of
+    the contract.
+
+    With a `limit`, the enumeration stops once it has found that many, so the
+    list holds `limit` cliques, or all of them if there are fewer, and with
+    `limit` zero it is empty. The number of maximal cliques can grow
+    exponentially with the number of nodes, and every one returned is held in
+    memory.
+
+    Raises `ValueError` if `limit` is negative and `TypeError` if `graph` is a
+    `Digraph`.
+    """
+    return _native.maximal_cliques(graph, limit)
 
 
 def triangle_counts(graph: Graph | Digraph) -> TriangleCounts:

@@ -2,7 +2,8 @@
 
 Maturity: preview. The function is `campion_graph::maximal_cliques::enumerate`,
 reached through the facade as `campion::graph::maximal_cliques::enumerate`, and its id in
-run records is `graph.maximal_cliques`. It has no Python or C++ binding yet.
+run records is `graph.maximal_cliques`. Python reaches it as `campion.graph.maximal_cliques`.
+It has no C++ binding yet.
 
 ## What it does
 
@@ -118,6 +119,37 @@ let flow = maximal_cliques::enumerate(&graph, |clique| {
 assert_eq!(flow, ControlFlow::Break(()));
 assert_eq!(found.map(|clique| clique.len()), Some(3));
 ```
+
+## Python
+
+`campion.graph` builds a `Graph` from a node count and two arrays of edge ends, and
+`maximal_cliques` returns the cliques as a list. This is the instance of the Rust
+example:
+
+```python
+from campion import graph
+
+# A triangle 0, 1, 2 with a pendant node 3 on node 0, and an isolated node 4.
+triangle = graph.Graph(5, [0, 1, 2, 0], [1, 2, 0, 3])
+
+cliques = sorted(clique.tolist() for clique in graph.maximal_cliques(triangle))
+print(cliques)
+print(len(graph.maximal_cliques(triangle, limit=1)))
+```
+
+```text
+[[0, 1, 2], [0, 3], [4]]
+1
+```
+
+Each clique is a read-only `int64` array of its nodes in ascending order, and the list
+holds the cliques in the order the Rust callback receives them, so the cliques match
+Rust's exactly. With `limit`, the enumeration stops once it has that many cliques, through
+the Rust callback, so no Python code runs during the enumeration. Unlike the Rust
+callback, the list holds every clique it returns, so without a limit its memory grows with
+the number of cliques. A negative `limit` raises `ValueError` and a `Digraph` raises
+`TypeError`. The enumeration releases the GIL and runs until it finishes or reaches the
+limit, so Ctrl-C has no effect until it returns.
 
 ## Measured results
 

@@ -23,6 +23,7 @@ use pyo3::types::PyBytes;
 mod assignments;
 mod circulation;
 mod classics;
+mod cliques;
 mod measures;
 mod parameters;
 
@@ -45,6 +46,17 @@ fn id_range_error(py: Python<'_>, error: PyErr) -> PyErr {
 /// Reads one node id or count, which must be an integer that fits in 32 bits.
 pub(crate) fn read_u32(value: &Bound<'_, PyAny>) -> PyResult<u32> {
     value.extract().map_err(|error| id_range_error(value.py(), error))
+}
+
+/// Reads a count such as `k` or a limit, named `name` in the error for a negative one.
+pub(crate) fn read_count(value: &Bound<'_, PyAny>, name: &str) -> PyResult<usize> {
+    value.extract().map_err(|error: PyErr| {
+        if error.is_instance_of::<PyOverflowError>(value.py()) {
+            PyValueError::new_err(format!("{name} must be a non-negative integer"))
+        } else {
+            error
+        }
+    })
 }
 
 /// Returns `values` as a buffer of `T`, if it is one in the machine's byte order.
@@ -969,6 +981,9 @@ pub mod graph {
         Disconnected, DominatorTree, EulerTrail, ImplicationCycle, Unbalanced, dominator_tree, euler_trail,
         solve_two_sat,
     };
+
+    #[pymodule_export]
+    use super::cliques::maximal_cliques;
 
     #[pymodule_export]
     use super::measures::{
