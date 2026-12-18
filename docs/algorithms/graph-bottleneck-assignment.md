@@ -3,7 +3,7 @@
 Maturity: preview. The function is `campion_graph::assignment::bottleneck_assignment`,
 reached through the facade as `campion::graph::assignment::bottleneck_assignment`, and its
 id in run records is `graph.bottleneck_assignment`. Python reaches it as
-`campion.graph.bottleneck_assignment`. It has no C++ binding yet.
+`campion.graph.bottleneck_assignment`, and C++ as `campion::graph::bottleneck_assignment`.
 
 ## What it does
 
@@ -159,6 +159,35 @@ certificate `violator` are read-only `int64` arrays, and `bottleneck` an `int` o
 `float`. They match Rust's exactly. An infeasible result is a `HallViolator`, as for
 `minimum_assignment`, and it refuses what that function refuses. Python has no checker, so
 to check a result, use `Instance::check_bottleneck`.
+
+## C++
+
+`bottleneck_assignment` takes a `Graph`, `is_right` and a cost per edge, as
+[`minimum_assignment`](graph-assignment.md#c) does, refuses with the same
+`AssignmentError` values, and returns an `Int64BottleneckAssignment` for an `int64_t` span
+or a `Float64BottleneckAssignment` for a `double` span. Its `status()` is an
+`AssignmentStatus`, and `edges()`, `bottleneck()` and `violator()` are Rust's fields, with
+ids as `uint32_t`. After `Infeasible`, `edges()` is empty, `bottleneck()` is zero and
+`violator()` is a Hall violator over every finite pair. This is the instance of the Rust
+example:
+
+```cpp
+#include <campion/graph/Graph.hpp>
+#include <campion/graph/Int64BottleneckAssignment.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+const std::array<uint32_t, 4> sources{0, 1, 0, 1};
+const std::array<uint32_t, 4> targets{2, 3, 3, 2};
+const std::array<bool, 4> is_right{false, false, true, true};
+const std::array<int64_t, 4> costs{0, 5, 3, 3};
+
+auto bipartite = graph::Graph::create(4, sources, targets).ok().value();
+auto found = graph::bottleneck_assignment(*bipartite, is_right, costs).ok().value();
+// found->edges() holds 2 and 3, found->bottleneck() is 3, and found->violator()
+// holds node 1, which has no pair below 3.
+```
 
 ## Measured results
 

@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-071"
 key = "cpp-assignment"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -25,9 +25,17 @@ Follow `cpp-directed` (`graph-034`): the Diplomat bridge in `bindings/cpp/src/gr
 
 ## Done when
 
-- [ ] Each exposed solver has a ctest on a committed fixture, and a CLI test asserts the same expected result.
-- [ ] A ctest reuses one dense workspace across several re-solves and checks each result, and shows a forced pair with no completion reported apart from a finite expensive pair.
+- [x] Each exposed solver has a ctest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] A ctest reuses one dense workspace across several re-solves and checks each result, and shows a forced pair with no completion reported apart from a finite expensive pair.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+Bottleneck assignment, k-best assignments and the sparse and dense assignment workspaces are reachable from C++ for int64 and double costs; warmed workspaces allocate nothing
+
+Validation:
+
+- just cpp and just rust passed; ffi-check clean; counting-allocator test passes; full review then focused recheck passed

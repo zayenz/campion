@@ -14,6 +14,7 @@
 
 use campion_graph::{ArcId, EdgeId, NodeId, arborescence, assignment, cut, cut_tree, flow, matching, spanning};
 
+pub mod assignments;
 pub mod circulation;
 pub mod classics;
 pub mod measures;
@@ -218,7 +219,7 @@ impl From<assignment::AssignmentError> for ffi::AssignmentError {
             Refusal::Sides(SidesError::NodeCount { .. }) => Self::FlagCount,
             Refusal::Sides(SidesError::EdgeInsideSide { .. }) => Self::EdgeInsideSide,
             Refusal::Sides(SidesError::View(_)) => unreachable!("no view crosses the bridge"),
-            Refusal::TooManyNodes { .. } => unreachable!("only a cost matrix can have too many nodes"),
+            Refusal::TooManyNodes { .. } => Self::TooManyNodes,
             Refusal::Overflow => Self::Overflow,
         }
     }
@@ -513,8 +514,9 @@ pub mod ffi {
         Panic,
     }
 
-    /// Why `minimum_assignment` returned no outcome. The sides are checked before the
-    /// costs.
+    /// Why an assignment solve, or a call of an assignment workspace, returned no
+    /// result. The sides are checked before the costs. A workspace keeps its previous
+    /// result, except after `Panic`.
     pub enum AssignmentError {
         /// The cost span does not have one cost per edge.
         CostCount,
@@ -532,7 +534,13 @@ pub mod ffi {
         /// or 4, and `INT64_MIN` and `-INT64_MAX` are refused, even when the optimum
         /// would fit.
         Overflow,
-        /// Campion panicked, which is a bug.
+        /// A dense workspace's rows and columns together number 2^32 or more.
+        TooManyNodes,
+        /// A workspace's `reoptimise` names a changed node that the instance does not
+        /// have.
+        UnknownNode,
+        /// Campion panicked, which is a bug. A workspace's results have no meaning
+        /// until its next solve.
         Panic,
     }
 

@@ -30,18 +30,22 @@
 #include "EulerTrail.hpp"
 #include "Float64ArborescenceOutcome.hpp"
 #include "Float64AssignmentOutcome.hpp"
+#include "Float64BottleneckAssignment.hpp"
 #include "Float64CutOutcome.hpp"
 #include "Float64CutTree.hpp"
 #include "Float64Forest.hpp"
+#include "Float64KBestAssignments.hpp"
 #include "Float64PerfectMatchingOutcome.hpp"
 #include "ForestError.hpp"
 #include "FormulaError.hpp"
 #include "Graph.hpp"
 #include "Int64ArborescenceOutcome.hpp"
 #include "Int64AssignmentOutcome.hpp"
+#include "Int64BottleneckAssignment.hpp"
 #include "Int64CutOutcome.hpp"
 #include "Int64CutTree.hpp"
 #include "Int64Forest.hpp"
+#include "Int64KBestAssignments.hpp"
 #include "Int64PerfectMatchingOutcome.hpp"
 #include "MeasureError.hpp"
 #include "OrderError.hpp"
@@ -57,6 +61,18 @@
 namespace campion::graph {
 namespace capi {
     extern "C" {
+
+    typedef struct campion_graph_bottleneck_assignment_float64_result {union {campion::graph::capi::Float64BottleneckAssignment* ok; campion::graph::capi::AssignmentError err;}; bool is_ok;} campion_graph_bottleneck_assignment_float64_result;
+    campion_graph_bottleneck_assignment_float64_result campion_graph_bottleneck_assignment_float64(const campion::graph::capi::Graph* graph, campion::diplomat::capi::DiplomatBoolView is_right, campion::diplomat::capi::DiplomatF64View costs);
+
+    typedef struct campion_graph_bottleneck_assignment_int64_result {union {campion::graph::capi::Int64BottleneckAssignment* ok; campion::graph::capi::AssignmentError err;}; bool is_ok;} campion_graph_bottleneck_assignment_int64_result;
+    campion_graph_bottleneck_assignment_int64_result campion_graph_bottleneck_assignment_int64(const campion::graph::capi::Graph* graph, campion::diplomat::capi::DiplomatBoolView is_right, campion::diplomat::capi::DiplomatI64View costs);
+
+    typedef struct campion_graph_k_best_assignments_float64_result {union {campion::graph::capi::Float64KBestAssignments* ok; campion::graph::capi::AssignmentError err;}; bool is_ok;} campion_graph_k_best_assignments_float64_result;
+    campion_graph_k_best_assignments_float64_result campion_graph_k_best_assignments_float64(const campion::graph::capi::Graph* graph, campion::diplomat::capi::DiplomatBoolView is_right, campion::diplomat::capi::DiplomatF64View costs, size_t k);
+
+    typedef struct campion_graph_k_best_assignments_int64_result {union {campion::graph::capi::Int64KBestAssignments* ok; campion::graph::capi::AssignmentError err;}; bool is_ok;} campion_graph_k_best_assignments_int64_result;
+    campion_graph_k_best_assignments_int64_result campion_graph_k_best_assignments_int64(const campion::graph::capi::Graph* graph, campion::diplomat::capi::DiplomatBoolView is_right, campion::diplomat::capi::DiplomatI64View costs, size_t k);
 
     typedef struct campion_graph_feasible_circulation_result {union {campion::graph::capi::CirculationOutcome* ok; campion::graph::capi::CirculationError err;}; bool is_ok;} campion_graph_feasible_circulation_result;
     campion_graph_feasible_circulation_result campion_graph_feasible_circulation(const campion::graph::capi::Digraph* graph, campion::diplomat::capi::DiplomatI64View supplies, campion::diplomat::capi::DiplomatI64View capacities, campion::diplomat::capi::DiplomatI64View lower_bounds);
@@ -154,6 +170,32 @@ namespace capi {
 
 namespace campion::graph {
 
+inline campion::diplomat::result<std::unique_ptr<campion::graph::Float64BottleneckAssignment>, campion::graph::AssignmentError> bottleneck_assignment(const campion::graph::Graph& graph, campion::diplomat::span<const bool> is_right, campion::diplomat::span<const double> costs) {
+    auto result = campion::graph::capi::campion_graph_bottleneck_assignment_float64(graph.AsFFI(),
+        {is_right.data(), is_right.size()},
+        {costs.data(), costs.size()});
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Float64BottleneckAssignment>, campion::graph::AssignmentError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Float64BottleneckAssignment>>(std::unique_ptr<campion::graph::Float64BottleneckAssignment>(campion::graph::Float64BottleneckAssignment::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Float64BottleneckAssignment>, campion::graph::AssignmentError>(campion::diplomat::Err<campion::graph::AssignmentError>(campion::graph::AssignmentError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::Int64BottleneckAssignment>, campion::graph::AssignmentError> bottleneck_assignment(const campion::graph::Graph& graph, campion::diplomat::span<const bool> is_right, campion::diplomat::span<const int64_t> costs) {
+    auto result = campion::graph::capi::campion_graph_bottleneck_assignment_int64(graph.AsFFI(),
+        {is_right.data(), is_right.size()},
+        {costs.data(), costs.size()});
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Int64BottleneckAssignment>, campion::graph::AssignmentError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Int64BottleneckAssignment>>(std::unique_ptr<campion::graph::Int64BottleneckAssignment>(campion::graph::Int64BottleneckAssignment::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Int64BottleneckAssignment>, campion::graph::AssignmentError>(campion::diplomat::Err<campion::graph::AssignmentError>(campion::graph::AssignmentError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::Float64KBestAssignments>, campion::graph::AssignmentError> k_best_assignments(const campion::graph::Graph& graph, campion::diplomat::span<const bool> is_right, campion::diplomat::span<const double> costs, size_t k) {
+    auto result = campion::graph::capi::campion_graph_k_best_assignments_float64(graph.AsFFI(),
+        {is_right.data(), is_right.size()},
+        {costs.data(), costs.size()},
+        k);
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Float64KBestAssignments>, campion::graph::AssignmentError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Float64KBestAssignments>>(std::unique_ptr<campion::graph::Float64KBestAssignments>(campion::graph::Float64KBestAssignments::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Float64KBestAssignments>, campion::graph::AssignmentError>(campion::diplomat::Err<campion::graph::AssignmentError>(campion::graph::AssignmentError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::Int64KBestAssignments>, campion::graph::AssignmentError> k_best_assignments(const campion::graph::Graph& graph, campion::diplomat::span<const bool> is_right, campion::diplomat::span<const int64_t> costs, size_t k) {
+    auto result = campion::graph::capi::campion_graph_k_best_assignments_int64(graph.AsFFI(),
+        {is_right.data(), is_right.size()},
+        {costs.data(), costs.size()},
+        k);
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Int64KBestAssignments>, campion::graph::AssignmentError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Int64KBestAssignments>>(std::unique_ptr<campion::graph::Int64KBestAssignments>(campion::graph::Int64KBestAssignments::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Int64KBestAssignments>, campion::graph::AssignmentError>(campion::diplomat::Err<campion::graph::AssignmentError>(campion::graph::AssignmentError::FromFFI(result.err)));
+}
 inline campion::diplomat::result<std::unique_ptr<campion::graph::CirculationOutcome>, campion::graph::CirculationError> feasible_circulation(const campion::graph::Digraph& graph, campion::diplomat::span<const int64_t> supplies, campion::diplomat::span<const int64_t> capacities, campion::diplomat::span<const int64_t> lower_bounds) {
     auto result = campion::graph::capi::campion_graph_feasible_circulation(graph.AsFFI(),
         {supplies.data(), supplies.size()},

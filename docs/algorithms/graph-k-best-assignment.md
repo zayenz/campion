@@ -3,7 +3,7 @@
 Maturity: preview. The function is `campion_graph::assignment::k_best_assignments`,
 reached through the facade as `campion::graph::assignment::k_best_assignments`, and its
 id in run records is `graph.k_best_assignment`. Python reaches it as
-`campion.graph.k_best_assignments`. It has no C++ binding yet.
+`campion.graph.k_best_assignments`, and C++ as `campion::graph::k_best_assignments`.
 
 ## What it does
 
@@ -192,6 +192,35 @@ the read-only `int64` array `edges` and the `int` or `float` `cost` of Rust's. T
 partition queue stays inside the solve. An infeasible result is a `HallViolator`, as for
 `minimum_assignment`. It refuses what that function refuses, and a negative k raises
 `ValueError`. Python has no checker, so to check a list, use `Instance::check_k_best`.
+
+## C++
+
+`k_best_assignments` takes a `Graph`, `is_right`, a cost per edge and `k`, as
+[`minimum_assignment`](graph-assignment.md#c) takes the first three, refuses with the
+same `AssignmentError` values, and returns an `Int64KBestAssignments` for an `int64_t`
+span or a `Float64KBestAssignments` for a `double` span. Its `status()` is an
+`AssignmentStatus`. After `Optimal`, assignment `i` costs `costs()[i]` and has the edges
+`edges()[offsets()[i]]` up to, but not including, `edges()[offsets()[i + 1]]`, in
+ascending id order. After `Infeasible`, the list is empty and `violator()` holds Rust's
+violator. This is the instance of the Rust example:
+
+```cpp
+#include <campion/graph/Graph.hpp>
+#include <campion/graph/Int64KBestAssignments.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+const std::array<uint32_t, 5> sources{0, 0, 1, 0, 1};
+const std::array<uint32_t, 5> targets{2, 2, 3, 3, 2};
+const std::array<bool, 4> is_right{false, false, true, true};
+const std::array<int64_t, 5> costs{1, 4, 2, 3, 3};
+
+auto bipartite = graph::Graph::create(4, sources, targets).ok().value();
+auto found = graph::k_best_assignments(*bipartite, is_right, costs, 5).ok().value();
+// found->costs() holds 3, 6 and 6, found->offsets() 0, 2, 4 and 6, and
+// found->edges() 0, 2, 1, 2, 3 and 4.
+```
 
 ## Measured results
 

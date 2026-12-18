@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 101
-- Ready: 6
+- Ready: 5
 - Blocked: 5
-- Done: 90
+- Done: 91
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -79,7 +79,7 @@
 | [graph-068](tasks/068-add-k-best-assignments-by-murty-s-method.md) | Add k-best assignments by Murty's method | done | graph-065 |
 | [graph-069](tasks/069-promote-bottleneck-and-k-best-assignment-to-preview.md) | Promote bottleneck and k-best assignment to preview | done | graph-066, graph-067, graph-068 |
 | [graph-070](tasks/070-reach-the-assignment-extensions-from-python.md) | Reach the assignment extensions from Python | done | graph-069 |
-| [graph-071](tasks/071-reach-the-assignment-extensions-from-c.md) | Reach the assignment extensions from C++ | ready | graph-069 |
+| [graph-071](tasks/071-reach-the-assignment-extensions-from-c.md) | Reach the assignment extensions from C++ | done | graph-069 |
 | [graph-072](tasks/072-test-planarity-with-an-embedding-or-a-kuratowski-witness.md) | Test planarity with an embedding or a Kuratowski witness | blocked | graph-037, graph-101 |
 | [graph-073](tasks/073-enumerate-maximal-cliques.md) | Enumerate maximal cliques | done | graph-041 |
 | [graph-074](tasks/074-add-colour-refinement.md) | Add colour refinement | done | — |

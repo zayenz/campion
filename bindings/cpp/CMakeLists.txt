@@ -37,7 +37,7 @@ endif()
 if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
   corrosion_set_features(campion_ffi FEATURES panic-injection)
   set(CAMPION_FIXTURES "${CMAKE_CURRENT_LIST_DIR}/../../crates")
-  foreach(test smoke graph flows matching directed classics orders measures path_search min_cost_flow clique clustering stable_matching project_scheduling)
+  foreach(test smoke graph flows matching assignments directed classics orders measures path_search min_cost_flow clique clustering stable_matching project_scheduling)
     add_executable(campion_${test} tests/${test}.cpp)
     target_link_libraries(campion_${test} PRIVATE Campion::campion)
     set_target_properties(campion_${test} PROPERTIES CXX_EXTENSIONS OFF)
@@ -53,7 +53,7 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
     CAMPION_EXPECTED_VERSION="${PROJECT_VERSION}"
     CAMPION_TINY_FIXTURE="${CAMPION_FIXTURES}/campion-pbqp/tests/fixtures/tiny.pbqp"
   )
-  foreach(test graph flows matching directed classics orders measures)
+  foreach(test graph flows matching assignments directed classics orders measures)
     target_compile_definitions(
       campion_${test} PRIVATE
       CAMPION_GRAPH_FIXTURES="${CAMPION_FIXTURES}/campion-graph/tests/fixtures"
@@ -83,8 +83,10 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
     campion_project_scheduling PRIVATE
     CAMPION_PROJECT_SCHEDULING_FIXTURES="${CAMPION_FIXTURES}/campion-project-scheduling/tests/fixtures"
   )
-  target_compile_definitions(
-    campion_matching PRIVATE
-    CAMPION_CLI_FIXTURES="${CAMPION_FIXTURES}/campion-cli/tests/fixtures"
-  )
+  foreach(test matching assignments)
+    target_compile_definitions(
+      campion_${test} PRIVATE
+      CAMPION_CLI_FIXTURES="${CAMPION_FIXTURES}/campion-cli/tests/fixtures"
+    )
+  endforeach()
 endif()

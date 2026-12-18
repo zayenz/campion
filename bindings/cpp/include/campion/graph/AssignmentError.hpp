@@ -31,6 +31,8 @@ inline campion::graph::AssignmentError campion::graph::AssignmentError::FromFFI(
         case campion::graph::capi::AssignmentError_FlagCount:
         case campion::graph::capi::AssignmentError_EdgeInsideSide:
         case campion::graph::capi::AssignmentError_Overflow:
+        case campion::graph::capi::AssignmentError_TooManyNodes:
+        case campion::graph::capi::AssignmentError_UnknownNode:
         case campion::graph::capi::AssignmentError_Panic:
             return static_cast<campion::graph::AssignmentError::Value>(c_enum);
         default:

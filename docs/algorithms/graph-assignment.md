@@ -3,8 +3,9 @@
 Maturity: preview. The module is `campion_graph::assignment`, reached through the facade
 as `campion::graph::assignment`, and its id in run records is `graph.assignment`. Python
 reaches its sparse form as `campion.graph.minimum_assignment`, and C++ as
-`campion::graph::minimum_assignment`. Python reaches forced-pair costs as
-`campion.graph.forced_pair_costs` and `campion.graph.dense_forced_pair_costs`.
+`campion::graph::minimum_assignment` and the workspaces `Int64AssignmentWorkspace` and
+`Int64DenseAssignmentWorkspace`, with their `Float64` twins. Python reaches forced-pair
+costs as `campion.graph.forced_pair_costs` and `campion.graph.dense_forced_pair_costs`.
 
 ## What it does
 
@@ -329,9 +330,9 @@ auto found = graph::minimum_assignment(*bipartite, is_right, costs).ok().value()
 // found->edges() holds 1 and 2.
 ```
 
-C++ has the sparse form only. `is_right` holds one `bool` per node, `true` for the right
-side. An `int64_t` cost span returns an `Int64AssignmentOutcome`, and a `double` span a
-`Float64AssignmentOutcome`, and nothing is converted implicitly. An infinite cost is
+`minimum_assignment` takes the sparse form. `is_right` holds one `bool` per node, `true`
+for the right side. An `int64_t` cost span returns an `Int64AssignmentOutcome`, and a
+`double` span a `Float64AssignmentOutcome`, and nothing is converted implicitly. An infinite cost is
 `graph::INF` in an `int64_t` span and `std::numeric_limits<double>::infinity()` in a
 `double` span. No call keeps a span.
 
@@ -344,7 +345,7 @@ can be suboptimal and the potentials prove it only as [the `f64` section](#f64) 
 has no checker, so to check an assignment, use the Rust one.
 
 Each refusal is an error result rather than an exception. The sides are checked before
-the costs.
+the costs. `TooManyNodes` and `UnknownNode` come only from the workspaces below.
 
 - `AssignmentError::FlagCount`: `is_right` does not have one flag per node.
 - `AssignmentError::EdgeInsideSide`: an edge other than a self-loop has both ends on one
@@ -354,10 +355,54 @@ the costs.
   self-loop.
 - `AssignmentError::Overflow`: costs past [the range](#range-and-errors), whose largest
   `int64_t` magnitude is 2⁵⁹ − 1 for one node on the smaller side.
-- `AssignmentError::Panic`: Campion panicked, which is a bug.
+- `AssignmentError::TooManyNodes`: a dense workspace's rows and columns together number
+  2³² or more.
+- `AssignmentError::UnknownNode`: `reoptimise` names a changed node that the instance does
+  not have.
+- `AssignmentError::Panic`: Campion panicked, which is a bug, and a workspace's results
+  have no meaning until its next solve.
 
 `Graph::create` refuses its input with the `GraphError` values that
 [Kruskal's page](graph-kruskal.md#c) lists. The solve runs to completion.
+
+### Workspaces in C++
+
+For propagation loops and other repeated solves, C++ has both workspaces as opaque
+handles that keep their buffers between calls. `Int64AssignmentWorkspace` takes a `Graph`,
+`is_right` and a cost per edge, as `minimum_assignment` does, and
+`Int64DenseAssignmentWorkspace` takes `rows`, `columns` and `rows * columns` costs in
+row-major order. Each has `solve`, `reoptimise`, which also takes the ids of the changed
+nodes, and `compute_forced_costs`, and each returns an `AssignmentStatus` or nothing, or
+an `AssignmentError`. The results then stay in the workspace until the next call:
+`edges()` or `columns()`, the potentials, `cost()`, `scans()`, `searches()` and
+`violator()`. A dense `columns()` holds, per row, its column as an `int64_t`, or −1 for a
+free row. A refusal keeps the previous result, except after `Panic`.
+
+```cpp
+#include <campion/graph/Int64DenseAssignmentWorkspace.hpp>
+
+auto workspace = graph::Int64DenseAssignmentWorkspace::create();
+std::array<int64_t, 9> costs{4, 1, 3, 2, 0, 5, 3, 2, 2};
+workspace->solve(3, 3, costs);
+// workspace->columns() holds 1, 0 and 2.
+
+// Forbidding a chosen pair is a rise, which needs no declaration.
+costs[1] = graph::INF;
+workspace->reoptimise(3, 3, costs, {});
+// workspace->cost() is 6.
+
+// Column 2 is node 5, and a cost that falls in it needs a declaration.
+costs[5] = -1;
+const std::array<uint32_t, 1> changed{5};
+workspace->reoptimise(3, 3, costs, changed);
+// workspace->columns() holds 0, 2 and 1.
+```
+
+After `compute_forced_costs`, `forced_costs()` holds a cost per edge, or per pair in
+row-major order, and `completable()` a `bool` for each, which is false where no complete
+assignment uses the pair, so its forced cost would be infinite in Rust. Read a forced
+cost only where its flag is true, which tells a pair with no completion apart from a
+finite but large forced cost. A solve or re-solve empties both.
 
 ## Measured results
 

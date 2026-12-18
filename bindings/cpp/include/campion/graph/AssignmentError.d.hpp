@@ -20,7 +20,9 @@ namespace capi {
       AssignmentError_FlagCount = 2,
       AssignmentError_EdgeInsideSide = 3,
       AssignmentError_Overflow = 4,
-      AssignmentError_Panic = 5,
+      AssignmentError_TooManyNodes = 5,
+      AssignmentError_UnknownNode = 6,
+      AssignmentError_Panic = 7,
     };
 
     typedef struct AssignmentError_option {union { AssignmentError ok; }; bool is_ok; } AssignmentError_option;
@@ -29,8 +31,9 @@ namespace capi {
 
 namespace campion::graph {
 /**
- * Why `minimum_assignment` returned no outcome. The sides are checked before the
- * costs.
+ * Why an assignment solve, or a call of an assignment workspace, returned no
+ * result. The sides are checked before the costs. A workspace keeps its previous
+ * result, except after `Panic`.
  */
 class AssignmentError {
 public:
@@ -62,9 +65,19 @@ public:
          */
         Overflow = 4,
         /**
-         * Campion panicked, which is a bug.
+         * A dense workspace's rows and columns together number 2^32 or more.
          */
-        Panic = 5,
+        TooManyNodes = 5,
+        /**
+         * A workspace's `reoptimise` names a changed node that the instance does not
+         * have.
+         */
+        UnknownNode = 6,
+        /**
+         * Campion panicked, which is a bug. A workspace's results have no meaning
+         * until its next solve.
+         */
+        Panic = 7,
     };
 
     AssignmentError(): value(Value::CostCount) {}
