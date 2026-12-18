@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-088"
 key = "treewidth-lower-bounds"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -30,12 +30,22 @@ The bound is useful only if it is cheap beside the heuristic whose gap it report
 
 ## Done when
 
-- [ ] The minor-min-width bound is never above a brute-force treewidth (`campion_graph::brute_force::treewidth`) on small generated graphs and equals k on k-trees.
-- [ ] A checker replays a returned contraction sequence and confirms the bound, and refuses a sequence that contracts a non-edge or claims a larger minimum degree.
-- [ ] `docs/algorithms/graph-tree-decomposition.md` states, for the PACE graphs measured, the degeneracy and minor-min-width bounds, the known widths, and the time of each bound beside min-fill's, with the commit.
-- [ ] The adapters follow the measured decision: they report the larger bound only if minor-min-width costs less than min-fill there; their manifests still run without contradiction.
+- [x] The minor-min-width bound is never above a brute-force treewidth (`campion_graph::brute_force::treewidth`) on small generated graphs and equals k on k-trees.
+- [x] A checker replays a returned contraction sequence and confirms the bound, and refuses a sequence that contracts a non-edge or claims a larger minimum degree.
+- [x] `docs/algorithms/graph-tree-decomposition.md` states, for the PACE graphs measured, the degeneracy and minor-min-width bounds, the known widths, and the time of each bound beside min-fill's, with the commit.
+- [x] The adapters follow the measured decision: they report the larger bound only if minor-min-width costs less than min-fill there; their manifests still run without contradiction.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/graph-min-fill.toml`; a dirty-checkout warning is expected here.
+
+## Result
+
+Added the minor-min-width treewidth lower bound with a contraction-sequence certificate and an independent checker; measured it against degeneracy and min-fill on six PACE 2017 graphs, where it was cheaper than min-fill, so the min-fill and min-degree adapters now report the larger of the two bounds.
+
+Validation:
+
+- just rust exited 0 (fmt, clippy, tests, docs)
+- just bench benchmarks/graph-min-fill.toml exited 0, all instances optimal, no contradictions (expected dirty-checkout warning)
+- campion-bench on benchmarks/graph-min-fill-pace.toml: ex044 and ex135 optimal, others feasible, bounds 6, 6, 7, 20, 20, 87, no contradictions

@@ -1,0 +1,62 @@
+# Public graphs of the PACE 2017 exact treewidth track for the min-fill heuristic,
+# `campion graph tree-decomposition`, and its lower bounds on the treewidth.
+#
+# campion-bench fetches each file into target/bench-cache, which is ignored, and checks
+# its sha256 there. The files are never committed. They come from
+# https://github.com/PACE-challenge/Treewidth-PACE-2017-instances, under CC0, whose
+# td/exact directory holds an optimal tree decomposition of each. The report on the
+# challenge is H. Dell, C. Komusiewicz, N. Talmon and M. Weller, The PACE 2017
+# Parameterized Algorithms and Computational Experiments Challenge: The Second Iteration,
+# IPEC 2017.
+#
+# Each file is an xz-compressed PACE `.gr` graph, which
+# campion_graph::formats::read_graph reads by its `p tw` line. The recorded cost is the
+# width of the tree decomposition, which the problem minimises. The known optimum is the
+# treewidth, the width of the optimal decomposition in td/exact: its largest bag, from its
+# `s td` line, minus one. A run contradicts it if its lower bound, the larger of the
+# degeneracy and the minor-min-width bound, exceeds the treewidth.
+#
+# The graphs are not chordal, so min-fill's width depends on how it breaks ties, and
+# `just crosscheck` does not compare them with NetworkX. The instances span sparse graphs,
+# on which minor-min-width exceeds the degeneracy, and a dense one, on which the
+# degeneracy meets the treewidth. docs/algorithms/graph-tree-decomposition.md records the
+# measured bounds and times.
+
+solver = "graph.min_fill"
+time_limit_seconds = 60
+
+[[instance]]
+name = "ex001.gr.xz"
+sha256 = "cb3510d6cded346d2d8bce8c2e01591857f62601f029c81416cf7d59a10c9a3e"
+source = { url = "https://raw.githubusercontent.com/PACE-challenge/Treewidth-PACE-2017-instances/master/gr/exact/ex001.gr.xz" }
+known = { optimum = "10" }
+
+[[instance]]
+name = "ex044.gr.xz"
+sha256 = "e4148d6149dd902261806d8815385bfa70f011aaffe0068b2015151853cb29a7"
+source = { url = "https://raw.githubusercontent.com/PACE-challenge/Treewidth-PACE-2017-instances/master/gr/exact/ex044.gr.xz" }
+known = { optimum = "6" }
+
+[[instance]]
+name = "ex193.gr.xz"
+sha256 = "cc9df7baca64df5d4ca78a8a3594a7defb0e28f016af385aa28c1ceca3f698c1"
+source = { url = "https://raw.githubusercontent.com/PACE-challenge/Treewidth-PACE-2017-instances/master/gr/exact/ex193.gr.xz" }
+known = { optimum = "10" }
+
+[[instance]]
+name = "ex047.gr.xz"
+sha256 = "d05cac34e6e8420f27f52b70b806eec09725de9d4f05c88c34c8cc15b690d84b"
+source = { url = "https://raw.githubusercontent.com/PACE-challenge/Treewidth-PACE-2017-instances/master/gr/exact/ex047.gr.xz" }
+known = { optimum = "21" }
+
+[[instance]]
+name = "ex169.gr.xz"
+sha256 = "d102a5fed16d855588e0713ccc6f44ec919c414cd55d0e867d0981250ffa13b4"
+source = { url = "https://raw.githubusercontent.com/PACE-challenge/Treewidth-PACE-2017-instances/master/gr/exact/ex169.gr.xz" }
+known = { optimum = "22" }
+
+[[instance]]
+name = "ex135.gr.xz"
+sha256 = "a8b4ea734dde36c9f02158787ce3ed31bdc382f8c33e432726490d25a48b4d90"
+source = { url = "https://raw.githubusercontent.com/PACE-challenge/Treewidth-PACE-2017-instances/master/gr/exact/ex135.gr.xz" }
+known = { optimum = "87" }

@@ -1,5 +1,5 @@
 //! Tree decompositions from the min-fill and min-degree elimination heuristics and from
-//! MCS-M minimal elimination orders.
+//! MCS-M minimal elimination orders, and the minor-min-width lower bound on the treewidth.
 //!
 //! A tree decomposition of a graph is a tree whose nodes are bags of graph nodes, such
 //! that every graph node is in some bag, both ends of every edge are together in some
@@ -72,11 +72,43 @@
 //! - A. Berry, J. R. S. Blair, P. Heggernes and B. W. Peyton, Maximum cardinality search
 //!   for computing minimal triangulations of graphs, Algorithmica 39(4), 2004.
 //!
+//! # The lower bound
+//!
+//! The treewidth of a graph is at least its minimum degree, and at least that of each of
+//! its minors. [`minor_min_width`], the heuristic MMD+ with the least-degree neighbour
+//! that Gogate and Dechter and Bodlaender, Koster and Wolle describe, repeatedly
+//! contracts a node of least degree into its neighbour of least degree, each the lowest id
+//! of those, and keeps the largest least degree it sees. A node with no neighbours is
+//! deleted instead. The contractions are the certificate:
+//!
+//! ```
+//! use campion_graph::Graph;
+//! use campion_graph::tree_decomposition::{Instance, minor_min_width};
+//!
+//! // A four-cycle has treewidth 2, and so least degree 2 to start with.
+//! let square = Graph::from_edges(4, &[0, 1, 2, 3], &[1, 2, 3, 0])?;
+//!
+//! let bound = minor_min_width(&square);
+//! assert_eq!(bound.bound, 2);
+//! assert_eq!(bound.step, 0);
+//! assert_eq!(Instance::new(&square).check_minor_min_width(&bound), Ok(()));
+//! # Ok::<(), campion_graph::GraphError>(())
+//! ```
+//!
+//! Each contraction takes time in proportion to the contracted node's degree, besides the
+//! ordered set of the nodes by degree.
+//!
+//! - V. Gogate and R. Dechter, A complete anytime algorithm for treewidth, UAI 2004.
+//! - H. L. Bodlaender, A. M. C. A. Koster and T. Wolle, Contraction and treewidth lower
+//!   bounds, Journal of Graph Algorithms and Applications 10(1), 2006.
+//!
 //! # Checking
 //!
 //! [`Instance::check_tree_decomposition`] confirms that a decomposition is a tree
 //! decomposition of the graph. It reads the graph and the decomposition alone and shares
-//! nothing with the orders.
+//! nothing with the orders. [`Instance::check_minor_min_width`] replays a bound's
+//! contractions on the graph's edges and confirms the minimum degree of the minor they
+//! lead to, sharing nothing with the bound's search.
 
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
@@ -84,8 +116,10 @@ use std::collections::BTreeSet;
 use crate::{EliminationGraph, EliminationStep, Graph, NodeId, SimpleGraph};
 
 mod check;
+mod minor_min_width;
 
-pub use check::{Instance, Violation};
+pub use check::{Instance, MinorViolation, Violation};
+pub use minor_min_width::{Contraction, MinorMinWidth, minor_min_width};
 
 /// A tree of bags of graph nodes, which [`Instance::check_tree_decomposition`] checks
 /// against a graph.

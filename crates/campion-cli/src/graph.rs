@@ -92,8 +92,8 @@ pub(crate) enum Command {
     /// maximum clique if it is
     #[command(after_help = EXIT_CODES)]
     Chordal(UnweightedArgs),
-    /// Build a tree decomposition from a greedy elimination order, with the degeneracy as
-    /// a lower bound on the treewidth
+    /// Build a tree decomposition from a greedy elimination order, with the larger of the
+    /// degeneracy and the minor-min-width bound as a lower bound on the treewidth
     #[command(after_help = EXIT_CODES)]
     TreeDecomposition(TreeDecompositionArgs),
 }

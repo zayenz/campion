@@ -1,11 +1,13 @@
+use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use super::TreeDecomposition;
+use super::{Contraction, MinorMinWidth, TreeDecomposition};
 use crate::{Graph, NodeId};
 
-/// A [`Graph`] as a model, to check tree decompositions against. As
-/// [the module](super#checking) says, it uses nothing of the heuristics.
+/// A [`Graph`] as a model, to check tree decompositions and minor-min-width bounds
+/// against. As [the module](super#checking) says, it uses nothing of the heuristics or the
+/// bound's search.
 #[derive(Debug, Clone, Copy)]
 pub struct Instance<'a> {
     graph: &'a Graph,
@@ -45,6 +47,66 @@ impl<'a> Instance<'a> {
             }
         }
         Ok(())
+    }
+
+    /// Confirms the minor-min-width `bound`: its first `step` contractions each merge two
+    /// adjacent nodes that are still there, and in the minor they lead to, every node with
+    /// any neighbour has at least `bound` neighbours. Deleting the nodes with none gives a
+    /// minor too, and the treewidth of a graph is at least its minimum degree and of its
+    /// minors.
+    ///
+    /// It replays the contractions on the simple graph underneath, from the graph's edges.
+    pub fn check_minor_min_width(&self, bound: &MinorMinWidth) -> Result<(), MinorViolation> {
+        let Some(contractions) = bound.contractions.get(..bound.step) else {
+            return Err(MinorViolation::MissingContractions {
+                step: bound.step,
+                contractions: bound.contractions.len(),
+            });
+        };
+        let minor = self.contracted(contractions)?;
+        let degrees = minor.iter().map(BTreeSet::len).filter(|&degree| degree > 0);
+        let minimum_degree = degrees.min().unwrap_or(0) as u32;
+        if minimum_degree < bound.bound {
+            return Err(MinorViolation::MinimumDegree {
+                claimed: bound.bound,
+                found: minimum_degree,
+            });
+        }
+        Ok(())
+    }
+
+    /// Returns the neighbours of each node in the minor that `contractions` lead to, none
+    /// for a contracted node, if each merges two nodes that are adjacent at that point.
+    fn contracted(&self, contractions: &[Contraction]) -> Result<Vec<BTreeSet<NodeId>>, MinorViolation> {
+        let mut neighbours = self.neighbour_sets();
+        for &Contraction { node, into } in contractions {
+            if let Some(&unknown) = [node, into].iter().find(|end| end.index() >= neighbours.len()) {
+                return Err(MinorViolation::UnknownNode { node: unknown });
+            }
+            if !neighbours[node.index()].contains(&into) {
+                return Err(MinorViolation::NotAdjacent { node, into });
+            }
+            for neighbour in std::mem::take(&mut neighbours[node.index()]) {
+                neighbours[neighbour.index()].remove(&node);
+                if neighbour != into {
+                    neighbours[neighbour.index()].insert(into);
+                    neighbours[into.index()].insert(neighbour);
+                }
+            }
+        }
+        Ok(neighbours)
+    }
+
+    /// Returns the distinct neighbours of each node, other than itself.
+    fn neighbour_sets(&self) -> Vec<BTreeSet<NodeId>> {
+        let mut neighbours = vec![BTreeSet::new(); self.graph.node_count() as usize];
+        for &[first, second] in self.graph.edges() {
+            if first != second {
+                neighbours[first.index()].insert(second);
+                neighbours[second.index()].insert(first);
+            }
+        }
+        neighbours
     }
 
     /// Returns each bag in ascending order, which must hold distinct nodes of the graph.
@@ -189,3 +251,41 @@ impl Display for Violation {
 }
 
 impl Error for Violation {}
+
+/// The reason a claimed minor-min-width bound does not hold for an [`Instance`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MinorViolation {
+    /// The step counts more contractions than the bound records.
+    MissingContractions { step: usize, contractions: usize },
+    /// A contraction names a node the graph does not have.
+    UnknownNode { node: NodeId },
+    /// A contraction merges two nodes that are not adjacent then, or a node that an
+    /// earlier contraction merged away.
+    NotAdjacent { node: NodeId, into: NodeId },
+    /// The minor's least degree, over its nodes with any neighbour, is below the bound.
+    MinimumDegree { claimed: u32, found: u32 },
+}
+
+impl Display for MinorViolation {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingContractions { step, contractions } => write!(
+                formatter,
+                "the bound's minor follows {step} contractions, but only {contractions} are recorded"
+            ),
+            Self::UnknownNode { node } => write!(formatter, "the graph has no node {}", node.index()),
+            Self::NotAdjacent { node, into } => write!(
+                formatter,
+                "node {} is not adjacent to node {} when it is contracted",
+                node.index(),
+                into.index()
+            ),
+            Self::MinimumDegree { claimed, found } => write!(
+                formatter,
+                "the minor's least degree is {found}, below the claimed bound {claimed}"
+            ),
+        }
+    }
+}
+
+impl Error for MinorViolation {}

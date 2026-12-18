@@ -1,10 +1,12 @@
 //! Min-fill, min-degree and MCS-M tree decompositions against the brute-force treewidth
 //! and chordal families, MCS-M fill for minimality, their elimination graph against
-//! recounts, and the checker against wrong decompositions.
+//! recounts, the minor-min-width bound against the treewidth, and the checkers against
+//! wrong decompositions and bounds.
 
 use campion_graph::generators::{grid, k_tree, partial_k_tree, random_chordal, series_parallel};
 use campion_graph::tree_decomposition::{
-    Elimination, Instance, TreeDecomposition, Violation, mcs_m, min_degree, min_fill,
+    Contraction, Elimination, Instance, MinorMinWidth, MinorViolation, TreeDecomposition, Violation, mcs_m, min_degree,
+    min_fill, minor_min_width,
 };
 use campion_graph::{EliminationGraph, Graph, NodeId, brute_force, chordal};
 use campion_testkit::{property_config, shuffled};
@@ -334,6 +336,80 @@ fn the_elimination_graph_reports_the_neighbours_and_fill_of_each_step() {
     assert_eq!(remaining.fill_count(NodeId::new(3)), 0);
 }
 
+#[test]
+fn minor_min_width_meets_the_width_of_generated_k_trees() {
+    for seed in 0..4 {
+        for width in [1, 3, 6] {
+            let tree = k_tree(200, width, seed).unwrap();
+
+            let bound = minor_min_width(&tree);
+
+            assert_eq!(bound.bound, width);
+            assert_eq!(Instance::new(&tree).check_minor_min_width(&bound), Ok(()));
+        }
+    }
+}
+
+/// Contracting a corner of a three-by-three grid leaves a minor of least degree 3, the
+/// treewidth, which the degeneracy of 2 does not reach.
+#[test]
+fn minor_min_width_contracts_past_the_degeneracy_of_a_grid() {
+    let grid = grid(3, 3).unwrap();
+
+    let bound = minor_min_width(&grid);
+
+    assert_eq!(bound.bound, 3);
+    assert!(bound.step > 0);
+    assert_eq!(Instance::new(&grid).check_minor_min_width(&bound), Ok(()));
+}
+
+#[test]
+fn the_checker_refuses_a_contracted_non_edge_or_a_larger_bound() {
+    // A triangle 0-1-2 with a pendant node 3 on node 2.
+    let graph = graph(4, &[(0, 1), (1, 2), (2, 0), (2, 3)]);
+    let instance = Instance::new(&graph);
+    let contraction = |node, into| Contraction {
+        node: NodeId::new(node),
+        into: NodeId::new(into),
+    };
+    let pendant_contracted = MinorMinWidth {
+        bound: 2,
+        contractions: vec![contraction(3, 2)],
+        step: 1,
+    };
+    assert_eq!(instance.check_minor_min_width(&pendant_contracted), Ok(()));
+
+    let non_edge = MinorMinWidth {
+        contractions: vec![contraction(3, 0)],
+        ..pendant_contracted.clone()
+    };
+    assert_eq!(
+        instance.check_minor_min_width(&non_edge),
+        Err(MinorViolation::NotAdjacent {
+            node: NodeId::new(3),
+            into: NodeId::new(0)
+        })
+    );
+
+    let larger = MinorMinWidth {
+        bound: 3,
+        ..pendant_contracted.clone()
+    };
+    assert_eq!(
+        instance.check_minor_min_width(&larger),
+        Err(MinorViolation::MinimumDegree { claimed: 3, found: 2 })
+    );
+
+    let before_the_contraction = MinorMinWidth {
+        step: 0,
+        ..pendant_contracted
+    };
+    assert_eq!(
+        instance.check_minor_min_width(&before_the_contraction),
+        Err(MinorViolation::MinimumDegree { claimed: 2, found: 1 })
+    );
+}
+
 /// Returns the pairs of neighbours of `node` that are not joined, from the neighbour lists.
 fn recounted_fill(remaining: &EliminationGraph, node: NodeId) -> u64 {
     let neighbours = remaining.neighbours(node);
@@ -357,6 +433,14 @@ proptest! {
             check_elimination(&graph, &elimination);
             prop_assert!(elimination.decomposition.width() >= treewidth);
         }
+    }
+
+    #[test]
+    fn minor_min_width_is_a_checked_bound_no_wider_than_the_treewidth(graph in multigraphs()) {
+        let bound = minor_min_width(&graph);
+
+        prop_assert_eq!(Instance::new(&graph).check_minor_min_width(&bound), Ok(()));
+        prop_assert!(bound.bound <= brute_force::treewidth(&graph).unwrap());
     }
 
     #[test]

@@ -43,7 +43,8 @@
 //!
 //! The triangle also bounds the treewidth of `tiny-edge.dimacs` at 2. Its nodes need no
 //! fill, so min-fill eliminates them and node 2 by id, and min-degree takes node 2, of no
-//! neighbours, first. Both reach width 2, the degeneracy, which proves it optimal.
+//! neighbours, first. Both reach width 2, the degeneracy and the minor-min-width bound,
+//! which proves it optimal.
 //!
 //! `cut-edge.dimacs` is Stoer and Wagner's example, whose minimum cut has weight 4, and
 //! infinite edges connect all the nodes of `infinite-edge.dimacs`. The minimum cut of the
@@ -1091,20 +1092,36 @@ fn greedy_elimination_proves_the_width_that_meets_the_degeneracy() {
     }
 }
 
-/// A grid of three by three nodes has degeneracy 2 and treewidth 3.
+/// A grid of three by three nodes has degeneracy 2 and treewidth 3, which the
+/// minor-min-width bound meets.
 #[test]
-fn greedy_elimination_reports_feasible_with_the_degeneracy_as_the_bound() {
+fn greedy_elimination_proves_a_width_above_the_degeneracy_by_the_minor_bound() {
     let graph = generators::grid(3, 3).unwrap();
 
     for adapter in [GreedyElimination::MinFill, GreedyElimination::MinDegree] {
         let report = adapter.solve(&graph, Limits::default()).unwrap();
 
-        let Outcome::Feasible { solution, bound } = report.outcome else {
-            panic!("the degeneracy cannot prove width 3 optimal");
+        let Outcome::Optimal { solution, .. } = report.outcome else {
+            panic!("the minor-min-width bound proves width 3 optimal");
         };
         assert_eq!(solution.cost(), 3);
-        assert_eq!(bound, Some(Bound::from(2)));
         assert_eq!(solution.assignment().len(), 9);
+    }
+}
+
+/// A grid of five by five nodes has treewidth 5, and its minor-min-width bound is 4.
+#[test]
+fn greedy_elimination_reports_feasible_with_the_larger_bound() {
+    let graph = generators::grid(5, 5).unwrap();
+
+    for adapter in [GreedyElimination::MinFill, GreedyElimination::MinDegree] {
+        let report = adapter.solve(&graph, Limits::default()).unwrap();
+
+        let Outcome::Feasible { solution, bound } = report.outcome else {
+            panic!("a bound of 4 cannot prove width 5 optimal");
+        };
+        assert_eq!(solution.cost(), 5);
+        assert_eq!(bound, Some(Bound::from(4)));
     }
 }
 

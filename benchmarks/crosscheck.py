@@ -3,7 +3,7 @@ NetworkX, SciPy, OR-tools and scikit-learn.
 
 This is the opt-in Tier 2 check in docs/testing-and-benchmarking.md. For every instance that a
 benchmarks/graph-*.toml, benchmarks/network-*.toml or benchmarks/path-search-*.toml
-manifest names, it runs `campion graph <problem> <file> --json`,
+manifest names, except the PACE treewidth graphs, it runs `campion graph <problem> <file> --json`,
 `campion network <measure> <file> --json` or `campion path-search <command> <file> --json`,
 by the family that the manifest's solver id starts with, and compares the recorded value
 with a reference library's. It compares values, not
@@ -220,6 +220,9 @@ KATZ_AGREEMENT = 1e-9
 HITS_TOLERANCE = 1e-11
 HITS_AGREEMENT = 1e-9
 FLOW_MANIFESTS = (Path("benchmarks/flow-ssp.toml"), Path("benchmarks/flow-network-simplex.toml"))
+# The PACE graphs are not chordal, so min-fill's width there depends on how ties break, and
+# NetworkX breaks them its own way.
+UNCOMPARED_MANIFESTS = (Path("benchmarks/graph-min-fill-pace.toml"),)
 
 
 Edge = tuple[int, int, int]
@@ -1497,7 +1500,9 @@ def main(binary: str, bench: str) -> int:
     mismatches = 0
     benchmarks = Path("benchmarks")
     families = ("graph", "network", "path-search")
-    manifests = [*sorted(path for family in families for path in benchmarks.glob(f"{family}-*.toml")), *FLOW_MANIFESTS]
+    family_manifests = sorted(path for family in families for path in benchmarks.glob(f"{family}-*.toml"))
+    compared = [path for path in family_manifests if path not in UNCOMPARED_MANIFESTS]
+    manifests = [*compared, *FLOW_MANIFESTS]
     edge_instances: dict[Path, str] = {}
     for manifest in manifests:
         spec = tomllib.loads(manifest.read_text())

@@ -162,9 +162,10 @@ impl Adapter for MaximumCardinalitySearch {
 }
 
 /// Runs a greedy elimination heuristic of [`tree_decomposition`] on the graph layouts that
-/// [`formats::read_graph`] reads, such as `p edge` and PACE `.gr` files, and
-/// [`degeneracy::core_decomposition`] for a lower bound on the treewidth. Each heuristic
-/// has its own id. Finding the degeneracy counts towards the solve's time.
+/// [`formats::read_graph`] reads, such as `p edge` and PACE `.gr` files, and reports the
+/// larger of [`degeneracy::core_decomposition`] and [`tree_decomposition::minor_min_width`]
+/// as a lower bound on the treewidth. Each heuristic has its own id. Finding the bounds
+/// counts towards the solve's time.
 #[derive(Debug, Clone, Copy, Default)]
 pub enum GreedyElimination {
     /// Runs [`tree_decomposition::min_fill`], with the id `graph.min_fill`.
@@ -213,10 +214,11 @@ impl Adapter for GreedyElimination {
         let start = Instant::now();
         let elimination = self.eliminate(graph);
         let degeneracy = degeneracy::core_decomposition(graph).degeneracy;
+        let lower_bound = degeneracy.max(tree_decomposition::minor_min_width(graph).bound);
         let elapsed = start.elapsed();
 
         let width = i64::from(elimination.decomposition.width());
         let certificate = elimination.order.iter().map(|node| node.index() as u32).collect();
-        Ok(bounded_report(certificate, width, i64::from(degeneracy), elapsed))
+        Ok(bounded_report(certificate, width, i64::from(lower_bound), elapsed))
     }
 }

@@ -2,7 +2,8 @@
 
 Maturity: preview. The module is `campion_graph::tree_decomposition`, reached through the
 facade as `campion::graph::tree_decomposition`, and its ids in run records are
-`graph.min_fill` and `graph.min_degree`. MCS-M is not measured or registered on its own.
+`graph.min_fill` and `graph.min_degree`. MCS-M and the minor-min-width lower bound are not
+measured or registered on their own.
 Python reaches min-fill and min-degree as `campion.graph.tree_decomposition`, and C++ as
 `campion::graph::tree_decomposition`.
 
@@ -41,6 +42,9 @@ of degree two, it eliminates that node first and joins its neighbours. Its width
 only an upper bound, though on a k-tree, where every node of the least degree has its
 neighbours joined, it is exact too.
 
+`tree_decomposition::minor_min_width` gives a lower bound on the treewidth, which the
+[lower bound](#the-lower-bound) section describes.
+
 `campion_graph::EliminationGraph` is the building block underneath. It holds the simple
 graph, and `eliminate` adds a node's fill edges, removes it and returns an
 `EliminationStep` with its neighbours, the fill edges and the remaining nodes whose
@@ -61,6 +65,45 @@ Each bag joins the bag of its earliest-eliminated other member, its parent in th
 elimination tree. A bag with no other member, the last of its connected component, joins
 the last bag, so a graph of several components still gives one tree.
 
+## The lower bound
+
+The treewidth of a graph is at least its minimum degree, and at least the treewidth of each
+of its minors. `tree_decomposition::minor_min_width` is the minor-min-width heuristic, MMD+
+with the least-degree neighbour (Gogate and Dechter, A complete anytime algorithm for
+treewidth, UAI 2004; Bodlaender, Koster and Wolle, Contraction and treewidth lower bounds,
+Journal of Graph Algorithms and Applications 10(1), 2006). It repeatedly contracts a node of
+least degree into its neighbour of least degree, each the lowest id of those, and keeps the
+largest least degree it sees. A node with no neighbours is deleted instead. It sees the
+simple graph underneath, as the heuristics do.
+
+It returns a `MinorMinWidth`:
+
+- `bound`, the largest least degree, at most the treewidth.
+- `contractions`, every `Contraction` of the search in order, each merging `node` into
+  its neighbour `into`.
+- `step`, how many of the first contractions lead to the minor of least degree `bound`.
+
+Each contraction takes time in proportion to the contracted node's degree, besides an
+ordered set of the nodes by degree. It keeps no fill counts, so it does not build on
+`EliminationGraph`, whose fill counts would cost as much as min-fill's.
+`Instance::check_minor_min_width` checks the result, as the next section but one says.
+
+```rust
+use campion_graph::Graph;
+use campion_graph::tree_decomposition::{Instance, minor_min_width};
+
+// A four-cycle has treewidth 2, and so least degree 2 to start with.
+let square = Graph::from_edges(4, &[0, 1, 2, 3], &[1, 2, 3, 0])?;
+
+let bound = minor_min_width(&square);
+assert_eq!(bound.bound, 2);
+assert_eq!(Instance::new(&square).check_minor_min_width(&bound), Ok(()));
+```
+
+It stays a Rust library function, with no command, Python or C++ binding of its own. The
+adapters report it as part of their lower bound, as the [command line](#command-line)
+section says.
+
 ## Neighbours and ties
 
 Both heuristics see the simple graph underneath. A self-loop is inert and parallel edges
@@ -79,6 +122,12 @@ that the bags holding each node are connected in the tree. A node's bags are con
 exactly when the tree has one edge fewer between them than there are of them. It rejects a
 claim with `tree_decomposition::Violation`.
 
+Its `check_minor_min_width` replays the first `step` contractions of a `MinorMinWidth` on
+the simple graph it builds from the graph's edges, and shares nothing with the search. Each
+must merge two nodes that are adjacent at that point, and in the minor they lead to, every
+node with any neighbour must have at least `bound` neighbours: deleting the nodes with none
+gives a minor too. It rejects a claim with `tree_decomposition::MinorViolation`.
+
 ## The oracle
 
 `campion_graph::brute_force::treewidth` finds the treewidth as the least width over all
@@ -87,7 +136,9 @@ first, over the choice of its last node, which in the fill graph is joined to th
 outside the set that it reaches through the set. Above `MAX_TREEWIDTH_NODES`, which is 16
 nodes, it returns `TooManyTreewidthNodes` without searching. Tests check that both
 heuristics give decompositions the checker accepts, never narrower than the oracle, on
-small generated multigraphs, and that min-fill meets it on small chordal graphs.
+small generated multigraphs, and that min-fill meets it on small chordal graphs. They also
+check that the minor-min-width bound, which the checker accepts, is never above it, and
+that it equals k on k-trees.
 
 ## Command line
 
@@ -111,8 +162,11 @@ default, or `min-degree`. The `cost` line is the width. The
 the bags follow. Here nodes 0, 1 and 3 form a triangle through a parallel edge, and node 2
 has only a self-loop.
 
-The degeneracy bounds the treewidth from below, so the command reports `Feasible` with the
-degeneracy as the lower bound, or `Optimal` when the width meets it, as here. A tree
+The degeneracy and the minor-min-width bound both bound the treewidth from below, so the
+command reports `Feasible` with the larger of them as the lower bound, or `Optimal` when the
+width meets it, as here. Finding both counts towards the solve's time; the
+[PACE measurements](#lower-bounds-on-pace-graphs) show that the minor-min-width bound costs
+less than min-fill. A tree
 decomposition always exists, so it never reports infeasible. `--json` prints the run
 record instead of the summary, and `--help` lists the exit codes. An instance that cannot
 be read prints an error and exits with code 1. `statistics.nodes` is zero, because it does
@@ -167,8 +221,8 @@ assert_eq!(min_degree(&square).decomposition.width(), 2);
 ## Python
 
 `campion.graph.tree_decomposition` runs one heuristic, whose `algorithm` is `"min_fill"`,
-the default, or `"min_degree"`. MCS-M stays Rust-only. This is the instance of the Rust
-example:
+the default, or `"min_degree"`. MCS-M and the minor-min-width bound stay Rust-only. This
+is the instance of the Rust example:
 
 ```python
 from campion import graph
@@ -199,8 +253,8 @@ GIL and runs to completion, so Ctrl-C has no effect until it returns.
 ## C++
 
 `campion::graph::tree_decomposition` runs one heuristic, whose `DecompositionAlgorithm`
-is `MinFill` or `MinDegree`. MCS-M stays Rust-only. This is the instance of the Rust
-example:
+is `MinFill` or `MinDegree`. MCS-M and the minor-min-width bound stay Rust-only. This is
+the instance of the Rust example:
 
 ```cpp
 #include <campion/graph/DecompositionAlgorithm.hpp>
@@ -271,3 +325,33 @@ chordal graph meets its treewidth.
 
 `just crosscheck` runs the command on the same instances and compares each width with
 NetworkX's `treewidth_min_fill_in` or `treewidth_min_degree`.
+
+### Lower bounds on PACE graphs
+
+`benchmarks/graph-min-fill-pace.toml` holds six graphs of the exact track of the PACE 2017
+treewidth challenge, which campion-bench fetches into its cache. Their treewidth is known
+from the optimal decompositions the challenge publishes. The table compares the two lower
+bounds with that treewidth and min-fill's width, and times each of the three alone as the
+least of ten runs of the library function on the decompressed graph, read with
+`formats::read_graph`. They were measured on top of commit `e87f4d8`, with the change that
+added the bound, on the same Apple M1 Max, in a release build. The machine was shared with
+other work, so the larger times vary by up to half between repetitions, but the order of
+the three never changed.
+
+| Instance | Nodes | Edges | Treewidth | Degeneracy | Minor-min-width | Min-fill width | Degeneracy µs | Minor-min-width µs | Min-fill µs |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `ex001` | 262 | 648 | 10 | 3 | 6 | 13 | 10.1 | 221.8 | 591.3 |
+| `ex044` | 1,969 | 4,228 | 6 | 4 | 6 | 6 | 100.0 | 1,146.7 | 1,774.0 |
+| `ex193` | 1,391 | 3,012 | 10 | 3 | 7 | 10 | 76.4 | 1,172.8 | 2,090.5 |
+| `ex047` | 1,854 | 21,118 | 21 | 16 | 20 | 31 | 429.6 | 6,152.7 | 18,971.5 |
+| `ex169` | 3,706 | 42,236 | 22 | 16 | 20 | 35 | 1,009.1 | 12,684.5 | 41,195.7 |
+| `ex135` | 2,822 | 129,474 | 87 | 87 | 87 | 87 | 965.0 | 32,026.8 | 102,920.5 |
+
+The minor-min-width bound is above the degeneracy on the five sparse graphs, by up to four,
+and it proves min-fill's width on `ex044` optimal, which the degeneracy does not. It costs
+between three tenths and two thirds of min-fill's time, and ten to thirty-five times the
+degeneracy's.
+Because it costs less than min-fill on every graph, the adapters report the larger of the two
+bounds. With them, `just bench benchmarks/graph-min-fill-pace.toml` reports `ex044` and
+`ex135` optimal and the rest feasible, with no contradiction, and the min-fill and
+min-degree manifests above still prove every optimum.

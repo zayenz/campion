@@ -115,7 +115,8 @@
 //! Their results are a heuristic's, so [`GreedyColouring`] reports feasible with the
 //! clique's size as the bound, a lower bound because the problem minimises, or optimal when the colouring uses no more colours
 //! than the clique has nodes, and [`GreedyElimination`] reports feasible with the
-//! degeneracy as the lower bound on the treewidth, or optimal when the width meets it. A
+//! larger of the degeneracy and the minor-min-width bound as the lower bound on the
+//! treewidth, or optimal when the width meets it. A
 //! spanning forest, an empty matching, a cut tree, strongly connected components, core
 //! numbers, colourings, triangle counts, truss numbers, tree decompositions and dominator
 //! trees always exist, so they
