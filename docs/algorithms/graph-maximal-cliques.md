@@ -1,6 +1,6 @@
 # Maximal cliques
 
-Maturity: experimental. The function is `campion_graph::maximal_cliques::enumerate`,
+Maturity: preview. The function is `campion_graph::maximal_cliques::enumerate`,
 reached through the facade as `campion::graph::maximal_cliques::enumerate`, and its id in
 run records is `graph.maximal_cliques`. It has no Python or C++ binding yet.
 
@@ -127,8 +127,28 @@ graph of 16 nodes, a random graph of 200 nodes that joins 8,000 of its pairs and
 cliques of five nodes and a sparse random graph of 50,000 nodes. The first count comes
 from the oracle, and the others are the solver's own results. The manifest's test
 compares the first entry's counts by size with the oracle's, and `just crosscheck`
-compares every entry's counts by size with NetworkX's `find_cliques`. The task that
-promotes the solver records the measured figures here.
+compares every entry's counts by size with NetworkX's `find_cliques`.
+
+The figures below come from that manifest, which has a 60-second time limit. They were
+measured at commit `f39b05c4` on an Apple M1 Max with 10 logical cores and 64 GiB of
+memory, running macOS, while other work kept the load average at about 270. The time is
+that of the solve alone, from one run of each instance. To reproduce them, run this from a
+clean checkout. The output is evidence, so it is not committed.
+
+```sh
+just bench benchmarks/graph-maximal-cliques.toml > target/graph-maximal-cliques.jsonl
+```
+
+| Instance | Nodes | Edges | Maximal cliques | Microseconds |
+|---|---:|---:|---:|---:|
+| `gnm-16-1.dimacs` | 16 | 64 | 28 | 89.666 |
+| `gnm-200-1.dimacs` | 200 | 8,000 | 87,419 | 120,202.750 |
+| `gnm-1000-1.dimacs` | 1,000 | 8,000 | 6,874 | 2,284.333 |
+| `ring-of-cliques-800x5-1.dimacs` | 4,000 | 9,600 | 2,143 | 1,371.458 |
+| `gnm-50000-1.dimacs` | 50,000 | 400,000 | 398,667 | 134,069.209 |
+
+All five runs finished with an optimal outcome, the count matching the recorded one, and no
+contradiction.
 
 ## References
 

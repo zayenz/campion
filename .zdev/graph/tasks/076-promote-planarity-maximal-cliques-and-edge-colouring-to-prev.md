@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-076"
 key = "promote-g12"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "low"
@@ -21,11 +21,22 @@ Stage G12 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11). 
 
 ## Done when
 
-- [ ] A clean run of the maximal-clique manifest gives lines with `dirty` false and no contradiction.
-- [ ] `graph.maximal_cliques` has a preview entry in `algorithms.toml`, its module is checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
-- [ ] The documentation page states the measured figures and their commit.
+- [x] A clean run of the maximal-clique manifest gives lines with `dirty` false and no contradiction.
+- [x] `graph.maximal_cliques` has a preview entry in `algorithms.toml`, its module is checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
+- [x] The documentation page states the measured figures and their commit.
 
 ## Validation
 
 - Run `just rust`.
 - Run `zdev check graph`.
+
+## Result
+
+Promoted graph.maximal_cliques to preview: recorded a clean benchmark run at f39b05c (five instances, all optimal and matching known counts), updated algorithms.toml, and documented the run with commit, machine, method and reproduction steps.
+
+Validation:
+
+- just rust exited 0
+- zdev check graph exited 0
+- git diff --check --cached clean
+- Independent verification passed against snapshot W8b872ef1ee19e0fb

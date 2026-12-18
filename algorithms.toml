@@ -433,7 +433,7 @@ source = "Wang and Cheng, Truss decomposition in massive networks, 2012"
 id = "graph.maximal_cliques"
 family = "graph"
 module = "campion_graph::maximal_cliques"
-maturity = "experimental"
+maturity = "preview"
 source = "Bron and Kerbosch's search with the pivot of Tomita, Tanaka and Takahashi, 2006, in a degeneracy order as in Eppstein, Löffler and Strash, Listing all maximal cliques in sparse graphs in near-optimal time, 2010"
 
 [[algorithm]]

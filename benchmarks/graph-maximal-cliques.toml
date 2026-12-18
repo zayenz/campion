@@ -24,7 +24,7 @@
 # earlier results are then not comparable.
 #
 # Every instance is feasible, because maximal cliques always exist. The recorded run
-# belongs to the task that promotes the solver.
+# is in docs/algorithms/graph-maximal-cliques.md.
 
 solver = "graph.maximal_cliques"
 time_limit_seconds = 60
