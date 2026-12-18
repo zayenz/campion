@@ -2,9 +2,9 @@
 
 # Tasks: clique
 
-- Total: 19
+- Total: 20
 - Ready: 1
-- Blocked: 0
+- Blocked: 1
 - Done: 18
 
 | ID | Task | State | Blocked by |
@@ -26,5 +26,6 @@
 | [clique-015](tasks/015-compute-clique-independent-set-and-vertex-cover-bounds-witho.md) | Compute clique, independent-set and vertex-cover bounds without solving | done | clique-013, clique-014 |
 | [clique-016](tasks/016-default-the-clique-command-to-branch-and-bound-and-keep-the.md) | Default the clique command to branch and bound and keep the hard cases in a challenge set | done | — |
 | [clique-017](tasks/017-prove-the-colouring-bound-when-a-logged-maximum-clique-searc.md) | Prove the colouring bound when a logged maximum-clique search stops | done | — |
-| [clique-018](tasks/018-measure-where-maximum-clique-search-and-proof-time-go-before.md) | Measure where maximum-clique search and proof time go before changing the colouring | ready | clique-016, clique-017 |
+| [clique-018](tasks/018-measure-where-maximum-clique-search-and-proof-time-go-before.md) | Measure where maximum-clique search and proof time go before changing the colouring | blocked | clique-016, clique-017, clique-020 |
 | [clique-019](tasks/019-try-sparse-branch-and-reduce-for-minimum-vertex-cover-on-the.md) | Try sparse branch and reduce for minimum vertex cover on the unresolved PACE cases | done | clique-016 |
+| [clique-020](tasks/020-number-the-maximum-clique-search-by-a-true-smallest-last-ord.md) | Number the maximum-clique search by a true smallest-last order and re-pick the hard instances | ready | — |

@@ -7,7 +7,7 @@ status = "open"
 complexity = "advanced"
 afk = true
 priority = "low"
-blocked_by = ["clique-016", "clique-017"]
+blocked_by = ["clique-016", "clique-017", "clique-020"]
 +++
 # Measure where maximum-clique search and proof time go before changing the colouring
 
