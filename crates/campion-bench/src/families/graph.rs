@@ -526,9 +526,9 @@ mod tests {
     use campion_graph::formats::edge::WeightedGraph;
     use campion_graph::matching::{self, GeneralMatchingWorkspace, MatchingWorkspace, WeightedMatchingWorkspace};
     use campion_graph::runner::{
-        AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, Circulation, Dinic, EdgeIterator, Edmonds,
-        FilterKruskal, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp, Kruskal,
-        LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Murty, Prim, PushRelabel,
+        AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, BronKerbosch, Circulation, Dinic, EdgeIterator,
+        Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp,
+        Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Murty, Prim, PushRelabel,
         ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
     };
     use campion_graph::spanning::Instance;
@@ -1859,6 +1859,42 @@ mod tests {
 
             if graph.node_count() <= 16 {
                 assert_eq!(truss_numbers, brute_force::truss_numbers(&graph), "{}", entry.name);
+                oracle_checks += 1;
+            }
+        }
+        assert!(oracle_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// The solver's counts must meet each known count, and on graphs small enough for the
+    /// oracle, its count of maximal cliques of each size must be the oracle's.
+    #[test]
+    fn the_maximal_cliques_manifest_holds_checked_results() {
+        let name = "graph-maximal-cliques";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, BronKerbosch.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&BronKerbosch, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let Source::Gnm(generator) = &entry.source else {
+                continue;
+            };
+            let graph = generator.weighted_graph().unwrap().graph;
+            if graph.node_count() <= brute_force::MAX_INDUCED_NODES {
+                let mut counts_by_size = Vec::new();
+                for clique in brute_force::maximal_cliques(&graph).unwrap() {
+                    counts_by_size.resize(counts_by_size.len().max(clique.len() + 1), 0);
+                    counts_by_size[clique.len()] += 1;
+                }
+                assert_eq!(record.solution.unwrap().certificate, counts_by_size, "{}", entry.name);
                 oracle_checks += 1;
             }
         }

@@ -1,0 +1,99 @@
+# Generated graphs for enumerating maximal cliques by Bron and Kerbosch's search with
+# Tomita's pivot in a degeneracy order.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The recorded cost is the number of maximal cliques, a summary of the counts by size in
+# the certificate, because the problem has no objective. The first optimum comes from
+# the oracle over node subsets, campion_graph::brute_force. The others are too large for
+# it, so they are the solver's own results, which `just crosscheck` confirms with
+# NetworkX's find_cliques. They catch regressions.
+#
+# The first graph is dense, with 64 of its 120 pairs joined. The random graph of 200
+# nodes joins 8,000 of its 19,900 pairs, which gives tens of thousands of maximal cliques
+# of up to nine nodes, and is the one that measures the search. The random graph of 1,000
+# nodes has a few triangles among its edges, and the ring of 800 cliques of five nodes
+# is mostly its cliques, with random bridges between them. The large random graph is
+# sparse, so nearly every maximal clique is an edge. All but the second share their files
+# with the triangles, degeneracy and weighted blossom manifests, and the solver ignores
+# their weights.
+#
+# Each sha256 pins gnm, ring_of_cliques, fill_weights and the output of the `p edge`
+# writer. A change to any of them must update this file in the same commit, and
+# earlier results are then not comparable.
+#
+# Every instance is feasible, because maximal cliques always exist. The recorded run
+# belongs to the task that promotes the solver.
+
+solver = "graph.maximal_cliques"
+time_limit_seconds = 60
+
+[[instance]]
+name = "gnm-16-1.dimacs"
+sha256 = "26a0c1c6f39097bcbebbdfdb9f4d53be90dfcace5b4a0c221a756cc3033b4e6f"
+known = { optimum = "28" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 16
+edges = 64
+min_weight = 0
+max_weight = 0
+
+[[instance]]
+name = "gnm-200-1.dimacs"
+sha256 = "cd9dd4ce0e2bcf0da8efdb6907b87d1ea8d2d3bbd04a256cf7d90dc07ac3fdc0"
+known = { optimum = "87419" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 200
+edges = 8000
+min_weight = 0
+max_weight = 0
+
+[[instance]]
+name = "gnm-1000-1.dimacs"
+sha256 = "f02e65fc0f648a6133c8e00a10bbae3b11399678264c66d7542f52ea8909cff5"
+known = { optimum = "6874" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 1000
+edges = 8000
+min_weight = 0
+max_weight = 0
+
+[[instance]]
+name = "ring-of-cliques-800x5-1.dimacs"
+sha256 = "88f33b2480f141500cd6ecabfd2cdc9537607903762de4e3a8d3b05c643006a2"
+known = { optimum = "2143" }
+
+[instance.source.ring_of_cliques]
+seed = 1
+clique_weight_seed = 2
+bridge_weight_seed = 3
+cliques = 800
+clique_size = 5
+bridges = 2
+min_clique_weight = 1
+max_clique_weight = 10
+min_bridge_weight = 1
+max_bridge_weight = 10
+
+[[instance]]
+name = "gnm-50000-1.dimacs"
+sha256 = "afcb398c823fd435b7c295ca586a8cc72320e66c0416e97e577af4d8c1a06d49"
+known = { optimum = "398667" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 50000
+edges = 400000
+min_weight = 0
+max_weight = 0

@@ -57,10 +57,10 @@ use std::path::{Path, PathBuf};
 use campion_core::{Bound, Limits, Outcome, Solution, SolutionChecker, Status};
 use campion_graph::formats::edge;
 use campion_graph::runner::{
-    AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, BruteForce, Circulation, Dinic, EdgeIterator, Edmonds,
-    FilterKruskal, GlobalCutFile, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp,
-    Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Murty, Prim, PushRelabel,
-    ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
+    AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, BronKerbosch, BruteForce, Circulation, Dinic,
+    EdgeIterator, Edmonds, FilterKruskal, GlobalCutFile, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin,
+    Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Murty, Prim,
+    PushRelabel, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_graph::spanning::Instance;
 use campion_graph::{
@@ -1201,6 +1201,20 @@ fn the_edge_iterator_refuses_another_form_of_file() {
     let error = run(&EdgeIterator, &fixture, Limits::default()).unwrap_err();
 
     assert!(matches!(error, RunError::Read { .. }), "{error}");
+}
+
+/// `tiny-edge.dimacs` has two maximal cliques: the triangle 0, 1, 3, through a parallel
+/// edge, and node 2, which has only a self-loop.
+#[test]
+fn bron_kerbosch_reports_the_number_of_maximal_cliques_of_each_size() {
+    let record = run(&BronKerbosch, &fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.maximal_cliques");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.statistics.nodes, 0);
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(2));
+    assert_eq!(solution.certificate, [0, 1, 0, 1]);
 }
 
 #[test]

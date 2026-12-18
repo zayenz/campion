@@ -37,8 +37,8 @@ use campion_clustering::{fasterpam, gonzalez, lloyd, minibatch};
 use campion_core::Lex;
 use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
 use campion_graph::runner::{
-    AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, Circulation, Dinic, EdgeIterator, Edmonds,
-    FilterKruskal, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp, Kruskal,
+    AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, BronKerbosch, Circulation, Dinic, EdgeIterator,
+    Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp, Kruskal,
     LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Murty, Prim, PushRelabel, ShortestAugmentingPath,
     StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
@@ -206,6 +206,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "graph.dsatur" => run_fixed(GreedyColouring::Dsatur, &manifest, &cache, out),
         "graph.triangles" => run_fixed(EdgeIterator, &manifest, &cache, out),
         "graph.k_truss" => run_fixed(WangCheng, &manifest, &cache, out),
+        "graph.maximal_cliques" => run_fixed(BronKerbosch, &manifest, &cache, out),
         "graph.chordal" => run_fixed(MaximumCardinalitySearch, &manifest, &cache, out),
         "graph.min_fill" => run_fixed(GreedyElimination::MinFill, &manifest, &cache, out),
         "graph.min_degree" => run_fixed(GreedyElimination::MinDegree, &manifest, &cache, out),

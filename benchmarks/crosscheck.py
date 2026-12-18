@@ -101,6 +101,10 @@ same simple graph or digraph weighted by multiplicity. NetworkX stops when a ste
 its vector by less than N times its tolerance, 1e-13 per node here, and the largest entry
 of the difference must be within 1e-9 times the largest score or 1, whichever is larger.
 
+For `graph.maximal_cliques` it runs `campion graph maximal-cliques` and compares the number
+of maximal cliques of each size, the certificate, and their total, the recorded cost, with
+those of NetworkX's `find_cliques` on the simple graph.
+
 For `graph.dominators` it runs `campion graph dominators` from node 1, reads the `p sp`
 file with Iris, and compares each node's immediate dominator with NetworkX's
 `immediate_dominators`, and the depth sum of the dominator tree with the recorded cost.
@@ -614,6 +618,17 @@ def triangles(path: Path) -> list[int]:
     graph = unweighted_simple_graph(path)
     counts = nx.triangles(graph)
     return [counts[node] for node in sorted(graph)]
+
+
+@cache
+def maximal_clique_sizes(path: Path) -> list[int]:
+    """Returns the number of maximal cliques of each size, from size zero, in NetworkX's
+    `find_cliques` on the simple graph."""
+    counts: list[int] = []
+    for clique in nx.find_cliques(unweighted_simple_graph(path)):
+        counts.extend([0] * (len(clique) + 1 - len(counts)))
+        counts[len(clique)] += 1
+    return counts
 
 
 @cache
@@ -1421,6 +1436,11 @@ def checks(binary: str, solver: str, path: Path, options: dict[str, Any]) -> Ite
             largest = cost(record)
             ours = our_truss_sizes(path, record["solution"]["certificate"], largest)
             yield "k-truss sizes", ours, truss_sizes(path, largest)
+        case "graph.maximal_cliques":
+            record = campion(binary, "maximal-cliques", path)
+            expected = maximal_clique_sizes(path)
+            yield "maximal cliques", cost(record), sum(expected)
+            yield "maximal cliques by size", record["solution"]["certificate"], expected
         case "graph.chordal":
             record = campion(binary, "chordal", path)
             is_chordal, clique_number = chordal(path)

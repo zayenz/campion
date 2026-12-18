@@ -47,6 +47,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [k-best assignments](graph-k-best-assignment.md)
 - [k-truss decomposition](graph-k-truss.md)
 - [Kruskal's minimum spanning forest](graph-kruskal.md)
+- [Maximal cliques](graph-maximal-cliques.md)
 - [Min-fill and min-degree tree decompositions](graph-tree-decomposition.md)
 - [Minimum arborescence](graph-arborescence.md)
 - [Minimum-cost assignment](graph-assignment.md)

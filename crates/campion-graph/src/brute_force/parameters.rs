@@ -1,7 +1,7 @@
 //! The oracles of graph parameters found over node subsets.
 
 use super::{BruteForceError, MAX_CHROMATIC_NODES, MAX_CORE_NODES, MAX_INDUCED_NODES, MAX_TREEWIDTH_NODES};
-use crate::Graph;
+use crate::{Graph, NodeId};
 
 /// Finds the core number of each node of `graph`, with the meaning of
 /// [`degeneracy`](crate::degeneracy#degree), by trying every set of nodes: a node's core
@@ -127,6 +127,53 @@ pub fn is_chordal(graph: &Graph) -> Result<bool, BruteForceError> {
 pub fn clique_number(graph: &Graph) -> Result<u32, BruteForceError> {
     let adjacent = induced_adjacency_masks(graph)?;
     Ok(largest_set(&adjacent, |node, rest| rest & !adjacent[node] == 0))
+}
+
+/// Lists every maximal clique of `graph`, with the meaning of
+/// [`maximal_cliques`](crate::maximal_cliques#semantics), by trying every nonempty set of
+/// nodes: a set is listed when its nodes are all joined to each other and no other node
+/// is joined to all of them. Each clique is in ascending order, and the list is in
+/// ascending lexicographic order.
+///
+/// ```
+/// use campion_graph::{Graph, NodeId, brute_force};
+///
+/// // A path 0 - 1 - 2.
+/// let path = Graph::from_edges(3, &[0, 1], &[1, 2])?;
+/// let ids = |nodes: &[u32]| nodes.iter().copied().map(NodeId::new).collect::<Vec<_>>();
+/// assert_eq!(brute_force::maximal_cliques(&path), Ok(vec![ids(&[0, 1]), ids(&[1, 2])]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// Returns [`BruteForceError::TooManyInducedNodes`] without searching if there are more
+/// than [`MAX_INDUCED_NODES`] nodes.
+pub fn maximal_cliques(graph: &Graph) -> Result<Vec<Vec<NodeId>>, BruteForceError> {
+    let adjacent = induced_adjacency_masks(graph)?;
+    let nodes = 0..adjacent.len();
+    let joined_to_all = |node: usize, set: u32| set & !(1 << node) & !adjacent[node] == 0;
+    let is_clique = |set: u32| {
+        nodes
+            .clone()
+            .filter(|&node| set >> node & 1 == 1)
+            .all(|node| joined_to_all(node, set))
+    };
+    let is_maximal = |set: u32| {
+        !nodes
+            .clone()
+            .any(|node| set >> node & 1 == 0 && joined_to_all(node, set))
+    };
+    let mut cliques: Vec<Vec<NodeId>> = (1..1_u32 << adjacent.len())
+        .filter(|&set| is_clique(set) && is_maximal(set))
+        .map(|set| {
+            nodes
+                .clone()
+                .filter(|&node| set >> node & 1 == 1)
+                .map(|node| NodeId::new(node as u32))
+                .collect()
+        })
+        .collect();
+    cliques.sort();
+    Ok(cliques)
 }
 
 /// Finds the most nodes of `graph` of which no two are joined, with the meaning of

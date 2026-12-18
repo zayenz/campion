@@ -71,8 +71,8 @@ pub const MAX_CORE_NODES: u32 = 20;
 /// The most nodes that [`chromatic_number`] agrees to enumerate the subsets of.
 pub const MAX_CHROMATIC_NODES: u32 = 16;
 
-/// The most nodes that [`is_chordal`], [`clique_number`] and [`independence_number`] agree
-/// to enumerate the subsets of.
+/// The most nodes that [`is_chordal`], [`clique_number`], [`maximal_cliques`] and
+/// [`independence_number`] agree to enumerate the subsets of.
 pub const MAX_INDUCED_NODES: u32 = 16;
 
 /// The most nodes that [`treewidth`] agrees to enumerate the subsets of.

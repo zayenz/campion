@@ -523,6 +523,7 @@ mod ids;
 mod layout;
 mod mask;
 pub mod matching;
+pub mod maximal_cliques;
 mod ratio;
 mod rollback_union_find;
 #[cfg(feature = "runner")]

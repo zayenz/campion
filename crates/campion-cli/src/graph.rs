@@ -7,8 +7,8 @@ use std::process::ExitCode;
 use campion_graph::degree::{self, AssortativityError};
 use campion_graph::formats::pace_td::{self, GraphDecomposition};
 use campion_graph::runner::{
-    AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, Circulation, Dinic, EdgeIterator, Edmonds,
-    FilterKruskal, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp, Kruskal,
+    AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, BronKerbosch, Circulation, Dinic, EdgeIterator,
+    Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp, Kruskal,
     LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Murty, Prim, PushRelabel, ShortestAugmentingPath,
     StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
@@ -88,6 +88,10 @@ pub(crate) enum Command {
     /// order in which peeling removes the pairs
     #[command(after_help = EXIT_CODES)]
     KTruss(GraphFileArgs),
+    /// Enumerate every maximal clique of the simple graph underneath a graph, and count
+    /// them by size
+    #[command(after_help = EXIT_CODES)]
+    MaximalCliques(GraphFileArgs),
     /// Decide whether a graph is chordal, and find a perfect elimination order and a
     /// maximum clique if it is
     #[command(after_help = EXIT_CODES)]
@@ -167,6 +171,7 @@ pub(crate) fn run(command: Command) -> ExitCode {
         }
         Command::Triangles(args) => solve(&EdgeIterator, &args.instance, args.json),
         Command::KTruss(args) => solve(&WangCheng, &args.instance, args.json),
+        Command::MaximalCliques(args) => solve(&BronKerbosch, &args.instance, args.json),
         Command::Chordal(args) => solve(&MaximumCardinalitySearch, &args.instance, args.json),
         Command::TreeDecomposition(args) => {
             let heuristic = match args.algorithm {

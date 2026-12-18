@@ -21,7 +21,7 @@
 //! [`AspvallPlassTarjan`] reads `p cnf` files of clauses of one or two literals, and
 //! [`Circulation`] reads `p min` files, ignoring their costs. The
 //! runner still needs an extension to exist, so generated instances use `.dimacs`.
-//! [`EdgeIterator`], [`WangCheng`] and [`GreedyElimination`] read `p edge` files, PACE `.gr` files, edge
+//! [`EdgeIterator`], [`WangCheng`], [`BronKerbosch`] and [`GreedyElimination`] read `p edge` files, PACE `.gr` files, edge
 //! lists, Matrix Market and METIS files, choosing the layout by the
 //! [table](crate::formats#graph-layouts) of [`read_graph`](crate::formats::read_graph),
 //! which goes by the extension where the content does not decide. Each certificate is the
@@ -43,7 +43,8 @@
 //! node, taking an edge list's nodes in ascending order of their ids, [`WangCheng`],
 //! whose certificate holds each edge's truss number, 0 for a self-loop, and then the
 //! peeling order as two numbers for each pair, its lower and its higher node, counting
-//! nodes from zero,
+//! nodes from zero, [`BronKerbosch`], whose certificate is the number of maximal cliques
+//! of each size, from size zero, so the cliques 0 1 2, 0 3 and 4 give 0 1 1 1,
 //! [`AspvallPlassTarjan`], whose certificate is each variable's value, counting variables
 //! from zero, [`Hierholzer`], whose certificate is the trail's arcs in order, arc `2e`
 //! traversing edge `e` from its first end to its second and arc `2e + 1` back, counting
@@ -88,7 +89,9 @@
 //! finite `i64` cost is an error, which the runner reports as a failed solve, and the
 //! library result keeps the full `u64` counts. [`WangCheng`] reports the largest truss
 //! number as a summary, which a `u32` holds, so it always fits the cost, and ignores
-//! weights too. [`MaximumCardinalitySearch`] reports the
+//! weights too. [`BronKerbosch`] reports the number of maximal cliques, as a summary,
+//! and ignores weights too. A count too large for a finite `i64` cost is an error, which
+//! the runner reports as a failed solve. [`MaximumCardinalitySearch`] reports the
 //! size of the largest clique of a chordal graph, which the problem maximises, and
 //! ignores weights too. [`GreedyElimination`] reports the width of its tree
 //! decomposition, which the problem minimises, and ignores weights too.
@@ -118,8 +121,8 @@
 //! larger of the degeneracy and the minor-min-width bound as the lower bound on the
 //! treewidth, or optimal when the width meets it. A
 //! spanning forest, an empty matching, a cut tree, strongly connected components, core
-//! numbers, colourings, triangle counts, truss numbers, tree decompositions and dominator
-//! trees always exist, so they
+//! numbers, colourings, triangle counts, truss numbers, maximal cliques, tree
+//! decompositions and dominator trees always exist, so they
 //! never report infeasible. [`ShortestAugmentingPath`], [`BottleneckThreshold`] and
 //! [`Murty`] do when no assignment covers the smaller side, [`WeightedBlossom::MinimumPerfect`] when no perfect matching
 //! exists, [`Dinic`] and [`PushRelabel`] when a path of infinite arcs joins the terminals, and [`StoerWagner`]
@@ -185,6 +188,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "graph.dsatur",
     "graph.triangles",
     "graph.k_truss",
+    "graph.maximal_cliques",
     "graph.chordal",
     "graph.min_fill",
     "graph.min_degree",

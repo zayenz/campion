@@ -7,7 +7,7 @@
 //! `campion graph euler`, `campion graph circulation`, `campion graph statistics`,
 //! `campion graph degeneracy`,
 //! `campion graph colouring`, `campion graph triangles`, `campion graph k-truss`,
-//! `campion graph chordal` and `campion graph tree-decomposition` on instance files.
+//! `campion graph maximal-cliques`, `campion graph chordal` and `campion graph tree-decomposition` on instance files.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -120,6 +120,10 @@ fn triangles(instance: &Path, options: &[&str]) -> Output {
 
 fn k_truss(instance: &Path, options: &[&str]) -> Output {
     graph_command("k-truss", instance, options)
+}
+
+fn maximal_cliques(instance: &Path, options: &[&str]) -> Output {
+    graph_command("maximal-cliques", instance, options)
 }
 
 fn chordal(instance: &Path, options: &[&str]) -> Output {
@@ -968,6 +972,30 @@ fn k_truss_refuses_a_file_of_another_form() {
     assert_eq!(output.status.code(), Some(ERROR_EXIT));
     let error = text(&output.stderr);
     assert!(error.starts_with("error: cannot read"), "{error}");
+}
+
+/// `tiny-edge.dimacs` has two maximal cliques, the triangle of nodes 0, 1 and 3, through a
+/// parallel edge, and node 2, which has only a self-loop.
+#[test]
+fn maximal_cliques_reports_the_count_and_the_cliques_of_each_size() {
+    let output = maximal_cliques(&tiny(), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 2\nassignment: 0 1 0 1\n");
+}
+
+/// Stoer and Wagner's graph has four triangles, and its edges 2-3 and 6-7, counting nodes
+/// from one, are in none.
+#[test]
+fn a_maximal_cliques_json_option_prints_the_run_record() {
+    let output = maximal_cliques(&cut_graph(), &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.maximal_cliques");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["cost"], 6);
+    assert_eq!(record["solution"]["certificate"], json!([0, 0, 2, 4]));
 }
 
 /// `tiny-edge.dimacs` is a triangle of nodes 0, 1 and 3, through a parallel edge, and node

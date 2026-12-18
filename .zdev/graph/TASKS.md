@@ -4,8 +4,8 @@
 
 - Total: 101
 - Ready: 6
-- Blocked: 8
-- Done: 87
+- Blocked: 7
+- Done: 88
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -81,10 +81,10 @@
 | [graph-070](tasks/070-reach-the-assignment-extensions-from-python.md) | Reach the assignment extensions from Python | ready | graph-069 |
 | [graph-071](tasks/071-reach-the-assignment-extensions-from-c.md) | Reach the assignment extensions from C++ | ready | graph-069 |
 | [graph-072](tasks/072-test-planarity-with-an-embedding-or-a-kuratowski-witness.md) | Test planarity with an embedding or a Kuratowski witness | blocked | graph-037, graph-101 |
-| [graph-073](tasks/073-enumerate-maximal-cliques.md) | Enumerate maximal cliques | ready | graph-041 |
+| [graph-073](tasks/073-enumerate-maximal-cliques.md) | Enumerate maximal cliques | done | graph-041 |
 | [graph-074](tasks/074-add-colour-refinement.md) | Add colour refinement | done | — |
 | [graph-075](tasks/075-add-edge-colouring.md) | Add edge colouring | blocked | graph-101 |
-| [graph-076](tasks/076-promote-planarity-maximal-cliques-and-edge-colouring-to-prev.md) | Promote maximal clique enumeration to preview | blocked | graph-073 |
+| [graph-076](tasks/076-promote-planarity-maximal-cliques-and-edge-colouring-to-prev.md) | Promote maximal clique enumeration to preview | ready | graph-073 |
 | [graph-077](tasks/077-reach-planarity-maximal-cliques-and-edge-colouring-from-pyth.md) | Reach maximal clique enumeration from Python | blocked | graph-076 |
 | [graph-078](tasks/078-reach-planarity-maximal-cliques-and-edge-colouring-from-c.md) | Reach maximal clique enumeration from C++ | blocked | graph-076 |
 | [graph-079](tasks/079-add-the-dulmage-mendelsohn-decomposition.md) | Add the Dulmage-Mendelsohn decomposition | done | — |
