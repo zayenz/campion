@@ -1,4 +1,4 @@
-//! The cross-check of a query's answer.
+//! The Dijkstra cross-check of a query's answer.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -8,10 +8,16 @@ use campion_graph::{EdgeId, NodeId};
 use crate::dijkstra::{self, NegativeWeight};
 use crate::single_source::Instance;
 
-/// Checks that `distance` is the distance from the instance's source to `target`, `None`
-/// if the target is unreachable, and that `path` is a shortest path between them, as the
-/// [module documentation](super#checking) describes. On `i64` a passed check proves the
-/// answer.
+/// Cross-checks an answer against a checked Dijkstra solve: `distance` must be the
+/// distance from the instance's source to `target`, `None` if the target is unreachable,
+/// and `path` a shortest path between them, as the
+/// [module documentation](super#checking-and-evidence) describes.
+///
+/// This is a Dijkstra cross-check, not a certificate: each call repeats a full Dijkstra
+/// solve. On `i64` a passed check still proves the answer, because the check confirms
+/// Dijkstra's result before it compares. For evidence that a check confirms without a
+/// search, call [`QueryWorkspace::search_evidence`](super::QueryWorkspace::search_evidence)
+/// and then [`Instance::check_point_to_point`].
 ///
 /// It runs [`dijkstra::shortest_paths`] and checks its result, then requires, in this
 /// order:

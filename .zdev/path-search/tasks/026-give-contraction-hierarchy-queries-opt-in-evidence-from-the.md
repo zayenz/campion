@@ -3,7 +3,7 @@ schema_version = 1
 id = "path-search-026"
 key = "ch-evidence"
 area = "path-search"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "low"
@@ -27,11 +27,19 @@ A hierarchy query searches upward from both ends over original arcs and shortcut
 
 ## Done when
 
-- [ ] `check_query` and the conventions table call the hierarchy check a Dijkstra cross-check.
-- [ ] An opt-in method returns a potential or unreachable set for a hierarchy answer from a bounded search on the original graph, and its docs state the cost.
-- [ ] Tests pass that evidence through the path-search-022 checker for reachable, unreachable and source-equals-target queries, and the checker refuses a tampered potential.
+- [x] `check_query` and the conventions table call the hierarchy check a Dijkstra cross-check.
+- [x] An opt-in method returns a potential or unreachable set for a hierarchy answer from a bounded search on the original graph, and its docs state the cost.
+- [x] Tests pass that evidence through the path-search-022 checker for reachable, unreachable and source-equals-target queries, and the checker refuses a tampered potential.
 
 ## Validation
 
 - Run `cargo test -p campion-path-search --locked`.
 - Run `just check`.
+
+## Result
+
+Added QueryWorkspace::search_evidence, which runs Dijkstra on the original graph (A* with a zero heuristic) to the last query's target and writes a potential or unreachable set that Instance::check_point_to_point confirms without trusting the hierarchy. Its cost (a full Dijkstra solve) is documented; queries do no extra work. check_query is now documented as a Dijkstra cross-check in its docs, the page and conventions.
+
+Validation:
+
+- Independent verifier PASS: cargo test -p campion-path-search, clippy -D warnings, cargo doc -D warnings, fmt, git diff --check; implementer just check passed.

@@ -12,7 +12,9 @@ A contraction hierarchy answers many shortest-path queries between two nodes of 
 graph faster than a search per query. `ContractionHierarchy::build` preprocesses a `Digraph`
 and its `i64` weights, which must not be negative, once. A `QueryWorkspace` then answers each
 query with the distance, or `None` if the target is unreachable, and a shortest path of
-original edge ids. `check_query` confirms an answer against a checked Dijkstra solve.
+original edge ids. `check_query` cross-checks an answer against a checked Dijkstra solve. On
+request, `QueryWorkspace::search_evidence` searches the original graph for a potential or an
+unreachable set, which `Instance::check_point_to_point` confirms without a search.
 
 The hierarchy is static: it owns its data, and new weights need a new build. An infinite
 weight makes its edge absent. The build drops self-loops, and of parallel edges it keeps the
@@ -83,21 +85,64 @@ drops any candidate shortcut above L, and searches drop any tentative distance a
 arc then weighs at most L and every sum at most kW. The module documentation gives the full
 argument.
 
-## Checking
+## Checking and evidence
 
-A distance between two nodes has no compact certificate, so `check_query` is a cross-check.
-It runs Dijkstra's algorithm from the source, checks that result, and compares the claimed
-distance. It then confirms that the path is a simple path of finite-weight edges from the
-source to the target whose weights, added in path order, give the distance. On `i64` a passed
-check proves the answer. It takes the time of a Dijkstra solve.
+`check_query` is a Dijkstra cross-check, not a certificate. It runs Dijkstra's algorithm from
+the source, checks that result, and compares the claimed distance. It then confirms that the
+path is a simple path of finite-weight edges from the source to the target whose weights,
+added in path order, give the distance. On `i64` a passed check proves the answer, but each
+check takes the time of a full Dijkstra solve.
+
+The labels of a hierarchy query cannot serve as a potential. The forward search finds
+distances in the upward graph and the backward search distances in the downward graph.
+Neither relaxes an original arc into a node of lower rank, nor an arc between nodes that
+neither side settled, and shortcuts are not original arcs. So the labels can break
+p(v) − p(u) ≤ w on an original arc u → v, which a potential must meet on every arc.
+
+`QueryWorkspace::search_evidence` builds evidence from a search of its own. It runs
+Dijkstra's algorithm on the original graph from the source and stops when the target
+settles, as A* with a heuristic of zero. With l(v) a node's label when the search stops and D
+the distance, it writes the potential min(l(v), D); for an unreachable target it writes the
+set of nodes the search reached. [A*'s page](path-search-astar.md#checking) and the `astar`
+module documentation prove that both pass `Instance::check_point_to_point`. The search reads
+only the instance, never the hierarchy or its answer, so a wrong answer fails the check.
+
+The search costs up to a full Dijkstra solve, O((n + m) log m), far more than a query through
+the hierarchy, so a query never runs it; a caller runs it when it needs evidence. The check
+that follows takes O(n + m) time and runs no search. Once the workspace has searched a graph
+with at least as many nodes and arcs, and the evidence has held the same kind for as many
+nodes, the search and the write allocate nothing.
+
+```rust
+use campion_graph::{Digraph, NodeId};
+use campion_path_search::contraction_hierarchy::{ContractionHierarchy, QueryWorkspace};
+use campion_path_search::single_source::{Instance, PointToPointEvidence};
+
+let graph = Digraph::from_edges(4, &[0, 1, 2, 0], &[1, 2, 3, 3])?;
+let weights = [1, 1, 1, 5];
+let hierarchy = ContractionHierarchy::build(&graph, &weights)?;
+let mut workspace = QueryWorkspace::new();
+workspace.query(&hierarchy, NodeId::new(0), NodeId::new(3))?;
+
+let instance = Instance::directed(&graph, &weights, NodeId::new(0))?;
+let mut evidence = PointToPointEvidence::default();
+workspace.search_evidence(&instance, &mut evidence)?;
+assert_eq!(
+    instance.check_point_to_point(NodeId::new(3), workspace.distance(), workspace.path(), &evidence),
+    Ok(())
+);
+```
 
 ## Testing
 
 Tests compare every query distance with Dijkstra's on generated grids whose arcs run both
 ways and on random digraphs, every pair on small graphs and sampled pairs on larger ones, and
-pass each answer through `check_query`. A property test covers small digraphs with zero,
-parallel and infinite edges and self-loops. Other tests build twice and compare, check that a
-warm workspace does not allocate, and feed `check_query` plausible wrong answers.
+pass each answer through `check_query` and through `Instance::check_point_to_point` with the
+evidence of `search_evidence`. A property test covers small digraphs with zero, parallel and
+infinite edges and self-loops. Other tests build twice and compare, check that a warm
+workspace queries and searches for evidence without allocating, feed `check_query` plausible
+wrong answers, and confirm that `check_point_to_point` refuses a tampered potential and a
+wrong distance with true evidence.
 
 ## Command line
 
@@ -171,7 +216,8 @@ gives it, and an infinite weight is `graph.INF`. Node ids count from zero.
 `int64` array, or `None` if the source cannot reach the target. `node_count` and
 `shortcut_count` are as in Rust. The hierarchy keeps one query workspace, so queries reuse
 its buffers, and a query from another thread waits for the one in progress. The results
-match Rust's exactly. Python has no `check_query`, so to check a route, use the Rust one.
+match Rust's exactly. Python has neither `check_query` nor `search_evidence`, so to check a
+route, use Rust.
 
 Everything that Rust refuses raises `ValueError`: the wrong number of weights, a negative
 weight, weights past the [Range](#range), a hierarchy of too many arcs, or a query node the
@@ -220,8 +266,8 @@ the next query. The workspace is Rust's `QueryWorkspace`: once it has answered a
 hierarchy, a query on that hierarchy, or on one with no more nodes and no more arcs,
 allocates nothing, and a refusal keeps the previous answer. A query only reads the
 hierarchy, so several workspaces may query one hierarchy at once, from several threads. The
-results match Rust's exactly. C++ has no `check_query`, so to check a path, use the Rust
-one.
+results match Rust's exactly. C++ has neither `check_query` nor `search_evidence`, so to
+check a path, use Rust.
 
 Each refusal is an error result rather than an exception, a `path_search::PathError`:
 

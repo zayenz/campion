@@ -30,7 +30,9 @@
 //!
 //! [`contraction_hierarchy`] preprocesses a [`Digraph`](campion_graph::Digraph) once and
 //! then answers repeated queries between two nodes much faster than Dijkstra's algorithm,
-//! with the same distances and a path of original edges.
+//! with the same distances and a path of original edges. On request it gives evidence for
+//! an answer from a search of the original graph, which can take as long as Dijkstra's
+//! algorithm.
 //!
 //! For a single query between two nodes, [`astar`] searches towards the target with a
 //! consistent heuristic, and [`bidirectional`] searches from both ends at once. Both stop

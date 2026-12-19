@@ -6,6 +6,9 @@ use std::fmt::{self, Display, Formatter};
 use campion_graph::{EdgeId, FourAryHeap, NodeId};
 
 use super::{ContractionHierarchy, Origin, SearchGraph};
+use crate::astar::{AStarError, AStarWorkspace};
+use crate::dijkstra::NegativeWeight;
+use crate::single_source::{Instance, PointToPointEvidence};
 
 /// The mark of no parent arc and of a node not on the path.
 const NONE: u32 = u32::MAX;
@@ -45,6 +48,18 @@ pub struct QueryWorkspace {
     path_nodes: Vec<NodeId>,
     /// Each node's position in `path_nodes`, or `NONE`.
     positions: Vec<u32>,
+    /// The last answered query, or `None` before the first.
+    answered: Option<AnsweredQuery>,
+    /// The buffers of [`QueryWorkspace::search_evidence`], which a query never touches.
+    evidence_search: EvidenceSearch,
+}
+
+/// What [`QueryWorkspace::search_evidence`] needs of the last answered query.
+#[derive(Debug, Clone, Copy)]
+struct AnsweredQuery {
+    source: NodeId,
+    target: NodeId,
+    nodes: u32,
 }
 
 impl QueryWorkspace {
@@ -74,7 +89,77 @@ impl QueryWorkspace {
         if let Some(meeting) = meeting {
             self.unpack(hierarchy, source, target, meeting.node);
         }
+        self.answered = Some(AnsweredQuery { source, target, nodes });
         Ok(())
+    }
+
+    /// Searches the original graph of `instance` for evidence of the last answer and
+    /// replaces `evidence` with it: a potential for a distance and an unreachable set for
+    /// `None`, which [`Instance::check_point_to_point`] confirms without a search, as the
+    /// [module documentation](super#checking-and-evidence) describes.
+    ///
+    /// `instance` must hold the graph and weights the hierarchy was built from, with the
+    /// last query's source. The method reads only the instance and the last query's target,
+    /// never the hierarchy or its answer, so a wrong answer fails the check.
+    ///
+    /// It runs Dijkstra's algorithm on the original graph from the source until the target
+    /// settles, as an A* search with a heuristic of zero, after A*'s O(n + m) scan of every
+    /// arc. That search takes up to O((n + m) log m) time, the time of a full Dijkstra
+    /// solve and far more than a query through the hierarchy, and writing the evidence
+    /// takes O(n) more. A query never runs this search; a caller runs it when it needs
+    /// evidence. Once the workspace has searched a graph with at least as many nodes and
+    /// arcs, and `evidence` has held evidence of the same kind for as many nodes, this
+    /// allocates nothing.
+    ///
+    /// ```
+    /// use campion_graph::{Digraph, NodeId};
+    /// use campion_path_search::contraction_hierarchy::{ContractionHierarchy, QueryWorkspace};
+    /// use campion_path_search::single_source::{Instance, PointToPointEvidence};
+    ///
+    /// let graph = Digraph::from_edges(4, &[0, 1, 2, 0], &[1, 2, 3, 3])?;
+    /// let weights = [1, 1, 1, 5];
+    /// let hierarchy = ContractionHierarchy::build(&graph, &weights)?;
+    /// let mut workspace = QueryWorkspace::new();
+    /// workspace.query(&hierarchy, NodeId::new(0), NodeId::new(3))?;
+    ///
+    /// let instance = Instance::directed(&graph, &weights, NodeId::new(0))?;
+    /// let mut evidence = PointToPointEvidence::default();
+    /// workspace.search_evidence(&instance, &mut evidence)?;
+    /// assert_eq!(
+    ///     instance.check_point_to_point(NodeId::new(3), workspace.distance(), workspace.path(), &evidence),
+    ///     Ok(())
+    /// );
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`NegativeWeight`] for the first edge of `instance` whose weight is below zero,
+    /// which a hierarchy's own graph never has.
+    ///
+    /// # Panics
+    ///
+    /// If the workspace has answered no query, or `instance` does not have the last
+    /// query's number of nodes and source.
+    pub fn search_evidence(
+        &mut self,
+        instance: &Instance<'_, i64>,
+        evidence: &mut PointToPointEvidence,
+    ) -> Result<(), NegativeWeight> {
+        let answered = self
+            .answered
+            .expect("the workspace has answered a query before it searches for evidence");
+        assert_eq!(
+            instance.network().node_count(),
+            answered.nodes,
+            "the instance has the node count of the last query's hierarchy"
+        );
+        assert_eq!(
+            instance.source(),
+            answered.source,
+            "the instance has the source of the last query"
+        );
+        self.evidence_search.run(instance, answered.target, evidence)
     }
 
     /// Returns the distance of the last answer, or `None` if its target is unreachable or
@@ -183,6 +268,42 @@ impl QueryWorkspace {
         }
         self.path_nodes.truncate(position + 1);
         self.path.truncate(position);
+    }
+}
+
+/// The buffers of the search on the original graph that
+/// [`QueryWorkspace::search_evidence`] runs. Nothing is allocated until it first runs.
+#[derive(Debug, Clone, Default)]
+struct EvidenceSearch {
+    astar: AStarWorkspace,
+    /// Zeros, at least one per node of the largest graph searched so far.
+    zero_heuristic: Vec<i64>,
+}
+
+impl EvidenceSearch {
+    /// Runs A* with a heuristic of zero, which is Dijkstra's algorithm stopped when the
+    /// target settles, from the instance's source to `target`, and replaces `evidence`
+    /// with the evidence of its answer.
+    fn run(
+        &mut self,
+        instance: &Instance<'_, i64>,
+        target: NodeId,
+        evidence: &mut PointToPointEvidence,
+    ) -> Result<(), NegativeWeight> {
+        let nodes = instance.network().node_count() as usize;
+        if self.zero_heuristic.len() < nodes {
+            self.zero_heuristic.resize(nodes, 0);
+        }
+        let heuristic = &self.zero_heuristic[..nodes];
+        match self.astar.query(instance, target, heuristic) {
+            Ok(()) => {}
+            Err(AStarError::NegativeWeight(error)) => return Err(error),
+            Err(error) => unreachable!(
+                "a target of the graph and a heuristic of zero, one value per node, pass every other check: {error}"
+            ),
+        }
+        self.astar.write_evidence(heuristic, evidence);
+        Ok(())
     }
 }
 

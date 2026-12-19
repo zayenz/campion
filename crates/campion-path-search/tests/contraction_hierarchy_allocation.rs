@@ -1,18 +1,25 @@
-//! Shows that a warm [`QueryWorkspace`] answers queries without allocating. This binary
-//! installs the counting allocator, so it holds only what needs it.
+//! Shows that a warm [`QueryWorkspace`] answers queries, and searches for their evidence,
+//! without allocating. This binary installs the counting allocator, so it holds only what
+//! needs it.
 
 use campion_graph::generators::{fill_weights, grid_digraph};
 use campion_graph::{Digraph, NodeId};
 use campion_path_search::contraction_hierarchy::{ContractionHierarchy, QueryWorkspace};
+use campion_path_search::single_source::{Instance, PointToPointEvidence};
 use campion_testkit::{CountingAllocator, allocations_in};
 
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
-fn grid_hierarchy(rows: u32, columns: u32) -> ContractionHierarchy {
+fn grid(rows: u32, columns: u32) -> (Digraph, Vec<i64>) {
     let graph = grid_digraph(rows, columns).unwrap();
     let mut weights = vec![0; graph.edge_count() as usize];
     fill_weights(&mut weights, 0..=1000, 1).unwrap();
+    (graph, weights)
+}
+
+fn grid_hierarchy(rows: u32, columns: u32) -> ContractionHierarchy {
+    let (graph, weights) = grid(rows, columns);
     ContractionHierarchy::build(&graph, &weights).unwrap()
 }
 
@@ -79,4 +86,33 @@ fn a_warm_workspace_answers_on_a_smaller_hierarchy_of_the_other_direction_withou
 
     assert_eq!(allocations, 0);
     assert_eq!(workspace.distance(), Some(1));
+}
+
+#[test]
+fn a_warm_workspace_searches_evidence_without_allocating() {
+    let (graph, weights) = grid(60, 60);
+    let hierarchy = ContractionHierarchy::build(&graph, &weights).unwrap();
+    let pairs = pairs(&hierarchy, 20, 3);
+    let instances: Vec<_> = pairs
+        .iter()
+        .map(|&(source, _)| Instance::directed(&graph, &weights, source).unwrap())
+        .collect();
+    let first = Instance::directed(&graph, &weights, NodeId::new(0)).unwrap();
+    let mut workspace = QueryWorkspace::new();
+    let mut evidence = PointToPointEvidence::default();
+    workspace.query(&hierarchy, NodeId::new(0), NodeId::new(3599)).unwrap();
+    workspace.search_evidence(&first, &mut evidence).unwrap();
+
+    for (instance, &(source, target)) in instances.iter().zip(&pairs) {
+        let allocations = allocations_in(|| {
+            workspace.query(&hierarchy, source, target).unwrap();
+            workspace.search_evidence(instance, &mut evidence).unwrap();
+        });
+
+        assert_eq!(allocations, 0, "{source:?} to {target:?}");
+        assert_eq!(
+            instance.check_point_to_point(target, workspace.distance(), workspace.path(), &evidence),
+            Ok(())
+        );
+    }
 }

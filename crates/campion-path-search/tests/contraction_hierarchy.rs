@@ -1,5 +1,5 @@
-//! Contraction hierarchy queries against checked Dijkstra, and the check of a query
-//! against wrong claims.
+//! Contraction hierarchy queries against checked Dijkstra and against the evidence of a
+//! search on the original graph, and the cross-check of a query against wrong claims.
 
 use campion_graph::generators::{directed_gnm, fill_weights, grid_digraph};
 use campion_graph::{Digraph, EdgeId, NodeId};
@@ -7,7 +7,7 @@ use campion_path_search::contraction_hierarchy::{
     ContractionHierarchy, HierarchyError, QueryViolation, QueryWorkspace, UnknownNode, check_query,
 };
 use campion_path_search::dijkstra::{DijkstraWorkspace, NegativeWeight};
-use campion_path_search::single_source::{Instance, PathError};
+use campion_path_search::single_source::{Instance, PathError, PointToPointEvidence, PointToPointViolation};
 use campion_testkit::property_config;
 use proptest::prelude::*;
 
@@ -46,11 +46,13 @@ fn every_node(graph: &Digraph) -> Vec<NodeId> {
 }
 
 /// Queries every pair of a source and a target, compares each distance with that of a
-/// checked Dijkstra solve, and confirms each answer with [`check_query`].
+/// checked Dijkstra solve, and confirms each answer with [`check_query`] and with the
+/// evidence of [`QueryWorkspace::search_evidence`].
 fn assert_queries_agree(graph: &Digraph, weights: &[i64], sources: &[NodeId], targets: &[NodeId]) {
     let hierarchy = ContractionHierarchy::build(graph, weights).unwrap();
     let mut workspace = QueryWorkspace::new();
     let mut dijkstra = DijkstraWorkspace::new();
+    let mut evidence = PointToPointEvidence::default();
     for &source in sources {
         let instance = Instance::directed(graph, weights, source).unwrap();
         dijkstra.solve(&instance).unwrap();
@@ -64,6 +66,12 @@ fn assert_queries_agree(graph: &Digraph, weights: &[i64], sources: &[NodeId], ta
             assert_eq!(workspace.distance(), expected, "{source:?} to {target:?}");
             assert_eq!(
                 check_query(&instance, target, workspace.distance(), workspace.path()),
+                Ok(()),
+                "{source:?} to {target:?}"
+            );
+            workspace.search_evidence(&instance, &mut evidence).unwrap();
+            assert_eq!(
+                instance.check_point_to_point(target, workspace.distance(), workspace.path(), &evidence),
                 Ok(()),
                 "{source:?} to {target:?}"
             );
@@ -396,5 +404,93 @@ fn the_check_refuses_an_infinite_edge_an_unknown_target_and_a_negative_weight() 
     assert_eq!(
         check_query(&instance, NodeId::new(1), Some(-1), &[EdgeId::new(1)]),
         Err(QueryViolation::NegativeWeight { edge: EdgeId::new(1) })
+    );
+}
+
+/// Answers a query from node 0 of [`check_graph`] to `target` and returns the answer's
+/// distance and path, with the evidence that a search of the original graph gives.
+fn answer_with_evidence(target: u32) -> (Option<i64>, Vec<EdgeId>, PointToPointEvidence) {
+    let (graph, weights) = check_graph();
+    let hierarchy = ContractionHierarchy::build(&graph, &weights).unwrap();
+    let instance = Instance::directed(&graph, &weights, NodeId::new(0)).unwrap();
+    let mut workspace = QueryWorkspace::new();
+    let mut evidence = PointToPointEvidence::default();
+    workspace
+        .query(&hierarchy, NodeId::new(0), NodeId::new(target))
+        .unwrap();
+    workspace.search_evidence(&instance, &mut evidence).unwrap();
+    (workspace.distance(), workspace.path().to_vec(), evidence)
+}
+
+fn checked_with_evidence(
+    target: u32,
+    distance: Option<i64>,
+    path: &[EdgeId],
+    evidence: &PointToPointEvidence,
+) -> Result<(), PointToPointViolation> {
+    let (graph, weights) = check_graph();
+    let instance = Instance::directed(&graph, &weights, NodeId::new(0)).unwrap();
+    instance.check_point_to_point(NodeId::new(target), distance, path, evidence)
+}
+
+#[test]
+fn evidence_passes_the_check_for_a_reachable_and_an_unreachable_target_and_the_source() {
+    let (distance, path, evidence) = answer_with_evidence(3);
+    assert_eq!(distance, Some(2));
+    assert!(matches!(evidence, PointToPointEvidence::Potential(_)));
+    assert_eq!(checked_with_evidence(3, distance, &path, &evidence), Ok(()));
+
+    let (distance, path, evidence) = answer_with_evidence(4);
+    assert_eq!(distance, None);
+    assert!(matches!(evidence, PointToPointEvidence::UnreachableSet(_)));
+    assert_eq!(checked_with_evidence(4, distance, &path, &evidence), Ok(()));
+
+    let (distance, path, evidence) = answer_with_evidence(0);
+    assert_eq!((distance, path.as_slice()), (Some(0), [].as_slice()));
+    assert!(matches!(evidence, PointToPointEvidence::Potential(_)));
+    assert_eq!(checked_with_evidence(0, distance, &path, &evidence), Ok(()));
+}
+
+#[test]
+fn the_check_refuses_a_tampered_potential_and_a_wrong_answer_with_true_evidence() {
+    let (distance, path, evidence) = answer_with_evidence(3);
+    let PointToPointEvidence::Potential(potential) = evidence else {
+        panic!("a reachable target has a potential");
+    };
+    assert_eq!(potential, [0, 1, 2, 2, 2]);
+    let tampered = |node: usize, value: i64| {
+        let mut potential = potential.clone();
+        potential[node] = value;
+        PointToPointEvidence::Potential(potential)
+    };
+
+    assert_eq!(
+        checked_with_evidence(3, distance, &path, &tampered(3, 3)),
+        Err(PointToPointViolation::PotentialDifference)
+    );
+    assert_eq!(
+        checked_with_evidence(3, distance, &path, &tampered(1, 0)),
+        Err(PointToPointViolation::ShorterArc { edge: EdgeId::new(1) })
+    );
+    // The heavier way through node 2 is a real path, but the true potential refuses it.
+    let heavier = [EdgeId::new(3), EdgeId::new(4)];
+    assert_eq!(
+        checked_with_evidence(3, Some(4), &heavier, &PointToPointEvidence::Potential(potential)),
+        Err(PointToPointViolation::PotentialDifference)
+    );
+}
+
+#[test]
+fn the_evidence_search_refuses_a_negative_weight() {
+    let (graph, weights) = digraph(2, &[(0, 1, 1)]);
+    let hierarchy = ContractionHierarchy::build(&graph, &weights).unwrap();
+    let mut workspace = QueryWorkspace::new();
+    workspace.query(&hierarchy, NodeId::new(0), NodeId::new(1)).unwrap();
+    let negative = [-1];
+    let instance = Instance::directed(&graph, &negative, NodeId::new(0)).unwrap();
+
+    assert_eq!(
+        workspace.search_evidence(&instance, &mut PointToPointEvidence::default()),
+        Err(NegativeWeight { edge: EdgeId::new(0) })
     );
 }

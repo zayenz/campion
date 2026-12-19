@@ -97,7 +97,7 @@ or independent checker.
 | `BfsWorkspace` | `campion-graph` | Not applicable | Gap |
 | `EliminationWorkspace` | `campion-linear` | Integer row multipliers for a rational inconsistency (`explain`, `System::check_multipliers`); gap for no integer solution | Not applicable |
 | `DijkstraWorkspace` | `campion-path-search` | Negative edge, returned as an error | Distances and parents (`check_shortest_paths`) |
-| `QueryWorkspace` (contraction hierarchy) | `campion-path-search` | Gap for an unreachable target | Gap: `check_query` reruns Dijkstra |
+| `QueryWorkspace` (contraction hierarchy) | `campion-path-search` | Unreachable set from an opt-in Dijkstra search of the original graph (`search_evidence`, `Instance::check_point_to_point`) | Potential from the same opt-in search (`search_evidence`, `Instance::check_point_to_point`); `check_query` is a Dijkstra cross-check |
 | `AStarWorkspace`, `BidirectionalWorkspace` | `campion-path-search` | Unreachable set (`write_evidence`, `Instance::check_point_to_point`) | Potential (`write_evidence`, `Instance::check_point_to_point`) |
 | `DifferenceConstraints` | `campion-path-search` | Negative cycle through the rejected constraint (`Addition::Rejected`) | Feasible potentials (`potentials`); a path of older constraints that bounds a difference (`bounded_path`, `check_bounded_path`) |
 | `SspWorkspace` | `campion-flow` | Infeasible cut (`check_infeasible`); negative cycle when unbounded (`check_unbounded`) | Potentials (`check_optimal`) |
@@ -121,8 +121,8 @@ deviations remain in the codebase:
 - **Settings naming:** `campion-pbqp::heuristic` and `campion-pbqp::exact` name
   their settings `Config`.
 - **Free check functions:** `contraction_hierarchy::check_query` in
-  `campion-path-search` is a free function rather than a method on the instance
-  or model.
+  `campion-path-search`, a Dijkstra cross-check, is a free function rather than
+  a method on the instance or model.
 - **Heuristics without `Limits`:** `campion-network::louvain` and
   `campion-network::leiden` run to completion without taking `Limits` and return
   `Communities` with an exact `i128` quality; their runner adapters report

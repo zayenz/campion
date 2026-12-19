@@ -11,8 +11,9 @@ use super::Instance;
 /// [the module documentation](super#point-to-point-answers) describes. Each vector is
 /// indexed by [`NodeId`].
 ///
-/// [`AStarWorkspace::write_evidence`](crate::astar::AStarWorkspace::write_evidence) and
+/// [`AStarWorkspace::write_evidence`](crate::astar::AStarWorkspace::write_evidence),
 /// [`BidirectionalWorkspace::write_evidence`](crate::bidirectional::BidirectionalWorkspace::write_evidence)
+/// and [`QueryWorkspace::search_evidence`](crate::contraction_hierarchy::QueryWorkspace::search_evidence)
 /// overwrite one in place. Once it has held evidence of the same kind for at least as
 /// many nodes, such a write allocates nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]

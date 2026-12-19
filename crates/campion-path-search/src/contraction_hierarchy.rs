@@ -4,7 +4,10 @@
 //! [`ContractionHierarchy::build`] preprocesses a graph and its weights once. A
 //! [`QueryWorkspace`] then answers each query between a source and a target with the
 //! distance that Dijkstra's algorithm gives and a shortest path of original edges, and
-//! [`check_query`] confirms an answer against a checked Dijkstra solve:
+//! [`check_query`] cross-checks an answer against a checked Dijkstra solve. On request,
+//! [`QueryWorkspace::search_evidence`] searches the original graph for a potential or an
+//! unreachable set that [`Instance::check_point_to_point`] confirms, as
+//! [Checking and evidence](self#checking-and-evidence) describes:
 //!
 //! ```
 //! use campion_graph::{Digraph, EdgeId, NodeId};
@@ -116,14 +119,55 @@
 //! 4. A shortcut weighs exactly the sum of its arcs, so an unpacked path weighs exactly
 //!    the distance.
 //!
-//! # Checking
+//! # Checking and evidence
 //!
-//! A distance between two nodes has no compact certificate: proving that no path is
-//! shorter takes a bound on every node. So [`check_query`] is a cross-check. It solves the
-//! instance with [`dijkstra`](crate::dijkstra), checks that result, and compares the
-//! claimed distance with it. It then confirms that a claimed path is a simple path of
-//! edges of finite weight from the source to the target whose weights, added from zero in
-//! path order, give the claimed distance. On `i64` a passed check proves the answer.
+//! [`check_query`] is a Dijkstra cross-check, not a certificate. It solves the instance
+//! with [`dijkstra`](crate::dijkstra), checks that result, and compares the claimed
+//! distance with it. It then confirms that a claimed path is a simple path of edges of
+//! finite weight from the source to the target whose weights, added from zero in path
+//! order, give the claimed distance. On `i64` a passed check proves the answer, but each
+//! check repeats a full Dijkstra solve.
+//!
+//! The labels of a query cannot serve as a potential for
+//! [`Instance::check_point_to_point`]. The forward labels are distances in the upward
+//! graph and the backward labels distances in the downward graph. Neither search relaxes
+//! an original arc into a node of lower rank, nor an arc between nodes that neither side
+//! settled, and a shortcut is not an original arc. So the labels can break
+//! p(v) − p(u) ≤ w on an original arc u → v, which a potential must meet on every arc.
+//!
+//! [`QueryWorkspace::search_evidence`] builds the evidence from a search of its own. It
+//! runs Dijkstra's algorithm on the original graph from the source and stops when the
+//! target settles, as an [`AStarWorkspace`](crate::astar::AStarWorkspace) with a heuristic
+//! of zero. With l(v) a node's label when the search stops and D the distance, the
+//! potential is min(l(v), D). For `None` the unreachable set is the nodes the search
+//! reached. The [A* evidence](crate::astar#evidence) section proves both with h = 0. The
+//! search reads only the instance, never the hierarchy or its answer, so a wrong answer
+//! fails the check.
+//!
+//! That search costs up to a full Dijkstra solve, far more than a query through the
+//! hierarchy, so it runs only when a caller asks for it. The check that follows takes
+//! O(n + m) time and runs no search:
+//!
+//! ```
+//! use campion_graph::{Digraph, NodeId};
+//! use campion_path_search::contraction_hierarchy::{ContractionHierarchy, QueryWorkspace};
+//! use campion_path_search::single_source::{Instance, PointToPointEvidence};
+//!
+//! // Node 2 has an arc to node 0 but none from it.
+//! let graph = Digraph::from_edges(3, &[0, 2], &[1, 0])?;
+//! let weights = [4, 1];
+//! let hierarchy = ContractionHierarchy::build(&graph, &weights)?;
+//! let mut workspace = QueryWorkspace::new();
+//! workspace.query(&hierarchy, NodeId::new(0), NodeId::new(2))?;
+//! assert_eq!(workspace.distance(), None);
+//!
+//! let instance = Instance::directed(&graph, &weights, NodeId::new(0))?;
+//! let mut evidence = PointToPointEvidence::default();
+//! workspace.search_evidence(&instance, &mut evidence)?;
+//! assert_eq!(evidence, PointToPointEvidence::UnreachableSet(vec![true, true, false]));
+//! assert_eq!(instance.check_point_to_point(NodeId::new(2), None, &[], &evidence), Ok(()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 //!
 //! # References
 //!
