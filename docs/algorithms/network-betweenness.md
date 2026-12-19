@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_network::betweenness`, which is its final path,
 and its id in run records and `algorithms.toml` is `network.betweenness`. The facade
 reaches it as `campion::network::betweenness`, with the `network` feature, which is on by
-default. Python reaches it as `campion.network.betweenness`. It has no C++ interface yet.
+default. Python reaches it as `campion.network.betweenness`. C++ reaches it through
+`campion::network::BetweennessWorkspace`.
 
 ## What it does
 
@@ -274,6 +275,54 @@ A path count beyond 128 bits under `"exact"`, or one that is not finite under `"
 raises `campion.network.PathCountOverflowError`, a subclass of `OverflowError`, which no
 other measure raises. An unknown `counting` raises `ValueError`, and weights raise errors
 as for [the diameter](network-diameter.md#python). The solve releases the GIL.
+
+## C++
+
+`campion::network::BetweennessWorkspace` takes what `DiameterWorkspace` takes and
+`BetweennessOptions`: `counting`, `Counting::Exact` or `Counting::Float`, `normalized` and
+`endpoints`. `BetweennessOptions::defaults()` gives Rust's defaults. Its `solve` returns
+`Betweenness`, with `per_node()` and `per_edge()` as `double` spans, and `maximum()`:
+
+```cpp
+#include <campion/graph/Graph.hpp>
+#include <campion/network/Betweenness.hpp>
+#include <campion/network/BetweennessOptions.hpp>
+#include <campion/network/BetweennessWorkspace.hpp>
+#include <campion/network/Counting.hpp>
+#include <campion/network/NetworkError.hpp>
+
+namespace graph = campion::graph;
+namespace network = campion::network;
+
+// A path 0-1-2 with a second edge 1-2 and a self-loop at 2.
+const std::array<uint32_t, 4> sources{0, 1, 2, 2};
+const std::array<uint32_t, 4> targets{1, 2, 1, 2};
+
+auto path = graph::Graph::create(3, sources, targets).ok().value();
+auto workspace = network::BetweennessWorkspace::create();
+auto options = network::BetweennessOptions::defaults();
+auto found = workspace->solve(*path, std::nullopt, options).ok().value();
+// found->per_node() is 0, 1, 0, found->per_edge() is 2, 2, 2, 0, and found->maximum() is 1.
+
+// A chain of 129 diamonds has 2^129 shortest paths from end to end.
+std::vector<uint32_t> chain_sources;
+std::vector<uint32_t> chain_targets;
+for (uint32_t left = 0; left < 3 * 129; left += 3) {
+    chain_sources.insert(chain_sources.end(), {left, left, left + 1, left + 2});
+    chain_targets.insert(chain_targets.end(), {left + 1, left + 2, left + 3, left + 3});
+}
+auto chain = graph::Graph::create(3 * 129 + 1, chain_sources, chain_targets).ok().value();
+auto overflow = workspace->solve(*chain, std::nullopt, options).err();
+// overflow is network::NetworkError::PathCountOverflow.
+options.counting = network::Counting::Float;
+auto rounded = workspace->solve(*chain, std::nullopt, options).ok().value();
+// rounded->maximum() is above 0.
+```
+
+A path count beyond 128 bits under `Counting::Exact` returns
+`NetworkError::PathCountOverflow`, which no other measure returns, and one that is not
+finite under `Counting::Float` returns `NotFinite`. Weights give errors as for
+[the diameter](network-diameter.md#c).
 
 ## Benchmarks
 

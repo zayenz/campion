@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_network::eccentricity`, which is its final path,
 and its id in run records and `algorithms.toml` is `network.eccentricity`. The facade
 reaches it as `campion::network::eccentricity`, with the `network` feature, which is on by
-default. Python reaches it as `campion.network.eccentricity`. It has no C++ interface yet.
+default. Python reaches it as `campion.network.eccentricity`. C++ reaches it through
+`campion::network::EccentricityWorkspace`.
 
 ## What it does
 
@@ -205,6 +206,36 @@ The arrays are read-only `int64` arrays. A graph without nodes gives empty array
 `radius` and `diameter` set to `None`. A graph that is not connected and a digraph that is
 not strongly connected raise `ValueError`, and weights as for
 [the diameter](network-diameter.md#python). The solve releases the GIL.
+
+## C++
+
+`campion::network::EccentricityWorkspace` takes what `DiameterWorkspace` takes, and its
+`solve` returns `Eccentricities`: `per_node()`, `radius()`, `diameter()`, `centre()` and
+`periphery()`. This is the graph of the Rust example:
+
+```cpp
+#include <campion/graph/Graph.hpp>
+#include <campion/network/Eccentricities.hpp>
+#include <campion/network/EccentricityWorkspace.hpp>
+
+namespace graph = campion::graph;
+namespace network = campion::network;
+
+// A path of four nodes with a triangle hanging off node 2.
+const std::array<uint32_t, 5> sources{0, 1, 2, 2, 3};
+const std::array<uint32_t, 5> targets{1, 2, 3, 4, 4};
+
+auto path = graph::Graph::create(5, sources, targets).ok().value();
+auto found = network::EccentricityWorkspace::create()->solve(*path, std::nullopt).ok().value();
+// found->per_node() is 3, 2, 2, 3, 3, with radius() 2 and diameter() 3.
+// found->centre() is 1, 2, and found->periphery() is 0, 3, 4.
+```
+
+`per_node()` is a `uint64_t` span, and `centre()` and `periphery()` are `uint32_t` spans
+in ascending order. A graph without nodes gives empty spans, with `radius()` and
+`diameter()` empty optionals. A solve returns `NetworkError::Disconnected` for a graph
+that is not connected or a digraph that is not strongly connected, and errors for weights
+as [the diameter](network-diameter.md#c) does.
 
 ## Benchmarks
 

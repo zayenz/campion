@@ -9,6 +9,7 @@ pub mod clique;
 pub mod clustering;
 pub mod flow;
 pub mod graph;
+pub mod network;
 pub mod path_search;
 pub mod pbqp;
 pub mod project_scheduling;

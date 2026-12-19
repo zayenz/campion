@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_network::leiden`, which is its final path, and
 its id in run records and `algorithms.toml` is `network.leiden`. The facade reaches it as
 `campion::network::leiden`, with the `network` feature, which is on by default. Python
-reaches it as `campion.network.leiden`. It has no C++ interface yet.
+reaches it as `campion.network.leiden`. C++ reaches it through
+`campion::network::LeidenWorkspace`.
 
 ## What it does
 
@@ -230,6 +231,39 @@ print(cpm.labels, cpm.quality, cpm.scaled, cpm.scale)
 
 Errors are those of [Louvain](network-louvain.md#python), and an unknown objective raises
 `ValueError`. The solve releases the GIL.
+
+## C++
+
+`campion::network::LeidenWorkspace` takes what `LouvainWorkspace` takes, with
+`LeidenOptions`, which add the `objective`, `Objective::Modularity` or `Objective::Cpm`,
+and returns the same `Communities`:
+
+```cpp
+#include <campion/graph/Graph.hpp>
+#include <campion/network/Communities.hpp>
+#include <campion/network/LeidenOptions.hpp>
+#include <campion/network/LeidenWorkspace.hpp>
+#include <campion/network/Objective.hpp>
+
+namespace graph = campion::graph;
+namespace network = campion::network;
+
+// Two triangles joined by the edge 2-3.
+const std::array<uint32_t, 7> sources{0, 1, 2, 3, 4, 5, 2};
+const std::array<uint32_t, 7> targets{1, 2, 0, 4, 5, 3, 3};
+
+auto triangles = graph::Graph::create(6, sources, targets).ok().value();
+auto workspace = network::LeidenWorkspace::create();
+auto options = network::LeidenOptions::defaults();
+auto found = workspace->solve(*triangles, std::nullopt, options).ok().value();
+// found->labels() is 0, 0, 0, 1, 1, 1, and found->quality() is 5/14.
+options.objective = network::Objective::Cpm;
+options.resolution = {.numerator = 1, .denominator = 2};
+auto cpm = workspace->solve(*triangles, std::nullopt, options).ok().value();
+// cpm->labels() is the same, and cpm->quality() is 3/1.
+```
+
+Errors are those of [Louvain](network-louvain.md#c).
 
 ## Benchmarks
 

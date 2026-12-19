@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_network::katz`, which is its final path, and its
 id in run records and `algorithms.toml` is `network.katz`. The facade reaches it as
 `campion::network::katz`, with the `network` feature, which is on by default. Python
-reaches it as `campion.network.katz`. It has no C++ interface yet.
+reaches it as `campion.network.katz`. C++ reaches it through
+`campion::network::KatzWorkspace`.
 
 ## What it does
 
@@ -168,6 +169,47 @@ Rust reports a solve that reaches `max_iterations` as an error, so Python raises
 `campion.network.NotConvergedError`, a subclass of `RuntimeError`, with the iteration count
 and the residual in its message. Invalid options raise `ValueError`. The solve releases the
 GIL.
+
+## C++
+
+`campion::network::KatzWorkspace` takes a `campion::graph::Graph` or `Digraph` and
+`KatzOptions`, `alpha`, `beta`, `tolerance` and `max_iterations`, whose `defaults()` are
+Rust's. Its `solve` returns `Katz`, with `scores()`, `iterations()`, `residual()` and
+`error_bound()`, an empty optional where Rust's is `None`:
+
+```cpp
+#include <campion/graph/Digraph.hpp>
+#include <campion/graph/Graph.hpp>
+#include <campion/network/Katz.hpp>
+#include <campion/network/KatzOptions.hpp>
+#include <campion/network/KatzWorkspace.hpp>
+#include <campion/network/NetworkError.hpp>
+
+namespace graph = campion::graph;
+namespace network = campion::network;
+
+// A path 0 -> 1 -> 2: node 1 gets β + αβ, and node 2 gets β + α(β + αβ).
+const std::array<uint32_t, 2> sources{0, 1};
+const std::array<uint32_t, 2> targets{1, 2};
+auto path = graph::Digraph::create(3, sources, targets).ok().value();
+
+auto workspace = network::KatzWorkspace::create();
+auto options = network::KatzOptions::defaults();
+options.alpha = 0.5;
+auto found = workspace->solve(*path, options).ok().value();
+// found->scores() is 1, 1.5, 1.75, and found->error_bound() holds a value.
+
+// On a star with alpha 0.6 the centrality does not exist.
+const std::array<uint32_t, 3> star_sources{0, 0, 0};
+const std::array<uint32_t, 3> star_targets{1, 2, 3};
+auto star = graph::Graph::create(4, star_sources, star_targets).ok().value();
+options.alpha = 0.6;
+auto error = workspace->solve(*star, options).err();
+// error is network::NetworkError::NotConverged.
+```
+
+Rust reports a solve that reaches `max_iterations` as an error, so C++ returns
+`NetworkError::NotConverged`. Invalid options return `InvalidOption`.
 
 ## Benchmarks
 

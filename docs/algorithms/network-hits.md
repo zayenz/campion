@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_network::hits`, which is its final path, and its
 id in run records and `algorithms.toml` is `network.hits`. The facade reaches it as
 `campion::network::hits`, with the `network` feature, which is on by default. Python
-reaches it as `campion.network.hits`. It has no C++ interface yet.
+reaches it as `campion.network.hits`. C++ reaches it through
+`campion::network::HitsWorkspace`.
 
 ## What it does
 
@@ -200,6 +201,37 @@ Rust reports a solve that reaches `max_iterations` as an error, so Python raises
 `campion.network.NotConvergedError`, a subclass of `RuntimeError`. Scores that are not
 unique, as on a star, and a negative tolerance raise `ValueError`. The solve releases the
 GIL.
+
+## C++
+
+`campion::network::HitsWorkspace` takes a `campion::graph::Graph` or `Digraph` and
+`HitsOptions`, `tolerance` and `max_iterations`, whose `defaults()` are Rust's. Its
+`solve` returns `Hits`, with `hubs()`, `authorities()`, `eigenvalue()`,
+`hub_residual()`, `authority_residual()` and `iterations()`. This is the digraph of the
+Rust example:
+
+```cpp
+#include <campion/graph/Digraph.hpp>
+#include <campion/network/Hits.hpp>
+#include <campion/network/HitsOptions.hpp>
+#include <campion/network/HitsWorkspace.hpp>
+
+namespace graph = campion::graph;
+namespace network = campion::network;
+
+// Nodes 0 and 1 both link to 2 and 3, and node 1 also to 4.
+const std::array<uint32_t, 5> sources{0, 0, 1, 1, 1};
+const std::array<uint32_t, 5> targets{2, 3, 2, 3, 4};
+
+auto links = graph::Digraph::create(5, sources, targets).ok().value();
+auto found = network::HitsWorkspace::create()->solve(*links, network::HitsOptions::defaults()).ok().value();
+// found->hubs() is about 0.4384, 0.5616, 0, 0, 0, and found->authorities() about
+// 0, 0, 0.3904, 0.3904, 0.2192.
+```
+
+Rust reports a solve that reaches `max_iterations` as an error, so C++ returns
+`NetworkError::NotConverged`. Scores that are not unique, as on a star, return
+`NotUnique`, and a negative tolerance `InvalidOption`.
 
 ## Benchmarks
 

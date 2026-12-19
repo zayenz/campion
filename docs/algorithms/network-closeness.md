@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_network::closeness`, which is its final path,
 and its id in run records and `algorithms.toml` is `network.closeness`. The facade reaches
 it as `campion::network::closeness`, with the `network` feature, which is on by default.
-Python reaches it as `campion.network.closeness`. It has no C++ interface yet.
+Python reaches it as `campion.network.closeness`. C++ reaches it through
+`campion::network::ClosenessWorkspace`.
 
 ## What it does
 
@@ -220,6 +221,37 @@ print(found.harmonic, found.distance_total)
 
 Weights raise errors as for [the diameter](network-diameter.md#python). The solve releases
 the GIL.
+
+## C++
+
+`campion::network::ClosenessWorkspace` takes what `DiameterWorkspace` takes, and its
+`solve` returns `Closeness`. Node `v`'s closeness is `numerators()[v]` over
+`denominators()[v]`, in lowest terms and equal to Rust's `Ratio`. `harmonic()` is a
+`double` span, and `distance_total()` a `uint64_t`, or an empty optional if the total
+exceeds `uint64_t`:
+
+```cpp
+#include <campion/graph/Graph.hpp>
+#include <campion/network/Closeness.hpp>
+#include <campion/network/ClosenessWorkspace.hpp>
+
+namespace graph = campion::graph;
+namespace network = campion::network;
+
+// A path 0-1-2 and a node 3 on its own.
+const std::array<uint32_t, 2> sources{0, 1};
+const std::array<uint32_t, 2> targets{1, 2};
+
+auto path = graph::Graph::create(4, sources, targets).ok().value();
+auto found = network::ClosenessWorkspace::create()->solve(*path, std::nullopt).ok().value();
+// found->numerators() is 4, 2, 4, 0 and found->denominators() is 9, 3, 9, 1.
+// found->harmonic() is 1.5, 2, 1.5, 0, and *found->distance_total() is 8.
+```
+
+Rust's parts are `i128`. A part that does not fit an `int64_t` makes the solve return
+`NetworkError::OutOfRange` rather than a narrowed value: on a path of 16 nodes whose edges
+weigh 2^57 − 1, node 1's closeness is 15 over 106 times the weight, above 2^63. Weights
+give errors as for [the diameter](network-diameter.md#c).
 
 ## Benchmarks
 

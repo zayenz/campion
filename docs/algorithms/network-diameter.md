@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_network::diameter`, which is its final path, and
 its id in run records and `algorithms.toml` is `network.diameter`. The facade reaches it
 as `campion::network::diameter`, with the `network` feature, which is on by default.
-Python reaches it as `campion.network.diameter`. It has no C++ interface yet.
+Python reaches it as `campion.network.diameter`. C++ reaches it through
+`campion::network::DiameterWorkspace`.
 
 ## What it does
 
@@ -262,6 +263,96 @@ print(network.louvain(multigraph).scale, network.louvain(multigraph, weights).sc
 With weights the lightest edge between 1 and 2, of weight 2, serves, so node 0 is 3 from
 node 2. PageRank sends two shares of node 1's score to node 2 and gives node 2 a link back
 to itself. Louvain's `scale` is q·4W², which shows the total weight W each reading takes.
+
+## C++
+
+`campion::network::DiameterWorkspace` takes a `campion::graph::Graph` or `Digraph` as it
+is, without copying it, and optional `int64_t` weights, one per edge. Its `solve` returns
+a `Diameter` with `length()` and `witness()`, a `NodePair` from `from` to `to`:
+
+```cpp
+#include <campion/graph/Graph.hpp>
+#include <campion/network/Diameter.hpp>
+#include <campion/network/DiameterWorkspace.hpp>
+#include <campion/network/NodePair.hpp>
+
+namespace graph = campion::graph;
+namespace network = campion::network;
+
+// A six-cycle 0-1-2-3-4-5 with a pendant node 6 on node 4.
+const std::array<uint32_t, 7> sources{0, 1, 2, 3, 4, 5, 4};
+const std::array<uint32_t, 7> targets{1, 2, 3, 4, 5, 0, 6};
+const std::array<int64_t, 7> weights{1, 1, 1, 1, 1, 1, 5};
+
+auto cycle = graph::Graph::create(7, sources, targets).ok().value();
+auto workspace = network::DiameterWorkspace::create();
+auto found = workspace->solve(*cycle, std::nullopt).ok().value();
+// found->length() is 4, and found->witness() runs from node 1 to node 6.
+auto weighted = workspace->solve(*cycle, weights).ok().value();
+// weighted->length() is 8.
+```
+
+Every network measure in C++ has such a workspace. It keeps the Rust workspace's buffers
+between solves, on graphs and digraphs alike, and each solve returns a new result that
+owns its values, so a result outlives the next solve, the workspace and the graph. The
+bound log stays in Rust, so C++ has no checker. A solve returns
+`NetworkError::NoNodes` for a graph without nodes, `Disconnected` for a graph that is not
+connected or a digraph that is not strongly connected, `WeightCount` for a weight span
+without one weight per edge, `InvalidWeight` for a weight that is not positive or is
+`campion::graph::INF`, and `Overflow` for weights so large that a distance could
+overflow. `Panic` means Campion panicked, which is a bug. The solve runs until it
+returns.
+
+### Parallel edges and self-loops in C++
+
+`campion::network` keeps the three readings of a multigraph apart, as Rust and Python do.
+The same graph shows all three:
+
+```cpp
+#include <campion/graph/Graph.hpp>
+#include <campion/network/Communities.hpp>
+#include <campion/network/Eccentricities.hpp>
+#include <campion/network/EccentricityWorkspace.hpp>
+#include <campion/network/LouvainOptions.hpp>
+#include <campion/network/LouvainWorkspace.hpp>
+#include <campion/network/PageRank.hpp>
+#include <campion/network/PageRankOptions.hpp>
+#include <campion/network/PageRankWorkspace.hpp>
+
+namespace graph = campion::graph;
+namespace network = campion::network;
+
+// A path 0-1-2 whose edge 1-2 is doubled, with a self-loop on node 2.
+const std::array<uint32_t, 4> sources{0, 1, 1, 2};
+const std::array<uint32_t, 4> targets{1, 2, 2, 2};
+const std::array<int64_t, 4> weights{1, 4, 2, 3};
+auto multigraph = graph::Graph::create(3, sources, targets).ok().value();
+
+// Distances: the lighter of the two parallel edges, and no self-loop.
+auto eccentricities = network::EccentricityWorkspace::create()->solve(*multigraph, weights).ok().value();
+// eccentricities->per_node() is 3, 2, 3.
+
+// PageRank: every link counts, so node 2 scores above node 0, its equal on the path.
+auto ranked = network::PageRankWorkspace::create()
+                  ->solve(*multigraph, network::PageRankOptions::defaults(), std::nullopt)
+                  .ok()
+                  .value();
+// ranked->scores() is about 0.170, 0.424 and 0.405.
+
+// Modularity at resolution 2: the simple graph without weights, and every weight added
+// with them.
+auto communities = network::LouvainWorkspace::create();
+const network::LouvainOptions options{.resolution = {.numerator = 2, .denominator = 1}, .seed = 0};
+auto simple = communities->solve(*multigraph, std::nullopt, options).ok().value();
+// simple->labels() is 0, 1, 2, and simple->quality() is -3/4.
+auto weighted = communities->solve(*multigraph, weights, options).ok().value();
+// weighted->labels() is 0, 0, 1, and weighted->quality() is -16/25.
+```
+
+At resolution 2 the simple path splits into single nodes, with modularity
+−2(1/16 + 4/16 + 1/16) = −3/4. With weights the total weight is 10, node 2's degree is
+4 + 2 + 2·3 = 12, and its self-loop of weight 3 lies inside its community, so keeping
+nodes 0 and 1 together scores 4/10 − 2((8/20)² + (12/20)²) = −16/25.
 
 ## Benchmarks
 

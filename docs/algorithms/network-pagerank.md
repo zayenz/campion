@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_network::pagerank`, which is its final path, and
 its id in run records and `algorithms.toml` is `network.pagerank`. The facade reaches it
 as `campion::network::pagerank`, with the `network` feature, which is on by default.
-Python reaches it as `campion.network.pagerank`. It has no C++ interface yet.
+Python reaches it as `campion.network.pagerank`. C++ reaches it through
+`campion::network::PageRankWorkspace`.
 
 ## What it does
 
@@ -191,6 +192,62 @@ The error bound holds whether or not the solve converged. `personalisation` is c
 `float64`. Options that Rust refuses raise `ValueError`. PageRank counts every link, as
 [the multigraph example](network-diameter.md#parallel-edges-and-self-loops-in-python)
 shows. Python has no checker. The solve releases the GIL.
+
+## C++
+
+`campion::network::PageRankWorkspace` takes a `campion::graph::Graph` or `Digraph`,
+`PageRankOptions` and an optional personalisation, one `double` weight per node.
+`PageRankOptions` holds `alpha`, `dangling`, `Dangling::Personalisation` or
+`Dangling::Uniform`, `tolerance` and `max_iterations`, and
+`PageRankOptions::defaults()` gives Rust's defaults. Its `solve` returns `PageRank`, with
+`scores()`, `iterations()`, `residual()`, `error_bound()` and `converged()`.
+
+A graph passes in as it is, so one graph serves the distance measures and PageRank alike,
+and one workspace serves every PageRank solve. A solve that reaches `max_iterations` is a
+result, as in Rust, with `converged()` false and its residual, error bound and iteration
+count:
+
+```cpp
+#include <campion/graph/Graph.hpp>
+#include <campion/network/Closeness.hpp>
+#include <campion/network/ClosenessWorkspace.hpp>
+#include <campion/network/Diameter.hpp>
+#include <campion/network/DiameterWorkspace.hpp>
+#include <campion/network/PageRank.hpp>
+#include <campion/network/PageRankOptions.hpp>
+#include <campion/network/PageRankWorkspace.hpp>
+
+namespace graph = campion::graph;
+namespace network = campion::network;
+
+// A four-cycle 0-1-2-3 with the chord 0-2, built once for every measure.
+const std::array<uint32_t, 5> sources{0, 1, 2, 3, 0};
+const std::array<uint32_t, 5> targets{1, 2, 3, 0, 2};
+auto square = graph::Graph::create(4, sources, targets).ok().value();
+
+auto diameter = network::DiameterWorkspace::create()->solve(*square, std::nullopt).ok().value();
+// diameter->length() is 2.
+auto closeness = network::ClosenessWorkspace::create()->solve(*square, std::nullopt).ok().value();
+// closeness->numerators() is 1, 3, 1, 3 and closeness->denominators() is 1, 4, 1, 4.
+
+auto ranking = network::PageRankWorkspace::create();
+auto options = network::PageRankOptions::defaults();
+auto ranked = ranking->solve(*square, options, std::nullopt).ok().value();
+// ranked->converged() is true after 44 iterations, with scores of about 0.2952, 0.2048,
+// 0.2952 and 0.2048.
+
+// Three steps are not enough: the result says so, with its residual and bound.
+options.max_iterations = 3;
+auto stopped = ranking->solve(*square, options, std::nullopt).ok().value();
+// stopped->converged() is false, stopped->iterations() is 3, stopped->residual() is
+// about 0.0516 and stopped->error_bound() about 0.3437.
+```
+
+The error bound holds whether or not the solve converged. Options that Rust refuses,
+including a personalisation without one non-negative weight per node summing to one,
+return `NetworkError::InvalidOption`. PageRank counts every link, as
+[the multigraph example](network-diameter.md#parallel-edges-and-self-loops-in-c) shows.
+C++ has no checker.
 
 ## Benchmarks
 

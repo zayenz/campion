@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-021"
 key = "network-cpp"
 area = "network"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -36,12 +36,20 @@ Test what crosses the boundary, not the algorithms again: do not port the Rust o
 
 ## Done when
 
-- [ ] Each solver has a ctest on a committed fixture, and a CLI test asserts the same expected result.
-- [ ] One `Graph` and one `Digraph` handle each pass into several `campion/network` functions in the same test, and a workspace is reused across solves through its handle.
-- [ ] Closeness returns numerator and denominator pairs equal to Rust's exact ratios, and a part outside `int64_t` is a distinct error.
-- [ ] Betweenness path-count overflow and an unconverged PageRank are distinct outcomes, and the unconverged result exposes its residual and iteration count.
-- [ ] The generated headers are committed, and the documentation pages gain C++ sections, including the shared-graph example with an unconverged result.
+- [x] Each solver has a ctest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] One `Graph` and one `Digraph` handle each pass into several `campion/network` functions in the same test, and a workspace is reused across solves through its handle.
+- [x] Closeness returns numerator and denominator pairs equal to Rust's exact ratios, and a part outside `int64_t` is a distinct error.
+- [x] Betweenness path-count overflow and an unconverged PageRank are distinct outcomes, and the unconverged result exposes its residual and iteration count.
+- [x] The generated headers are committed, and the documentation pages gain C++ sections, including the shared-graph example with an unconverged result.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+All ten campion-network preview solvers reachable from C++ under campion::network through workspace handles (solve overloaded on Graph/Digraph where Rust accepts both), owning result copies, option structs with Rust defaults, checked int64 ratios (OutOfRange), one NetworkError enum with Panic; ctest on committed fixtures matching the CLI tests; generated headers; C++ sections on all ten network doc pages.
+
+Validation:
+
+- Worktree verifier: just cpp exit 0 (ffi-check identical, 17/17 ctests), just rust exit 0; three doc examples compiled and run; on main after the auto-merge with network-028, changed lines identical and cargo check -p campion-ffi passes.

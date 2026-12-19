@@ -3,9 +3,9 @@
 # Tasks: network
 
 - Total: 29
-- Ready: 2
+- Ready: 1
 - Blocked: 0
-- Done: 27
+- Done: 28
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -29,7 +29,7 @@
 | [network-018](tasks/018-reach-triangles-clustering-and-k-truss-from-python.md) | Reach triangles, clustering and k-truss from Python | done | network-016 |
 | [network-019](tasks/019-reach-triangles-clustering-and-k-truss-from-c.md) | Reach triangles, clustering and k-truss from C++ | done | network-016 |
 | [network-020](tasks/020-reach-network-measures-from-python.md) | Reach network measures from Python | done | network-017, network-023, network-024, network-026 |
-| [network-021](tasks/021-reach-network-measures-from-c.md) | Reach network measures from C++ | ready | network-017, network-023, network-024, network-026 |
+| [network-021](tasks/021-reach-network-measures-from-c.md) | Reach network measures from C++ | done | network-017, network-023, network-024, network-026 |
 | [network-022](tasks/022-add-the-weighted-and-directed-diameter-with-the-networkx-cro.md) | Add the weighted and directed diameter with the NetworkX cross-check | done | network-005 |
 | [network-023](tasks/023-promote-louvain-and-leiden-to-preview.md) | Promote Louvain and Leiden to preview | done | network-010, network-011, network-017 |
 | [network-024](tasks/024-promote-pagerank-and-the-spectral-centralities-to-preview.md) | Promote PageRank and the spectral centralities to preview | done | network-012, network-013, network-014, network-015, network-017 |

@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_network::eigenvector`, which is its final path,
 and its id in run records and `algorithms.toml` is `network.eigenvector`. The facade
 reaches it as `campion::network::eigenvector`, with the `network` feature, which is on by
-default. Python reaches it as `campion.network.eigenvector`. It has no C++ interface yet.
+default. Python reaches it as `campion.network.eigenvector`. C++ reaches it through
+`campion::network::EigenvectorWorkspace`.
 
 ## What it does
 
@@ -179,6 +180,42 @@ graph without nodes, a disconnected graph and a negative tolerance raise `ValueE
 a `Digraph` raises `TypeError`. The adjacency matrix counts every link, as
 [the multigraph example](network-diameter.md#parallel-edges-and-self-loops-in-python)
 shows for PageRank. The solve releases the GIL.
+
+## C++
+
+`campion::network::EigenvectorWorkspace` takes a `campion::graph::Graph` and
+`EigenvectorOptions`, `tolerance` and `max_iterations`, whose `defaults()` are Rust's. Its
+`solve` returns `Eigenvector`, with `scores()`, `eigenvalue()`, `residual()`,
+`iterations()` and `converged()`:
+
+```cpp
+#include <campion/graph/Graph.hpp>
+#include <campion/network/Eigenvector.hpp>
+#include <campion/network/EigenvectorOptions.hpp>
+#include <campion/network/EigenvectorWorkspace.hpp>
+
+namespace graph = campion::graph;
+namespace network = campion::network;
+
+// A star with centre 0 and three leaves, which is bipartite.
+const std::array<uint32_t, 3> sources{0, 0, 0};
+const std::array<uint32_t, 3> targets{1, 2, 3};
+
+auto star = graph::Graph::create(4, sources, targets).ok().value();
+auto found = network::EigenvectorWorkspace::create()
+                 ->solve(*star, network::EigenvectorOptions::defaults())
+                 .ok()
+                 .value();
+// found->converged() is true, found->scores() is about 0.7071, 0.4082, 0.4082, 0.4082,
+// and found->eigenvalue() about 1.7321.
+```
+
+As in Rust, a solve that reaches `max_iterations` is a result with `converged()` false. A
+solve returns `NetworkError::NoNodes` for a graph without nodes, `Disconnected` for a
+disconnected graph and `InvalidOption` for a negative tolerance. The adjacency matrix
+counts every link, as
+[the multigraph example](network-diameter.md#parallel-edges-and-self-loops-in-c) shows for
+PageRank.
 
 ## Benchmarks
 

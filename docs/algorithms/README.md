@@ -14,7 +14,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 | [Machine scheduling](#machine-scheduling) | `campion-machine-scheduling` | 15 | `campion machine` | — |
 | [Stable matching](#stable-matching) | `campion-stable-matching` | 3 | `campion stable-matching` | yes |
 | [Clustering](#clustering) | `campion-clustering` | 10 | `campion clustering` | yes |
-| [Network analysis](#network-analysis) | `campion-network` | 10 | `campion network` | Python |
+| [Network analysis](#network-analysis) | `campion-network` | 10 | `campion network` | yes |
 
 ## PBQP
 

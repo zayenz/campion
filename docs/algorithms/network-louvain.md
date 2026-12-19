@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_network::louvain`, which is its final path, and
 its id in run records and `algorithms.toml` is `network.louvain`. The facade reaches it as
 `campion::network::louvain`, with the `network` feature, which is on by default. Python
-reaches it as `campion.network.louvain`. It has no C++ interface yet.
+reaches it as `campion.network.louvain`. C++ reaches it through
+`campion::network::LouvainWorkspace`.
 
 ## What it does
 
@@ -185,6 +186,44 @@ Without weights the graph is its simple graph, and with them every edge adds its
 [the multigraph example](network-diameter.md#parallel-edges-and-self-loops-in-python)
 shows. A negative resolution and refused weights raise `ValueError`, and a `Digraph`
 raises `TypeError`. The solve releases the GIL.
+
+## C++
+
+`campion::network::LouvainWorkspace` takes a `campion::graph::Graph`, optional
+non-negative `int64_t` weights, one per edge, and `LouvainOptions`: the `resolution`, a
+`campion::graph::Ratio`, and the `seed`, whose `defaults()` are Rust's. Its `solve`
+returns `Communities`, with `labels()` as a `size_t` span and the modularity as an exact
+`Ratio` in lowest terms, `quality()`:
+
+```cpp
+#include <campion/graph/Graph.hpp>
+#include <campion/network/Communities.hpp>
+#include <campion/network/LouvainOptions.hpp>
+#include <campion/network/LouvainWorkspace.hpp>
+
+namespace graph = campion::graph;
+namespace network = campion::network;
+
+// Two triangles joined by the edge 2-3.
+const std::array<uint32_t, 7> sources{0, 1, 2, 3, 4, 5, 2};
+const std::array<uint32_t, 7> targets{1, 2, 0, 4, 5, 3, 3};
+
+auto triangles = graph::Graph::create(6, sources, targets).ok().value();
+auto workspace = network::LouvainWorkspace::create();
+auto found = workspace->solve(*triangles, std::nullopt, network::LouvainOptions::defaults()).ok().value();
+// found->labels() is 0, 0, 0, 1, 1, 1, and found->quality() is 5/14.
+const network::LouvainOptions half{.resolution = {.numerator = 1, .denominator = 2}, .seed = 3};
+auto halved = workspace->solve(*triangles, std::nullopt, half).ok().value();
+// halved->quality() is 17/28.
+```
+
+Rust's scaled quality, here 70 over 196, crosses in lowest terms, and a part that does not
+fit an `int64_t` returns `NetworkError::OutOfRange`. Without weights the graph is its
+simple graph, and with them every edge adds its weight, as
+[the multigraph example](network-diameter.md#parallel-edges-and-self-loops-in-c) shows. A
+negative resolution or one with denominator 0 returns `InvalidOption`, a weight span
+without one weight per edge `WeightCount`, a negative weight `InvalidWeight`, and weights
+so large that a scaled gain could overflow `Overflow`. Only a `Graph` is accepted.
 
 ## Benchmarks
 
