@@ -51,6 +51,8 @@ inline campion::clustering::ClusteringError campion::clustering::ClusteringError
         case campion::clustering::capi::ClusteringError_InvalidEps:
         case campion::clustering::capi::ClusteringError_NoMinPoints:
         case campion::clustering::capi::ClusteringError_MethodNeedsFloat64:
+        case campion::clustering::capi::ClusteringError_NotPlanar:
+        case campion::clustering::capi::ClusteringError_CoordinateOutOfRange:
         case campion::clustering::capi::ClusteringError_Panic:
             return static_cast<campion::clustering::ClusteringError::Value>(c_enum);
         default:

@@ -1,9 +1,9 @@
 //! The `campion::clustering` part of the bridge.
 //!
 //! Points cross as a span of `float` or `double` coordinates, row-major, with their count
-//! and dimension, and the k-means solves read that span in place. Dissimilarity matrices
-//! cross as a span of `int64_t` or `double` entries, an n × n matrix row-major, with n,
-//! and are copied into a checked matrix. Each solve is overloaded on the span, and each
+//! and dimension, and the k-means solves and DBSCAN in the plane read that span in place.
+//! Dissimilarity matrices cross as a span of `int64_t` or `double` entries, an n × n
+//! matrix row-major, with n, and are copied into a checked matrix. Each solve is overloaded on the span, and each
 //! coordinate or cost type has its own result types. Labels and object indices cross as
 //! `size_t` values, except DBSCAN's, which are `int64_t` with -1 for noise.
 //!
@@ -125,6 +125,16 @@ impl From<dbscan::InstanceError> for ffi::ClusteringError {
         match error {
             dbscan::InstanceError::InvalidEps => Self::InvalidEps,
             dbscan::InstanceError::NoMinPoints => Self::NoMinPoints,
+        }
+    }
+}
+
+impl From<dbscan::PlaneInstanceError> for ffi::ClusteringError {
+    fn from(error: dbscan::PlaneInstanceError) -> Self {
+        match error {
+            dbscan::PlaneInstanceError::Parameter(error) => error.into(),
+            dbscan::PlaneInstanceError::NotPlanar { .. } => Self::NotPlanar,
+            dbscan::PlaneInstanceError::CoordinateOutOfRange { .. } => Self::CoordinateOutOfRange,
         }
     }
 }
@@ -278,9 +288,27 @@ fn solve_dbscan<C: Cost>(
 ) -> Result<Vec<i64>, ffi::ClusteringError> {
     let matrix = Dissimilarity::from_square(entries, objects)?;
     let instance = dbscan::Instance::new(&matrix, eps, min_points)?;
-    let solved = solution(dbscan::solve(&instance));
-    let labels = solved.assignment().labels.iter();
-    Ok(labels.map(|label| label.map_or(-1, |label| label as i64)).collect())
+    Ok(dbscan_labels(solution(dbscan::solve(&instance)).assignment()))
+}
+
+/// Returns each point's DBSCAN cluster, or -1 for noise, for `point_count` points in the
+/// plane read in place from `coordinates`, found through an R-tree.
+fn solve_dbscan_plane<T: Coordinate>(
+    coordinates: &[T],
+    point_count: usize,
+    dimension: usize,
+    eps: f64,
+    min_points: usize,
+) -> Result<Vec<i64>, ffi::ClusteringError> {
+    let points = PointsView::new(coordinates, point_count, dimension)?;
+    let instance = dbscan::PlaneInstance::new(points, eps, min_points)?;
+    Ok(dbscan_labels(solution(dbscan::solve_plane(&instance)).assignment()))
+}
+
+/// Returns each object's DBSCAN cluster, or -1 for noise.
+fn dbscan_labels(clustering: &dbscan::Clustering) -> Vec<i64> {
+    let labels = clustering.labels.iter();
+    labels.map(|label| label.map_or(-1, |label| label as i64)).collect()
 }
 
 /// The merges of a dendrogram as C++ reads them, one entry per merge in each array.
@@ -345,7 +373,7 @@ pub mod ffi {
 
     use super::{
         KCenterOutcome, KMeansOutcome, KMedoidsOutcome, Merges, read_optional_iteration_cap, solve_dbscan,
-        solve_float64_linkage, solve_int64_linkage, solve_kcenter, solve_kmeans, solve_kmedoids,
+        solve_dbscan_plane, solve_float64_linkage, solve_int64_linkage, solve_kcenter, solve_kmeans, solve_kmedoids,
     };
     use crate::guarded;
 
@@ -402,6 +430,11 @@ pub mod ffi {
         NoMinPoints,
         /// Average and Ward linkage divide, so they take `double` entries only.
         MethodNeedsFloat64,
+        /// DBSCAN in the plane takes points in two dimensions only.
+        NotPlanar,
+        /// A coordinate of a point in the plane is nonzero and of a magnitude below
+        /// 2^−480 or above 2^480, outside the range that the R-tree answers exactly.
+        CoordinateOutOfRange,
         /// Campion panicked, which is a bug.
         Panic,
     }
@@ -582,6 +615,39 @@ pub mod ffi {
         pub fn labels<'a>(&'a self) -> &'a [i64] {
             &self.0
         }
+    }
+
+    /// Clusters `point_count` points in the plane, `coordinates` point by point, with
+    /// DBSCAN through an R-tree, without a matrix. It gives the labels that `dbscan`
+    /// gives over the points' Euclidean distances, computed in `double`. `dimension`
+    /// must be two, and `eps` is the Euclidean radius.
+    #[diplomat::attr(cpp, rename = "dbscan_plane")]
+    pub fn dbscan_plane_float32(
+        coordinates: &[f32],
+        point_count: usize,
+        dimension: usize,
+        eps: f64,
+        min_points: usize,
+    ) -> Result<Box<DbscanClustering>, ClusteringError> {
+        guarded(ClusteringError::Panic, || {
+            let labels = solve_dbscan_plane(coordinates, point_count, dimension, eps, min_points)?;
+            Ok(Box::new(DbscanClustering(labels)))
+        })
+    }
+
+    /// Clusters points in the plane as the `float` overload does.
+    #[diplomat::attr(cpp, rename = "dbscan_plane")]
+    pub fn dbscan_plane_float64(
+        coordinates: &[f64],
+        point_count: usize,
+        dimension: usize,
+        eps: f64,
+        min_points: usize,
+    ) -> Result<Box<DbscanClustering>, ClusteringError> {
+        guarded(ClusteringError::Panic, || {
+            let labels = solve_dbscan_plane(coordinates, point_count, dimension, eps, min_points)?;
+            Ok(Box::new(DbscanClustering(labels)))
+        })
     }
 
     #[diplomat::macro_rules]

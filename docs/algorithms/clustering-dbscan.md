@@ -4,7 +4,8 @@ Maturity: preview. The module is `campion_clustering::dbscan`, and its id in run
 records and `algorithms.toml` is `clustering.dbscan`. The facade reaches it as
 `campion::clustering::dbscan` with the default `clustering` feature. Python reaches it
 as `campion.clustering.dbscan`, and C++ as
-`campion::clustering::dbscan`.
+`campion::clustering::dbscan`. Both reach the [plane path](#points-in-the-plane) as
+`dbscan_plane`.
 
 ## What it does
 
@@ -210,6 +211,24 @@ A floating-point radius counts as its floor. The dissimilarities are a square Nu
 match Rust and the command line exactly, and the solve releases the GIL. Python has no
 checker.
 
+For 2-D points, `campion.clustering.dbscan_plane(points, eps, min_points)` takes the
+[plane path](#points-in-the-plane) and needs no matrix. It returns the labels that
+`dbscan` returns over the points' Euclidean distances, computed in `float64`:
+
+```python
+print(clustering.dbscan_plane(points, 1.0, 2))
+```
+
+```text
+[0 0 1 1]
+```
+
+The points are an (n, 2) NumPy array of `float32` or `float64`, read in place when
+it is aligned and C-contiguous, as the k-means solvers read theirs. The plane path is
+its own function and never chosen by shape, since a 2 × 2 array could be two points
+or a matrix. Points of another shape, a coordinate out of the plane instance's range,
+an invalid `eps` or a zero `min_points` raise `ValueError`.
+
 ## C++
 
 `campion::clustering::dbscan` takes `eps` in the matrix's type and returns each object's
@@ -236,6 +255,22 @@ checked as `Dissimilarity::from_square` checks them. Indices are `size_t` values
 labels are `int64_t` values with -1 for noise. Results match Rust and the command line exactly. A refused input is an error
 result rather than an exception, a `clustering::ClusteringError`, and a bug is `Panic`.
 C++ has no checker.
+
+For 2-D points, `campion::clustering::dbscan_plane` takes the
+[plane path](#points-in-the-plane) and needs no matrix. It takes a span of `float` or
+`double` coordinates, point by point, read in place, with the point count, the
+dimension, which must be two, a `double` `eps` and `min_points`, and returns the
+labels that `dbscan` returns over the points' Euclidean distances:
+
+```cpp
+auto plane = clustering::dbscan_plane(points->coordinates(), points->point_count(), points->dimension(), 1.0, 2)
+                 .ok()
+                 .value();
+// plane->labels() holds 0 0 1 1.
+```
+
+Points in another dimension are `NotPlanar`, and a coordinate outside the plane
+instance's range is `CoordinateOutOfRange`.
 
 ## Benchmarks
 

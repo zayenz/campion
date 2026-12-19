@@ -234,6 +234,40 @@ void dbscan_labels_clusters_and_noise() {
     expect(clustering::dbscan(matrix, points.point_count, 1.0, 0).err() == ClusteringError::NoMinPoints);
 }
 
+void dbscan_plane_gives_the_labels_of_the_matrix() {
+    const Fixture points = read_fixture("two-pairs");
+    const std::vector<double> matrix = distances(points);
+    const std::vector<float> floats = points.as_floats();
+
+    for (const double eps : {0.5, 1.0, 15.0}) {
+        for (const size_t min_points : {1, 2, 3}) {
+            const auto expected = value_of(clustering::dbscan(matrix, points.point_count, eps, min_points));
+            const std::vector<int64_t> labels(expected->labels().begin(), expected->labels().end());
+            expect(holds(value_of(clustering::dbscan_plane(points.coordinates, points.point_count, points.dimension,
+                                                           eps, min_points))
+                             ->labels(),
+                         labels));
+            expect(
+                holds(value_of(clustering::dbscan_plane(floats, points.point_count, points.dimension, eps, min_points))
+                          ->labels(),
+                      labels));
+        }
+    }
+    expect(holds(value_of(clustering::dbscan_plane(points.coordinates, points.point_count, 2, 1.0, 2))->labels(),
+                 {0, 0, 1, 1}));
+}
+
+void dbscan_plane_refuses_points_outside_the_plane() {
+    const std::vector<double> coordinates{0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
+    expect(clustering::dbscan_plane(coordinates, 2, 3, 1.0, 2).err() == ClusteringError::NotPlanar);
+    expect(clustering::dbscan_plane(coordinates, 6, 1, 1.0, 2).err() == ClusteringError::NotPlanar);
+    expect(clustering::dbscan_plane(coordinates, 2, 2, 1.0, 2).err() == ClusteringError::CoordinateCount);
+
+    const std::vector<double> tiny{0.0, 1e-300};
+    expect(clustering::dbscan_plane(tiny, 1, 2, 1.0, 2).err() == ClusteringError::CoordinateOutOfRange);
+    expect(clustering::dbscan_plane(coordinates, 3, 2, -1.0, 2).err() == ClusteringError::InvalidEps);
+}
+
 void linkage_gives_the_merges_of_a_dendrogram() {
     const Fixture points = read_fixture("two-pairs");
     const auto dendrogram =
@@ -301,6 +335,8 @@ int main() try {
     kmedoids_clusters_by_euclidean_distance();
     kcenter_bounds_the_radius_of_a_metric();
     dbscan_labels_clusters_and_noise();
+    dbscan_plane_gives_the_labels_of_the_matrix();
+    dbscan_plane_refuses_points_outside_the_plane();
     linkage_gives_the_merges_of_a_dendrogram();
     int64_matrices_keep_integer_costs();
     inputs_that_rust_refuses_are_errors();

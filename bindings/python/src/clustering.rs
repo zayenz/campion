@@ -30,10 +30,11 @@ enum PointArray<'py> {
     Float64(PyReadonlyArray2<'py, f64>),
 }
 
-/// Reads an `(n, d)` array of `float32` or `float64` points. Another shape is a
-/// `ValueError`, and another dtype or a value that is no array a `TypeError`.
-fn read_points<'py>(points: &Bound<'py, PyAny>) -> PyResult<PointArray<'py>> {
-    let array = read_two_dimensional(points, "points", "(n, d)")?;
+/// Reads a two-dimensional array of `float32` or `float64` points, whose `shape` the
+/// error for another number of dimensions names. That is a `ValueError`, and another
+/// dtype or a value that is no array a `TypeError`.
+fn read_points<'py>(points: &Bound<'py, PyAny>, shape: &str) -> PyResult<PointArray<'py>> {
+    let array = read_two_dimensional(points, "points", shape)?;
     if let Ok(points) = array.extract() {
         return Ok(PointArray::Float32(points));
     }
@@ -73,7 +74,7 @@ fn read_two_dimensional<'py>(
 /// so that a test can compare it with the array's own storage.
 #[pyfunction(name = "_coordinates_address")]
 fn coordinates_address(points: &Bound<'_, PyAny>) -> PyResult<usize> {
-    Ok(match read_points(points)? {
+    Ok(match read_points(points, "(n, d)")? {
         PointArray::Float32(points) => points.as_slice()?.as_ptr() as usize,
         PointArray::Float64(points) => points.as_slice()?.as_ptr() as usize,
     })
@@ -174,7 +175,7 @@ fn solve_kmeans(
     clusters: usize,
     algorithm: KMeansAlgorithm,
 ) -> PyResult<KMeansClustering> {
-    match read_points(points)? {
+    match read_points(points, "(n, d)")? {
         PointArray::Float32(points) => solve_kmeans_in(py, &points, clusters, algorithm),
         PointArray::Float64(points) => solve_kmeans_in(py, &points, clusters, algorithm),
     }
@@ -473,11 +474,16 @@ fn dbscan(
         }
         Matrix::Float64(matrix) => solve_dbscan(py, &matrix, eps.extract()?, min_points)?,
     };
+    Ok(dbscan_labels(py, &clustering))
+}
+
+/// Returns each object's DBSCAN cluster, or -1 for noise, as an `int64` array.
+fn dbscan_labels(py: Python<'_>, clustering: &solvers::dbscan::Clustering) -> Py<PyAny> {
     let labels = clustering
         .labels
         .iter()
         .map(|label| label.map_or(-1, |label| label as i64));
-    Ok(PyArray1::from_iter(py, labels).into_any().unbind())
+    PyArray1::from_iter(py, labels).into_any().unbind()
 }
 
 fn solve_dbscan<C: Cost + Send + Sync>(
@@ -489,6 +495,33 @@ fn solve_dbscan<C: Cost + Send + Sync>(
     let instance = solvers::dbscan::Instance::new(matrix, eps, min_points).map_err(value_error)?;
     let solved = solution(py.detach(|| solvers::dbscan::solve(&instance)));
     Ok(solved.assignment().clone())
+}
+
+/// Runs DBSCAN on `(n, 2)` points through an R-tree, without the GIL, and returns the
+/// labels that `dbscan` returns over their Euclidean distances.
+#[pyfunction]
+fn dbscan_plane(py: Python<'_>, points: &Bound<'_, PyAny>, eps: f64, min_points: usize) -> PyResult<Py<PyAny>> {
+    let clustering = match read_points(points, "(n, 2)")? {
+        PointArray::Float32(points) => solve_dbscan_plane(py, &points, eps, min_points)?,
+        PointArray::Float64(points) => solve_dbscan_plane(py, &points, eps, min_points)?,
+    };
+    Ok(dbscan_labels(py, &clustering))
+}
+
+fn solve_dbscan_plane<T: Coordinate + Element>(
+    py: Python<'_>,
+    array: &PyReadonlyArray2<'_, T>,
+    eps: f64,
+    min_points: usize,
+) -> PyResult<solvers::dbscan::Clustering> {
+    let coordinates = array.as_slice()?;
+    let [rows, dimension] = [array.shape()[0], array.shape()[1]];
+    py.detach(|| {
+        let points = PointsView::new(coordinates, rows, dimension).map_err(value_error)?;
+        let instance = solvers::dbscan::PlaneInstance::new(points, eps, min_points).map_err(value_error)?;
+        let solved = solution(solvers::dbscan::solve_plane(&instance));
+        Ok(solved.assignment().clone())
+    })
 }
 
 /// Builds the dendrogram of a linkage without the GIL, as a SciPy linkage matrix: one
@@ -556,7 +589,7 @@ fn linkage_matrix<C: Copy>(
 pub mod clustering {
     #[pymodule_export]
     use super::{
-        KCenterClustering, KMeansClustering, KMedoidsClustering, brute_force, coordinates_address, dbscan, hamerly,
-        kcenter, kmeans_1d, kmedoids, linkage, lloyd, minibatch,
+        KCenterClustering, KMeansClustering, KMedoidsClustering, brute_force, coordinates_address, dbscan,
+        dbscan_plane, hamerly, kcenter, kmeans_1d, kmedoids, linkage, lloyd, minibatch,
     };
 }

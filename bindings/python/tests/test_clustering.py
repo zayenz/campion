@@ -136,6 +136,32 @@ def test_dbscan_labels_clusters_and_noise():
     assert clustering.dbscan(matrix, 1.0, 3).tolist() == [-1, -1, -1, -1]
 
 
+@pytest.mark.parametrize("dtype", COORDINATE_DTYPES)
+def test_dbscan_plane_gives_the_labels_of_the_matrix(dtype: Any):
+    rng = np.random.default_rng(7)
+    blobs = [rng.normal(centre, 1.0, size=(60, 2)) for centre in (0.0, 6.0)]
+    points = np.concatenate([*blobs, rng.uniform(-4.0, 10.0, size=(30, 2))]).astype(dtype)
+    matrix = distances(points.astype(np.float64))
+
+    for eps, min_points in [(0.5, 3), (1.0, 5), (2.0, 12)]:
+        labels = clustering.dbscan(matrix, eps, min_points).tolist()
+        assert {-1, 0} <= set(labels)
+        assert clustering.dbscan_plane(points, eps, min_points).tolist() == labels
+
+
+def test_dbscan_plane_refuses_points_outside_the_plane():
+    points = read_points("two-pairs")
+
+    with pytest.raises(ValueError, match=r"shape \(n, 2\), not \[8\]"):
+        clustering.dbscan_plane(points.ravel(), 1.0, 2)
+    with pytest.raises(ValueError, match="3 dimensions rather than two"):
+        clustering.dbscan_plane(np.zeros((4, 3)), 1.0, 2)
+    with pytest.raises(ValueError, match="outside the range"):
+        clustering.dbscan_plane(np.array([[0.0, 1e-300]]), 1.0, 2)
+    with pytest.raises(TypeError, match="float32 or float64"):
+        clustering.dbscan_plane(points.astype(np.int64), 1.0, 2)
+
+
 def test_linkage_gives_a_scipy_linkage_matrix():
     dendrogram = clustering.linkage(squared_distances(read_points("two-pairs")), "ward")
 

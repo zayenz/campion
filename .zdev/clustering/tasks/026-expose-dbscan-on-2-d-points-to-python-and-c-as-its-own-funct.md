@@ -3,7 +3,7 @@ schema_version = 1
 id = "clustering-026"
 key = "dbscan-plane-bindings"
 area = "clustering"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -28,9 +28,17 @@ A 2 × 2 array could be two points or a square matrix, so the plane path is a di
 
 ## Done when
 
-- [ ] Python `dbscan_plane` and the C++ equivalent return the labels of the matrix path on the same points in a test each, and reject a points array that is not two-dimensional with two columns.
-- [ ] The Python stub, docstrings, generated C++ headers and `docs/algorithms/clustering-dbscan.md` describe the new entry point.
+- [x] Python `dbscan_plane` and the C++ equivalent return the labels of the matrix path on the same points in a test each, and reject a points array that is not two-dimensional with two columns.
+- [x] The Python stub, docstrings, generated C++ headers and `docs/algorithms/clustering-dbscan.md` describe the new entry point.
 
 ## Validation
 
 - `just check`
+
+## Result
+
+Python and C++ gain a separate dbscan_plane function that runs the R-tree plane path (PlaneInstance, solve_plane) on (n, 2) float32/float64 points without building a matrix, chosen by name; Python reads in place and solves without the GIL; C++ adds NotPlanar and CoordinateOutOfRange error codes; tests agree with the matrix dbscan; stubs, generated headers and the DBSCAN page are updated.
+
+Validation:
+
+- just rust, just python, just cpp (implementer); just ffi-check, just python, just cpp, git diff --check (verifier); independent verifier PASS.

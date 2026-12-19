@@ -42,6 +42,12 @@ namespace capi {
     typedef struct campion_clustering_dbscan_int64_result {union {campion::clustering::capi::DbscanClustering* ok; campion::clustering::capi::ClusteringError err;}; bool is_ok;} campion_clustering_dbscan_int64_result;
     campion_clustering_dbscan_int64_result campion_clustering_dbscan_int64(campion::diplomat::capi::DiplomatI64View entries, size_t objects, int64_t eps, size_t min_points);
 
+    typedef struct campion_clustering_dbscan_plane_float32_result {union {campion::clustering::capi::DbscanClustering* ok; campion::clustering::capi::ClusteringError err;}; bool is_ok;} campion_clustering_dbscan_plane_float32_result;
+    campion_clustering_dbscan_plane_float32_result campion_clustering_dbscan_plane_float32(campion::diplomat::capi::DiplomatF32View coordinates, size_t point_count, size_t dimension, double eps, size_t min_points);
+
+    typedef struct campion_clustering_dbscan_plane_float64_result {union {campion::clustering::capi::DbscanClustering* ok; campion::clustering::capi::ClusteringError err;}; bool is_ok;} campion_clustering_dbscan_plane_float64_result;
+    campion_clustering_dbscan_plane_float64_result campion_clustering_dbscan_plane_float64(campion::diplomat::capi::DiplomatF64View coordinates, size_t point_count, size_t dimension, double eps, size_t min_points);
+
     typedef struct campion_clustering_hamerly_float32_result {union {campion::clustering::capi::Float32KMeansClustering* ok; campion::clustering::capi::ClusteringError err;}; bool is_ok;} campion_clustering_hamerly_float32_result;
     campion_clustering_hamerly_float32_result campion_clustering_hamerly_float32(campion::diplomat::capi::DiplomatF32View coordinates, size_t point_count, size_t dimension, size_t clusters, campion::clustering::capi::Seeding seeding, uint64_t seed, campion::diplomat::capi::OptionU32 max_iterations);
 
@@ -132,6 +138,22 @@ inline campion::diplomat::result<std::unique_ptr<campion::clustering::DbscanClus
 inline campion::diplomat::result<std::unique_ptr<campion::clustering::DbscanClustering>, campion::clustering::ClusteringError> dbscan(campion::diplomat::span<const int64_t> entries, size_t objects, int64_t eps, size_t min_points) {
     auto result = campion::clustering::capi::campion_clustering_dbscan_int64({entries.data(), entries.size()},
         objects,
+        eps,
+        min_points);
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::clustering::DbscanClustering>, campion::clustering::ClusteringError>(campion::diplomat::Ok<std::unique_ptr<campion::clustering::DbscanClustering>>(std::unique_ptr<campion::clustering::DbscanClustering>(campion::clustering::DbscanClustering::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::clustering::DbscanClustering>, campion::clustering::ClusteringError>(campion::diplomat::Err<campion::clustering::ClusteringError>(campion::clustering::ClusteringError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::clustering::DbscanClustering>, campion::clustering::ClusteringError> dbscan_plane(campion::diplomat::span<const float> coordinates, size_t point_count, size_t dimension, double eps, size_t min_points) {
+    auto result = campion::clustering::capi::campion_clustering_dbscan_plane_float32({coordinates.data(), coordinates.size()},
+        point_count,
+        dimension,
+        eps,
+        min_points);
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::clustering::DbscanClustering>, campion::clustering::ClusteringError>(campion::diplomat::Ok<std::unique_ptr<campion::clustering::DbscanClustering>>(std::unique_ptr<campion::clustering::DbscanClustering>(campion::clustering::DbscanClustering::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::clustering::DbscanClustering>, campion::clustering::ClusteringError>(campion::diplomat::Err<campion::clustering::ClusteringError>(campion::clustering::ClusteringError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::clustering::DbscanClustering>, campion::clustering::ClusteringError> dbscan_plane(campion::diplomat::span<const double> coordinates, size_t point_count, size_t dimension, double eps, size_t min_points) {
+    auto result = campion::clustering::capi::campion_clustering_dbscan_plane_float64({coordinates.data(), coordinates.size()},
+        point_count,
+        dimension,
         eps,
         min_points);
     return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::clustering::DbscanClustering>, campion::clustering::ClusteringError>(campion::diplomat::Ok<std::unique_ptr<campion::clustering::DbscanClustering>>(std::unique_ptr<campion::clustering::DbscanClustering>(campion::clustering::DbscanClustering::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::clustering::DbscanClustering>, campion::clustering::ClusteringError>(campion::diplomat::Err<campion::clustering::ClusteringError>(campion::clustering::ClusteringError::FromFFI(result.err)));

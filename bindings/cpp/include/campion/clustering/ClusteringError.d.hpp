@@ -40,7 +40,9 @@ namespace capi {
       ClusteringError_InvalidEps = 22,
       ClusteringError_NoMinPoints = 23,
       ClusteringError_MethodNeedsFloat64 = 24,
-      ClusteringError_Panic = 25,
+      ClusteringError_NotPlanar = 25,
+      ClusteringError_CoordinateOutOfRange = 26,
+      ClusteringError_Panic = 27,
     };
 
     typedef struct ClusteringError_option {union { ClusteringError ok; }; bool is_ok; } ClusteringError_option;
@@ -156,9 +158,18 @@ public:
          */
         MethodNeedsFloat64 = 24,
         /**
+         * DBSCAN in the plane takes points in two dimensions only.
+         */
+        NotPlanar = 25,
+        /**
+         * A coordinate of a point in the plane is nonzero and of a magnitude below
+         * 2^−480 or above 2^480, outside the range that the R-tree answers exactly.
+         */
+        CoordinateOutOfRange = 26,
+        /**
          * Campion panicked, which is a bug.
          */
-        Panic = 25,
+        Panic = 27,
     };
 
     ClusteringError(): value(Value::NoPoints) {}

@@ -3,12 +3,13 @@ groups.
 
 The k-means solvers take points as an array of shape (n, d) with dtype
 `float32` or `float64` in the machine's byte order, and compute in that type.
-An aligned C-contiguous array is read in place. Other layouts are copied
+`dbscan_plane` takes points of shape (n, 2) the same way and computes their
+distances in `float64`. An aligned C-contiguous array is read in place. Other layouts are copied
 first. Other dtypes raise `TypeError`, since nothing is cast implicitly,
 and a list becomes the array NumPy gives it. The solve runs without the GIL, so
 do not change the points while it runs.
 
-k-medoids, k-center, DBSCAN and linkage take a square matrix of
+k-medoids, k-center, `dbscan` and linkage take a square matrix of
 dissimilarities with dtype `int64` or `float64`, which must be symmetric with a
 zero diagonal and finite, non-negative entries. Build one from points with
 SciPy's `scipy.spatial.distance.cdist`, for example.
@@ -41,6 +42,7 @@ __all__ = [
     "Seeding",
     "brute_force",
     "dbscan",
+    "dbscan_plane",
     "hamerly",
     "kcenter",
     "kmeans_1d",
@@ -218,6 +220,25 @@ def dbscan(dissimilarities: npt.ArrayLike, eps: float | np.integer, min_points: 
     if isinstance(eps, np.integer):
         eps = int(eps)
     return _native.dbscan(np.asarray(dissimilarities), eps, min_points)
+
+
+def dbscan_plane(points: npt.ArrayLike, eps: float, min_points: int) -> npt.NDArray[np.int64]:
+    """Returns the labels that `dbscan` returns over the Euclidean distances
+    between two-dimensional `points`, without building that matrix, from
+    preview DBSCAN on points in the plane.
+
+    `points` has shape (n, 2). An R-tree finds each point's neighbours, so this
+    serves point sets far too large for a matrix. Two points are neighbours
+    exactly when their distance, computed in `float64` as the matrix's entries
+    are, is at most `eps`, so even pairs at the boundary agree with `dbscan`.
+    Each nonzero coordinate must have a magnitude between 2**-480 and 2**480;
+    every `float32` coordinate does.
+
+    Raises `ValueError` if `points` do not have shape (n, 2) with at least one
+    point, or a coordinate is not finite or out of range, if `eps` is negative
+    or NaN, or if `min_points` is zero. Raises `TypeError` for another dtype.
+    """
+    return _native.dbscan_plane(np.asarray(points), eps, min_points)
 
 
 def linkage(dissimilarities: npt.ArrayLike, method: Method) -> npt.NDArray[np.float64]:
