@@ -3,7 +3,7 @@ schema_version = 1
 id = "flow-017"
 key = "reoptimise-bindings"
 area = "flow"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -31,11 +31,19 @@ Topology: the review asked the binding to validate topology compatibility. The R
 
 ## Done when
 
-- [ ] Python `SspWorkspace` and both C++ SSP workspaces have `reoptimise`, and their docs state the re-solving rules.
-- [ ] In each language a test solves, changes one capacity and one cost, re-solves with `reoptimise`, and gets the optimal cost of a cold solve of the changed network.
-- [ ] In each language a test re-solves a network with a different edge count and gets the cold optimum.
-- [ ] The flow documentation pages gain the Python and C++ re-solve examples, and the generated headers are committed.
+- [x] Python `SspWorkspace` and both C++ SSP workspaces have `reoptimise`, and their docs state the re-solving rules.
+- [x] In each language a test solves, changes one capacity and one cost, re-solves with `reoptimise`, and gets the optimal cost of a cold solve of the changed network.
+- [x] In each language a test re-solves a network with a different edge count and gets the cold optimum.
+- [x] The flow documentation pages gain the Python and C++ re-solve examples, and the generated headers are committed.
 
 ## Validation
 
 - just check
+
+## Result
+
+Python SspWorkspace.reoptimise and C++ Int64/Float64SspWorkspace reoptimise (present since 24261b4, with tests in both languages) now document the full re-solving rules in the C++ bridge doc comments (headers regenerated) and Python docstrings: start from the last flow and potentials, clamp into new bounds, unusable potentials become zeros, cold-solve outcome and cost, other edge counts start at lower bounds, nothing checked or kept; set_potentials notes it feeds reoptimise; docs/algorithms/flow-ssp.md links the rules.
+
+Validation:
+
+- just check in worktree; verifier: just python (824 passed) and just cpp (ffi-check, ctest 15/15) passed; independent verifier pass

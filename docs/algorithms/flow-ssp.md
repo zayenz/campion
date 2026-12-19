@@ -359,7 +359,10 @@ The result is one of three outcomes, whose arrays are read-only:
 
 `SspWorkspace` holds a workspace per cost type. All three methods reuse the buffers.
 `solve_warm` also reuses the potentials, and `reoptimise` can reuse both the potentials
-and the flow. `set_potentials` copies in potentials for the next warm solve of that dtype.
+and the flow, under the rules of [Re-solving over borrowed data](#re-solving-over-borrowed-data):
+another graph with as many nodes and edges is solved correctly with little gain, and one
+with another number of edges starts from its lower bounds, so nothing checks the graph.
+`set_potentials` copies in potentials for the next warm solve or re-solve of that dtype.
 Python copies the input columns before releasing the GIL. Calls on the same workspace
 run one at a time.
 
@@ -429,10 +432,11 @@ and nothing is converted implicitly. The outcome's `status()` is a `flow::FlowSt
 The others are empty or zero. The spans stay valid while the outcome lives, and the results
 match Rust's exactly. `Int64SspWorkspace` and `Float64SspWorkspace` hold the solver's buffers
 and the last result, with the same accessors. `solve`, `solve_warm` and `reoptimise` return
-the status. The warm solve reuses potentials and `reoptimise` can also reuse the flow.
-`set_potentials` copies in potentials for the next warm solve. Workspace solves borrow the
-graph and input spans for the duration of the call. Read or copy the output spans before
-the next call changes the workspace. Use the Rust checker to verify a result.
+the status. The warm solve reuses potentials and `reoptimise` can also reuse the flow, under
+the rules of [Re-solving over borrowed data](#re-solving-over-borrowed-data), as in Python.
+`set_potentials` copies in potentials for the next warm solve or re-solve. Workspace solves
+borrow the graph and input spans for the duration of the call. Read or copy the output spans
+before the next call changes the workspace. Use the Rust checker to verify a result.
 
 `flow::transportation`, `b_matching` and `semi_assignment` build and solve the three problems
 of [Transportation, b-matching and semi-assignment](#transportation-b-matching-and-semi-assignment),

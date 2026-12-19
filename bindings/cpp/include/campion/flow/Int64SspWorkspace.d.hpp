@@ -60,15 +60,24 @@ public:
   inline campion::diplomat::result<campion::flow::FlowStatus, campion::flow::FlowError> solve_warm(const campion::graph::Digraph& graph, campion::diplomat::span<const int64_t> supplies, campion::diplomat::span<const int64_t> capacities, campion::diplomat::span<const int64_t> costs, campion::diplomat::span<const int64_t> lower_bounds);
 
   /**
-   * Re-solves from the held flow and potentials after costs, bounds or
-   * supplies change. A different graph is allowed. A different edge
-   * count starts flows at the new lower bounds. No input span is kept.
+   * Solves a network again from the held flow and potentials, those of the
+   * last call whatever it returned, after any change of costs, bounds or
+   * supplies, and replaces the previous result. Each held flow is clamped
+   * into its edge's new bounds, and only what the change left unbalanced is
+   * sent, which after a small change is a few paths. Potentials it cannot
+   * use are replaced by zeros, as in `solve_warm`. Another graph with as
+   * many nodes and edges is solved correctly, with little gain, and one
+   * with another number of edges starts its flows at their lower bounds.
+   * The outcome and the optimal cost are those of `solve`, though the flow
+   * can be another one of the same cost. Nothing checks that the graph is
+   * the same, and no input span is kept.
    */
   inline campion::diplomat::result<campion::flow::FlowStatus, campion::flow::FlowError> reoptimise(const campion::graph::Digraph& graph, campion::diplomat::span<const int64_t> supplies, campion::diplomat::span<const int64_t> capacities, campion::diplomat::span<const int64_t> costs, campion::diplomat::span<const int64_t> lower_bounds);
 
   /**
    * Replaces the held potentials with a copy of `potentials`, one per node,
-   * for the next `solve_warm`. The last result stays as it was.
+   * for the next `solve_warm` or `reoptimise`. The last result stays as it
+   * was.
    */
   inline void set_potentials(campion::diplomat::span<const int64_t> potentials);
 

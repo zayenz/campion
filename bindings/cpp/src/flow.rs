@@ -570,9 +570,17 @@ pub mod ffi {
                     })
                 }
 
-                /// Re-solves from the held flow and potentials after costs, bounds or
-                /// supplies change. A different graph is allowed. A different edge
-                /// count starts flows at the new lower bounds. No input span is kept.
+                /// Solves a network again from the held flow and potentials, those of the
+                /// last call whatever it returned, after any change of costs, bounds or
+                /// supplies, and replaces the previous result. Each held flow is clamped
+                /// into its edge's new bounds, and only what the change left unbalanced is
+                /// sent, which after a small change is a few paths. Potentials it cannot
+                /// use are replaced by zeros, as in `solve_warm`. Another graph with as
+                /// many nodes and edges is solved correctly, with little gain, and one
+                /// with another number of edges starts its flows at their lower bounds.
+                /// The outcome and the optimal cost are those of `solve`, though the flow
+                /// can be another one of the same cost. Nothing checks that the graph is
+                /// the same, and no input span is kept.
                 pub fn reoptimise(
                     &mut self,
                     graph: &Digraph,
@@ -589,7 +597,8 @@ pub mod ffi {
                 }
 
                 /// Replaces the held potentials with a copy of `potentials`, one per node,
-                /// for the next `solve_warm`. The last result stays as it was.
+                /// for the next `solve_warm` or `reoptimise`. The last result stays as it
+                /// was.
                 pub fn set_potentials(&mut self, potentials: &[$cost]) {
                     self.solver.set_potentials(potentials);
                 }

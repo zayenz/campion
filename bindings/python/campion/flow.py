@@ -128,11 +128,13 @@ class SspWorkspace:
 
     `solve` starts from zero potentials, as `ssp` does, and `solve_warm` from
     the potentials of the last solve, or those that `set_potentials` copied in,
-    which suits many solves of close networks. Warm potentials are never
-    trusted: if they do not fit the network, the solve starts from zeros, and
-    a warm solve gives the same outcome and optimal cost as a cold one. The
-    workspace keeps the potentials of `int64` and of `float64` costs apart.
-    Solves from several threads run one at a time.
+    which suits many solves of close networks. `reoptimise` also starts from
+    the flow of the last solve. Warm potentials are never trusted: if they do
+    not fit the network, the solve starts from zeros, and a warm solve or a
+    re-solve gives the same outcome and optimal cost as a cold one. The
+    workspace keeps the flows and potentials of `int64` and of `float64` costs
+    apart, and never the input arrays. Solves from several threads run one at
+    a time.
     """
 
     def __init__(self) -> None:
@@ -171,15 +173,25 @@ class SspWorkspace:
         costs: npt.ArrayLike,
         lower_bounds: npt.ArrayLike | None = None,
     ) -> OptimalFlow | InfeasibleCut | UnboundedCycle:
-        """Reuses the last flow and potentials after costs, bounds or supplies
-        change. A different graph is allowed. A different edge count starts
-        flows at the new lower bounds. The workspace keeps no input arrays.
+        """Solves the network again from the held flow and potentials of its
+        cost type, those of the last solve whatever it returned, after any
+        change of costs, bounds or supplies, with the results and errors of
+        `ssp`.
+
+        Each held flow is clamped into its edge's new bounds, and only what the
+        change left unbalanced is sent, which after a small change is a few
+        paths. Potentials that do not fit the network are replaced by zeros, as
+        in `solve_warm`. Another graph with as many nodes and edges is solved
+        correctly, with little gain, and one with another number of edges
+        starts its flows at their lower bounds. Nothing checks that the graph is
+        the same. The outcome and the optimal cost are those of `solve`, though
+        the flow can be another one of the same cost.
         """
         return self._solve(graph, supplies, capacities, costs, lower_bounds, start="reoptimise")
 
     def set_potentials(self, potentials: npt.ArrayLike) -> None:
         """Replaces the held potentials of the cost type that the dtype of
-        `potentials` chooses, for the next `solve_warm`.
+        `potentials` chooses, for the next `solve_warm` or `reoptimise`.
 
         Raises `ValueError` if `potentials` is not one-dimensional and
         `TypeError` for any dtype but `int64` or `float64`.

@@ -3,9 +3,9 @@
 # Tasks: flow
 
 - Total: 17
-- Ready: 4
+- Ready: 3
 - Blocked: 2
-- Done: 11
+- Done: 12
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -25,4 +25,4 @@
 | [flow-014](tasks/014-record-the-optimal-potentials-as-an-opt-in-witness-in-flow-r.md) | Record the optimal potentials as an opt-in witness in flow run records | ready | — |
 | [flow-015](tasks/015-keep-the-infeasible-cut-and-unboundedness-distinct-in-flow-r.md) | Keep the infeasible cut and unboundedness distinct in flow run records and the CLI | blocked | flow-014, structure-033 (structure: open) |
 | [flow-016](tasks/016-compare-ssp-and-network-simplex-on-the-same-networks-cold-an.md) | Compare SSP and network simplex on the same networks, cold and repeated | blocked | flow-013 |
-| [flow-017](tasks/017-expose-ssp-reoptimise-to-python-and-c.md) | Expose SSP reoptimise to Python and C++ | ready | — |
+| [flow-017](tasks/017-expose-ssp-reoptimise-to-python-and-c.md) | Expose SSP reoptimise to Python and C++ | done | — |
