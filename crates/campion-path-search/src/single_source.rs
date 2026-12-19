@@ -236,7 +236,7 @@ pub struct Instance<'a, C> {
 impl<'a, C: Cost> Instance<'a, C> {
     /// Prepares a solve on `graph`, whose edges run from source to target. It checks, in
     /// this order, that there is one weight per edge, that every weight is valid, that
-    /// `source` is a node, and that the weights are in the range
+    /// `source` is a node, that the cost is scalar, and that the weights are in the range
     /// [the module](self#range) gives. It allocates nothing.
     pub fn directed(graph: &'a Digraph, weights: &'a [C], source: NodeId) -> Result<Self, PathError> {
         Self::new(Network::Directed(graph), weights, source)
@@ -571,7 +571,8 @@ pub fn distance_sum<C: Cost>(distances: &[C]) -> Option<C> {
 /// The reason an [`Instance`] could not be built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PathError {
-    /// A vector weight has no scalar range guarantee.
+    /// The cost is a vector, such as `Lex`, whose trailing components the range rule
+    /// cannot bound, so path search refuses it.
     VectorWeights,
     /// The slice does not have one weight per edge.
     WeightCount { edges: usize, weights: usize },

@@ -535,4 +535,8 @@ fn lexicographic_order_does_not_bound_partial_path_sums() {
         campion_path_search::all_pairs::Instance::directed(&directed, &weights).unwrap_err(),
         PathError::VectorWeights
     );
+    assert_eq!(
+        campion_path_search::all_pairs::Instance::undirected(&undirected, &weights).unwrap_err(),
+        PathError::VectorWeights
+    );
 }

@@ -3,7 +3,7 @@ schema_version = 1
 id = "path-search-025"
 key = "lex-range"
 area = "path-search"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -33,11 +33,19 @@ Two fixes are acceptable. The simpler is to refuse, in `Instance::with_valid_wei
 
 ## Done when
 
-- [ ] Instance construction refuses unsupported vector weights with a typed `PathError`, or the per-component rule makes every generic algorithm exact on them, and the `single_source` range documentation states which.
-- [ ] A regression test runs the counterexample from the Context through `dijkstra::shortest_paths`, and through `bellman_ford` and `dag_paths` or `all_pairs` where the instance shape allows, and passes in both debug and release builds: either a typed refusal or distance (1, m − 1) at node 3 through `EdgeId(3)`.
-- [ ] If the refusal is chosen, a test shows that a `Lex` instance is refused by `Instance::directed` and `Instance::undirected`; if the per-component rule is chosen, a test shows Bellman-Ford reports a negative cycle whose leading components sum to zero without any trailing component saturating.
+- [x] Instance construction refuses unsupported vector weights with a typed `PathError`, or the per-component rule makes every generic algorithm exact on them, and the `single_source` range documentation states which.
+- [x] A regression test runs the counterexample from the Context through `dijkstra::shortest_paths`, and through `bellman_ford` and `dag_paths` or `all_pairs` where the instance shape allows, and passes in both debug and release builds: either a typed refusal or distance (1, m − 1) at node 3 through `EdgeId(3)`.
+- [x] If the refusal is chosen, a test shows that a `Lex` instance is refused by `Instance::directed` and `Instance::undirected`; if the per-component rule is chosen, a test shows Bellman-Ford reports a negative cycle whose leading components sum to zero without any trailing component saturating.
 
 ## Validation
 
 - Run `cargo test -p campion-path-search --locked` and `cargo test -p campion-path-search --release --locked`.
 - Run `just check`.
+
+## Result
+
+The refusal landed in 24261b4: single_source and all_pairs instances refuse any cost whose components() is Some (Lex) with PathError::VectorWeights before the range rule, so every generic solve and check refuses Lex; the # Range section states it. This task made the constructor docs list the scalar check in code order, reworded the VectorWeights doc, and added an all_pairs undirected assertion to the counterexample regression test.
+
+Validation:
+
+- Verifier: full-code reachability review; cargo test -p campion-path-search (debug) and the dijkstra test in release pass; clippy and rustdoc -D warnings clean; identical staged diff on main.

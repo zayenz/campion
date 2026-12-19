@@ -112,8 +112,9 @@ pub struct Instance<'a, C> {
 
 impl<'a, C: Cost> Instance<'a, C> {
     /// Prepares a solve on `graph`, whose edges run from source to target. It checks, in
-    /// this order, that there is one weight per edge, that every weight is valid, and that
-    /// the weights are in the range [the module](self#range) gives. It allocates nothing.
+    /// this order, that there is one weight per edge, that every weight is valid, that the
+    /// cost is scalar, and that the weights are in the range [the module](self#range)
+    /// gives. It allocates nothing.
     pub fn directed(graph: &'a Digraph, weights: &'a [C]) -> Result<Self, PathError> {
         Self::new(Network::Directed(graph), weights)
     }
