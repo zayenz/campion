@@ -126,8 +126,10 @@
 //!
 //! The default `formats` feature adds the [`formats`] module, which reads and
 //! writes Campion's native machine-scheduling and fixed-interval formats. The `generators` feature
-//! adds the `generators` module of seeded instance generators, and the
-//! `runner` feature adds the `runner` module of `campion-runner` adapters.
+//! adds the `generators` module of seeded instance generators, the `proof`
+//! feature adds `weighted_intervals::proof`, which writes VeriPB proofs of
+//! weighted interval scheduling, and the `runner` feature adds the `runner`
+//! module of `campion-runner` adapters.
 
 pub mod activity_selection;
 pub mod assignment;

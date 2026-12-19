@@ -58,6 +58,36 @@ and the point 2 lies only in the first.
 refuses a negative start, an end no later than its start, a negative weight and weights
 that add up to more than 2^63 − 1, each with an `IntervalError`.
 
+## Proof logging
+
+With the `proof` feature of `campion-machine-scheduling`,
+`campion_machine_scheduling::weighted_intervals::proof::solve` runs the same dynamic
+program and also writes an OPB model of the instance and a VeriPB proof that the selection
+is optimal. The facade does not turn the feature on, so depend on
+`campion-machine-scheduling` with `features = ["proof"]`. No other machine scheduling
+solver writes proofs.
+
+The model has a variable `x{i}` per interval and the objective minus the selection's
+weight, so a selection of weight v appears as `-v`. It has one constraint per distinct end
+e: at most one interval holds the time e − 1. Two overlapping intervals both hold the time
+before the earlier of their ends, so these constraints forbid every overlap. The model
+depends on the instance alone. Its size is the total number of intervals that hold these
+times, which is quadratic in the number of intervals when all of them overlap.
+
+The weighted points lie at these times, so each point has its constraint. The proof logs
+the selection, from which VeriPB derives that a better selection weighs at least v + 1.
+One `pol` step then adds this bound, each point's constraint multiplied by the point's
+weight, and the axiom x ≥ 0 of each interval whose points weigh more than it does,
+multiplied by the difference. The sum is the contradiction 0 ≥ 1, and the proof concludes
+`BOUNDS -v : id -v`. This is how Demirović et al. certify a dynamic program with its dual
+solution. The rustdoc of `proof` gives the model and the proof steps.
+
+`just veripb` installs the pinned VeriPB and runs the crate's ignored VeriPB tests. VeriPB
+must accept the proofs of hand-made instances with equal ends, touching intervals and
+weights of 0, and of generated instances of 5 to 150 intervals. It must reject a proof
+whose logged selection adds an interval to the optimum, since the selection then breaks a
+constraint of the model.
+
 ## Tests
 
 - On small generated instances with weights the value agrees with an enumeration of every
@@ -177,3 +207,7 @@ cover every interval's weight, so each value is proven optimal.
 
 - J. Kleinberg and É. Tardos, Algorithm Design, Addison-Wesley, 2006, section 6.1:
   weighted interval scheduling.
+- E. Demirović, C. McCreesh, M. J. McIlree, J. Nordström, A. Oertel and K. Sidorov,
+  Pseudo-Boolean reasoning about states and transitions to certify dynamic programming and
+  decision diagram algorithms, CP 2024, <https://doi.org/10.4230/LIPIcs.CP.2024.9>:
+  proof logging for dynamic programs.

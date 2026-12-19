@@ -22,6 +22,12 @@
 //! assert_eq!(instance.check_weighted_points(&selection.intervals, &selection.points), Ok(()));
 //! # Ok::<(), campion_machine_scheduling::intervals::IntervalError>(())
 //! ```
+//!
+//! The `proof` feature adds the `proof` module, which also writes an OPB model
+//! of the instance and a VeriPB proof of the selection's optimality.
+
+#[cfg(feature = "proof")]
+pub mod proof;
 
 use crate::intervals::{IntervalId, IntervalInstance, WeightedPoint};
 

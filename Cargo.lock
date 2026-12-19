@@ -311,6 +311,7 @@ dependencies = [
  "campion-core",
  "campion-graph",
  "campion-machine-scheduling",
+ "campion-proof",
  "campion-random",
  "campion-runner",
  "campion-testkit",

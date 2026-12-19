@@ -37,7 +37,7 @@ tool it needs:
 | `just crosscheck-toulbar2` | toulbar2 (`toulbar2` group) | Exact PBQP solver against toulbar2 on generated and public manifests, printing solve times of both |
 | `just crosscheck-stable-matching` | Python `matching` (`stable-matching` group) | Gale-Shapley and stable roommates manifests (incomplete-list roommates live in a separate manifest because `matching` rejects them) |
 | `just crosscheck-emeans` | Faiss `NumpyEmeans` (`emeans` group) | Experimental e-means on SIFT and DEEP subsets by median nearest-final-centroid SSE over seeds |
-| `just veripb` | VeriPB 3.0.2 (installed to `target/tools`) | OPB encodings of PBQP fixtures and `campion-proof` / `campion-clique` proof tests |
+| `just veripb` | VeriPB 3.0.2 (installed to `target/tools`) | OPB encodings of PBQP fixtures and the proof tests of `campion-proof`, `campion-clique` and `campion-machine-scheduling` |
 | `just proof-check` | VeriPB 3.0.2 | Runs the proof-logging PBQP solvers on `benchmarks/pbqp-proof.toml` (with and without proof mode) and reports solve times, proof sizes, and VeriPB verdicts |
 
 ## Benchmarking
