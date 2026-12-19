@@ -97,9 +97,9 @@ or independent checker.
 | `SspWorkspace` | `campion-flow` | Infeasible cut (`check_infeasible`); negative cycle when unbounded (`check_unbounded`) | Potentials (`check_optimal`) |
 | `PageRankWorkspace` | `campion-network` | Not applicable | Residual error bound (`Links::check_pagerank`) |
 | `KatzWorkspace` | `campion-network` | Not applicable | Residual error bound (`Links::check_katz`) |
-| `EigenvectorWorkspace` | `campion-network` | Not applicable | Gap: residual reported, no check |
+| `EigenvectorWorkspace` | `campion-network` | Not applicable | Residual and normalisation, not an error bound on the scores (`Links::check_eigenvector`) |
 | `DiameterWorkspace` | `campion-network` | Not applicable | Bound log, or a search from every node of a digraph (`distance::Instance::check_diameter`) |
-| `EccentricityWorkspace` | `campion-network` | Not applicable | Gap: no check |
+| `EccentricityWorkspace` | `campion-network` | Not applicable | Every eccentricity, by Takes-Kosters bounds from the searched sources and a search from each node they leave open (`distance::Instance::check_eccentricities`) |
 | `ClosenessWorkspace` | `campion-network` | Not applicable | Gap: no check |
 | `BetweennessWorkspace` | `campion-network` | Not applicable | Gap: no check |
 | `HitsWorkspace` | `campion-network` | Not applicable | Residuals of both eigen-equations (`Links::check_hits`) |

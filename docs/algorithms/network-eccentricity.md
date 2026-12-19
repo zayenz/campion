@@ -14,7 +14,9 @@ radius, and the periphery the nodes whose eccentricity is the diameter.
 - `eccentricity::solve` takes a `distance::Instance` and returns `Eccentricities`. Its
   `as_slice` gives each node's eccentricity, indexed by node id, and `of` one node's.
   `radius` and `diameter` give the extremes, and `centre` and `periphery` the nodes, in
-  ascending id order.
+  ascending id order. `sources` gives the nodes the solve searched from, in order.
+- `distance::Instance::check_eccentricities` confirms `Eccentricities` without trusting
+  the solve, as [the checker](#the-checker) describes.
 - `eccentricity::EccentricityWorkspace` solves like `solve`, and keeps its buffers between
   solves, so a warm workspace repeats a solve on an instance of the same kind, no larger,
   without allocating.
@@ -25,9 +27,9 @@ infinite. An empty graph has no eccentricities: `solve` succeeds, the centre and
 periphery are empty, and `radius` and `diameter` return the error `EmptyGraph`. A single
 node has eccentricity 0.
 
-There is no checker. The tests compare every eccentricity with the Floyd-Warshall oracle on
-small graphs, and the largest with the iFUB diameter of `diameter::solve`, which
-`Instance::check_diameter` confirms.
+The tests compare every eccentricity with the Floyd-Warshall oracle on small graphs, and
+the largest with the iFUB diameter of `diameter::solve`, which `Instance::check_diameter`
+confirms.
 
 ## Graph semantics
 
@@ -77,6 +79,22 @@ thin graphs such as a ring of cliques, they settle few.
 
 On a `Digraph` the triangle inequality bounds the distances from v but not those to it, so
 the solve searches from every node, in ascending id order.
+
+## The checker
+
+`Eccentricities::sources` lists the nodes the solve searched from: on a `Graph` the
+sources of the bounding, and on a `Digraph` every node. `Instance::check_eccentricities`
+confirms the result with its own searches. On a `Graph` it searches from each source,
+tightens every node's bounds by the triangle inequality above in a loop of its own, and
+then searches from every node whose bounds still differ, so that every bound ends exact.
+On a `Digraph` it searches from every node. It then requires each claimed eccentricity to
+equal the exact one, and a search that misses a node is a violation, since some
+eccentricity is then infinite.
+
+The check shares only the single-source search with the solve. The sources only decide
+where its searches start: a wrong or short list costs it extra searches, but cannot make
+a wrong eccentricity pass. `Eccentricities::new` builds a result from elsewhere for it to
+confirm.
 
 ## The oracle
 
@@ -146,6 +164,7 @@ let found = eccentricity::solve(&Instance::undirected(&graph))?;
 assert_eq!(found.as_slice(), [3, 4, 3, 3, 3, 3, 4]);
 assert_eq!((found.radius()?, found.diameter()?), (3, 4));
 assert_eq!(found.periphery().collect::<Vec<_>>(), [NodeId::new(1), NodeId::new(6)]);
+assert_eq!(Instance::undirected(&graph).check_eccentricities(&found), Ok(()));
 
 // With weights the lightest parallel edge serves. A workspace keeps its buffers, so a
 // repeated solve allocates nothing.
@@ -170,7 +189,8 @@ and strongly connected grid digraphs of 4 × 4 nodes, with and without weights, 
 30 nodes with weights, each arc weighing from 1 to 1000. Every known optimum is the
 diameter: from the oracle for the entries of 16 nodes, whose every eccentricity the manifest
 test compares with it, and otherwise from iFUB, which the manifest test compares with the
-largest eccentricity. To run them:
+largest eccentricity. The manifest test also checks every result with
+`Instance::check_eccentricities`. To run them:
 
 ```sh
 just bench benchmarks/network-eccentricity.toml > target/network-eccentricity.jsonl

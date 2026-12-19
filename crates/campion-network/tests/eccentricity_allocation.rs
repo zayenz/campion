@@ -1,7 +1,7 @@
 //! Shows that a warm [`EccentricityWorkspace`] allocates nothing. This binary installs the
 //! counting allocator, so it holds only what needs it.
 
-use campion_graph::generators::{fill_weights, grid, grid_digraph, ring_of_cliques};
+use campion_graph::generators::{complete, fill_weights, grid, grid_digraph, path, ring_of_cliques};
 use campion_network::distance::Instance;
 use campion_network::eccentricity::EccentricityWorkspace;
 use campion_testkit::{CountingAllocator, allocations_in};
@@ -63,4 +63,20 @@ fn a_warm_workspace_solves_a_smaller_graph_without_allocating() {
     });
 
     assert_eq!(allocations, 0);
+}
+
+#[test]
+fn a_warm_workspace_searches_from_more_sources_without_allocating() {
+    // A long path needs few searches; a complete graph needs one from every node.
+    let (long_path, clique) = (path(100).unwrap(), complete(10).unwrap());
+    let mut workspace = EccentricityWorkspace::new();
+    workspace.solve(&Instance::undirected(&long_path)).unwrap();
+    let clique = Instance::undirected(&clique);
+
+    let allocations = allocations_in(|| {
+        workspace.solve(&clique).unwrap();
+    });
+
+    assert_eq!(allocations, 0);
+    assert_eq!(workspace.solve(&clique).unwrap().sources().len(), 10);
 }

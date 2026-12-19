@@ -1,12 +1,13 @@
 //! Eccentricities, the radius, the centre and the periphery against the Floyd-Warshall
 //! oracle on multigraphs and digraphs, with and without weights, the largest eccentricity
-//! against the iFUB diameter, the errors and the empty graph, and relabelling.
+//! against the iFUB diameter, the errors and the empty graph, relabelling, and the check
+//! against tampered eccentricities and source lists.
 
 use campion_graph::{Digraph, Graph, NodeId};
 use campion_network::brute_force::DistanceMatrix;
 use campion_network::diameter;
 use campion_network::distance::Instance;
-use campion_network::eccentricity::{self, EccentricityError, EmptyGraph};
+use campion_network::eccentricity::{self, Eccentricities, EccentricityError, EccentricityViolation, EmptyGraph};
 use campion_testkit::{property_config, shuffled};
 use proptest::prelude::*;
 
@@ -81,12 +82,14 @@ fn nodes_at(values: &[u64], target: u64) -> Vec<NodeId> {
         .collect()
 }
 
-/// Solves `instance`, and requires the oracle's eccentricities, the radius, centre and
-/// periphery they give, and a largest eccentricity equal to the iFUB diameter.
+/// Solves `instance`, and requires the oracle's eccentricities, which the check confirms,
+/// the radius, centre and periphery they give, and a largest eccentricity equal to the
+/// iFUB diameter.
 fn assert_agrees_with_oracle(instance: &Instance<'_>) -> Result<(), TestCaseError> {
     let expected = DistanceMatrix::of(instance).eccentricities()?;
     let found = eccentricity::solve(instance)?;
     prop_assert_eq!(found.as_slice(), expected.as_slice());
+    prop_assert_eq!(instance.check_eccentricities(&found), Ok(()));
 
     let radius = *expected.iter().min().unwrap();
     let largest = *expected.iter().max().unwrap();
@@ -138,6 +141,40 @@ proptest! {
         for instance in [Instance::undirected(&undirected), Instance::directed(&directed)] {
             let found = eccentricity::solve(&instance).map(|found| found.as_slice().to_vec());
             prop_assert_eq!(found, DistanceMatrix::of(&instance).eccentricities());
+        }
+    }
+
+    /// Any sources give the right verdict on a graph and a digraph: the check passes the
+    /// solve's eccentricities and refuses them with one changed.
+    #[test]
+    fn the_check_is_right_whatever_the_sources(
+        (nodes, pairs, weights) in strongly_connected_pairs(10).prop_flat_map(with_weights),
+        sources in prop::collection::vec(any::<prop::sample::Index>(), 0..6),
+        tampered in any::<prop::sample::Index>(),
+        raise in any::<bool>(),
+    ) {
+        let (undirected, directed) = (graph(nodes, &pairs), digraph(nodes, &pairs));
+        let instances = [
+            Instance::undirected(&undirected),
+            Instance::weighted_undirected(&undirected, &weights).unwrap(),
+            Instance::weighted_directed(&directed, &weights).unwrap(),
+        ];
+        let sources: Vec<NodeId> = sources.iter().map(|index| NodeId::new(index.index(nodes as usize) as u32)).collect();
+        let node = NodeId::new(tampered.index(nodes as usize) as u32);
+        for instance in instances {
+            let mut by_node = eccentricity::solve(&instance).unwrap().as_slice().to_vec();
+            prop_assert_eq!(
+                instance.check_eccentricities(&Eccentricities::new(by_node.clone(), sources.clone())),
+                Ok(())
+            );
+
+            let exact = by_node[node.index()];
+            let claimed = if raise || exact == 0 { exact + 1 } else { exact - 1 };
+            by_node[node.index()] = claimed;
+            prop_assert_eq!(
+                instance.check_eccentricities(&Eccentricities::new(by_node, sources.clone())),
+                Err(EccentricityViolation::EccentricityMismatch { node, claimed, found: exact })
+            );
         }
     }
 
@@ -230,6 +267,7 @@ fn a_digraph_takes_out_eccentricities() {
     let found = eccentricity::solve(&Instance::directed(&graph)).unwrap();
     assert_eq!(found.as_slice(), [2, 3, 3, 2]);
     assert_eq!(found.centre().collect::<Vec<_>>(), [NodeId::new(0), NodeId::new(3)]);
+    assert_eq!(found.sources(), (0..4).map(NodeId::new).collect::<Vec<_>>());
 }
 
 #[test]
@@ -241,4 +279,40 @@ fn the_lightest_parallel_edge_serves_and_a_self_loop_never_does() {
     let found = eccentricity::solve(&instance).unwrap();
     assert_eq!(found.as_slice(), [6, 4, 6]);
     assert_eq!(found.periphery().collect::<Vec<_>>(), [NodeId::new(0), NodeId::new(2)]);
+}
+
+#[test]
+fn the_check_refuses_a_malformed_result_or_a_disconnected_graph() {
+    let triangle = graph(3, &[(0, 1), (1, 2), (2, 0)]);
+    let instance = Instance::undirected(&triangle);
+    let check = |by_node: &[u64], sources: &[u32]| {
+        let sources = sources.iter().copied().map(NodeId::new).collect();
+        instance.check_eccentricities(&Eccentricities::new(by_node.to_vec(), sources))
+    };
+
+    assert_eq!(check(&[1, 1, 1], &[2]), Ok(()));
+    assert_eq!(
+        check(&[1, 1], &[0]),
+        Err(EccentricityViolation::Length { nodes: 3, length: 2 })
+    );
+    assert_eq!(
+        check(&[1, 1, 1], &[3]),
+        Err(EccentricityViolation::UnknownSource { node: NodeId::new(3) })
+    );
+
+    // Two edges and an isolated node, which no eccentricities fit.
+    let disconnected = graph(3, &[(0, 1), (1, 0)]);
+    let unreached = EccentricityViolation::Unreached {
+        source: NodeId::new(0),
+        node: NodeId::new(2),
+    };
+    let claimed = Eccentricities::new(vec![1, 1, 0], vec![]);
+    assert_eq!(
+        Instance::undirected(&disconnected).check_eccentricities(&claimed),
+        Err(unreached)
+    );
+    assert_eq!(
+        Instance::directed(&digraph(3, &[(0, 1), (1, 0)])).check_eccentricities(&claimed),
+        Err(unreached)
+    );
 }

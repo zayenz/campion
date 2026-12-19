@@ -20,7 +20,8 @@
 # The optima of the entries of 16 nodes come from the Floyd-Warshall oracle,
 # campion_network::brute_force, and the manifest test compares every eccentricity of those
 # with it. The other optima are the iFUB diameters, campion_network::diameter, which the
-# manifest test compares with the largest eccentricity of every entry. `just crosscheck`
+# manifest test compares with the largest eccentricity of every entry. It also checks every
+# result with campion_network::distance::Instance::check_eccentricities. `just crosscheck`
 # compares every eccentricity with NetworkX's `eccentricity`, weighted where the entry is.
 #
 # Each sha256 pins gnm, ring_of_cliques, grid_digraph, fill_weights and the output of the

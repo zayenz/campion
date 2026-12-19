@@ -15,6 +15,9 @@ because A is non-negative and irreducible.
 - `eigenvector::solve` takes the `Links` of a `Graph` and `eigenvector::Options`, and
   returns an `Eigenvector`: `scores`, one per node, `eigenvalue`, `residual`,
   `iterations` and `converged`.
+- `Links::check_eigenvector` recomputes the eigenvalue and the residual from the input
+  and the scores alone, as [the residual](#the-residual) describes, and returns the
+  residual it confirmed.
 - `eigenvector::EigenvectorWorkspace` solves like `solve`, and keeps its buffers between
   solves, so a warm workspace repeats a solve on a graph with no more nodes and arcs
   without allocating.
@@ -70,6 +73,15 @@ does not know the gap. So the result reports r and claims no distance from the e
 centrality. `campion_network::brute_force::eigenvector_residual` recomputes r from the
 definition, pushing each link along `Links::arcs`.
 
+`Links::check_eigenvector` confirms a result without trusting the solve. It requires a
+connected graph, one positive score per node and a norm within δ = 4 (n + d + 4) ε of 1,
+for n nodes, the largest number d of links into one node and the machine epsilon ε. It
+then pushes each link along `Links::arcs` in a loop of its own to get Ax, and requires
+the claimed eigenvalue and residual each to be within δ (λ + r) of the Rayleigh quotient
+λ and the residual r it recomputed. So it confirms the residual and the normalisation,
+and like the solve it claims no error bound on the scores. It ignores `converged` and the
+iteration count, so an unconverged result passes or fails on the same terms.
+
 ## The oracle
 
 `campion_network::brute_force::eigenvector` builds the dense adjacency matrix from
@@ -121,6 +133,7 @@ The crate is not published yet, so depend on it by path, or on the facade with i
 ```rust
 use campion_graph::Graph;
 use campion_network::eigenvector::{self, EigenvectorWorkspace};
+use campion_network::pagerank::Links;
 
 // A star with centre 0 and three leaves, which is bipartite.
 let star = Graph::from_edges(4, &[0, 0, 0], &[1, 2, 3])?;
@@ -130,6 +143,7 @@ let found = eigenvector::solve((&star).into(), &options)?;
 assert!(found.converged);
 assert!((found.eigenvalue - 3_f64.sqrt()).abs() < 1e-9);
 assert!((found.scores[0] - 0.5_f64.sqrt()).abs() < 1e-9);
+assert!(Links::from(&star).check_eigenvector(&found).is_ok());
 
 // A workspace keeps its buffers, so a repeated solve allocates nothing.
 let mut workspace = EigenvectorWorkspace::new();
@@ -141,8 +155,8 @@ assert_eq!(workspace.solve((&star).into(), &options)?.scores, found.scores);
 `benchmarks/network-eigenvector.toml` holds a dense random graph of 16 nodes, a random
 graph of 2,000 nodes with 20 neighbours per node on average, and random bipartite graphs
 of 8 + 8 and 1,000 + 1,000 nodes, all connected. The recorded cost is the iteration
-count. The manifest test recomputes each residual and compares the two smallest entries
-with the dense oracle. To run it:
+count. The manifest test checks each result with `Links::check_eigenvector` and compares
+the two smallest entries with the dense oracle. To run it:
 
 ```sh
 just bench benchmarks/network-eigenvector.toml > target/network-eigenvector.jsonl

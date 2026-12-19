@@ -5,8 +5,8 @@
 #
 # The solver runs with its defaults: a residual ‖Ax − λx‖₂ of at most 1e-12 λ and at most
 # 10,000 steps. The recorded cost is the iteration count, and the certificate holds the
-# centrality with its eigenvalue and residual. The manifest test recomputes every
-# residual with campion_network::brute_force::eigenvector_residual, and compares the two
+# centrality with its eigenvalue and residual. The manifest test checks every result with
+# campion_network::pagerank::Links::check_eigenvector, and compares the two
 # smallest entries with the dense Jacobi oracle, campion_network::brute_force::eigenvector.
 # The known iteration counts are the solver's own, so they catch regressions, and
 # `just crosscheck` compares every vector with NetworkX's `eigenvector_centrality`.

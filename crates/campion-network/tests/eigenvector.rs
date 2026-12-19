@@ -1,9 +1,11 @@
 //! Eigenvector centrality against the dense Jacobi oracle on connected multigraphs and
-//! bipartite graphs, its errors and iteration limit, and relabelling.
+//! bipartite graphs, its errors and iteration limit, relabelling, and its check against
+//! tampered results.
 
-use campion_graph::{Digraph, Graph};
+use campion_graph::{Digraph, Graph, NodeId};
 use campion_network::brute_force;
-use campion_network::eigenvector::{self, Eigenvector, EigenvectorError};
+use campion_network::eigenvector::{self, Eigenvector, EigenvectorError, EigenvectorViolation};
+use campion_network::pagerank::Links;
 use campion_testkit::{property_config, shuffled};
 use proptest::prelude::*;
 
@@ -74,9 +76,12 @@ fn largest_difference(first: &[f64], second: &[f64]) -> f64 {
 }
 
 /// Asserts that the solve converges within `VECTOR_TOLERANCE` of the oracle, to a
-/// positive unit vector whose reported residual matches a recomputation.
+/// positive unit vector whose reported residual matches a recomputation, and that the
+/// check confirms it.
 fn assert_agrees_with_oracle(graph: &Graph) -> Result<(), TestCaseError> {
     let found = eigenvector::solve(graph.into(), &eigenvector::Options::default())?;
+    let checked = Links::from(graph).check_eigenvector(&found)?;
+    prop_assert!((checked - found.residual).abs() <= ROUNDING * found.eigenvalue.max(1.0));
     let oracle = brute_force::eigenvector(graph.into())?;
     prop_assert!(found.converged);
     let difference = largest_difference(&found.scores, &oracle.vector);
@@ -223,4 +228,69 @@ fn the_iteration_limit_returns_the_centrality_with_its_residual_unconverged() {
     assert!(found.residual > options.tolerance * found.eigenvalue);
     let recomputed = brute_force::eigenvector_residual((&path).into(), &found.scores, found.eigenvalue);
     assert!((found.residual - recomputed).abs() <= ROUNDING);
+    let checked = Links::from(&path).check_eigenvector(&found).unwrap();
+    assert!((found.residual - checked).abs() <= ROUNDING);
+}
+
+#[test]
+fn the_check_refuses_a_tampered_score_eigenvalue_or_residual() {
+    let star = graph(4, &[(0, 1), (0, 2), (0, 3)]);
+    let links = Links::from(&star);
+    let found = eigenvector::solve(links, &eigenvector::Options::default()).unwrap();
+    let tampered = |tamper: fn(&mut Eigenvector)| {
+        let mut result = found.clone();
+        tamper(&mut result);
+        links.check_eigenvector(&result)
+    };
+
+    assert!(links.check_eigenvector(&found).is_ok());
+    assert_eq!(
+        tampered(|result| result.scores[2] = 0.0),
+        Err(EigenvectorViolation::Score { node: NodeId::new(2) })
+    );
+    assert!(matches!(
+        tampered(|result| result.scores[1] *= 1.001),
+        Err(EigenvectorViolation::Norm { .. })
+    ));
+    // Swapping the centre with a leaf keeps the norm and moves the Rayleigh quotient.
+    assert!(matches!(
+        tampered(|result| result.scores.swap(0, 1)),
+        Err(EigenvectorViolation::EigenvalueMismatch { .. })
+    ));
+    assert!(matches!(
+        tampered(|result| result.eigenvalue += 1e-9),
+        Err(EigenvectorViolation::EigenvalueMismatch { .. })
+    ));
+    assert!(matches!(
+        tampered(|result| result.residual += 1e-9),
+        Err(EigenvectorViolation::ResidualMismatch { .. })
+    ));
+    assert!(matches!(
+        tampered(|result| result.residual = f64::NAN),
+        Err(EigenvectorViolation::ResidualMismatch { .. })
+    ));
+    assert_eq!(
+        tampered(|result| result.scores.push(0.5)),
+        Err(EigenvectorViolation::Length { nodes: 4, length: 5 })
+    );
+}
+
+#[test]
+fn the_check_requires_a_connected_graph() {
+    let result = Eigenvector {
+        scores: vec![0.5; 4],
+        ..Eigenvector::default()
+    };
+    let disconnected = graph(4, &[(0, 1), (2, 3)]);
+    let empty = graph(0, &[]);
+    let digraph = Digraph::from_edges(4, &[0, 1, 2, 3], &[1, 2, 3, 0]).unwrap();
+    let check = |links: Links<'_>| links.check_eigenvector(&result);
+
+    let no_centrality = EigenvectorViolation::NoCentrality;
+    assert_eq!(
+        check((&disconnected).into()),
+        Err(no_centrality(EigenvectorError::Disconnected))
+    );
+    assert_eq!(check((&empty).into()), Err(no_centrality(EigenvectorError::Empty)));
+    assert_eq!(check((&digraph).into()), Err(no_centrality(EigenvectorError::Directed)));
 }

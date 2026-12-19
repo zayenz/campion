@@ -4,7 +4,8 @@
 //! that follow from them.
 //!
 //! [`solve`] takes a [`distance::Instance`](crate::distance::Instance), with or without
-//! weights, and returns the [`Eccentricities`]:
+//! weights, and returns the [`Eccentricities`] with the nodes it searched from, which
+//! [`Instance::check_eccentricities`] confirms without trusting the solve:
 //!
 //! ```
 //! use campion_graph::{Graph, NodeId};
@@ -19,6 +20,7 @@
 //! assert_eq!((found.radius()?, found.diameter()?), (2, 3));
 //! assert_eq!(found.centre().collect::<Vec<_>>(), [NodeId::new(1), NodeId::new(2)]);
 //! assert_eq!(found.periphery().count(), 3);
+//! assert_eq!(Instance::undirected(&graph).check_eccentricities(&found), Ok(()));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -61,6 +63,15 @@
 //! On a [`Digraph`](campion_graph::Digraph) the triangle inequality bounds distances from
 //! v but not to it, so the solve searches from every node in ascending id order, in O(nm)
 //! time without weights.
+//!
+//! # The check
+//!
+//! [`Eccentricities::sources`] lists the nodes the solve searched from, in order.
+//! [`Instance::check_eccentricities`] searches from each of them on a graph, tightens the
+//! bounds by the same triangle inequality in its own loop, and then searches from every
+//! node whose bounds still differ, so every bound it ends with is exact. On a digraph it
+//! searches from every node. It shares only the single-source search with [`solve`], so a
+//! wrong or short source list costs it searches but cannot make a wrong result pass.
 
 use std::cmp::Reverse;
 use std::error::Error;
@@ -70,6 +81,10 @@ use campion_graph::{NodeId, SimpleGraph};
 
 use crate::distance::{Instance, SearchWorkspace, Topology, start_node};
 
+mod check;
+
+pub use check::EccentricityViolation;
+
 /// Finds the eccentricity of every node of `instance`, or returns why some is infinite.
 pub fn solve(instance: &Instance<'_>) -> Result<Eccentricities, EccentricityError> {
     let mut workspace = EccentricityWorkspace::new();
@@ -77,14 +92,24 @@ pub fn solve(instance: &Instance<'_>) -> Result<Eccentricities, EccentricityErro
     Ok(workspace.eccentricities)
 }
 
-/// Each node's eccentricity: its largest distance to another node.
+/// Each node's eccentricity, its largest distance to another node, and the nodes the
+/// solve searched from.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Eccentricities {
     /// The eccentricity of node v at index v.
     by_node: Vec<u64>,
+    /// The sources of the solve's searches, in the order it searched them.
+    sources: Vec<NodeId>,
 }
 
 impl Eccentricities {
+    /// Creates eccentricities from each node's value, indexed by node id, and the nodes
+    /// searched from, such as a result from elsewhere for
+    /// [`Instance::check_eccentricities`] to confirm.
+    pub fn new(by_node: Vec<u64>, sources: Vec<NodeId>) -> Self {
+        Self { by_node, sources }
+    }
+
     /// Returns the eccentricity of each node, indexed by node id.
     pub fn as_slice(&self) -> &[u64] {
         &self.by_node
@@ -93,6 +118,12 @@ impl Eccentricities {
     /// Returns the eccentricity of `node`. Panics if it is not a node.
     pub fn of(&self, node: NodeId) -> u64 {
         self.by_node[node.index()]
+    }
+
+    /// Returns the nodes the solve searched from, in the order it searched them: the
+    /// bounding's sources on a graph, and every node on a digraph.
+    pub fn sources(&self) -> &[NodeId] {
+        &self.sources
     }
 
     /// Returns the radius, the smallest eccentricity.
@@ -137,7 +168,8 @@ pub struct EccentricityWorkspace {
     upper_bounds: Vec<u64>,
     /// The nodes whose bounds still differ, in ascending id order.
     candidates: Vec<NodeId>,
-    /// The result, which holds each node's lower bound during the bounding of a graph.
+    /// The result, which holds each node's lower bound during the bounding of a graph, and
+    /// the sources searched so far.
     eccentricities: Eccentricities,
 }
 
@@ -157,6 +189,10 @@ impl EccentricityWorkspace {
     /// Solves `instance`, as [`solve`] does, and returns the result, which replaces the
     /// previous one.
     pub fn solve(&mut self, instance: &Instance<'_>) -> Result<&Eccentricities, EccentricityError> {
+        // Every source is a distinct node, so room for one per node keeps a warm solve
+        // from allocating when it needs more searches than the solves before it.
+        self.eccentricities.sources.clear();
+        self.eccentricities.sources.reserve(instance.node_count() as usize);
         match instance.topology() {
             Topology::Undirected { simple, .. } => self.bound_eccentricities(instance, simple)?,
             Topology::Directed { .. } => self.search_every_node(instance)?,
@@ -180,6 +216,7 @@ impl EccentricityWorkspace {
         };
         let mut pick = Pick::LargestUpperBound;
         loop {
+            self.eccentricities.sources.push(source);
             let reach = self.search.search(instance, source);
             if reach.reached < nodes {
                 return Err(EccentricityError::Disconnected);
@@ -234,6 +271,7 @@ impl EccentricityWorkspace {
         let nodes = instance.node_count();
         self.eccentricities.by_node.clear();
         for source in (0..nodes).map(NodeId::new) {
+            self.eccentricities.sources.push(source);
             let reach = self.search.search(instance, source);
             if reach.reached < nodes {
                 return Err(EccentricityError::NotStronglyConnected);

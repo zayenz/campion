@@ -12,6 +12,7 @@ use campion_network::brute_force::{self as network_oracles, DistanceMatrix};
 use campion_network::closeness;
 use campion_network::diameter;
 use campion_network::eccentricity;
+use campion_network::eigenvector::Eigenvector;
 use campion_network::hits::Hits;
 use campion_network::katz::{self, Katz};
 use campion_network::modularity::{DEFAULT_RESOLUTION, Instance, Objective};
@@ -96,6 +97,7 @@ fn the_eccentricity_manifest_holds_checked_results() {
         let instance = graph.instance().unwrap();
         let found = eccentricity::solve(&instance).unwrap();
         assert_eq!(solution.certificate, found.as_slice(), "{}", entry.name);
+        assert_eq!(instance.check_eccentricities(&found), Ok(()), "{}", entry.name);
         let length = diameter::solve(&instance).unwrap().length;
         assert_eq!(found.diameter(), Ok(length), "{}", entry.name);
         assert_eq!(solution.cost, CostValue::Integer(i128::from(length)), "{}", entry.name);
@@ -289,18 +291,19 @@ fn the_eigenvector_manifest_holds_checked_results() {
         assert!(certificate.converged, "{}", entry.name);
         let graph = read(&adapter, &file).unwrap();
         let links = graph.links();
-        let recomputed = network_oracles::eigenvector_residual(links, &certificate.scores, certificate.eigenvalue);
-        let rounding = 1e-12 * certificate.eigenvalue;
-        assert!(
-            (certificate.residual - recomputed).abs() <= rounding,
-            "{}: {recomputed} != {}",
-            entry.name,
-            certificate.residual
-        );
+        let found = Eigenvector {
+            scores: certificate.scores,
+            eigenvalue: certificate.eigenvalue,
+            residual: certificate.residual,
+            converged: certificate.converged,
+            ..Eigenvector::default()
+        };
+        let checked = links.check_eigenvector(&found);
+        assert!(checked.is_ok(), "{}: {checked:?}", entry.name);
 
         if links.node_count() <= 16 {
             let oracle = network_oracles::eigenvector(links).unwrap();
-            let difference = (certificate.scores.iter().zip(&oracle.vector))
+            let difference = (found.scores.iter().zip(&oracle.vector))
                 .map(|(score, exact)| (score - exact).abs())
                 .fold(0.0, f64::max);
             assert!(difference <= 1e-9, "{}: {difference}", entry.name);

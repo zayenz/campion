@@ -28,7 +28,9 @@
 //! [`eccentricity::solve`] finds every node's eccentricity, by Takes-Kosters bounding on a
 //! graph and by a search from every node on a digraph, with the same distances, and the
 //! [`Eccentricities`](eccentricity::Eccentricities) give the radius, the centre and the
-//! periphery.
+//! periphery. They also list the searches' sources, from which
+//! [`Instance::check_eccentricities`](distance::Instance::check_eccentricities) confirms
+//! every eccentricity.
 //!
 //! [`closeness::solve`] finds every node's closeness, an exact rational with the
 //! Wasserman-Faust correction for nodes that do not reach it, and its harmonic closeness,
@@ -46,7 +48,8 @@
 //!
 //! [`eigenvector::solve`] finds the eigenvector centrality of a connected graph by power
 //! iteration on A + I, which converges on bipartite graphs too, with its residual
-//! ‖Ax − λx‖₂. Its adjacency matrix counts links as PageRank does.
+//! ‖Ax − λx‖₂ that [`Links::check_eigenvector`](pagerank::Links::check_eigenvector)
+//! recomputes. Its adjacency matrix counts links as PageRank does.
 //!
 //! [`katz::solve`] finds the unnormalised Katz centrality x = αAᵀx + β1 by fixed-point
 //! iteration, with an affine residual that
@@ -76,12 +79,13 @@
 //! - [`diameter`] holds iFUB, the search from every node of a digraph, the reusable
 //!   workspace and the checker.
 //! - [`eccentricity`] holds Takes-Kosters bounding, the search from every node of a
-//!   digraph and the reusable workspace.
+//!   digraph, the reusable workspace and the checker.
 //! - [`closeness`] holds the search from every node for both closeness measures and its
 //!   reusable workspace.
 //! - [`betweenness`] holds Brandes' algorithm and its reusable workspace.
 //! - [`pagerank`] holds power iteration, its reusable workspace and the checker.
-//! - [`eigenvector`] holds power iteration on A + I and its reusable workspace.
+//! - [`eigenvector`] holds power iteration on A + I, its reusable workspace and the
+//!   checker.
 //! - [`katz`] holds fixed-point iteration, its reusable workspace and the checker.
 //! - [`hits`] holds power iteration on AᵀA, its reusable workspace and the checker.
 //! - [`modularity`] holds the quality instance and the agreement measures.

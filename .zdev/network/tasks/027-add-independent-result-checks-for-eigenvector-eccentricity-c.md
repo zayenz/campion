@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-027"
 key = "network-workspace-checks"
 area = "network"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -34,13 +34,21 @@ A check shares at most the single-source search with the solve, as `diameter::ch
 
 ## Done when
 
-- [ ] A check method confirms an eigenvector result as described, and its documentation states that it confirms the residual and the normalisation, not an error bound on the scores.
-- [ ] Eccentricity results carry the searched sources, and a check method confirms every eccentricity from those sources plus a search per node left uncertified.
-- [ ] Tests show that valid results pass and that a tampered score, eigenvalue, residual, eccentricity or source list either fails or, for the source list, still yields a correct verdict.
-- [ ] The counting-allocator test of `EccentricityWorkspace` still shows no allocation once warm.
-- [ ] The `docs/conventions.md` workspace table names both checks and states what each establishes.
+- [x] A check method confirms an eigenvector result as described, and its documentation states that it confirms the residual and the normalisation, not an error bound on the scores.
+- [x] Eccentricity results carry the searched sources, and a check method confirms every eccentricity from those sources plus a search per node left uncertified.
+- [x] Tests show that valid results pass and that a tampered score, eigenvalue, residual, eccentricity or source list either fails or, for the source list, still yields a correct verdict.
+- [x] The counting-allocator test of `EccentricityWorkspace` still shows no allocation once warm.
+- [x] The `docs/conventions.md` workspace table names both checks and states what each establishes.
 
 ## Validation
 
 - cargo test -p campion-network --locked
 - just rust
+
+## Result
+
+Added check_eigenvector (residual and normalisation confirmed from the scores alone, allowance scaled by recomputed lambda+r) and check_eccentricities (independent Takes-Kosters bounding seeded by the reported sources), with tamper tests and proptests; a warm EccentricityWorkspace reserves a source per node so it never allocates; conventions rows updated.
+
+Validation:
+
+- Worktree verifier: just rust exit 0 (288 suites); focused recheck of the sources fix passed (eccentricity_allocation 5/5, public-API probe 0 allocations); identical staged diff on main.

@@ -3,19 +3,23 @@
 //!
 //! [`solve`] takes the [`Links`] of a connected [`Graph`](campion_graph::Graph) and
 //! returns each node's centrality, the eigenvalue it belongs to and the residual
-//! ‖Ax − λx‖₂ of the pair:
+//! ‖Ax − λx‖₂ of the pair, which [`Links::check_eigenvector`] recomputes from the input
+//! and the scores alone:
 //!
 //! ```
 //! use campion_graph::Graph;
 //! use campion_network::eigenvector;
+//! use campion_network::pagerank::Links;
 //!
 //! // A star with centre 0 and three leaves, which is bipartite.
 //! let graph = Graph::from_edges(4, &[0, 0, 0], &[1, 2, 3])?;
+//! let links = Links::from(&graph);
 //!
-//! let found = eigenvector::solve((&graph).into(), &eigenvector::Options::default())?;
+//! let found = eigenvector::solve(links, &eigenvector::Options::default())?;
 //! assert!(found.converged);
 //! assert!((found.eigenvalue - 3_f64.sqrt()).abs() < 1e-9);
 //! assert!((found.scores[0] - 0.5_f64.sqrt()).abs() < 1e-9);
+//! assert!(links.check_eigenvector(&found).is_ok());
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -58,7 +62,13 @@
 //!
 //! The residual bounds the error only together with the gap between λ and the rest of
 //! the spectrum, which the solve does not know, so the result claims no distance from
-//! the exact centrality. [`EigenvectorWorkspace`] repeats a solve without allocating.
+//! the exact centrality.
+//!
+//! [`Links::check_eigenvector`] confirms the connected graph, the positive unit scores,
+//! and the eigenvalue and residual, which it recomputes by pushing each arc along
+//! [`Links::arcs`] rather than through the solve's in-arc index. Like the solve, it
+//! confirms the residual and claims no distance from the exact centrality.
+//! [`EigenvectorWorkspace`] repeats a solve without allocating.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -66,6 +76,10 @@ use std::fmt::{self, Display, Formatter};
 use campion_graph::NodeId;
 
 use crate::pagerank::{InArcs, Links};
+
+mod check;
+
+pub use check::EigenvectorViolation;
 
 /// Finds the eigenvector centrality of the connected graph of `links` under `options`,
 /// or returns why there is none.
