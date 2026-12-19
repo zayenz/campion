@@ -32,7 +32,8 @@ BBMC, as the rustdoc of `max_clique` describes in full:
    continues among its neighbours, and then it leaves the candidates. A branch stops at the
    first candidate whose colour, added to the clique's size, cannot beat the incumbent.
 
-The recolouring step of MCS (Re-NUMBER) is left out.
+The recolouring step of MCS (Re-NUMBER) is left out: on the challenge instances as a whole
+it costs more time than it saves, as [MCS recolouring](#mcs-recolouring) below reports.
 
 ## Limits
 
@@ -295,6 +296,203 @@ just bench benchmarks/clique-max-clique-challenge.toml > target/clique-max-cliqu
 No line reports a contradiction, and the solver stopped below the optimum on all five. A
 stopped solve's bound is that of the [initial colouring](#limits), which the search does not
 tighten.
+
+## Where search and proof time go
+
+These measurements were taken before any change to the colouring. They show how much of a
+proof-logged solve the proof takes, how often a proof repeats the derivation of a colour
+class, what the search spends on copying sets of candidates, and whether the recolouring
+step of MCS pays for itself.
+
+The runs used the default release profile, rustc 1.98.1 and the machine of the tables above.
+They were built from `f42d2f4` with an uncommitted measurement program added, which solves a
+graph with an optional node limit and writes the proof to a file, to a pipe or nowhere. The
+recolouring and buffer-reuse builds below also carry uncommitted changes to the solver. Other
+work kept the machine at one-minute load averages of 260 to 690 throughout. Under that load
+wall time says little, so the primary figures are search nodes, which do not depend on the
+load, and instructions retired as `/usr/bin/time -l` reports them. CPU cycles and user CPU
+time are secondary. A cost per search node is the difference between runs stopped after N and 2N
+nodes, divided by N, which cancels reading and setup; it is the median of three such pairs.
+
+### Proof logging on G(500, 0.5)
+
+The graph is `campion_clique::generators::gnp(500, 50, 500)`. An earlier measurement on a
+G(500, 0.5) graph took 1.9 seconds without a proof and 13.6 with one, wrote a proof of 688 MB
+and needed 71 seconds of VeriPB. Its seed was not recorded and the search order has changed
+since, so the figures here replace those rather than repeat them. The search visits 950,772
+nodes and proves the clique number 13.
+
+| Run | Instructions | User CPU seconds | Wall seconds |
+|---|---:|---:|---:|
+| Solve without a proof | 11.8 billion | 1.35 | 7.1 to 8.8 |
+| Solve, proof formatted and discarded | 90.7 billion | 9.2 | 72.7 to 94.8 |
+| Solve, proof written to a file | 92.7 billion | 9.2, and 0.6 system | 82.8 |
+| VeriPB 3.0.2 checks the proof | 421 billion | 58.2 | 424.6 |
+
+The first two rows are the median of three runs, the others are one run each. Formatting
+the proof costs 6.7 times the instructions of the search itself, and writing it to disk
+adds 2 billion instructions and 0.6 seconds of system time. VeriPB accepts the proof
+(`VERIFIED BOUNDS -13 <= obj <= -13`) with 36 times the instructions of the search and a
+peak of 509 MB of memory. In an xctrace Time Profiler run of the solve that formats the
+proof, the proof log takes 84% of the samples: 63% go to building the derivation of each
+colour class's at-most-one, 9.7% to summing them into a prune's bound, 7.0% to mapping a
+prune's candidates back to graph nodes and writing its `pol` line, and 4.2% to the clause
+of a closed search node.
+
+The proof has 444 MB in 2,852,315 lines. Each prune writes one `pol` line, 950,766 lines
+and 87% of the bytes, which sums the at-most-one of every colour class left. Each closed
+search node writes one `rup` line, 8% of the bytes, and one `del` line, 5%.
+
+### Repeated colour classes
+
+A class of one node enters a prune's sum as a literal axiom and a class of two nodes as its
+non-edge, so neither has a derivation that a cache could share. A class of k nodes from 3
+up is derived from its k(k − 1)/2 non-edges, and the same class always gets the same
+derivation text. A script read each proof as it was written and counted the derivations of
+classes of three or more nodes by their text. For the five challenge instances, the solve
+ran for 30 seconds and wrote its proof to a pipe that the script read, so these cover only
+the start of each search, and where it stops depends on the wall clock; read the shares
+rather than the counts there.
+
+| Graph | Search nodes | Classes of 3 or more nodes | Distinct | Repeated | Proof bytes in repeats | Saved by a cache |
+|---|---:|---:|---:|---:|---:|---:|
+| G(500, 0.5), seed 500 | 950,772 | 5,840,861 | 3,323,340 | 43.1% | 26.2% | 20.5% |
+| G(500, 0.5), seed 501 | 942,096 | 5,742,946 | 3,286,757 | 42.8% | 26.1% | 20.5% |
+| G(500, 0.5), seed 502 | 951,073 | 5,855,768 | 3,402,358 | 41.9% | 25.4% | 20.0% |
+| `brock400_1`, 30 s | 142,778 | 880,171 | 16,774 | 98.1% | 54.6% | 39.1% |
+| `brock400_2`, 30 s | 110,736 | 755,395 | 19,506 | 97.4% | 56.9% | 41.0% |
+| `brock400_3`, 30 s | 83,290 | 511,605 | 12,139 | 97.6% | 54.0% | 38.6% |
+| `p_hat700-3`, 30 s | 30,025 | 799,725 | 46,172 | 94.2% | 73.5% | 56.0% |
+| `san400_0.9_1`, 30 s | 38,889 | 435,974 | 153 | 100.0% | 53.2% | 39.5% |
+
+No prune repeats a class within its own line, since the classes of one colouring are
+disjoint, so every repeat comes from an earlier prune. A class repeats at most 294 times in
+the seed-500 proof and up to 38,823 times on `san400_0.9_1`. The last column assumes a cache
+that derives each class once and refers to it later by its constraint id, at the cost of
+the id's digits and a ` + `; it would shrink the G(500, 0.5) proofs by a fifth and the early
+challenge proofs by 39 to 56%.
+
+### Copies per search node
+
+`colour_classes` copies the candidates once and the uncoloured candidates once per colour,
+and the list of coloured candidates grows by reallocation. `expand` copies the candidates
+once for each child. A counting build gives these per search node, over a whole solve of
+G(500, 0.5) and the first million nodes of three challenge instances:
+
+| Graph | Words per set | Candidates | Colours | Allocations |
+|---|---:|---:|---:|---:|
+| G(500, 0.5), seed 500 | 8 | 29.1 | 8.95 | 15.2 |
+| `brock400_1` | 7 | 38.7 | 16.0 | 22.8 |
+| `p_hat700-3` | 11 | 121.3 | 48.0 | 56.3 |
+| `san400_0.9_1` | 7 | 78.2 | 36.0 | 43.9 |
+
+A set has at most the number of words shown, one bit per node that the search keeps. In
+xctrace Time Profiler runs of a build with line tables, where `colour_classes` is kept out
+of line (its instructions stay within 2% of the normal build), the self samples of a solve
+without a proof split as follows. Allocation and copying counts samples in `malloc`, `free`, `memmove` and the
+allocator's own calls, attributed to the function that called them; reading and setup
+covers reading the file, the colouring bound and the search order.
+
+| Graph | Samples | Colouring | Allocation and copying in `colour_classes` | Allocation and copying in `expand` | Other search | Reading and setup |
+|---|---:|---:|---:|---:|---:|---:|
+| G(500, 0.5), whole solve | 1,387 | 47.2% | 33.8% | 7.8% | 5.8% | 5.4% |
+| `brock400_1`, 2M nodes | 4,427 | 43.3% | 42.2% | 8.0% | 3.4% | 3.1% |
+| `p_hat700-3`, 2M nodes | 10,987 | 49.3% | 44.8% | 1.0% | 1.1% | 3.8% |
+| `san400_0.9_1`, 2M nodes | 7,375 | 51.9% | 37.3% | 5.7% | 2.6% | 2.4% |
+
+Other search includes the time-limit check before each node, which reads the clock and
+takes 0.6 to 2.5% of the samples. To price the copies directly, an uncommitted build reused
+the sets and the list across search nodes instead of allocating them. It visits the same
+nodes in the same order and needs 55 to 61% fewer instructions per search node:
+
+| Graph | Instructions per node | With reused buffers | Cycles per node | With reused buffers |
+|---|---:|---:|---:|---:|
+| G(500, 0.5), seed 500 | 11,687 | 4,594 | 3,103 | 1,559 |
+| `brock400_1` | 20,343 | 8,147 | 5,080 | 2,358 |
+| `p_hat700-3` | 48,046 | 21,541 | 12,095 | 5,804 |
+| `san400_0.9_1` | 31,075 | 14,059 | 8,035 | 3,774 |
+
+The solver keeps its per-node copies for now: reusing buffers is separate work from the
+choice of colouring.
+
+### MCS recolouring
+
+An uncommitted build added one Re-NUMBER pass from MCS to BBMC's colouring. At a search
+node, let t be the number of colours that the prune removes, the incumbent's size less the
+clique's. The build colours one colour at a time as before, but before a candidate takes a
+colour above t, it tries to move it into one of colours 1 to t: into the first that holds
+none of its neighbours, or into the first that holds exactly one, w, when w can move into a
+later colour up to t that holds none of w's neighbours. A candidate that moves leaves its
+neighbours free for the colour being built. The build lists colours 1 to t first, each in
+ascending node order, then the others in the order they were coloured, with no empty
+colour.
+
+Every prune that this changes still comes from a colouring the proof can log: each colour
+is a set of pairwise non-adjacent candidates, the colours are numbered from 1 without gaps
+and each is listed in one piece, which is all that the at-most-one derivations of a prune
+need. With the change, the crate's tests, which compare the solver with the brute-force
+oracle, passed, and so did `just veripb`, whose VeriPB 3.0.2 checks accept the proofs of
+finished and stopped solves. VeriPB also accepted the proofs of `san200_0.9_2` solved to
+the end in 4,850 search nodes and stopped after 1,000.
+
+The pass costs work at every search node, since it tests each candidate above t against up
+to t colours:
+
+| Graph | Instructions per node | With recolouring | Cycles per node | With recolouring |
+|---|---:|---:|---:|---:|
+| `brock400_1` | 20,343 | 28,967 | 5,080 | 8,413 |
+| `p_hat700-3` | 48,046 | 86,957 | 12,095 | 24,299 |
+| `san400_0.9_1` | 31,075 | 86,235 | 8,035 | 20,190 |
+
+A first build that allocated a set per colour while listing the colours cost 32 to 45%
+more per node than this one; the figures here come from the build without those
+allocations.
+
+On the five former challenge instances, which now finish, recolouring cuts the search
+nodes by 45% and the instructions by 11%. Each figure is the median of three runs,
+with the two builds taking turns, at load averages of 584 to 631; the instructions include
+reading and checking the instance file.
+
+| Instance | Search nodes | With recolouring | Instructions | With recolouring | User CPU seconds | With recolouring |
+|---|---:|---:|---:|---:|---:|---:|
+| `MANN_a27` | 37,904 | 8,925 | 5.40 billion | 3.85 billion | 0.58 | 0.37 |
+| `p_hat300-3` | 486,873 | 292,178 | 13.6 billion | 13.3 billion | 1.53 | 1.67 |
+| `san200_0.9_1` | 71 | 71 | 0.45 billion | 0.46 billion | 0.06 | 0.07 |
+| `san200_0.9_2` | 25,992 | 4,850 | 1.24 billion | 0.78 billion | 0.14 | 0.10 |
+| `san200_0.9_3` | 12,183 | 3,347 | 0.72 billion | 0.58 billion | 0.08 | 0.08 |
+| Total | 563,023 | 309,371 | 21.4 billion | 19.0 billion | 2.39 | 2.29 |
+
+The decision rests on the [challenge instances](#challenge-instances). Each ran once to the
+end or to a cap of 250 million search nodes, under a four-hour limit that no run reached, at
+load averages of 260 to 650; the runs of the two builds overlapped. A capped run is
+unfinished and counts at the cap.
+
+| Instance | Status | Search nodes | With recolouring | Instructions, billions | With recolouring | User CPU seconds | With recolouring |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `brock400_1` | Optimal | 132,762,137 | 72,709,185 | 2,810 | 2,485 | 319 | 307 |
+| `brock400_2` | Optimal | 178,500,864 | 98,071,439 | 3,553 | 2,985 | 403 | 378 |
+| `brock400_3` | Optimal | 101,550,234 | 55,939,409 | 2,053 | 1,801 | 233 | 224 |
+| `p_hat700-3` | Optimal | 213,001,058 | 119,945,135 | 10,628 | 11,847 | 1,179 | 1,380 |
+| `san400_0.9_1` | Capped, sizes 55 and 57 | 250,000,000 | 250,000,000 | 8,808 | 26,592 | 975 | 2,684 |
+| Total | | 875,814,293 | 596,665,168 | 27,853 | 45,709 | 3,110 | 4,972 |
+
+Recolouring finds the same clique numbers on the four instances that finish, with 44 to 45%
+fewer search nodes. On the three `brock400` instances that saves 12 to 16% of the
+instructions and 4 to 6% of the user CPU time, but on `p_hat700-3` the larger cost per node
+outweighs the nodes saved: 11% more instructions and 17% more user CPU time. Neither build
+finishes `san400_0.9_1`, and recolouring spends three times the instructions of the base on
+its 250 million nodes, for a clique of 57 instead of 55 against the optimum of 100.
+
+On the 31 instances of `benchmarks/clique-max-clique.toml`, run once each with the
+60-second limit, recolouring needs fewer or as many search nodes on every instance, 1.42
+million in all against 2.19 million, and 49.4 billion instructions against 57.9 billion.
+
+The solver keeps BBMC's colouring without Re-NUMBER. On the challenge instances
+recolouring cuts the search nodes by 32% in all but raises the instructions by 64% and the
+user CPU time by 60%; without the capped `san400_0.9_1` it still raises the instructions by
+0.4% and the user CPU time by 7%. Recolouring wins on the short searches of the reference
+manifest, on the former challenge instances and on `brock400_1` to `brock400_3`, but on
+`p_hat700-3` and `san400_0.9_1` its cost per node outweighs the nodes it saves.
 
 ## References
 

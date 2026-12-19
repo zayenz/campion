@@ -3,7 +3,7 @@ schema_version = 1
 id = "clique-018"
 key = "colouring-cost-experiment"
 area = "clique"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "low"
@@ -28,11 +28,19 @@ Then compare one Tomita MCS recolouring pass near the pruning threshold with the
 
 ## Done when
 
-- [ ] The documentation reports repeated colour classes in the n = 500 proof and the cost of per-node clones from a profile.
-- [ ] It compares MCS recolouring with BBMC order on the challenge set by nodes and time, from release runs, and states the decision.
-- [ ] If recolouring is adopted, VeriPB accepts proofs of finished and stopped solves with it, and the oracle tests pass.
+- [x] The documentation reports repeated colour classes in the n = 500 proof and the cost of per-node clones from a profile.
+- [x] It compares MCS recolouring with BBMC order on the challenge set by nodes and time, from release runs, and states the decision.
+- [x] If recolouring is adopted, VeriPB accepts proofs of finished and stopped solves with it, and the oracle tests pass.
 
 ## Validation
 
 - `just rust`
 - `just veripb` if the solver changes.
+
+## Result
+
+Measured proof cost on G(500,0.5) (formatting 6.7x search, VeriPB 36x; pol lines 87% of bytes; at-most-one derivation 63% of samples), repeated colour classes, and per-node copies (buffer reuse cuts 55-61% of instructions per node). Built MCS Re-NUMBER recolouring: nodes -32% but instructions +64% and user CPU +60% on the challenge manifest, so BBMC colouring is kept; no solver change. New section 'Where search and proof time go' in docs/algorithms/clique-max-clique.md; evidence in campion-evidence/campion/clique-018.
+
+Validation:
+
+- Verifier recomputed every figure from the evidence; git diff --check clean; campion-clique doc tests pass; implementer's just rust exit 0; recolouring variant passed clique tests and VeriPB; identical staged diff on main.
