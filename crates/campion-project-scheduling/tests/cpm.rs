@@ -54,7 +54,7 @@ fn the_textbook_project_has_its_hand_computed_analysis() {
             }),
         }
     );
-    assert_eq!(cpm::check(&project, &analysis), Ok(()));
+    assert_eq!(project.check_cpm(&analysis), Ok(()));
 }
 
 #[test]
@@ -66,7 +66,7 @@ fn a_deadline_sets_the_latest_starts() {
     assert_eq!(analysis.earliest_starts, [0, 0, 3, 3, 7, 6]);
     assert_eq!(analysis.latest_starts, [3, 5, 6, 7, 10, 11]);
     assert_eq!(analysis.slacks, [3, 5, 3, 4, 3, 5]);
-    assert_eq!(cpm::check(&project, &analysis), Ok(()));
+    assert_eq!(project.check_cpm(&analysis), Ok(()));
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn a_single_activity_is_its_own_critical_path() {
             precedences: vec![],
         })
     );
-    assert_eq!(cpm::check(&project, &analysis), Ok(()));
+    assert_eq!(project.check_cpm(&analysis), Ok(()));
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn a_project_without_activities_has_duration_zero() {
 
     assert_eq!(analysis.duration, 0);
     assert_eq!(analysis.critical_path, None);
-    assert_eq!(cpm::check(&project, &analysis), Ok(()));
+    assert_eq!(project.check_cpm(&analysis), Ok(()));
 }
 
 #[test]
@@ -127,7 +127,7 @@ fn negative_lags_in_an_acyclic_network_are_accepted() {
             precedences: ids(&[0, 1]),
         })
     );
-    assert_eq!(cpm::check(&project, &analysis), Ok(()));
+    assert_eq!(project.check_cpm(&analysis), Ok(()));
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn the_duration_agrees_with_bellman_ford() {
         let project = precedence_only(&NETWORK, seed).unwrap();
         let analysis = cpm::solve(&project).unwrap();
         assert_eq!(analysis.duration, bellman_ford_duration(&project), "seed {seed}");
-        assert_eq!(cpm::check(&project, &analysis), Ok(()), "seed {seed}");
+        assert_eq!(project.check_cpm(&analysis), Ok(()), "seed {seed}");
     }
 }
 
@@ -202,7 +202,7 @@ fn the_checker_rejects_tampered_starts() {
     late.earliest_starts[1] = 1;
     late.slacks[1] = 1;
     assert_eq!(
-        cpm::check(&project, &late),
+        project.check_cpm(&late),
         Err(Violation::EarlyStartNotTight {
             activity: ActivityId::new(1)
         })
@@ -211,7 +211,7 @@ fn the_checker_rejects_tampered_starts() {
     let mut early = analysis.clone();
     early.earliest_starts[2] = 2;
     assert_eq!(
-        cpm::check(&project, &early),
+        project.check_cpm(&early),
         Err(Violation::EarlyLagBroken {
             precedence: PrecedenceId::new(0)
         })
@@ -221,7 +221,7 @@ fn the_checker_rejects_tampered_starts() {
     too_early.latest_starts[5] = 7;
     too_early.slacks[5] = 1;
     assert_eq!(
-        cpm::check(&project, &too_early),
+        project.check_cpm(&too_early),
         Err(Violation::LateStartNotTight {
             activity: ActivityId::new(5)
         })
@@ -230,7 +230,7 @@ fn the_checker_rejects_tampered_starts() {
     let mut too_late = analysis;
     too_late.latest_starts[3] = 5;
     assert_eq!(
-        cpm::check(&project, &too_late),
+        project.check_cpm(&too_late),
         Err(Violation::LateLagBroken {
             precedence: PrecedenceId::new(4)
         })
@@ -244,7 +244,7 @@ fn the_checker_rejects_tampered_slacks() {
     analysis.slacks[1] = 1;
 
     assert_eq!(
-        cpm::check(&project, &analysis),
+        project.check_cpm(&analysis),
         Err(Violation::WrongSlack {
             activity: ActivityId::new(1)
         })
@@ -265,38 +265,38 @@ fn the_checker_rejects_tampered_chains() {
 
     // Precedence 4 leaves activity 3, not activity 2.
     assert_eq!(
-        cpm::check(&project, &with_chain(0, &[0, 4])),
+        project.check_cpm(&with_chain(0, &[0, 4])),
         Err(Violation::ChainBroken { position: 1 })
     );
     // Precedence 4 is not tight: activity 4 starts at 7, not 6.
     assert_eq!(
-        cpm::check(&project, &with_chain(0, &[1, 4])),
+        project.check_cpm(&with_chain(0, &[1, 4])),
         Err(Violation::ChainBroken { position: 1 })
     );
     assert_eq!(
-        cpm::check(&project, &with_chain(0, &[0])),
+        project.check_cpm(&with_chain(0, &[0])),
         Err(Violation::ChainLength { length: 7 })
     );
     assert_eq!(
-        cpm::check(&project, &with_chain(2, &[3])),
+        project.check_cpm(&with_chain(2, &[3])),
         Err(Violation::ChainStart {
             first: ActivityId::new(2)
         })
     );
     assert_eq!(
-        cpm::check(&project, &with_chain(0, &[0, 3, 9])),
+        project.check_cpm(&with_chain(0, &[0, 3, 9])),
         Err(Violation::ChainBroken { position: 2 })
     );
 
     let mut longer = analysis.clone();
     longer.duration = 10;
-    assert_eq!(cpm::check(&project, &longer), Err(Violation::ChainLength { length: 9 }));
+    assert_eq!(project.check_cpm(&longer), Err(Violation::ChainLength { length: 9 }));
 
     let missing = Analysis {
         critical_path: None,
         ..analysis
     };
-    assert_eq!(cpm::check(&project, &missing), Err(Violation::MissingCriticalPath));
+    assert_eq!(project.check_cpm(&missing), Err(Violation::MissingCriticalPath));
 }
 
 /// Adds the activities of `project` in the order `order` gives, so that

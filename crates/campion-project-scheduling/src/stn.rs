@@ -5,8 +5,8 @@
 //! its [`Consistency`]: the earliest starts if some schedule meets every lag,
 //! and otherwise a cycle of lags whose total is positive, which no schedule
 //! can meet. On request it also returns the [`MinimalNetwork`], the tightest
-//! lag that the network implies between every pair of activities. [`check`]
-//! confirms either answer from the project alone:
+//! lag that the network implies between every pair of activities.
+//! [`Project::check_stn`] confirms either answer from the project alone:
 //!
 //! ```
 //! use campion_project_scheduling::stn::{self, Consistency, Options};
@@ -29,7 +29,7 @@
 //! let network = analysis.minimal_network.as_ref().unwrap();
 //! assert_eq!(network.lag(pour, strip), Some(3));
 //! assert_eq!(network.lag(strip, pour), Some(-5));
-//! assert_eq!(stn::check(&project, &consistency), Ok(()));
+//! assert_eq!(project.check_stn(&consistency), Ok(()));
 //!
 //! // At most 2 after the pour closes a cycle of lags with total 3 - 2 = 1.
 //! builder = Project::builder();
@@ -44,7 +44,7 @@
 //!     panic!("the lags contradict each other");
 //! };
 //! assert_eq!(cycle.len(), 2);
-//! assert_eq!(stn::check(&project, &consistency), Ok(()));
+//! assert_eq!(project.check_stn(&consistency), Ok(()));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -118,7 +118,7 @@ use crate::model::{ActivityId, PrecedenceId, Project};
 
 mod check;
 
-pub use check::{Violation, check};
+pub use check::Violation;
 
 /// What [`solve`] computes besides consistency.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

@@ -70,7 +70,7 @@ are functions of the project. The cycle found can change with the order of the p
 
 ## Checking a result
 
-`stn::check` confirms a `Consistency` from the project alone and shares no code with the
+`Project::check_stn` confirms a `Consistency` from the project alone and shares no code with the
 solve. For a consistent project it requires, in this order:
 
 1. A start per activity.
@@ -167,7 +167,7 @@ assert_eq!(analysis.start_sum, 3);
 let network = analysis.minimal_network.as_ref().unwrap();
 assert_eq!(network.lag(pour, strip), Some(3));
 assert_eq!(network.lag(strip, pour), Some(-5));
-assert_eq!(stn::check(&project, &consistency), Ok(()));
+assert_eq!(project.check_stn(&consistency), Ok(()));
 ```
 
 ## Python

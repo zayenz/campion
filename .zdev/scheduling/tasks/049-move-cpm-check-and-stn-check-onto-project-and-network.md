@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-049"
 key = "project-scheduling-check-methods"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "normal"
@@ -26,11 +26,19 @@ CPM and STN result checking is invoked as two methods on `Project`, the model ty
 
 ## Done when
 
-- [ ] `Project` exposes two check methods that replace the free functions `cpm::check` and `stn::check`.
-- [ ] All tests, docs, CLI, and bindings compile and pass.
-- [ ] `docs/conventions.md` no longer lists the `cpm::check` and `stn::check` deviation.
+- [x] `Project` exposes two check methods that replace the free functions `cpm::check` and `stn::check`.
+- [x] All tests, docs, CLI, and bindings compile and pass.
+- [x] `docs/conventions.md` no longer lists the `cpm::check` and `stn::check` deviation.
 
 ## Validation
 
 - Run `cargo test -p campion-project-scheduling --locked`.
 - Run `just check`.
+
+## Result
+
+Project::check_cpm(&self, &Analysis) and Project::check_stn(&self, &Consistency) replace the free functions cpm::check and stn::check (logic and Violation types unchanged; the modules re-export only Violation); tests, doctests, campion-bench, benchmark comments and algorithm docs use the methods; docs/conventions.md drops the deviation, leaving contraction_hierarchy::check_query as the only free check function.
+
+Validation:
+
+- just rust passed (implementer and verifier, on the branch rebased onto main); independent verifier pass after one doc-comment correction

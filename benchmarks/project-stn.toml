@@ -13,7 +13,7 @@
 #
 # The recorded cost is the sum of the earliest starts, and the certificate the earliest
 # starts. The solver is exact, so each optimum is its own result, which the manifest test
-# confirms with campion_project_scheduling::stn::check when it solves each project again.
+# confirms with campion_project_scheduling::Project::check_stn when it solves each project again.
 #
 # Each sha256 pins maximum_lags and the output of the native project writer. A change to
 # either must update this file in the same commit, and earlier results are then not

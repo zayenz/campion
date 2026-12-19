@@ -3,9 +3,9 @@
 # Tasks: scheduling
 
 - Total: 59
-- Ready: 6
+- Ready: 5
 - Blocked: 22
-- Done: 31
+- Done: 32
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -57,7 +57,7 @@
 | [scheduling-046](tasks/046-promote-cpm-and-temporal-networks-to-preview.md) | Promote CPM and temporal networks to preview | done | — |
 | [scheduling-047](tasks/047-record-the-scheduling-crate-split-in-an-adr.md) | Record the scheduling crate split in an ADR | done | — |
 | [scheduling-048](tasks/048-add-trees-and-trees-over-task-slices.md) | Add Θ-trees and Θ-Λ trees over task slices | done | scheduling-025 |
-| [scheduling-049](tasks/049-move-cpm-check-and-stn-check-onto-project-and-network.md) | Move cpm::check and stn::check onto Project | ready | — |
+| [scheduling-049](tasks/049-move-cpm-check-and-stn-check-onto-project-and-network.md) | Move cpm::check and stn::check onto Project | done | — |
 | [scheduling-050](tasks/050-give-campion-machine-solve-a-time-limit-and-a-node-limit.md) | Give campion machine solve a time limit and a node limit | ready | — |
 | [scheduling-051](tasks/051-draw-deadline-and-optimality-conclusions-in-the-rcpsp-heuris.md) | Draw deadline and optimality conclusions in the RCPSP heuristic reports | done | — |
 | [scheduling-052](tasks/052-compare-the-rcpsp-heuristics-on-common-sets-and-add-seeded-s.md) | Compare the RCPSP heuristics on common sets and add seeded sampling | blocked | scheduling-051, structure-027 (structure: open) |

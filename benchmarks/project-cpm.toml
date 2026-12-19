@@ -10,7 +10,7 @@
 #
 # The recorded cost is the project duration, and the certificate the earliest starts. CPM is
 # exact, so each optimum is the solver's own result, which the manifest test confirms with
-# campion_project_scheduling::cpm::check when it analyses each project again.
+# campion_project_scheduling::Project::check_cpm when it analyses each project again.
 #
 # Each sha256 pins precedence_only and the output of the native project writer. A change to
 # either must update this file in the same commit, and earlier results are then not

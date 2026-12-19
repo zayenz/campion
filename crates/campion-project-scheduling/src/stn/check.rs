@@ -5,42 +5,44 @@ use super::{Analysis, Consistency, MinimalNetwork};
 use crate::lag_checks::{first_broken_lag, first_unanchored, tight_lags};
 use crate::model::{ActivityId, PrecedenceId, Project};
 
-/// Confirms `consistency` from `project` alone, sharing no code with
-/// [`solve`](super::solve), and reports the first problem it finds.
-///
-/// For [`Consistency::Consistent`] it requires, in this order:
-///
-/// 1. A start per activity.
-/// 2. Earliest starts that form a schedule: each at 0 or later and meeting
-///    every lag.
-/// 3. Earliest starts that are the earliest: tight lags join each activity to
-///    one that starts at 0.
-/// 4. Earliest finishes by the deadline, if there is one.
-/// 5. A start sum equal to the sum of the earliest starts.
-/// 6. If there is a minimal network, n × n lags, and for each activity i the
-///    row of i: lag 0 from i to itself; for every precedence (a, b, l) whose
-///    a has a lag from i, a lag from i to b of at least that lag plus l; and
-///    tight lags joining each activity with a lag from i back to i.
-///
-/// Steps 2 and 3 prove each earliest start the least: step 3 makes it the
-/// length of a path of lags from time 0, which every schedule must allow, and
-/// step 2 makes the starts a schedule. Step 6 proves each lag from i the
-/// length of a longest path from i the same way, and a missing lag one that no
-/// path gives, since every activity that i reaches must have one.
-///
-/// For [`Consistency::Inconsistent`] it requires a cycle of at least one
-/// precedence, each existing and leaving the activity where the one before it
-/// ends, the last ending where the first starts, with a positive total lag.
-///
-/// The arithmetic is in `i128`, so no claimed value can overflow.
-pub fn check(project: &Project, consistency: &Consistency) -> Result<(), Violation> {
-    match consistency {
-        Consistency::Consistent(analysis) => check_analysis(project, analysis),
-        Consistency::Inconsistent { cycle } => check_cycle(project, cycle),
+impl Project {
+    /// Confirms `consistency` from the project alone, sharing no code with
+    /// [`solve`](super::solve), and reports the first problem it finds.
+    ///
+    /// For [`Consistency::Consistent`] it requires, in this order:
+    ///
+    /// 1. A start per activity.
+    /// 2. Earliest starts that form a schedule: each at 0 or later and meeting
+    ///    every lag.
+    /// 3. Earliest starts that are the earliest: tight lags join each activity to
+    ///    one that starts at 0.
+    /// 4. Earliest finishes by the deadline, if there is one.
+    /// 5. A start sum equal to the sum of the earliest starts.
+    /// 6. If there is a minimal network, n × n lags, and for each activity i the
+    ///    row of i: lag 0 from i to itself; for every precedence (a, b, l) whose
+    ///    a has a lag from i, a lag from i to b of at least that lag plus l; and
+    ///    tight lags joining each activity with a lag from i back to i.
+    ///
+    /// Steps 2 and 3 prove each earliest start the least: step 3 makes it the
+    /// length of a path of lags from time 0, which every schedule must allow, and
+    /// step 2 makes the starts a schedule. Step 6 proves each lag from i the
+    /// length of a longest path from i the same way, and a missing lag one that no
+    /// path gives, since every activity that i reaches must have one.
+    ///
+    /// For [`Consistency::Inconsistent`] it requires a cycle of at least one
+    /// precedence, each existing and leaving the activity where the one before it
+    /// ends, the last ending where the first starts, with a positive total lag.
+    ///
+    /// The arithmetic is in `i128`, so no claimed value can overflow.
+    pub fn check_stn(&self, consistency: &Consistency) -> Result<(), Violation> {
+        match consistency {
+            Consistency::Consistent(analysis) => check_analysis(self, analysis),
+            Consistency::Inconsistent { cycle } => check_cycle(self, cycle),
+        }
     }
 }
 
-/// Checks steps 1 to 6 of [`check`].
+/// Checks steps 1 to 6 of [`Project::check_stn`].
 fn check_analysis(project: &Project, analysis: &Analysis) -> Result<(), Violation> {
     let activities = project.activity_count();
     let starts = &analysis.earliest_starts;
@@ -83,7 +85,7 @@ fn check_analysis(project: &Project, analysis: &Analysis) -> Result<(), Violatio
     }
 }
 
-/// Checks step 6 of [`check`].
+/// Checks step 6 of [`Project::check_stn`].
 fn check_minimal_network(project: &Project, network: &MinimalNetwork) -> Result<(), Violation> {
     let activities = project.activity_count();
     if network.lags.len() as u128 != (activities as u128).pow(2) {

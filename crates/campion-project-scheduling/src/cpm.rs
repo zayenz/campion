@@ -2,8 +2,8 @@
 //! path of a project's lag network, ignoring resources.
 //!
 //! [`solve`] takes a [`Project`] whose precedences form no cycle, whatever the
-//! signs of their lags, and returns an [`Analysis`]. [`check`] confirms an
-//! analysis from the project alone:
+//! signs of their lags, and returns an [`Analysis`]. [`Project::check_cpm`]
+//! confirms an analysis from the project alone:
 //!
 //! ```
 //! use campion_project_scheduling::cpm::{self, CriticalPath};
@@ -26,7 +26,7 @@
 //!     analysis.critical_path,
 //!     Some(CriticalPath { first: ActivityId::new(0), precedences: vec![PrecedenceId::new(0)] })
 //! );
-//! assert_eq!(cpm::check(&project, &analysis), Ok(()));
+//! assert_eq!(project.check_cpm(&analysis), Ok(()));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -90,7 +90,7 @@ use crate::model::{ActivityId, PrecedenceId, Project};
 
 mod check;
 
-pub use check::{Violation, check};
+pub use check::Violation;
 
 /// The earliest and latest starts, slacks and a critical path of a project.
 #[derive(Debug, Clone, PartialEq, Eq)]

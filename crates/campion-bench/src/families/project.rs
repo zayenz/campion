@@ -151,7 +151,7 @@ mod tests {
             };
             let project = generator.project().unwrap();
             let analysis = cpm::solve(&project).unwrap();
-            assert_eq!(cpm::check(&project, &analysis), Ok(()), "{}", entry.name);
+            assert_eq!(project.check_cpm(&analysis), Ok(()), "{}", entry.name);
             assert_eq!(
                 solution.cost,
                 CostValue::Integer(analysis.duration.into()),
@@ -184,7 +184,7 @@ mod tests {
             };
             let project = generator.project().unwrap();
             let consistency = stn::solve(&project, StnOptions::default()).unwrap();
-            assert_eq!(stn::check(&project, &consistency), Ok(()), "{}", entry.name);
+            assert_eq!(project.check_stn(&consistency), Ok(()), "{}", entry.name);
             let Consistency::Consistent(analysis) = consistency else {
                 panic!("{} is inconsistent", entry.name);
             };

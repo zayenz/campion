@@ -113,9 +113,8 @@ deviations remain in the codebase:
 
 - **Settings naming:** `campion-pbqp::heuristic` and `campion-pbqp::exact` name
   their settings `Config`.
-- **Free check functions:** `cpm::check` and `stn::check` in
-  `campion-project-scheduling` and `contraction_hierarchy::check_query` in
-  `campion-path-search` are free functions rather than methods on the instance
+- **Free check functions:** `contraction_hierarchy::check_query` in
+  `campion-path-search` is a free function rather than a method on the instance
   or model.
 - **Solver id prefixes:** in `algorithms.toml`, `campion-stable-matching` uses
   `stable.*`, `campion-project-scheduling` uses `project.*`, and

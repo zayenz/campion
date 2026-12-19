@@ -5,87 +5,89 @@ use super::Analysis;
 use crate::lag_checks::{first_broken_lag, first_unanchored, lag_excess, tight_lags};
 use crate::model::{ActivityId, PrecedenceId, Project};
 
-/// Confirms `analysis` from `project` alone, sharing no code with
-/// [`solve`](super::solve), and reports the first problem it finds.
-///
-/// It requires, in this order:
-///
-/// 1. A start and a slack per activity.
-/// 2. Earliest starts that are potentials: each at 0 or later, finishing by
-///    the duration, and meeting every lag.
-/// 3. A critical path for a project with activities and none without. The
-///    chain starts with an activity at time 0, each of its precedences leaves
-///    the activity the chain has reached and is tight under the earliest
-///    starts, and its last activity finishes at the duration. Without
-///    activities, the duration is 0.
-/// 4. Earliest starts that are the earliest: tight lags join each activity to
-///    one that starts at 0.
-/// 5. A deadline, if there is one, of at least the duration. It is the horizon,
-///    and otherwise the duration is.
-/// 6. Latest starts that meet every lag and finish by the horizon.
-/// 7. Latest starts that are the latest: tight lags join each activity to one
-///    that finishes at the horizon.
-/// 8. Each slack equal to the latest start minus the earliest start.
-///
-/// Steps 2 and 3 prove the duration the shortest, since every schedule starts
-/// the chain's activities at least as late as the earliest starts do. Step 4
-/// shows each earliest start to be the length of a path from time 0, which
-/// with step 2 makes it the longest. Steps 6 and 7 prove the latest starts the
-/// same way from the horizon. The arithmetic is in `i128`, so no claimed value
-/// can overflow.
-pub fn check(project: &Project, analysis: &Analysis) -> Result<(), Violation> {
-    let activities = project.activity_count();
-    let lengths = [
-        analysis.earliest_starts.len(),
-        analysis.latest_starts.len(),
-        analysis.slacks.len(),
-    ];
-    if let Some(&found) = lengths.iter().find(|&&length| length != activities) {
-        return Err(Violation::WrongLength {
-            expected: activities,
-            found,
-        });
-    }
-    let starts = &analysis.earliest_starts;
-    check_earliest_starts(project, starts, analysis.duration)?;
-    check_critical_path(project, analysis)?;
-    let early_roots = starts.iter().map(|&start| start == 0).collect();
-    let early_steps = tight_lags(project, starts).map(|(from, to)| (from.0, to.0));
-    if let Some(activity) = first_unanchored(early_roots, early_steps) {
-        return Err(Violation::EarlyStartNotTight { activity });
-    }
-
-    let horizon = match project.deadline() {
-        Some(deadline) if deadline < analysis.duration => {
-            return Err(Violation::DeadlineBelowDuration {
-                deadline,
-                duration: analysis.duration,
+impl Project {
+    /// Confirms `analysis` from the project alone, sharing no code with
+    /// [`solve`](super::solve), and reports the first problem it finds.
+    ///
+    /// It requires, in this order:
+    ///
+    /// 1. A start and a slack per activity.
+    /// 2. Earliest starts that are potentials: each at 0 or later, finishing by
+    ///    the duration, and meeting every lag.
+    /// 3. A critical path for a project with activities and none without. The
+    ///    chain starts with an activity at time 0, each of its precedences leaves
+    ///    the activity the chain has reached and is tight under the earliest
+    ///    starts, and its last activity finishes at the duration. Without
+    ///    activities, the duration is 0.
+    /// 4. Earliest starts that are the earliest: tight lags join each activity to
+    ///    one that starts at 0.
+    /// 5. A deadline, if there is one, of at least the duration. It is the horizon,
+    ///    and otherwise the duration is.
+    /// 6. Latest starts that meet every lag and finish by the horizon.
+    /// 7. Latest starts that are the latest: tight lags join each activity to one
+    ///    that finishes at the horizon.
+    /// 8. Each slack equal to the latest start minus the earliest start.
+    ///
+    /// Steps 2 and 3 prove the duration the shortest, since every schedule starts
+    /// the chain's activities at least as late as the earliest starts do. Step 4
+    /// shows each earliest start to be the length of a path from time 0, which
+    /// with step 2 makes it the longest. Steps 6 and 7 prove the latest starts the
+    /// same way from the horizon. The arithmetic is in `i128`, so no claimed value
+    /// can overflow.
+    pub fn check_cpm(&self, analysis: &Analysis) -> Result<(), Violation> {
+        let activities = self.activity_count();
+        let lengths = [
+            analysis.earliest_starts.len(),
+            analysis.latest_starts.len(),
+            analysis.slacks.len(),
+        ];
+        if let Some(&found) = lengths.iter().find(|&&length| length != activities) {
+            return Err(Violation::WrongLength {
+                expected: activities,
+                found,
             });
         }
-        Some(deadline) => deadline,
-        None => analysis.duration,
-    };
-    let latest = &analysis.latest_starts;
-    check_latest_starts(project, latest, horizon)?;
-    let late_roots = (0..activities)
-        .map(|index| finish(project, latest, ActivityId(index)) == i128::from(horizon))
-        .collect();
-    let late_steps = tight_lags(project, latest).map(|(from, to)| (to.0, from.0));
-    if let Some(activity) = first_unanchored(late_roots, late_steps) {
-        return Err(Violation::LateStartNotTight { activity });
-    }
-
-    for (index, &slack) in analysis.slacks.iter().enumerate() {
-        if i128::from(slack) != i128::from(latest[index]) - i128::from(starts[index]) {
-            return Err(Violation::WrongSlack {
-                activity: ActivityId(index),
-            });
+        let starts = &analysis.earliest_starts;
+        check_earliest_starts(self, starts, analysis.duration)?;
+        check_critical_path(self, analysis)?;
+        let early_roots = starts.iter().map(|&start| start == 0).collect();
+        let early_steps = tight_lags(self, starts).map(|(from, to)| (from.0, to.0));
+        if let Some(activity) = first_unanchored(early_roots, early_steps) {
+            return Err(Violation::EarlyStartNotTight { activity });
         }
+
+        let horizon = match self.deadline() {
+            Some(deadline) if deadline < analysis.duration => {
+                return Err(Violation::DeadlineBelowDuration {
+                    deadline,
+                    duration: analysis.duration,
+                });
+            }
+            Some(deadline) => deadline,
+            None => analysis.duration,
+        };
+        let latest = &analysis.latest_starts;
+        check_latest_starts(self, latest, horizon)?;
+        let late_roots = (0..activities)
+            .map(|index| finish(self, latest, ActivityId(index)) == i128::from(horizon))
+            .collect();
+        let late_steps = tight_lags(self, latest).map(|(from, to)| (to.0, from.0));
+        if let Some(activity) = first_unanchored(late_roots, late_steps) {
+            return Err(Violation::LateStartNotTight { activity });
+        }
+
+        for (index, &slack) in analysis.slacks.iter().enumerate() {
+            if i128::from(slack) != i128::from(latest[index]) - i128::from(starts[index]) {
+                return Err(Violation::WrongSlack {
+                    activity: ActivityId(index),
+                });
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }
 
-/// Checks step 2 of [`check`].
+/// Checks step 2 of [`Project::check_cpm`].
 fn check_earliest_starts(project: &Project, starts: &[i64], duration: i64) -> Result<(), Violation> {
     for (index, &start) in starts.iter().enumerate() {
         let activity = ActivityId(index);
@@ -102,7 +104,7 @@ fn check_earliest_starts(project: &Project, starts: &[i64], duration: i64) -> Re
     }
 }
 
-/// Checks step 3 of [`check`].
+/// Checks step 3 of [`Project::check_cpm`].
 fn check_critical_path(project: &Project, analysis: &Analysis) -> Result<(), Violation> {
     let starts = &analysis.earliest_starts;
     let Some(path) = &analysis.critical_path else {
@@ -133,7 +135,7 @@ fn check_critical_path(project: &Project, analysis: &Analysis) -> Result<(), Vio
     Ok(())
 }
 
-/// Checks step 6 of [`check`].
+/// Checks step 6 of [`Project::check_cpm`].
 fn check_latest_starts(project: &Project, starts: &[i64], horizon: i64) -> Result<(), Violation> {
     for activity in (0..starts.len()).map(ActivityId) {
         if finish(project, starts, activity) > i128::from(horizon) {

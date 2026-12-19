@@ -48,7 +48,7 @@ fn window() -> Project {
 fn a_window_network_has_its_hand_computed_analysis() {
     let project = window();
     let consistency = stn::solve(&project, WITH_MINIMAL_NETWORK).unwrap();
-    assert_eq!(stn::check(&project, &consistency), Ok(()));
+    assert_eq!(project.check_stn(&consistency), Ok(()));
 
     assert_eq!(
         consistent(consistency),
@@ -102,7 +102,7 @@ fn the_checker_rejects_a_feasible_but_later_schedule() {
     later.start_sum = 8;
     assert_eq!(project.check(&Solution::new(vec![0, 2, 6], 9).unwrap()), Ok(()));
     assert_eq!(
-        stn::check(&project, &Consistency::Consistent(later)),
+        project.check_stn(&Consistency::Consistent(later)),
         Err(Violation::StartNotTight {
             activity: ActivityId::new(2)
         })
@@ -112,7 +112,7 @@ fn the_checker_rejects_a_feasible_but_later_schedule() {
     early.earliest_starts[2] = 4;
     early.start_sum = 6;
     assert_eq!(
-        stn::check(&project, &Consistency::Consistent(early)),
+        project.check_stn(&Consistency::Consistent(early)),
         Err(Violation::LagBroken {
             precedence: PrecedenceId::new(2)
         })
@@ -121,7 +121,7 @@ fn the_checker_rejects_a_feasible_but_later_schedule() {
     let mut wrong_sum = analysis;
     wrong_sum.start_sum = 8;
     assert_eq!(
-        stn::check(&project, &Consistency::Consistent(wrong_sum)),
+        project.check_stn(&Consistency::Consistent(wrong_sum)),
         Err(Violation::WrongStartSum { start_sum: 7 })
     );
 }
@@ -133,7 +133,7 @@ fn the_checker_rejects_a_tampered_minimal_network() {
     let with_lag = |entry: usize, lag: Option<i64>| {
         let mut tampered = analysis.clone();
         tampered.minimal_network.as_mut().unwrap().lags[entry] = lag;
-        stn::check(&project, &Consistency::Consistent(tampered))
+        project.check_stn(&Consistency::Consistent(tampered))
     };
 
     // From activity 0 to activity 2, 6 is feasible but not a path's length.
@@ -171,7 +171,7 @@ fn starts_agree_with_cpm_on_precedence_only_projects() {
     for seed in 0..40 {
         let project = precedence_only(&NETWORK, seed).unwrap();
         let consistency = stn::solve(&project, Options::default()).unwrap();
-        assert_eq!(stn::check(&project, &consistency), Ok(()), "seed {seed}");
+        assert_eq!(project.check_stn(&consistency), Ok(()), "seed {seed}");
         let starts = consistent(consistency).earliest_starts;
         assert_eq!(starts, cpm::solve(&project).unwrap().earliest_starts, "seed {seed}");
     }
@@ -187,7 +187,7 @@ fn contradictory_lags_give_a_checked_positive_cycle() {
     let project = builder.build().unwrap();
 
     let consistency = stn::solve(&project, WITH_MINIMAL_NETWORK).unwrap();
-    assert_eq!(stn::check(&project, &consistency), Ok(()));
+    assert_eq!(project.check_stn(&consistency), Ok(()));
     let Consistency::Inconsistent { cycle } = consistency else {
         panic!("the lags contradict each other");
     };
@@ -209,7 +209,7 @@ fn a_positive_cycle_in_a_disconnected_component_is_found() {
     let project = builder.build().unwrap();
 
     let consistency = stn::solve(&project, Options::default()).unwrap();
-    assert_eq!(stn::check(&project, &consistency), Ok(()));
+    assert_eq!(project.check_stn(&consistency), Ok(()));
     let Consistency::Inconsistent { cycle } = consistency else {
         panic!("activities 3 and 4 contradict each other");
     };
@@ -221,7 +221,7 @@ fn a_positive_cycle_in_a_disconnected_component_is_found() {
 #[test]
 fn the_checker_rejects_tampered_cycles() {
     let project = window();
-    let check_cycle = |cycle: &[usize]| stn::check(&project, &Consistency::Inconsistent { cycle: ids(cycle) });
+    let check_cycle = |cycle: &[usize]| project.check_stn(&Consistency::Inconsistent { cycle: ids(cycle) });
 
     // Precedences 0 and 1 close a cycle of total 2 - 4.
     assert_eq!(check_cycle(&[0, 1]), Err(Violation::CycleNotPositive { total: -2 }));
@@ -232,7 +232,7 @@ fn the_checker_rejects_tampered_cycles() {
 
     // The window is consistent, so its earliest starts refute any claimed cycle.
     let analysis = consistent(stn::solve(&project, Options::default()).unwrap());
-    assert_eq!(stn::check(&project, &Consistency::Consistent(analysis)), Ok(()));
+    assert_eq!(project.check_stn(&Consistency::Consistent(analysis)), Ok(()));
 }
 
 #[test]
@@ -240,7 +240,7 @@ fn generated_maximum_lags_are_consistent_and_checked() {
     for seed in 0..40 {
         let project = maximum_lags(&MAXIMUM_LAGS, seed).unwrap();
         let consistency = stn::solve(&project, WITH_MINIMAL_NETWORK).unwrap();
-        assert_eq!(stn::check(&project, &consistency), Ok(()), "seed {seed}");
+        assert_eq!(project.check_stn(&consistency), Ok(()), "seed {seed}");
         assert!(matches!(consistency, Consistency::Consistent(_)), "seed {seed}");
     }
 }
@@ -314,7 +314,7 @@ fn lags_beyond_the_search_range_are_an_error() {
 fn a_project_without_activities_is_consistent() {
     let project = Project::builder().build().unwrap();
     let consistency = stn::solve(&project, WITH_MINIMAL_NETWORK).unwrap();
-    assert_eq!(stn::check(&project, &consistency), Ok(()));
+    assert_eq!(project.check_stn(&consistency), Ok(()));
     assert_eq!(
         consistent(consistency),
         Analysis {

@@ -69,7 +69,7 @@ change among tight lags with the order of the precedences.
 
 ## Checking a result
 
-`cpm::check` confirms an analysis from the project alone and shares no code with the solve.
+`Project::check_cpm` confirms an analysis from the project alone and shares no code with the solve.
 It requires, in this order:
 
 1. A start and a slack per activity.
@@ -155,7 +155,7 @@ assert_eq!(
     analysis.critical_path,
     Some(CriticalPath { first: ActivityId::new(0), precedences: vec![PrecedenceId::new(0)] })
 );
-assert_eq!(cpm::check(&project, &analysis), Ok(()));
+assert_eq!(project.check_cpm(&analysis), Ok(()));
 ```
 
 ## Python
