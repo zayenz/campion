@@ -269,6 +269,64 @@ others are regression values, the solver's own results accepted by the checker. 
 manifest test solves each instance again, checks the result, and compares the smallest with
 the oracle.
 
+### Preference cultures
+
+`benchmarks/stable-matching-roommates-cultures.toml` holds five instances of 1,000 agents
+with complete lists, from four cultures as Boehmer, Heeger and Szufa define them: two from
+the impartial culture, and one each from Mallows's model with a normalised dispersion of
+0.5, the 2-D Euclidean culture and the attributes culture in two dimensions.
+`impartial-1000-2` and `attributes-2-1000-1` have no stable matching.
+
+`crates/campion-stable-matching/src/roommates/timing.rs` counts the rotations of each solve
+and times its steps apart: phase one, the rotation search, the odd-party tests of
+`forms_odd_party`, the eliminations and the setting aside of odd parties by `set_aside`.
+It also times the solve without those timers, and the check of its certificate: the
+stability checker for a matching, and `check_no_stable_matching` for a stable partition.
+Irving's algorithm builds no rotation poset, so it has no precedence arcs to count. The
+test ran at commit `05691e0`, with this test and the generators added, in release mode on
+the machine above, three times, while other builds held its 1-minute load average between
+135 and 151 on its 10 cores. The manifest ran three times at a load between 190 and 200.
+
+```sh
+cargo test --release -p campion-stable-matching --lib roommates::timing -- --ignored --nocapture
+just bench benchmarks/stable-matching-roommates-cultures.toml > target/stable-matching-roommates-cultures.jsonl
+```
+
+Each solve finds the same rotations every time:
+
+| Instance | Outcome | Rotations | Their x-agents | Tests that sort | Odd parties |
+|---|---|---:|---:|---:|---:|
+| `impartial-1000-1` | stable | 67 | 1,278 | 3 | 0 |
+| `impartial-1000-2` | infeasible | 91 | 1,509 | 5 | 2 |
+| `mallows-500-1000-1` | stable | 41 | 583 | 4 | 0 |
+| `euclidean-1000-1` | stable | 0 | 0 | 0 | 0 |
+| `attributes-2-1000-1` | infeasible | 6 | 23 | 6 | 3 |
+
+Each time is the median, in microseconds, of the medians of the three runs of 11 timings
+each, with the fastest timing in brackets. The last column is the median solve time of the
+three runs of the manifest, as the runner records it.
+
+| Instance | Phase one | Search | Odd-party tests | Eliminations | Setting aside | Solve | Check | Runner |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `impartial-1000-1` | 7,272 (7,069) | 117 (83) | 5 (2) | 457 (407) | 0 (0) | 8,066 (7,618) | 72 (63) | 8,573 |
+| `impartial-1000-2` | 7,323 (6,959) | 159 (95) | 5 (3) | 593 (500) | 4 (2) | 8,030 (7,632) | 108 (90) | 8,313 |
+| `mallows-500-1000-1` | 6,857 (6,618) | 54 (38) | 3 (2) | 223 (208) | 0 (0) | 7,300 (6,978) | 212 (177) | 7,709 |
+| `euclidean-1000-1` | 7,737 (7,623) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 7,816 (7,692) | 20 (18) | 7,969 |
+| `attributes-2-1000-1` | 10,827 (8,892) | 3 (2) | 2 (1) | 1 (0) | 9 (7) | 10,512 (8,900) | 819 (684) | 10,494 |
+
+All runs of the manifest gave the outcome above, with no contradiction and no changed
+regression value.
+
+The handling of rotations is not a material share of the time. The odd-party tests and
+the setting aside take at most 11 microseconds of a solve of 7.3 to 10.5 milliseconds,
+about 0.1%. Even their slowest single timings against the fastest solve stay below 1.5%.
+The counts give the same answer without the load's noise: at most 91 rotations with 1,509
+x-agents in total, and at most 6 tests that sort, against 999,000 list entries. So the
+candidate change to `forms_odd_party` and `set_aside`, dense marked membership instead of
+two sorted copies and touched flags instead of an ordered set, would save about 0.1% of a
+solve and is not worth a task. Phase one takes 90% or more of every solve, so a faster
+solve would have to come from there.
+
 ## References
 
 - D. Gale and L. S. Shapley, College admissions and the stability of marriage, The
@@ -282,3 +340,5 @@ the oracle.
 - J. J. M. Tan and Y.-C. Hsueh, A generalization of the stable matching problem,
   Discrete Applied Mathematics 59, 1995.
 - D. F. Manlove, Algorithmics of Matching Under Preferences, World Scientific, 2013.
+- N. Boehmer, K. Heeger and S. Szufa, A map of diverse synthetic stable matching
+  instances, Journal of Artificial Intelligence Research 79, 2024.

@@ -278,6 +278,64 @@ others are regression values, the solver's own results accepted by `check_optima
 manifest test solves each instance again, checks the result, and compares the smallest with
 the oracle.
 
+### Preference cultures
+
+`benchmarks/stable-matching-optimal-cultures.toml` holds eight stable marriage instances
+with complete lists. Four have 1,000 agents per side, one from each of four cultures as
+Boehmer, Heeger and Szufa define them: the impartial culture, Mallows's model with a
+normalised dispersion of 0.5, the 2-D Euclidean culture and the attributes culture in two
+dimensions. The other four come from Irving and Leather's family, with exponentially many
+stable matchings, perturbed as Siala and O'Sullivan perturb them: size 256 unperturbed and
+with swaps of 10% and 30% of each list's length, and size 1,024 with 10%.
+
+`crates/campion-stable-matching/tests/optimal_timing.rs` counts the rotations and sparse
+precedence arcs of each instance, and times three steps apart: building the rotation
+poset, the whole egalitarian solve, which builds the poset first, and the replay of
+`check_optimal`. It ran at commit `05691e0`, with this test and the generators added, in
+release mode on the machine above, three times, while other builds held its 1-minute load
+average between 190 and 203 on its 10 cores. Each time is the median, in microseconds, of
+the medians of the three runs of 11 timings each, with the fastest timing in brackets. The
+last column is the median solve time of three runs of the manifest at the same commit and
+load, as the runner records it.
+
+```sh
+cargo test --release -p campion-stable-matching --test optimal_timing -- --ignored --nocapture
+just bench benchmarks/stable-matching-optimal-cultures.toml > target/stable-matching-optimal-cultures.jsonl
+```
+
+| Instance | Rotations | Arcs | Rotation poset | Solve | Replay | Runner |
+|---|---:|---:|---:|---:|---:|---:|
+| `impartial-1000-1` | 163 | 6,887 | 16,639 (16,353) | 19,011 (18,329) | 16,150 (15,489) | 25,502 |
+| `mallows-500-1000-1` | 32 | 236 | 23,746 (19,656) | 31,920 (21,880) | 15,506 (14,314) | 24,045 |
+| `euclidean-1000-1` | 0 | 0 | 17,257 (15,698) | 19,375 (18,154) | 13,615 (13,110) | 19,396 |
+| `attributes-2-1000-1` | 14 | 0 | 45,637 (36,070) | 44,718 (36,876) | 16,667 (15,435) | 45,058 |
+| `irving-leather-256-0-1` | 32,640 | 65,024 | 7,837 (7,661) | 13,384 (12,673) | 9,720 (9,315) | 13,663 |
+| `irving-leather-256-10-1` | 138 | 4,031 | 1,449 (1,371) | 1,783 (1,683) | 1,733 (1,602) | 2,017 |
+| `irving-leather-256-30-1` | 55 | 805 | 987 (964) | 1,185 (1,156) | 1,029 (1,005) | 1,252 |
+| `irving-leather-1024-10-1` | 265 | 18,104 | 21,423 (19,757) | 25,015 (23,646) | 23,359 (21,681) | 25,543 |
+
+All runs of the manifest were optimal, with no contradiction and no changed regression
+value. The figures show four things:
+
+- The number of rotations depends on the culture, from 0 to 163 among the 1,000-agent
+  instances. The Euclidean instance has none, because both sides rank by the same
+  distance, which leaves one stable matching. Irving and Leather's unperturbed instance
+  of size 256 has 32,640 rotations and 65,024 arcs; swaps of 10% leave 138 rotations,
+  and swaps of 30% leave 55.
+- Building the rotation poset takes 74% to 100% of the solve, except on the unperturbed
+  instance, where the elimination costs and the minimum cut over 32,640 rotations take
+  the other 41%, about 5.5 milliseconds.
+- The poset of the attributes instance takes 2.7 times as long as the impartial one, with
+  14 rotations and no arcs. The likely cause is the two Gale-Shapley runs that the poset
+  starts from: agents who largely agree on who is best reject more proposals. The test
+  neither times Gale-Shapley on its own nor counts proposals, so this is not measured.
+- The replay takes 37% to 97% of the solve time. It checks the certificate without the
+  solver's rotation search, so it stays.
+
+Under this load the slowest single timing of a step was up to ten times its fastest, so
+these medians compare steps within a run better than they give absolute times. The
+runner's times agree with the solve column to within 35%.
+
 ## References
 
 - R. W. Irving, P. Leather and D. Gusfield, An efficient algorithm for the "optimal"
@@ -288,3 +346,9 @@ the oracle.
   Management Science 22(11), 1976.
 - Y. Dinitz, Algorithm for solution of a problem of maximum flow in networks with power
   estimation, Soviet Mathematics Doklady 11, 1970.
+- R. W. Irving and P. Leather, The complexity of counting stable marriages, SIAM Journal
+  on Computing 15(3), 1986.
+- M. Siala and B. O'Sullivan, Rotation-based formulation for stable matching, CP 2017,
+  https://doi.org/10.1007/978-3-319-66158-2_17.
+- N. Boehmer, K. Heeger and S. Szufa, A map of diverse synthetic stable matching
+  instances, Journal of Artificial Intelligence Research 79, 2024.

@@ -330,6 +330,13 @@ pub enum Source {
     /// The output of
     /// [`UniformRoommates::generate`](campion_stable_matching::generators::UniformRoommates::generate).
     UniformRoommates(stable_matching::GeneratedUniformRoommates),
+    /// The output of [`CultureTwoSided::generate`](campion_stable_matching::generators::CultureTwoSided::generate).
+    CultureTwoSided(stable_matching::GeneratedCultureTwoSided),
+    /// The output of
+    /// [`CultureRoommates::generate`](campion_stable_matching::generators::CultureRoommates::generate).
+    CultureRoommates(stable_matching::GeneratedCultureRoommates),
+    /// The output of [`IrvingLeather::generate`](campion_stable_matching::generators::IrvingLeather::generate).
+    IrvingLeather(stable_matching::GeneratedIrvingLeather),
     /// The output of [`gaussian_mixture`](campion_clustering::generators::gaussian_mixture), with `f64`
     /// coordinates.
     GaussianMixture(clustering::GeneratedGaussianMixture),

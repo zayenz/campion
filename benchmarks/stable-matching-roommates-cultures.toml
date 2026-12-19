@@ -1,0 +1,78 @@
+# Generated stable roommates instances from several preference cultures, for Irving's
+# algorithm.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format, and the generators of
+# campion_stable_matching::generators the instances. Every list is complete.
+#
+# - impartial-1000-<seed> come from UniformRoommates with complete lists, the impartial
+#   culture.
+# - mallows, euclidean and attributes come from CultureRoommates with 1,000 agents:
+#   Mallows's model with a normalised dispersion of 0.5, points of the unit square ranked
+#   by distance, and attributes in two dimensions, as Boehmer, Heeger and Szufa (JAIR 79,
+#   2024) define them.
+#
+# The recorded cost is the number of matched agents. impartial-1000-2 and
+# attributes-2-1000-1 have no stable matching, so their runs are infeasible, and they have
+# no known value; the manifest test checks the stable partition that proves it. The other
+# instances are too large for the oracle, so their values are regression values, the
+# solver's own results accepted by the checker.
+#
+# docs/algorithms/stable-matching-roommates.md reports the rotations and the time of each
+# step of these instances, which crates/campion-stable-matching/src/roommates/timing.rs
+# measures.
+#
+# Each sha256 pins its generator and the output of the stable matching writer. A change to
+# either must update this file in the same commit, and earlier results are then not
+# comparable.
+
+solver = "stable.roommates"
+time_limit_seconds = 60
+
+[[instance]]
+name = "impartial-1000-1.stable"
+sha256 = "08e1ff753b58886820972602a319663b131edf1c63097581ac9c087ac45b0b89"
+known = { regression = "1000" }
+
+[instance.source.uniform_roommates]
+seed = 1
+agents = 1000
+acceptance_percent = 100
+
+[[instance]]
+name = "impartial-1000-2.stable"
+sha256 = "0cbe7419abbb358bacc4909d8861fc3a53f70ad6ffe5c07370cf80ec1542b3e4"
+
+[instance.source.uniform_roommates]
+seed = 2
+agents = 1000
+acceptance_percent = 100
+
+[[instance]]
+name = "mallows-500-1000-1.stable"
+sha256 = "96c6b0059c5fca94557b8ec63659c1cdc212d95a72ab6451bf7a2efa3ff9e860"
+known = { regression = "1000" }
+
+[instance.source.culture_roommates]
+seed = 1
+agents = 1000
+culture = { mallows = { dispersion_per_mille = 500 } }
+
+[[instance]]
+name = "euclidean-1000-1.stable"
+sha256 = "bc09298b7dde3f04b09a7bf6f8321a9d333d86a4540264d4d5bbdd7af89ef3ef"
+known = { regression = "1000" }
+
+[instance.source.culture_roommates]
+seed = 1
+agents = 1000
+culture = "euclidean"
+
+[[instance]]
+name = "attributes-2-1000-1.stable"
+sha256 = "3568106522b3b77b3838b23b94363c364ef7596f94e275ff42f398a6004fc158"
+
+[instance.source.culture_roommates]
+seed = 1
+agents = 1000
+culture = { attributes = { dimensions = 2 } }

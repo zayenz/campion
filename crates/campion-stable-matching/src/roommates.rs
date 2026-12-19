@@ -37,6 +37,9 @@ use std::collections::BTreeSet;
 
 use crate::{AgentId, Roommates};
 
+#[cfg(test)]
+mod timing;
+
 /// The result of [`stable_matching`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RoommatesOutcome {

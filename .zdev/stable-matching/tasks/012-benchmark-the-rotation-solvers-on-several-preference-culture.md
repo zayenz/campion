@@ -3,7 +3,7 @@ schema_version = 1
 id = "stable-matching-012"
 key = "culture-benchmarks"
 area = "stable-matching"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -29,11 +29,19 @@ Measure separately: the number of rotations and precedence arcs, the solve, and 
 
 ## Done when
 
-- [ ] Seeded generators produce marriage and roommates instances for at least three cultures, and manifests pin them.
-- [ ] A documentation section reports rotation count, precedence arcs, solve time and replay time per culture from release runs, with the commit and commands.
-- [ ] It states whether roommates rotation processing is a material share of the time, and so whether the optimisation above is worth a task.
+- [x] Seeded generators produce marriage and roommates instances for at least three cultures, and manifests pin them.
+- [x] A documentation section reports rotation count, precedence arcs, solve time and replay time per culture from release runs, with the commit and commands.
+- [x] It states whether roommates rotation processing is a material share of the time, and so whether the optimisation above is worth a task.
 
 ## Validation
 
 - `just rust`
 - A release run of the new manifests with `just bench`.
+
+## Result
+
+Added seeded preference-culture generators (Mallows with normalised dispersion, 2-D Euclidean, attributes, Irving-Leather with Siala's perturbation) and two manifests (8 marriage, 5 roommates instances), plus ignored release-mode timing harnesses. The optimal and roommates pages record rotations, arcs and step times per culture. Roommates rotation processing is about 0.1% of a solve and phase one 90% or more, so the forms_odd_party/set_aside change is not worth a task.
+
+Validation:
+
+- Independent verifier PASS (after a docs fix): cargo test -p campion-stable-matching, cargo test -p campion-bench stable_matching (5), clippy -D warnings, fmt, git diff --check; figures recomputed from the evidence in campion-evidence/campion/stable-matching-012; implementer just bench on both manifests clean; just rust passed apart from one unrelated campion-bench subset_dp test that timed out under load and passes alone.
