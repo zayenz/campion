@@ -219,3 +219,35 @@ checker.
 
 `just crosscheck` compares, for each k from 2 to one past the largest truss number, the
 number of edges in the k-truss with NetworkX's `k_truss` on the simple graph.
+
+### Preparation and peeling
+
+The runner's time includes building the `SimpleGraph`, which `truss_decomposition`
+needs. `crates/campion-graph/tests/preparation_timing.rs` times that preparation apart
+from the decomposition, which runs on a prebuilt `SimpleGraph` in a `TrussWorkspace`
+warmed by one earlier solve. It was run at commit `7f19280`, with the test added, in
+release mode on the machine above, while other builds held its 1-minute load average
+between 230 and 510 on its 10 cores. Each figure is the median, in microseconds, of the
+medians of eight runs of 11 timings each, with the fastest timing in brackets. The SNAP
+graphs are those of `benchmarks/graph-triangles-public.toml`, decompressed first.
+
+| Instance | Building the simple graph | Decomposition |
+|---|---:|---:|
+| `gnm-50000-1.dimacs` | 4,933 (3,454) | 632,318 (174,867) |
+| `ca-GrQc.txt.gz` | 219 (196) | 3,975 (3,710) |
+| `ca-HepTh.txt.gz` | 387 (349) | 7,289 (7,021) |
+| `facebook_combined.txt.gz` | 639 (618) | 416,075 (158,724) |
+
+Under that load, the decomposition of `gnm-50000-1.dimacs` took between 178 and 1,088
+milliseconds as the median of a run, so its absolute times are not reliable; the fastest
+timings are the least disturbed. By those, building the simple graph costs 2% of the
+decomposition on `gnm-50000-1.dimacs`, 5% on the collaboration networks and 0.4% on the
+Facebook graph. Preparation does not dominate, so the builder keeps its layout and the
+runner its timer. The decomposition's own work does: it takes four to seven times as long
+as counting the triangles of the same graph, because it intersects each pair's full
+neighbour lists twice, once for the supports and once while peeling, where the triangle
+count intersects only out-neighbours. In three runs of the manifest at the same commit
+and load, the runner reported 209 to 235 milliseconds for `gnm-50000-1.dimacs`. The
+table above gives 1,553,120 µs for the same graph; the algorithm's code has not changed
+since that table's commit, and these runs did not reproduce that figure, so the table's
+time for this graph is out of date.

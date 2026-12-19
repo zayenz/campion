@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-099"
 key = "graph-preparation-cost"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -28,10 +28,18 @@ Time separately, in release mode, `SimpleGraph::new`, warmed triangle and truss 
 
 ## Done when
 
-- [ ] Each of the three documentation pages states, for the 50,000-node graph and the SNAP cases, the time of preparation and of the algorithm's work separately, with the commit.
-- [ ] Any change made shows a lower time in the same measurement, and the three manifests still run without contradiction; or the pages state that no change was justified and why.
+- [x] Each of the three documentation pages states, for the 50,000-node graph and the SNAP cases, the time of preparation and of the algorithm's work separately, with the commit.
+- [x] Any change made shows a lower time in the same measurement, and the three manifests still run without contradiction; or the pages state that no change was justified and why.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/graph-triangles.toml`; a dirty-checkout warning is expected here.
+
+## Result
+
+Measured SimpleGraph preparation separately from degeneracy, triangle and k-truss work with an ignored release-mode timing test; preparation costs at most about a tenth of the work (fastest timings) and peeling is linear, so no library change was justified; the three pages state the figures, commit and load, and mark their older gnm-50000 table times as unreproduced. Follow-up: k-truss work is 4-7x triangle counting because it intersects full neighbour lists twice.
+
+Validation:
+
+- just rust; cargo test and clippy -p campion-graph; just bench benchmarks/graph-triangles.toml (no contradiction); git diff --check; independent verifier PASS after one prose correction.

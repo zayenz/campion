@@ -241,3 +241,36 @@ those of their simple graphs, as SNAP's pages give them.
 on the instances of both manifests, reading and decompressing the public files itself, and the clustering, average clustering and transitivity from
 `campion graph statistics` with NetworkX's `clustering`, `average_clustering` and
 `transitivity` on every `p edge` instance.
+
+### Preparation and counting
+
+The runner's time includes building the `SimpleGraph`, which `count` needs.
+`crates/campion-graph/tests/preparation_timing.rs` times that preparation apart from
+the counting, which runs on a prebuilt `SimpleGraph` in a `TriangleWorkspace` warmed by
+one earlier solve. It was run at commit `7f19280`, with the test added, in release mode
+on the machine above, while other builds held its 1-minute load average between 230 and
+510 on its 10 cores. Each figure is the median, in microseconds, of the medians of eight
+runs of 11 timings each, with the fastest timing in brackets. The SNAP files were
+decompressed first.
+
+| Instance | Building the simple graph | Counting |
+|---|---:|---:|
+| `gnm-50000-1.dimacs` | 4,933 (3,454) | 114,471 (35,620) |
+| `ca-GrQc.txt.gz` | 219 (196) | 883 (866) |
+| `ca-HepTh.txt.gz` | 387 (349) | 1,588 (1,572) |
+| `facebook_combined.txt.gz` | 639 (618) | 28,924 (24,129) |
+
+Under that load, the counting on `gnm-50000-1.dimacs` took between 37 and 267
+milliseconds as the median of a run, so its absolute times are not reliable; the
+fastest timings are the least disturbed. By those, building the simple graph costs a
+tenth of the counting on `gnm-50000-1.dimacs`, under 3% on the Facebook graph, and 22
+to 23% on the collaboration networks, where it takes 0.2 to 0.4 milliseconds. It makes
+56 to 73 allocations, the regrowth of its four arrays. Preparation does not dominate,
+so the builder keeps its layout and the runner its timer: pre-sizing the arrays would
+remove only those reallocations, from a step that is at most a tenth of the counting on
+the large graph. In three runs of the manifests at the same commit and
+load, the runner reported 41 to 65 milliseconds for `gnm-50000-1.dimacs` and 25 to 35
+milliseconds for the Facebook graph. The table above gives 263,972 µs for
+`gnm-50000-1.dimacs`; the algorithm's code has not changed since that table's commit,
+and these runs did not reproduce that figure, so the table's time for this graph is out
+of date.

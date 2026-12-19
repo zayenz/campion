@@ -197,3 +197,31 @@ regression values, the solver's own results, accepted by its checker.
 
 `just crosscheck` compares the degeneracy and every core number with NetworkX's
 `core_number` on the same instances.
+
+### Preparation and peeling
+
+`core_decomposition` takes the multigraph and finds each node's distinct neighbours
+itself, so the runner's time holds no separate preparation. To weigh peeling over a
+precomputed simple adjacency, `crates/campion-graph/tests/preparation_timing.rs` times
+building a `SimpleGraph` beside the whole decomposition. It was run at commit `7f19280`,
+with the test added, in release mode on the machine above, while other builds held its
+1-minute load average between 230 and 510 on its 10 cores. Each figure is the median,
+in microseconds, of the medians of eight runs of 11 timings each, with the fastest
+timing in brackets. The SNAP graphs are those of
+`benchmarks/graph-triangles-public.toml`, decompressed first.
+
+| Instance | Building the simple graph | Decomposition |
+|---|---:|---:|
+| `gnm-50000-1.dimacs` | 4,933 (3,454) | 9,135 (7,398) |
+| `ca-GrQc.txt.gz` | 219 (196) | 398 (387) |
+| `ca-HepTh.txt.gz` | 387 (349) | 850 (834) |
+| `facebook_combined.txt.gz` | 639 (618) | 1,491 (1,467) |
+
+The decomposition of `gnm-50000-1.dimacs` takes 7 to 9 milliseconds, about 16
+nanoseconds per node and edge in the fastest timing, consistent with its O(n + m)
+bound, so neither its deduplication nor the bucket queue is a cause to fix. Peeling over a prebuilt `SimpleGraph` would first spend half
+the current time building it. The code keeps its peeling. In three runs of the manifest
+at the same commit and load, the runner reported 8.5 to 9.2 milliseconds for
+`gnm-50000-1.dimacs`. The table above gives 385,900.708 µs for the same graph; the
+algorithm's code has not changed since that table's commit, and these runs did not
+reproduce that figure, so the table's time for this graph is out of date.
