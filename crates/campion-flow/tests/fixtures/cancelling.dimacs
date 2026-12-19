@@ -1,0 +1,7 @@
+c Two nodes with an arc each way, both forced to carry 10^10 units. Each arc's
+c product of flow and cost overflows i64, but they cancel, so the only flow
+c costs 0.
+
+p min 2 2
+a 1 2 10000000000 10000000000 1000000000
+a 2 1 10000000000 10000000000 -1000000000

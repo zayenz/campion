@@ -4,6 +4,8 @@
 use campion_core::{CheckError, Solution, SolutionChecker};
 use campion_flow::{Arc, FlowCost, INFINITE_CAPACITY, InfeasibleCut, Network, OptimalFlow, UnboundedCycle, Violation};
 use campion_graph::{ArcId, Digraph, EdgeId, NodeId};
+use campion_testkit::property_config;
+use proptest::prelude::*;
 
 fn arc<C>(lower: i64, capacity: i64, cost: C) -> Arc<C> {
     Arc { lower, capacity, cost }
@@ -341,4 +343,65 @@ fn a_negative_infinite_cycle_proves_nothing_when_no_flow_is_feasible() {
         }),
         Ok(())
     );
+}
+
+#[test]
+fn a_total_is_narrowed_once_and_never_to_the_infinity() {
+    let two_to_the = |power: u32| 1_i64 << power;
+    // Two self-loops: 2³¹ units at 2³² − 1 make 2⁶³ − 2³¹, and one unit at the
+    // second cost adds the rest.
+    let total = |last_cost| {
+        let loops = network(
+            1,
+            &[(0, 0), (0, 0)],
+            vec![0],
+            vec![arc(0, two_to_the(31), two_to_the(32) - 1), arc(0, 1, last_cost)],
+        );
+        loops.check_flow(&[two_to_the(31), 1])
+    };
+
+    assert_eq!(total(two_to_the(31) - 2), Ok(i64::MAX - 1));
+    // Exactly i64::MAX is the infinity of the cost, not a finite total.
+    assert_eq!(total(two_to_the(31) - 1), Err(Violation::CostOverflow));
+    assert_eq!(total(two_to_the(31)), Err(Violation::CostOverflow));
+}
+
+/// Up to eight self-loops on one node, each with a fixed flow and a cost, so every
+/// flow balances. The products range from small to well past `i64`, and some come
+/// in pairs of opposite cost that cancel, so a total often fits where a product
+/// does not.
+fn loop_terms() -> impl Strategy<Value = Vec<(i64, i64)>> {
+    let flow = 0_i64..=1 << 40;
+    let cost = -(1_i64 << 30)..=1 << 30;
+    proptest::collection::vec((flow, cost, any::<bool>()), 0..=4).prop_map(|terms| {
+        terms
+            .into_iter()
+            .flat_map(|(flow, cost, paired)| {
+                let pair = paired.then_some((flow, -cost));
+                std::iter::once((flow, cost)).chain(pair)
+            })
+            .collect()
+    })
+}
+
+fn loop_cost(terms: &[(i64, i64)]) -> Result<i64, Violation> {
+    let ends = vec![(0, 0); terms.len()];
+    let arcs = terms.iter().map(|&(flow, cost)| arc(flow, flow, cost)).collect();
+    let flows: Vec<i64> = terms.iter().map(|&(flow, _)| flow).collect();
+    network(1, &ends, vec![0], arcs).check_flow(&flows)
+}
+
+proptest! {
+    #![proptest_config(property_config())]
+
+    #[test]
+    fn an_integer_total_does_not_depend_on_the_arc_order(
+        (terms, permuted) in loop_terms().prop_flat_map(|terms| (Just(terms.clone()), Just(terms).prop_shuffle()))
+    ) {
+        let exact: i128 = terms.iter().map(|&(flow, cost)| i128::from(flow) * i128::from(cost)).sum();
+        let expected = i64::try_from(exact).ok().filter(|&total| total != i64::MAX).ok_or(Violation::CostOverflow);
+
+        prop_assert_eq!(loop_cost(&terms), expected);
+        prop_assert_eq!(loop_cost(&permuted), expected);
+    }
 }

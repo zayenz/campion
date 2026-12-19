@@ -3,7 +3,7 @@ schema_version = 1
 id = "flow-013"
 key = "objective-once"
 area = "flow"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -33,13 +33,21 @@ The same per-product fold appears in `bipartite.rs` `total_cost` (line ~351) and
 
 ## Done when
 
-- [ ] `check_flow` on the two-arc counterexample returns cost 0, and the SSP and network simplex runner adapters record it.
-- [ ] A flow whose exact total exceeds the finite i64 range, including a total of exactly `i64::MAX`, is still refused as `CostOverflow`.
-- [ ] A property test shows the i64 total is the same for every permutation of the arc list.
-- [ ] The bipartite builders and the Chinese postman compute their totals through the same i128 path.
-- [ ] The network module and `FlowCost` documentation describe the once-only narrowing and the remaining i128 refusal.
+- [x] `check_flow` on the two-arc counterexample returns cost 0, and the SSP and network simplex runner adapters record it.
+- [x] A flow whose exact total exceeds the finite i64 range, including a total of exactly `i64::MAX`, is still refused as `CostOverflow`.
+- [x] A property test shows the i64 total is the same for every permutation of the arc list.
+- [x] The bipartite builders and the Chinese postman compute their totals through the same i128 path.
+- [x] The network module and `FlowCost` documentation describe the once-only narrowing and the remaining i128 refusal.
 
 ## Validation
 
 - cargo test -p campion-flow --locked
 - just rust
+
+## Result
+
+The i128 summation of integer flow totals with a single narrowing (FlowCost::total and its i64 override, used by Network::flow_cost, bipartite total_cost and the postman's walk_weight; present since 24261b4) now has its missing tests: a runner test records cost 0 through SSP and network simplex on a new cancelling.dimacs fixture whose products exceed i64, a check test accepts i64::MAX-1 and refuses i64::MAX and 2^63 as CostOverflow, and a proptest shows the total is independent of arc order and equals the exact i128 sum narrowed once.
+
+Validation:
+
+- just rust passed in the worktree (implementer and verifier); independent verifier pass

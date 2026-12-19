@@ -111,6 +111,22 @@ fn network_simplex_reports_an_unbounded_network_as_an_error() {
 }
 
 #[test]
+fn ssp_and_network_simplex_record_a_cost_whose_products_cancel() {
+    let expected = Some(RecordedSolution {
+        cost: CostValue::Integer(0),
+        certificate: vec![10_000_000_000, 10_000_000_000],
+    });
+
+    let record = run(&Ssp, &fixture("cancelling.dimacs"), Limits::default()).unwrap();
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.solution, expected);
+
+    let record = run(&NetworkSimplex, &fixture("cancelling.dimacs"), Limits::default()).unwrap();
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.solution, expected);
+}
+
+#[test]
 fn chinese_postman_walks_graphs_and_digraphs() {
     for (name, weight) in [("postman-graph.dimacs", 14), ("postman-digraph.dimacs", 11)] {
         let record = run(&ChinesePostman, &fixture(name), Limits::default()).unwrap();
