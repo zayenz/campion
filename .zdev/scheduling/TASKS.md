@@ -3,9 +3,9 @@
 # Tasks: scheduling
 
 - Total: 59
-- Ready: 7
+- Ready: 6
 - Blocked: 22
-- Done: 30
+- Done: 31
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -56,7 +56,7 @@
 | [scheduling-045](tasks/045-reach-shop-scheduling-from-c.md) | Reach the flow-shop solvers from C++ | blocked | scheduling-043 |
 | [scheduling-046](tasks/046-promote-cpm-and-temporal-networks-to-preview.md) | Promote CPM and temporal networks to preview | done | — |
 | [scheduling-047](tasks/047-record-the-scheduling-crate-split-in-an-adr.md) | Record the scheduling crate split in an ADR | done | — |
-| [scheduling-048](tasks/048-add-trees-and-trees-over-task-slices.md) | Add Θ-trees and Θ-Λ trees over task slices | ready | scheduling-025 |
+| [scheduling-048](tasks/048-add-trees-and-trees-over-task-slices.md) | Add Θ-trees and Θ-Λ trees over task slices | done | scheduling-025 |
 | [scheduling-049](tasks/049-move-cpm-check-and-stn-check-onto-project-and-network.md) | Move cpm::check and stn::check onto Project | ready | — |
 | [scheduling-050](tasks/050-give-campion-machine-solve-a-time-limit-and-a-node-limit.md) | Give campion machine solve a time limit and a node limit | ready | — |
 | [scheduling-051](tasks/051-draw-deadline-and-optimality-conclusions-in-the-rcpsp-heuris.md) | Draw deadline and optimality conclusions in the RCPSP heuristic reports | done | — |

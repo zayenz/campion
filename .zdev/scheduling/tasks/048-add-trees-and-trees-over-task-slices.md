@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-048"
 key = "theta-tree"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -37,12 +37,20 @@ The caller rebuilds the trees from slices for each call, in O(n log n) after sor
 
 ## Done when
 
-- [ ] For random sequences of insertions, moves to Λ and removals on generated task sets, including equal earliest starts and moves that change the winning Λ task, the envelope of Θ equals the brute-force maximum of est(Ω') + p(Ω') over subsets Ω' of Θ, and that of Θ with Λ equals the brute-force maximum over Θ plus any one task of Λ.
-- [ ] The reported set and Λ task are validated by recomputation from the input alone: min est, summed duration and the resulting value of the reported set equal the reported envelope.
-- [ ] An overload check sweeps tasks in latest-completion order, and on random instances it finds an overloaded set whenever brute force over all subsets finds one; every reported Ω satisfies est(Ω) + p(Ω) > lct(Ω), recomputed from the input.
-- [ ] Once warm, rebuilding and updating the trees and reading the envelope allocate nothing, shown by a test with a counting allocator.
-- [ ] Empty trees report the empty state, and mismatched slice lengths and values that could overflow are refused with typed errors.
+- [x] For random sequences of insertions, moves to Λ and removals on generated task sets, including equal earliest starts and moves that change the winning Λ task, the envelope of Θ equals the brute-force maximum of est(Ω') + p(Ω') over subsets Ω' of Θ, and that of Θ with Λ equals the brute-force maximum over Θ plus any one task of Λ.
+- [x] The reported set and Λ task are validated by recomputation from the input alone: min est, summed duration and the resulting value of the reported set equal the reported envelope.
+- [x] An overload check sweeps tasks in latest-completion order, and on random instances it finds an overloaded set whenever brute force over all subsets finds one; every reported Ω satisfies est(Ω) + p(Ω) > lct(Ω), recomputed from the input.
+- [x] Once warm, rebuilding and updating the trees and reading the envelope allocate nothing, shown by a test with a counting allocator.
+- [x] Empty trees report the empty state, and mismatched slice lengths and values that could overflow are refused with typed errors.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+campion-machine-scheduling gains unary::theta: ThetaTree and ThetaLambdaTree (Vilím's Θ and Θ-Λ trees over jobs sorted by earliest start, with O(log n) insert, insert_lambda and remove, envelope and gray envelope with the responsible λ, and envelope job sets built on request into a caller buffer in O(k log(n/k))), an OverloadWorkspace overload check with a recomputable witness, typed ThetaTreeError refusals, an entry overflow check that keeps all node arithmetic in i64, brute-force proptests, and allocation tests showing warm use allocates nothing.
+
+Validation:
+
+- just rust passed in the worktree; independent verifier pass (accepted the O(k log(n/k)) set-read bound against the Context's O(k) note, as the saved plan chose)

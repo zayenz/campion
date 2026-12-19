@@ -1,9 +1,9 @@
 //! Building blocks for one machine that runs one job at a time, which a
 //! solver embeds in its own loop.
 //!
-//! Both workspaces here are caller-owned: once their buffers have grown to the
-//! number of jobs, another solve of no more jobs allocates nothing, and their
-//! results are a function of their inputs alone.
+//! The workspaces and trees here are caller-owned: once their buffers have
+//! grown to the number of jobs, another call with no more jobs allocates
+//! nothing, and their results are a function of their inputs alone.
 //!
 //! [`JpsWorkspace`] computes Jackson's preemptive schedule for
 //! 1|rj,pmtn|Lmax over plain slices of release dates, processing times and
@@ -63,9 +63,49 @@
 //! # Ok::<(), campion_machine_scheduling::unary::CarlierError>(())
 //! ```
 //!
-//! The workspaces only compute schedules, bounds and witnesses. Rules that
-//! narrow the time windows of jobs, such as edge finding, belong to a
-//! constraint solver instead.
+//! [`ThetaTree`] and [`ThetaLambdaTree`] are Vilím's Θ-tree and Θ-Λ tree over
+//! slices of earliest starts and processing times. A caller moves jobs in and
+//! out of a set Θ, and of a second set Λ, in O(log n) time, and reads the
+//! envelope ECT(Θ), the largest est(Ω) + p(Ω) over the subsets Ω of Θ, and
+//! ECT(Θ, Λ), the largest envelope of Θ with one job of Λ added. On request
+//! the trees return the jobs that attain each envelope and the job of Λ
+//! responsible for the second. [`OverloadWorkspace`] uses a Θ-tree to find a
+//! set Ω of jobs that cannot all run within their time windows because
+//! est(Ω) + p(Ω) > lct(Ω).
+//!
+//! ```
+//! use campion_machine_scheduling::JobId;
+//! use campion_machine_scheduling::unary::{OverloadWorkspace, ThetaLambdaTree};
+//!
+//! let earliest_starts = [0, 2, 3];
+//! let processing_times = [4, 3, 2];
+//! let mut tree = ThetaLambdaTree::new();
+//! tree.rebuild(&earliest_starts, &processing_times)?;
+//! tree.insert(JobId::new(0));
+//! tree.insert(JobId::new(1));
+//! tree.insert_lambda(JobId::new(2));
+//!
+//! // Jobs 0 and 1 run from 0 for 4 + 3, and job 2 adds 2 more.
+//! assert_eq!(tree.envelope(), Some(7));
+//! assert_eq!(tree.envelope_with_lambda(), Some(9));
+//! assert_eq!(tree.responsible_lambda(), Some(JobId::new(2)));
+//! let mut jobs = Vec::new();
+//! tree.envelope_with_lambda_jobs(&mut jobs);
+//! assert_eq!(jobs, [JobId::new(0), JobId::new(1)]);
+//!
+//! // Jobs 1 and 2 need 3 + 3 from time 5 but must complete by 10.
+//! let earliest_starts = [0, 5, 6];
+//! let processing_times = [2, 3, 3];
+//! let latest_completions = [10, 10, 10];
+//! let mut overload = OverloadWorkspace::new();
+//! overload.check(&earliest_starts, &processing_times, &latest_completions)?;
+//! assert_eq!(overload.witness(), [JobId::new(1), JobId::new(2)]);
+//! # Ok::<(), campion_machine_scheduling::unary::ThetaTreeError>(())
+//! ```
+//!
+//! The workspaces and trees only compute schedules, bounds, envelopes and
+//! witnesses. Rules that narrow the time windows of jobs, such as edge
+//! finding, belong to a constraint solver instead.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -75,8 +115,10 @@ use std::fmt::{self, Display, Formatter};
 use crate::model::{JobId, MachineId, Piece};
 
 mod carlier;
+mod theta;
 
 pub use carlier::{CarlierError, CarlierWorkspace};
+pub use theta::{OverloadWorkspace, ThetaLambdaTree, ThetaTree, ThetaTreeError};
 
 /// The buffers and the result of Jackson's preemptive schedule on one
 /// machine.

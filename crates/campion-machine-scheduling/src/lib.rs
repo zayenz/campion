@@ -81,6 +81,10 @@
 //! [`SolveError`](carlier::SolveError). The [`unary`] module holds the search
 //! as a workspace over heads, processing times and tails.
 //!
+//! The [`unary`] module also holds Vilím's Θ-tree and Θ-Λ tree over earliest
+//! starts and processing times, and the overload check built on the Θ-tree,
+//! which a constraint solver embeds in its propagation of one machine.
+//!
 //! [`subset_dp`] solves 1‖ΣwjTj on small instances by a dynamic program over
 //! the subsets of the jobs. It honours [`Limits`](campion_core::Limits) and
 //! returns a [`Report`](campion_core::Report) whose schedule is optimal, or an
