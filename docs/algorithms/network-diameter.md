@@ -15,7 +15,7 @@ The diameter of a graph is the largest distance from one node to another.
 - `diameter::DiameterWorkspace` solves like `solve`, and keeps its buffers between solves,
   so a warm workspace repeats a solve on an instance of the same kind, no larger, without
   allocating.
-- `diameter::check` confirms a `Diameter` without trusting the solve.
+- `distance::Instance::check_diameter` confirms a `Diameter` without trusting the solve.
 
 An empty graph gives `DiameterError::Empty`. A disconnected `Graph` gives
 `DiameterError::Disconnected` and a `Digraph` that is not strongly connected
@@ -94,8 +94,8 @@ eccentricity. There is no iFUB for digraphs here.
 
 The certificate on a `Graph` is `Certificate::Fringe`, a `BoundLog` with the centre, the
 threshold and each logged node with its eccentricity, in the order iFUB searched them. On a
-`Digraph` it is `Certificate::Exhaustive`. `diameter::check` shares only the searches with
-the solve, and requires, in order:
+`Digraph` it is `Certificate::Exhaustive`. `Instance::check_diameter` shares only the
+searches with the solve, and requires, in order:
 
 1. every node the result names to be a node of the instance;
 2. the witness pair exactly `length` apart, by one search from its first node;
@@ -175,7 +175,7 @@ The crate is not published yet, so depend on it by path, or on the facade with i
 
 ```rust
 use campion_graph::{Digraph, Graph, NodeId};
-use campion_network::diameter::{self, Certificate, DiameterWorkspace, check};
+use campion_network::diameter::{self, Certificate, DiameterWorkspace};
 use campion_network::distance::Instance;
 
 // A six-cycle with a pendant node 6 on node 4, a parallel edge and a self-loop.
@@ -185,7 +185,7 @@ let instance = Instance::undirected(&graph);
 let found = diameter::solve(&instance)?;
 assert_eq!(found.length, 4);
 assert_eq!(found.witness, [NodeId::new(1), NodeId::new(6)]);
-assert_eq!(check(&instance, &found), Ok(()));
+assert_eq!(instance.check_diameter(&found), Ok(()));
 
 // With weights the lightest parallel edge serves. A workspace keeps its buffers, so a
 // repeated solve allocates nothing.
@@ -210,7 +210,7 @@ the ring of cliques with its weights from 1 to 10, and two strongly connected gr
 of 4 × 4 and 30 × 30 nodes, each arc weighing from 1 to 1000. One more entry runs the small
 grid digraph without the option, counting arcs. In each manifest the diameters of graphs of
 16 nodes come from the oracle, and the others are the solver's own results, which the
-manifest test confirms with `diameter::check`. To run them:
+manifest test confirms with `Instance::check_diameter`. To run them:
 
 ```sh
 just bench benchmarks/network-diameter.toml > target/network-diameter.jsonl

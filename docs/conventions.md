@@ -48,6 +48,10 @@ New family crates and solvers follow these rules:
 - **Search and heuristic solvers** take `Limits` and return `campion_core::Report`.
 - **Checks** are methods `model.check_<certificate>()` on the model beside its
   `SolutionChecker` implementation, such as `Instance::check_cut` for maximum flow.
+  `campion-network` implements no `SolutionChecker`, because its results are
+  summaries such as scores, a diameter or a residual, not an assignment with an
+  objective. Its checks are the methods on `distance::Instance` and
+  `pagerank::Links` that the workspace table below names.
 - **Settings** live in a struct named `Options`.
 - **Solver ids** follow `<family>.<algorithm>` (for example `flow.ssp`), where
   `<family>` is the crate name without `campion-`.
@@ -91,14 +95,14 @@ or independent checker.
 | `AStarWorkspace`, `BidirectionalWorkspace` | `campion-path-search` | Gap for an unreachable target | Gap: `check_query` reruns Dijkstra |
 | `DifferenceConstraints` | `campion-path-search` | Negative cycle through the rejected constraint (`Addition::Rejected`) | Feasible potentials (`potentials`) |
 | `SspWorkspace` | `campion-flow` | Infeasible cut (`check_infeasible`); negative cycle when unbounded (`check_unbounded`) | Potentials (`check_optimal`) |
-| `PageRankWorkspace` | `campion-network` | Not applicable | Residual error bound (`pagerank::check`) |
-| `KatzWorkspace` | `campion-network` | Not applicable | Residual error bound (`katz::check`) |
+| `PageRankWorkspace` | `campion-network` | Not applicable | Residual error bound (`Links::check_pagerank`) |
+| `KatzWorkspace` | `campion-network` | Not applicable | Residual error bound (`Links::check_katz`) |
 | `EigenvectorWorkspace` | `campion-network` | Not applicable | Gap: residual reported, no check |
-| `DiameterWorkspace` | `campion-network` | Not applicable | Bound log, or a search from every node of a digraph (`diameter::check`) |
+| `DiameterWorkspace` | `campion-network` | Not applicable | Bound log, or a search from every node of a digraph (`distance::Instance::check_diameter`) |
 | `EccentricityWorkspace` | `campion-network` | Not applicable | Gap: no check |
 | `ClosenessWorkspace` | `campion-network` | Not applicable | Gap: no check |
 | `BetweennessWorkspace` | `campion-network` | Not applicable | Gap: no check |
-| `HitsWorkspace` | `campion-network` | Not applicable | Residuals of both eigen-equations (`hits::check`) |
+| `HitsWorkspace` | `campion-network` | Not applicable | Residuals of both eigen-equations (`Links::check_hits`) |
 | `LouvainWorkspace` | `campion-network` | Not applicable | Not applicable (heuristic; tests check post-conditions) |
 | `LeidenWorkspace` | `campion-network` | Not applicable | Not applicable (heuristic; tests check post-conditions) |
 
@@ -108,14 +112,11 @@ Early families were written before these conventions were recorded. These
 deviations remain in the codebase:
 
 - **Settings naming:** `campion-pbqp::heuristic` and `campion-pbqp::exact` name
-  their settings `Config`. In `campion-network`, `pagerank`, `katz`,
-  `eigenvector` and `hits` name theirs `PageRankOptions`, `KatzOptions`,
-  `EigenvectorOptions` and `HitsOptions`.
+  their settings `Config`.
 - **Free check functions:** `cpm::check` and `stn::check` in
-  `campion-project-scheduling`, `pagerank::check`, `katz::check`,
-  `diameter::check` and `hits::check` in `campion-network`, and
-  `contraction_hierarchy::check_query` in `campion-path-search` are free
-  functions rather than methods on the instance or model.
+  `campion-project-scheduling` and `contraction_hierarchy::check_query` in
+  `campion-path-search` are free functions rather than methods on the instance
+  or model.
 - **Solver id prefixes:** in `algorithms.toml`, `campion-stable-matching` uses
   `stable.*`, `campion-project-scheduling` uses `project.*`, and
   `campion-machine-scheduling` uses `machine.*`.

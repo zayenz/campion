@@ -27,7 +27,7 @@ node has eccentricity 0.
 
 There is no checker. The tests compare every eccentricity with the Floyd-Warshall oracle on
 small graphs, and the largest with the iFUB diameter of `diameter::solve`, which
-`diameter::check` confirms.
+`Instance::check_diameter` confirms.
 
 ## Graph semantics
 

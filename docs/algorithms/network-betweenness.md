@@ -14,7 +14,7 @@ so the sum is halved. The betweenness of an edge is the same sum, over every pai
 share of shortest paths that take it. This is NetworkX's `betweenness_centrality` and
 `edge_betweenness_centrality`.
 
-`betweenness::solve` takes a `distance::Instance` and `BetweennessOptions`, and returns
+`betweenness::solve` takes a `distance::Instance` and `betweenness::Options`, and returns
 `Betweenness`, or a `BetweennessError`:
 
 - `as_slice` gives each node's betweenness as an `f64`, indexed by node id, and `of` one
@@ -34,7 +34,7 @@ oracle within the rounding bound below, on small graphs.
 
 ## Options and normalisation
 
-`BetweennessOptions` has three fields, all off by default:
+`betweenness::Options` has three fields, all off by default:
 
 - `counting`: `Counting::Exact`, the default, counts shortest paths in a checked `u128`,
   and `Counting::Float` in an `f64`;
@@ -185,13 +185,13 @@ The crate is not published yet, so depend on it by path, or on the facade with i
 
 ```rust
 use campion_graph::{Digraph, EdgeId, Graph, NodeId};
-use campion_network::betweenness::{self, BetweennessOptions, BetweennessWorkspace, Counting};
+use campion_network::betweenness::{self, BetweennessWorkspace, Counting};
 use campion_network::distance::Instance;
 
 // A path 0-1-2 with a parallel edge 1-2 and a self-loop at 2.
 let graph = Graph::from_edges(3, &[0, 1, 2, 2], &[1, 2, 1, 2])?;
 
-let found = betweenness::solve(&Instance::undirected(&graph), &BetweennessOptions::default())?;
+let found = betweenness::solve(&Instance::undirected(&graph), &betweenness::Options::default())?;
 assert_eq!(found.as_slice(), [0.0, 1.0, 0.0]);
 assert_eq!(found.edges(), [2.0, 2.0, 2.0, 0.0]);
 
@@ -200,13 +200,13 @@ assert_eq!(found.edges(), [2.0, 2.0, 2.0, 0.0]);
 let weights = [1, 5, 2, 1];
 let weighted = Instance::weighted_undirected(&graph, &weights)?;
 let mut workspace = BetweennessWorkspace::new();
-let found = workspace.solve(&weighted, &BetweennessOptions::default())?;
+let found = workspace.solve(&weighted, &betweenness::Options::default())?;
 assert_eq!(found.of_edge(EdgeId::new(1)), 0.0);
 assert_eq!(found.of_edge(EdgeId::new(2)), 2.0);
 
 // Normalised as NetworkX does, with floating path counts, on a directed path.
 let path = Digraph::from_edges(3, &[0, 1], &[1, 2])?;
-let options = BetweennessOptions { counting: Counting::Float, normalized: true, endpoints: false };
+let options = betweenness::Options { counting: Counting::Float, normalized: true, endpoints: false };
 let found = betweenness::solve(&Instance::directed(&path), &options)?;
 assert_eq!(found.of(NodeId::new(1)), 0.5);
 # Ok::<(), Box<dyn std::error::Error>>(())

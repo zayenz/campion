@@ -159,19 +159,19 @@ use campion_graph::{Digraph, Graph, NodeId, Ratio};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 use serde::Serialize;
 
-use crate::betweenness::{self, BetweennessOptions};
+use crate::betweenness;
 use crate::brute_force::DistanceMatrix;
 use crate::closeness;
 use crate::diameter;
 use crate::distance::{Instance, WeightError};
 use crate::eccentricity;
-use crate::eigenvector::{self, EigenvectorOptions};
-use crate::hits::{self, HitsOptions};
-use crate::katz::{self, KatzOptions};
+use crate::eigenvector;
+use crate::hits;
+use crate::katz;
 use crate::leiden::{self, Options as LeidenOptions};
 use crate::louvain::{self, Options as LouvainOptions};
 use crate::modularity::{self, Objective};
-use crate::pagerank::{self, Dangling, Links, PageRankOptions};
+use crate::pagerank::{self, Dangling, Links};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
@@ -433,7 +433,7 @@ impl Adapter for Brandes {
 
     fn solve(&self, file: &DistanceFile, _limits: Limits) -> Result<Report<i64, BetweennessCertificate>, FamilyError> {
         let start = Instant::now();
-        let found = betweenness::solve(&file.instance()?, &BetweennessOptions::default())?;
+        let found = betweenness::solve(&file.instance()?, &betweenness::Options::default())?;
         let cost = scaled_cost(found.maximum(), BETWEENNESS_DIGITS, "largest betweenness")?;
         let certificate = BetweennessCertificate {
             nodes: found.as_slice().to_vec(),
@@ -514,7 +514,7 @@ pub struct PowerIteration {
 impl Default for PowerIteration {
     fn default() -> Self {
         Self {
-            alpha: PageRankOptions::default().alpha,
+            alpha: pagerank::Options::default().alpha,
             dangling: Dangling::default(),
             personalised: Vec::new(),
         }
@@ -620,11 +620,11 @@ impl Adapter for PowerIteration {
         let start = Instant::now();
         let links = file.links();
         let personalisation = self.personalisation(links.node_count())?;
-        let options = PageRankOptions {
+        let options = pagerank::Options {
             alpha: self.alpha,
             personalisation: personalisation.as_deref(),
             dangling: self.dangling,
-            ..PageRankOptions::default()
+            ..pagerank::Options::default()
         };
         let found = pagerank::solve(links, &options)?;
         let cost = finite_cost(found.iterations, "iteration count")?;
@@ -680,7 +680,7 @@ impl Adapter for ShiftedPowerIteration {
 
     fn solve(&self, file: &LinkFile, _limits: Limits) -> Result<Report<i64, EigenvectorCertificate>, FamilyError> {
         let start = Instant::now();
-        let found = eigenvector::solve(file.links(), &EigenvectorOptions::default())?;
+        let found = eigenvector::solve(file.links(), &eigenvector::Options::default())?;
         let cost = finite_cost(found.iterations, "iteration count")?;
         let converged = found.converged;
         let certificate = EigenvectorCertificate {
@@ -704,7 +704,7 @@ pub struct KatzIteration {
 
 impl Default for KatzIteration {
     fn default() -> Self {
-        let options = KatzOptions::default();
+        let options = katz::Options::default();
         Self {
             alpha: options.alpha,
             beta: options.beta,
@@ -756,10 +756,10 @@ impl Adapter for KatzIteration {
 
     fn solve(&self, file: &LinkFile, _limits: Limits) -> Result<Report<i64, KatzCertificate>, FamilyError> {
         let start = Instant::now();
-        let options = KatzOptions {
+        let options = katz::Options {
             alpha: self.alpha,
             beta: self.beta,
-            ..KatzOptions::default()
+            ..katz::Options::default()
         };
         let found = katz::solve(file.links(), &options)?;
         let cost = finite_cost(found.iterations, "iteration count")?;
@@ -815,7 +815,7 @@ impl Adapter for HitsIteration {
 
     fn solve(&self, file: &LinkFile, _limits: Limits) -> Result<Report<i64, HitsCertificate>, FamilyError> {
         let start = Instant::now();
-        let found = hits::solve(file.links(), &HitsOptions::default())?;
+        let found = hits::solve(file.links(), &hits::Options::default())?;
         let cost = finite_cost(found.iterations, "iteration count")?;
         let certificate = HitsCertificate {
             hubs: found.hubs,

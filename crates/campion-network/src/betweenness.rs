@@ -2,18 +2,18 @@
 //! [`Graph`](campion_graph::Graph) or a [`Digraph`](campion_graph::Digraph).
 //!
 //! [`solve`] takes a [`distance::Instance`](crate::distance::Instance), with or without
-//! weights, and [`BetweennessOptions`], and returns the [`Betweenness`] of every node and
+//! weights, and [`Options`], and returns the [`Betweenness`] of every node and
 //! every edge:
 //!
 //! ```
 //! use campion_graph::{EdgeId, Graph, NodeId};
-//! use campion_network::betweenness::{self, BetweennessOptions};
+//! use campion_network::betweenness;
 //! use campion_network::distance::Instance;
 //!
 //! // A path 0-1-2 with a second edge 1-2 and a self-loop at 2.
 //! let graph = Graph::from_edges(3, &[0, 1, 2, 2], &[1, 2, 1, 2])?;
 //!
-//! let found = betweenness::solve(&Instance::undirected(&graph), &BetweennessOptions::default())?;
+//! let found = betweenness::solve(&Instance::undirected(&graph), &betweenness::Options::default())?;
 //! // Node 1 lies on the one shortest path between 0 and 2.
 //! assert_eq!(found.as_slice(), [0.0, 1.0, 0.0]);
 //! // Edges 1 and 2 both carry their pair's value, and the self-loop none.
@@ -47,7 +47,7 @@
 //!
 //! # Normalisation
 //!
-//! [`BetweennessOptions`] follows NetworkX's `betweenness_centrality` and
+//! [`Options`] follows NetworkX's `betweenness_centrality` and
 //! `edge_betweenness_centrality`. By default the values are unnormalised, as above. With
 //! `endpoints`, each path also counts towards its two ends: a node gains 1 for every
 //! other node it reaches and every other node that reaches it, halved on a graph. With
@@ -97,7 +97,7 @@ use campion_graph::{EdgeId, NodeId};
 use crate::distance::{Instance, SearchWorkspace, Step};
 
 /// Finds the betweenness of every node and every edge of `instance` under `options`.
-pub fn solve(instance: &Instance<'_>, options: &BetweennessOptions) -> Result<Betweenness, BetweennessError> {
+pub fn solve(instance: &Instance<'_>, options: &Options) -> Result<Betweenness, BetweennessError> {
     let mut workspace = BetweennessWorkspace::new();
     workspace.solve(instance, options)?;
     Ok(workspace.betweenness)
@@ -105,7 +105,7 @@ pub fn solve(instance: &Instance<'_>, options: &BetweennessOptions) -> Result<Be
 
 /// How [`solve`] counts paths and scales its values.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct BetweennessOptions {
+pub struct Options {
     /// The type σ is counted in. The default is exact.
     pub counting: Counting,
     /// Whether to divide by the number of pairs, as [the module](self#normalisation)
@@ -204,11 +204,7 @@ impl BetweennessWorkspace {
 
     /// Solves `instance` under `options`, as [`solve`] does, and returns the result,
     /// which replaces the previous one.
-    pub fn solve(
-        &mut self,
-        instance: &Instance<'_>,
-        options: &BetweennessOptions,
-    ) -> Result<&Betweenness, BetweennessError> {
+    pub fn solve(&mut self, instance: &Instance<'_>, options: &Options) -> Result<&Betweenness, BetweennessError> {
         let Betweenness { by_node, by_edge } = &mut self.betweenness;
         by_node.clear();
         by_node.resize(instance.node_count() as usize, 0.0);
@@ -233,7 +229,7 @@ impl BetweennessWorkspace {
 
     /// Scales the sums over ordered pairs as NetworkX does, as
     /// [the module](self#normalisation) describes.
-    fn rescale(&mut self, instance: &Instance<'_>, options: &BetweennessOptions) {
+    fn rescale(&mut self, instance: &Instance<'_>, options: &Options) {
         let nodes = f64::from(instance.node_count());
         let per_pair = |pairs_of: f64| {
             if pairs_of >= 2.0 {

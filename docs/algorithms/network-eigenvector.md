@@ -12,14 +12,14 @@ with Ax = λx for the largest eigenvalue λ of A, x > 0 and ‖x‖₂ = 1. A no
 when its neighbours are. By the Perron-Frobenius theorem λ is simple and x unique,
 because A is non-negative and irreducible.
 
-- `eigenvector::solve` takes the `Links` of a `Graph` and `EigenvectorOptions`, and
+- `eigenvector::solve` takes the `Links` of a `Graph` and `eigenvector::Options`, and
   returns an `Eigenvector`: `scores`, one per node, `eigenvalue`, `residual`,
   `iterations` and `converged`.
 - `eigenvector::EigenvectorWorkspace` solves like `solve`, and keeps its buffers between
   solves, so a warm workspace repeats a solve on a graph with no more nodes and arcs
   without allocating.
 
-`EigenvectorOptions` holds:
+`eigenvector::Options` holds:
 
 - `tolerance`, by default 1e-12: the solve stops once the residual is at most λ times
   it;
@@ -120,11 +120,11 @@ The crate is not published yet, so depend on it by path, or on the facade with i
 
 ```rust
 use campion_graph::Graph;
-use campion_network::eigenvector::{self, EigenvectorOptions, EigenvectorWorkspace};
+use campion_network::eigenvector::{self, EigenvectorWorkspace};
 
 // A star with centre 0 and three leaves, which is bipartite.
 let star = Graph::from_edges(4, &[0, 0, 0], &[1, 2, 3])?;
-let options = EigenvectorOptions::default();
+let options = eigenvector::Options::default();
 
 let found = eigenvector::solve((&star).into(), &options)?;
 assert!(found.converged);

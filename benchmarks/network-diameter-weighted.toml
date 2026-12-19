@@ -19,8 +19,9 @@
 # The optima of the three entries of 16 nodes come from the Floyd-Warshall oracle,
 # campion_network::brute_force. The other two are too large for it, so they are the
 # solver's own results, which the manifest test confirms with
-# campion_network::diameter::check. They catch regressions, and `just crosscheck` compares
-# every entry with NetworkX's `diameter`, weighted where the entry is.
+# campion_network::distance::Instance::check_diameter. They catch regressions, and
+# `just crosscheck` compares every entry with NetworkX's `diameter`, weighted where the
+# entry is.
 #
 # Each sha256 pins gnm, ring_of_cliques, grid_digraph, fill_weights and the output of the
 # `p edge` and `p sp` writers. A change to any of them must update this file in the same

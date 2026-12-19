@@ -2,7 +2,7 @@
 //! counting allocator, so it holds only what needs it.
 
 use campion_graph::generators::{fill_weights, grid, grid_digraph, ring_of_cliques};
-use campion_network::betweenness::{BetweennessOptions, BetweennessWorkspace, Counting};
+use campion_network::betweenness::{self, BetweennessWorkspace, Counting};
 use campion_network::distance::Instance;
 use campion_testkit::{CountingAllocator, allocations_in};
 
@@ -11,7 +11,7 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 /// Solves `instance` under `options` once to warm a workspace, then counts the
 /// allocations of five more solves, and returns them with the largest betweenness.
-fn warm_allocations(instance: &Instance<'_>, options: &BetweennessOptions) -> (usize, f64) {
+fn warm_allocations(instance: &Instance<'_>, options: &betweenness::Options) -> (usize, f64) {
     let mut workspace = BetweennessWorkspace::new();
     let maximum = workspace.solve(instance, options).unwrap().maximum();
     let allocations = allocations_in(|| {
@@ -25,7 +25,7 @@ fn warm_allocations(instance: &Instance<'_>, options: &BetweennessOptions) -> (u
 #[test]
 fn a_warm_workspace_repeats_an_unweighted_solve_without_allocating() {
     let graph = ring_of_cliques(20, 5, 2, 1).unwrap();
-    let (allocations, maximum) = warm_allocations(&Instance::undirected(&graph), &BetweennessOptions::default());
+    let (allocations, maximum) = warm_allocations(&Instance::undirected(&graph), &betweenness::Options::default());
 
     assert_eq!(allocations, 0);
     assert!(maximum > 0.0);
@@ -36,7 +36,7 @@ fn a_warm_workspace_repeats_a_weighted_solve_with_floating_counts_without_alloca
     let graph = ring_of_cliques(20, 5, 2, 2).unwrap();
     let mut weights = vec![0; graph.edge_count() as usize];
     fill_weights(&mut weights, 1..=9, 3).unwrap();
-    let options = BetweennessOptions {
+    let options = betweenness::Options {
         counting: Counting::Float,
         normalized: true,
         endpoints: true,
@@ -50,7 +50,7 @@ fn a_warm_workspace_repeats_a_weighted_solve_with_floating_counts_without_alloca
 #[test]
 fn a_warm_workspace_repeats_a_directed_solve_without_allocating() {
     let graph = grid_digraph(10, 10).unwrap();
-    let (allocations, maximum) = warm_allocations(&Instance::directed(&graph), &BetweennessOptions::default());
+    let (allocations, maximum) = warm_allocations(&Instance::directed(&graph), &betweenness::Options::default());
 
     assert_eq!(allocations, 0);
     assert!(maximum > 0.0);
@@ -60,7 +60,7 @@ fn a_warm_workspace_repeats_a_directed_solve_without_allocating() {
 fn a_warm_workspace_solves_a_smaller_graph_without_allocating() {
     let (ring, small) = (ring_of_cliques(20, 5, 2, 1).unwrap(), grid(5, 5).unwrap());
     let mut workspace = BetweennessWorkspace::new();
-    let options = BetweennessOptions::default();
+    let options = betweenness::Options::default();
     workspace.solve(&Instance::undirected(&ring), &options).unwrap();
     let small = Instance::undirected(&small);
 

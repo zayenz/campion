@@ -13,15 +13,15 @@ vector v. The scores are the stationary distribution x* = αPᵀx* + (1−α)v, 
 row-stochastic transition matrix. Plain PageRank has the uniform v, and personalised
 PageRank any other.
 
-- `pagerank::solve` takes the `Links` of a `Graph` or `Digraph` and `PageRankOptions`, and
-  returns a `PageRank`: `scores`, one per node, `iterations`, `residual`, `error_bound` and
-  `converged`.
+- `pagerank::solve` takes the `Links` of a `Graph` or `Digraph` and `pagerank::Options`,
+  and returns a `PageRank`: `scores`, one per node, `iterations`, `residual`,
+  `error_bound` and `converged`.
 - `pagerank::PageRankWorkspace` solves like `solve`, and keeps its buffers between solves,
   so a warm workspace repeats a solve on a graph with no more nodes and arcs without
   allocating.
-- `pagerank::check` recomputes the residual from the input and the scores alone.
+- `Links::check_pagerank` recomputes the residual from the input and the scores alone.
 
-`PageRankOptions` holds:
+`pagerank::Options` holds:
 
 - `alpha`, strictly between 0 and 1, by default 0.85;
 - `personalisation`, one non-negative weight per node, or `None` for the uniform
@@ -71,7 +71,7 @@ steps taken.
 Pᵀ does not increase the 1-norm of a vector, so x − x* = αPᵀ(x − x*) + (x − T(x)) gives
 ‖x − x*‖₁ ≤ r/(1−α), whether or not the solve converged. That is `error_bound`.
 
-`pagerank::check` requires valid options, one finite score per node, finite
+`Links::check_pagerank` requires valid options, one finite score per node, finite
 residual and error claims and a finite rounding allowance. It requires a residual
 recomputed from the definition at most the claimed one, and an error bound at least the
 claimed residual over 1 − α. It recomputes the residual by pushing each link's share
@@ -130,25 +130,26 @@ The crate is not published yet, so depend on it by path, or on the facade with i
 
 ```rust
 use campion_graph::Digraph;
-use campion_network::pagerank::{self, Dangling, PageRankOptions, PageRankWorkspace, check};
+use campion_network::pagerank::{self, Dangling, Links, PageRankWorkspace};
 
 // Five pages, with a self-loop on page 2, a doubled link 0 -> 3 and a page 4 without
 // out-links.
 let digraph = Digraph::from_edges(5, &[0, 1, 2, 2, 0, 0, 3, 1], &[1, 2, 0, 2, 3, 3, 1, 4])?;
-let options = PageRankOptions { alpha: 0.5, dangling: Dangling::Uniform, ..PageRankOptions::default() };
+let links = Links::from(&digraph);
+let options = pagerank::Options { alpha: 0.5, dangling: Dangling::Uniform, ..pagerank::Options::default() };
 
-let found = pagerank::solve((&digraph).into(), &options)?;
+let found = pagerank::solve(links, &options)?;
 let exact = [3.0, 4.0, 4.0, 3.0, 3.0].map(|count| count / 17.0);
 let error: f64 = found.scores.iter().zip(exact).map(|(score, exact)| (score - exact).abs()).sum();
 assert!(found.converged && error <= found.error_bound);
-assert_eq!(check((&digraph).into(), &options, &found), Ok(()));
+assert_eq!(links.check_pagerank(&options, &found), Ok(()));
 
 // Personalised to page 0, with the default dangling policy, which follows the jumps.
 let weights = [1.0, 0.0, 0.0, 0.0, 0.0];
-let personalised = PageRankOptions { personalisation: Some(&weights), ..PageRankOptions::default() };
+let personalised = pagerank::Options { personalisation: Some(&weights), ..pagerank::Options::default() };
 // A workspace keeps its buffers, so a repeated solve allocates nothing.
 let mut workspace = PageRankWorkspace::new();
-assert!(workspace.solve((&digraph).into(), &personalised)?.scores[0] > found.scores[0]);
+assert!(workspace.solve(links, &personalised)?.scores[0] > found.scores[0]);
 ```
 
 ## Benchmarks
@@ -156,9 +157,8 @@ assert!(workspace.solve((&digraph).into(), &personalised)?.scores[0] > found.sco
 `benchmarks/network-pagerank.toml` holds a dense random graph of 16 nodes and a ring of
 800 cliques of five nodes, which are undirected, and random digraphs of 40 and 5,000
 nodes with nodes without out-links. The recorded cost is the iteration count. The manifest
-test confirms each residual with `pagerank::check`, and compares the two smallest entries
-with the dense oracle. To run
-it:
+test confirms each residual with `Links::check_pagerank`, and compares the two smallest
+entries with the dense oracle. To run it:
 
 ```sh
 just bench benchmarks/network-pagerank.toml > target/network-pagerank.jsonl

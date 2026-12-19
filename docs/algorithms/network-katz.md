@@ -13,15 +13,15 @@ u → v: a node is central when central nodes link to it. When α ρ(A) < 1, for
 spectral radius ρ(A), the centrality exists, is unique and equals β Σₖ (αAᵀ)ᵏ 1, which
 counts the walks into each node, attenuated by α per step.
 
-- `katz::solve` takes the `Links` of a `Graph` or `Digraph` and `KatzOptions`, and
+- `katz::solve` takes the `Links` of a `Graph` or `Digraph` and `katz::Options`, and
   returns a `Katz`: `scores`, one per node, `iterations`, `residual` and `error_bound`.
-- `katz::check` recomputes the residual from the input and the scores alone, and
+- `Links::check_katz` recomputes the residual from the input and the scores alone, and
   confirms the error bound.
 - `katz::KatzWorkspace` solves like `solve`, and keeps its buffers between solves, so a
   warm workspace repeats a solve on a graph with no more nodes and arcs without
   allocating.
 
-`KatzOptions` holds:
+`katz::Options` holds:
 
 - `alpha`, by default 0.1, as in NetworkX;
 - `beta`, by default 1;
@@ -66,7 +66,7 @@ converge, as long as α ρ(A) < 1, but no bound follows from the residual, and
 `error_bound` is `None`. On a star with three leaves, d = 3 and ρ(A) = √3, so α = 1/2
 converges without a bound and α = 0.6 does not converge.
 
-`katz::check` recomputes r with `campion_network::brute_force::katz_residual`, which
+`Links::check_katz` recomputes r with `campion_network::brute_force::katz_residual`, which
 pushes each arc along `Links::arcs`, in another order than the solve. It allows
 4 (d + 2) ε ((1 + αd) ‖x‖∞ + |β|) for rounding, for the machine epsilon ε, and requires
 the bound when αd < 1 and its absence otherwise.
@@ -119,19 +119,21 @@ The crate is not published yet, so depend on it by path, or on the facade with i
 
 ```rust
 use campion_graph::Digraph;
-use campion_network::katz::{self, KatzOptions, KatzWorkspace, check};
+use campion_network::katz::{self, KatzWorkspace};
+use campion_network::pagerank::Links;
 
 // A path 0 -> 1 -> 2 with α = 1/2 and β = 1, whose exact centrality is (1, 1.5, 1.75).
 let path = Digraph::from_edges(3, &[0, 1], &[1, 2])?;
-let options = KatzOptions { alpha: 0.5, ..KatzOptions::default() };
+let links = Links::from(&path);
+let options = katz::Options { alpha: 0.5, ..katz::Options::default() };
 
-let found = katz::solve((&path).into(), &options)?;
+let found = katz::solve(links, &options)?;
 assert!((found.scores[2] - 1.75).abs() <= found.error_bound.unwrap());
-assert_eq!(check((&path).into(), &options, &found), Ok(()));
+assert_eq!(links.check_katz(&options, &found), Ok(()));
 
 // A workspace keeps its buffers, so a repeated solve allocates nothing.
 let mut workspace = KatzWorkspace::new();
-assert_eq!(workspace.solve((&path).into(), &options)?.scores, found.scores);
+assert_eq!(workspace.solve(links, &options)?.scores, found.scores);
 ```
 
 ## Benchmarks
@@ -141,7 +143,7 @@ of 16 nodes, a ring of 800 cliques of five nodes, and random digraphs of 40 and 
 nodes with two arcs per node on average. On the dense graph and the larger digraph, α
 times the largest in-degree is at least 1, so they converge without an error bound. The
 recorded cost is the iteration count. The manifest test checks each result with
-`katz::check` and compares the two smallest with the dense solve. To run it:
+`Links::check_katz` and compares the two smallest with the dense solve. To run it:
 
 ```sh
 just bench benchmarks/network-katz.toml > target/network-katz.jsonl

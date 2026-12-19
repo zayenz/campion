@@ -2,7 +2,7 @@
 //! counting allocator, so it holds only what needs it.
 
 use campion_graph::generators::{directed_gnm, grid};
-use campion_network::katz::{KatzOptions, KatzWorkspace};
+use campion_network::katz::{self, KatzWorkspace};
 use campion_testkit::{CountingAllocator, allocations_in};
 
 #[global_allocator]
@@ -11,7 +11,7 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 #[test]
 fn a_warm_workspace_repeats_a_solve_without_allocating() {
     let digraph = directed_gnm(500, 2000, 1).unwrap();
-    let options = KatzOptions::default();
+    let options = katz::Options::default();
     let mut workspace = KatzWorkspace::new();
     let iterations = workspace.solve((&digraph).into(), &options).unwrap().iterations;
 
@@ -29,7 +29,7 @@ fn a_warm_workspace_repeats_a_solve_without_allocating() {
 fn a_warm_workspace_solves_a_smaller_graph_without_allocating() {
     let digraph = directed_gnm(500, 2000, 1).unwrap();
     let small = grid(10, 10).unwrap();
-    let options = KatzOptions::default();
+    let options = katz::Options::default();
     let mut workspace = KatzWorkspace::new();
     workspace.solve((&digraph).into(), &options).unwrap();
 

@@ -7,12 +7,12 @@
 //!
 //! ```
 //! use campion_graph::Graph;
-//! use campion_network::eigenvector::{self, EigenvectorOptions};
+//! use campion_network::eigenvector;
 //!
 //! // A star with centre 0 and three leaves, which is bipartite.
 //! let graph = Graph::from_edges(4, &[0, 0, 0], &[1, 2, 3])?;
 //!
-//! let found = eigenvector::solve((&graph).into(), &EigenvectorOptions::default())?;
+//! let found = eigenvector::solve((&graph).into(), &eigenvector::Options::default())?;
 //! assert!(found.converged);
 //! assert!((found.eigenvalue - 3_f64.sqrt()).abs() < 1e-9);
 //! assert!((found.scores[0] - 0.5_f64.sqrt()).abs() < 1e-9);
@@ -51,8 +51,8 @@
 //!
 //! Before each step it takes the Rayleigh quotient λ = xᵀAx / xᵀx, the eigenvalue that
 //! minimises ‖Ax − λx‖₂ for x, and that residual r. It stops when r is at most
-//! [`tolerance`](EigenvectorOptions::tolerance) times λ, and returns x with that λ and
-//! r. It also stops after [`max_iterations`](EigenvectorOptions::max_iterations) steps,
+//! [`tolerance`](Options::tolerance) times λ, and returns x with that λ and
+//! r. It also stops after [`max_iterations`](Options::max_iterations) steps,
 //! and then returns x with its residual, marked unconverged. The iteration count is the
 //! number of steps taken.
 //!
@@ -69,7 +69,7 @@ use crate::pagerank::{InArcs, Links};
 
 /// Finds the eigenvector centrality of the connected graph of `links` under `options`,
 /// or returns why there is none.
-pub fn solve(links: Links<'_>, options: &EigenvectorOptions) -> Result<Eigenvector, EigenvectorError> {
+pub fn solve(links: Links<'_>, options: &Options) -> Result<Eigenvector, EigenvectorError> {
     let mut workspace = EigenvectorWorkspace::new();
     workspace.solve(links, options)?;
     Ok(workspace.result)
@@ -77,7 +77,7 @@ pub fn solve(links: Links<'_>, options: &EigenvectorOptions) -> Result<Eigenvect
 
 /// The parameters of a solve.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct EigenvectorOptions {
+pub struct Options {
     /// The solve stops when the residual is at most this times the eigenvalue. It must
     /// not be negative, and the default is 1e-12.
     pub tolerance: f64,
@@ -85,7 +85,7 @@ pub struct EigenvectorOptions {
     pub max_iterations: u64,
 }
 
-impl Default for EigenvectorOptions {
+impl Default for Options {
     fn default() -> Self {
         Self {
             tolerance: 1e-12,
@@ -135,7 +135,7 @@ impl EigenvectorWorkspace {
 
     /// Solves `links` under `options`, as [`solve`] does, and returns the result, which
     /// replaces the previous one.
-    pub fn solve(&mut self, links: Links<'_>, options: &EigenvectorOptions) -> Result<&Eigenvector, EigenvectorError> {
+    pub fn solve(&mut self, links: Links<'_>, options: &Options) -> Result<&Eigenvector, EigenvectorError> {
         if matches!(links, Links::Directed(_)) {
             return Err(EigenvectorError::Directed);
         }

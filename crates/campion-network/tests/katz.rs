@@ -3,7 +3,7 @@
 
 use campion_graph::{Digraph, Graph};
 use campion_network::brute_force;
-use campion_network::katz::{self, Katz, KatzError, KatzOptions, KatzViolation, check};
+use campion_network::katz::{self, Katz, KatzError, KatzViolation};
 use campion_network::pagerank::Links;
 use campion_testkit::{property_config, shuffled};
 use proptest::prelude::*;
@@ -68,11 +68,11 @@ fn largest_in_degree(links: Links<'_>) -> u32 {
 
 /// Options whose α is `share` of the reciprocal of the largest in-degree of `links`, so
 /// that convergence is guaranteed for a share below one.
-fn guaranteed_options(links: Links<'_>, share: f64, beta: f64) -> KatzOptions {
-    KatzOptions {
+fn guaranteed_options(links: Links<'_>, share: f64, beta: f64) -> katz::Options {
+    katz::Options {
         alpha: share / f64::from(largest_in_degree(links).max(1)),
         beta,
-        ..KatzOptions::default()
+        ..katz::Options::default()
     }
 }
 
@@ -120,7 +120,7 @@ proptest! {
         prop_assert!(difference <= error_bound + ROUNDING * scale, "{difference} > {error_bound}");
         let recomputed = brute_force::katz_residual(links, &options, &found.scores);
         prop_assert!((found.residual - recomputed).abs() <= ROUNDING * scale);
-        prop_assert_eq!(check(links, &options, &found), Ok(()));
+        prop_assert_eq!(links.check_katz(&options, &found), Ok(()));
     }
 
     /// The exact centrality permutes with the nodes, and each solve is within
@@ -159,9 +159,9 @@ fn self_loops_and_parallel_edges_each_count_as_a_link() {
     ];
 
     for (links, alpha, exact) in cases {
-        let options = KatzOptions {
+        let options = katz::Options {
             alpha,
-            ..KatzOptions::default()
+            ..katz::Options::default()
         };
         let found = katz::solve(links, &options).unwrap();
         assert!(
@@ -178,24 +178,24 @@ fn an_alpha_below_one_over_the_largest_eigenvalue_converges_without_a_guarantee(
     // The star's largest in-degree is 3 and its largest eigenvalue √3. With α = 1/2,
     // centre c and leaves l, c = 3l/2 + 1 and l = c/2 + 1, so c = 10 and l = 6.
     let star = Graph::from_edges(4, &[0, 0, 0], &[1, 2, 3]).unwrap();
-    let options = KatzOptions {
+    let options = katz::Options {
         alpha: 0.5,
-        ..KatzOptions::default()
+        ..katz::Options::default()
     };
 
     let found = katz::solve((&star).into(), &options).unwrap();
     assert!(largest_difference(&found.scores, &[10.0, 6.0, 6.0, 6.0]) <= VECTOR_TOLERANCE * 10.0);
     assert_eq!(found.error_bound, None);
-    assert_eq!(check((&star).into(), &options, &found), Ok(()));
+    assert_eq!(Links::from(&star).check_katz(&options, &found), Ok(()));
 }
 
 #[test]
 fn an_alpha_above_one_over_the_largest_eigenvalue_does_not_converge() {
     // α √3 > 1 on the star, so the iterates grow without bound.
     let star = Graph::from_edges(4, &[0, 0, 0], &[1, 2, 3]).unwrap();
-    let options = KatzOptions {
+    let options = katz::Options {
         alpha: 0.6,
-        ..KatzOptions::default()
+        ..katz::Options::default()
     };
 
     let error = katz::solve((&star).into(), &options).unwrap_err();
@@ -209,10 +209,10 @@ fn an_alpha_above_one_over_the_largest_eigenvalue_does_not_converge() {
 fn a_graph_without_arcs_converges_for_every_alpha() {
     let isolated = Graph::from_edges(3, &[], &[]).unwrap();
     let empty = Graph::from_edges(0, &[], &[]).unwrap();
-    let options = KatzOptions {
+    let options = katz::Options {
         alpha: 1e6,
         beta: 2.0,
-        ..KatzOptions::default()
+        ..katz::Options::default()
     };
 
     let found = katz::solve((&isolated).into(), &options).unwrap();
@@ -229,12 +229,12 @@ fn a_graph_without_arcs_converges_for_every_alpha() {
 #[test]
 fn a_negative_or_non_finite_alpha_or_beta_is_an_error() {
     let links = Graph::from_edges(2, &[0], &[1]).unwrap();
-    let solve = |options: KatzOptions| katz::solve((&links).into(), &options).unwrap_err();
+    let solve = |options: katz::Options| katz::solve((&links).into(), &options).unwrap_err();
 
     for alpha in [-0.1, f64::NAN, f64::INFINITY] {
-        let options = KatzOptions {
+        let options = katz::Options {
             alpha,
-            ..KatzOptions::default()
+            ..katz::Options::default()
         };
         assert!(matches!(solve(options), KatzError::Alpha { .. }), "{alpha}");
         assert!(matches!(
@@ -243,15 +243,15 @@ fn a_negative_or_non_finite_alpha_or_beta_is_an_error() {
         ));
     }
     for beta in [f64::NAN, f64::NEG_INFINITY] {
-        let options = KatzOptions {
+        let options = katz::Options {
             beta,
-            ..KatzOptions::default()
+            ..katz::Options::default()
         };
         assert!(matches!(solve(options), KatzError::Beta { .. }), "{beta}");
     }
-    let options = KatzOptions {
+    let options = katz::Options {
         tolerance: -1e-12,
-        ..KatzOptions::default()
+        ..katz::Options::default()
     };
     assert!(matches!(solve(options), KatzError::Tolerance { .. }));
 }
@@ -259,12 +259,12 @@ fn a_negative_or_non_finite_alpha_or_beta_is_an_error() {
 #[test]
 fn the_checker_rejects_a_perturbed_vector_and_a_wrong_bound() {
     let digraph = Digraph::from_edges(4, &[0, 1, 2, 3, 0, 2], &[1, 2, 3, 0, 2, 2]).unwrap();
-    let options = KatzOptions {
+    let options = katz::Options {
         alpha: 0.3,
-        ..KatzOptions::default()
+        ..katz::Options::default()
     };
     let found = katz::solve((&digraph).into(), &options).unwrap();
-    let check = |result: &Katz| check((&digraph).into(), &options, result);
+    let check = |result: &Katz| Links::from(&digraph).check_katz(&options, result);
     assert_eq!(check(&found), Ok(()));
 
     let mut perturbed = found.clone();
@@ -283,14 +283,14 @@ fn the_checker_rejects_a_perturbed_vector_and_a_wrong_bound() {
 
     // With α = 1/2 the largest in-degree of 3 gives no guarantee, so no bound holds.
     let star = Graph::from_edges(4, &[0, 0, 0], &[1, 2, 3]).unwrap();
-    let options = KatzOptions {
+    let options = katz::Options {
         alpha: 0.5,
-        ..KatzOptions::default()
+        ..katz::Options::default()
     };
     let mut unfounded = katz::solve((&star).into(), &options).unwrap();
     unfounded.error_bound = Some(1.0);
     assert!(matches!(
-        katz::check((&star).into(), &options, &unfounded),
+        Links::from(&star).check_katz(&options, &unfounded),
         Err(KatzViolation::BoundWithoutGuarantee { .. })
     ));
 }

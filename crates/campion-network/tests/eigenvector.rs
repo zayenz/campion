@@ -3,7 +3,7 @@
 
 use campion_graph::{Digraph, Graph};
 use campion_network::brute_force;
-use campion_network::eigenvector::{self, Eigenvector, EigenvectorError, EigenvectorOptions};
+use campion_network::eigenvector::{self, Eigenvector, EigenvectorError};
 use campion_testkit::{property_config, shuffled};
 use proptest::prelude::*;
 
@@ -76,7 +76,7 @@ fn largest_difference(first: &[f64], second: &[f64]) -> f64 {
 /// Asserts that the solve converges within `VECTOR_TOLERANCE` of the oracle, to a
 /// positive unit vector whose reported residual matches a recomputation.
 fn assert_agrees_with_oracle(graph: &Graph) -> Result<(), TestCaseError> {
-    let found = eigenvector::solve(graph.into(), &EigenvectorOptions::default())?;
+    let found = eigenvector::solve(graph.into(), &eigenvector::Options::default())?;
     let oracle = brute_force::eigenvector(graph.into())?;
     prop_assert!(found.converged);
     let difference = largest_difference(&found.scores, &oracle.vector);
@@ -116,7 +116,7 @@ proptest! {
         salt in any::<u64>(),
     ) {
         let new_ids = shuffled(nodes as usize, salt);
-        let options = EigenvectorOptions::default();
+        let options = eigenvector::Options::default();
         let solve = |pairs: &[(u32, u32)]| eigenvector::solve((&graph(nodes, pairs)).into(), &options).unwrap();
         let original = solve(&pairs);
         let moved = solve(&relabelled(&pairs, &new_ids));
@@ -131,7 +131,7 @@ fn a_star_converges_although_it_is_bipartite() {
     // Power iteration on A alone alternates between the centre and the leaves here.
     let star = graph(4, &[(0, 1), (0, 2), (0, 3)]);
 
-    let found = eigenvector::solve((&star).into(), &EigenvectorOptions::default()).unwrap();
+    let found = eigenvector::solve((&star).into(), &eigenvector::Options::default()).unwrap();
     assert!(found.converged);
     let exact = [
         0.5_f64.sqrt(),
@@ -149,7 +149,7 @@ fn self_loops_and_parallel_edges_each_count_as_a_link() {
     // eigenvalue (1 + √17) / 2 and the eigenvector (λ, 2), normalised.
     let links = graph(2, &[(0, 0), (0, 1), (1, 0)]);
 
-    let found = eigenvector::solve((&links).into(), &EigenvectorOptions::default()).unwrap();
+    let found = eigenvector::solve((&links).into(), &eigenvector::Options::default()).unwrap();
     let eigenvalue = (1.0 + 17_f64.sqrt()) / 2.0;
     let norm = (eigenvalue * eigenvalue + 4.0).sqrt();
     assert!(largest_difference(&found.scores, &[eigenvalue / norm, 2.0 / norm]) <= VECTOR_TOLERANCE);
@@ -159,7 +159,7 @@ fn self_loops_and_parallel_edges_each_count_as_a_link() {
 #[test]
 fn a_single_node_has_centrality_one() {
     for pairs in [&[][..], &[(0, 0), (0, 0)]] {
-        let found = eigenvector::solve((&graph(1, pairs)).into(), &EigenvectorOptions::default()).unwrap();
+        let found = eigenvector::solve((&graph(1, pairs)).into(), &eigenvector::Options::default()).unwrap();
         let expected = Eigenvector {
             scores: vec![1.0],
             eigenvalue: pairs.len() as f64,
@@ -173,7 +173,7 @@ fn a_single_node_has_centrality_one() {
 
 #[test]
 fn only_a_connected_graph_has_an_eigenvector_centrality() {
-    let options = EigenvectorOptions::default();
+    let options = eigenvector::Options::default();
     let solve = |links| eigenvector::solve(links, &options).unwrap_err();
     let disconnected = graph(4, &[(0, 1), (2, 3)]);
     let empty = graph(0, &[]);
@@ -197,9 +197,9 @@ fn only_a_connected_graph_has_an_eigenvector_centrality() {
 fn the_tolerance_must_not_be_negative() {
     let links = graph(2, &[(0, 1)]);
     for tolerance in [-1e-12, f64::NAN] {
-        let options = EigenvectorOptions {
+        let options = eigenvector::Options {
             tolerance,
-            ..EigenvectorOptions::default()
+            ..eigenvector::Options::default()
         };
         let error = eigenvector::solve((&links).into(), &options).unwrap_err();
         assert!(
@@ -213,9 +213,9 @@ fn the_tolerance_must_not_be_negative() {
 fn the_iteration_limit_returns_the_centrality_with_its_residual_unconverged() {
     // A path of eight nodes, with a small gap below its largest eigenvalue.
     let path = graph(8, &[(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6), (6, 7)]);
-    let options = EigenvectorOptions {
+    let options = eigenvector::Options {
         max_iterations: 3,
-        ..EigenvectorOptions::default()
+        ..eigenvector::Options::default()
     };
 
     let found = eigenvector::solve((&path).into(), &options).unwrap();

@@ -57,11 +57,11 @@
 //! ```
 //! use campion_graph::Digraph;
 //! use campion_network::brute_force;
-//! use campion_network::pagerank::PageRankOptions;
+//! use campion_network::pagerank;
 //!
 //! // Node 0 links to node 1, which links to itself.
 //! let digraph = Digraph::from_edges(2, &[0, 1], &[1, 1])?;
-//! let scores = brute_force::pagerank((&digraph).into(), &PageRankOptions::default())?;
+//! let scores = brute_force::pagerank((&digraph).into(), &pagerank::Options::default())?;
 //!
 //! assert!((scores[0] - 0.075).abs() < 1e-12 && (scores[1] - 0.925).abs() < 1e-12);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -100,11 +100,11 @@
 //! ```
 //! use campion_graph::Graph;
 //! use campion_network::brute_force;
-//! use campion_network::katz::KatzOptions;
+//! use campion_network::katz;
 //!
 //! // A single edge 0-1 with α = 1/2: each score is 1 + x/2 of the other, so 2.
 //! let graph = Graph::from_edges(2, &[0], &[1])?;
-//! let options = KatzOptions { alpha: 0.5, ..KatzOptions::default() };
+//! let options = katz::Options { alpha: 0.5, ..katz::Options::default() };
 //! let scores = brute_force::katz((&graph).into(), &options)?;
 //!
 //! assert!((scores[0] - 2.0).abs() < 1e-12 && (scores[1] - 2.0).abs() < 1e-12);
@@ -216,9 +216,9 @@ use crate::distance::Instance;
 use crate::eccentricity::EccentricityError;
 use crate::eigenvector::EigenvectorError;
 use crate::hits::HitsError;
-use crate::katz::{KatzError, KatzOptions};
+use crate::katz::KatzError;
 use crate::modularity::Objective;
-use crate::pagerank::{Dangling, Links, PageRankError, PageRankOptions, validate};
+use crate::pagerank::{Dangling, Links, PageRankError, validate};
 
 /// The distance from every node to every other.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -515,7 +515,7 @@ fn sum(first: Ratio, second: Ratio) -> Option<Ratio> {
 /// Returns the PageRank scores of `links` under `options`, solved directly from the
 /// linear system, or why the options are invalid. It ignores the tolerance and the
 /// iteration limit.
-pub fn pagerank(links: Links<'_>, options: &PageRankOptions<'_>) -> Result<Vec<f64>, PageRankError> {
+pub fn pagerank(links: Links<'_>, options: &crate::pagerank::Options<'_>) -> Result<Vec<f64>, PageRankError> {
     let sum = validate(links.node_count(), options)?;
     let nodes = links.node_count() as usize;
     let alpha = options.alpha;
@@ -612,7 +612,7 @@ pub fn eigenvector_residual(links: Links<'_>, scores: &[f64], eigenvalue: f64) -
 /// linear system (I − αAᵀ)x = β1, or why the options are invalid. It ignores the
 /// tolerance and the iteration limit. The system must be non-singular, as it is when
 /// α ρ(A) < 1 and the centrality exists.
-pub fn katz(links: Links<'_>, options: &KatzOptions) -> Result<Vec<f64>, KatzError> {
+pub fn katz(links: Links<'_>, options: &crate::katz::Options) -> Result<Vec<f64>, KatzError> {
     crate::katz::validate(options)?;
     let nodes = links.node_count() as usize;
     // The augmented matrix [I − αAᵀ | β1], whose row v is the equation of x[v].
@@ -631,7 +631,7 @@ pub fn katz(links: Links<'_>, options: &KatzOptions) -> Result<Vec<f64>, KatzErr
 
 /// Returns ‖x − (αAᵀx + β1)‖∞ for the adjacency matrix A of `links`, the vector x of
 /// `scores`, and α and β of `options`, pushing each arc of [`Links::arcs`] in turn.
-pub fn katz_residual(links: Links<'_>, options: &KatzOptions, scores: &[f64]) -> f64 {
+pub fn katz_residual(links: Links<'_>, options: &crate::katz::Options, scores: &[f64]) -> f64 {
     let mut difference: Vec<f64> = scores.iter().map(|score| score - options.beta).collect();
     for [tail, head] in links.arcs() {
         difference[head.index()] -= options.alpha * scores[tail.index()];

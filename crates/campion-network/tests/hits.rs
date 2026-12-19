@@ -4,7 +4,7 @@
 
 use campion_graph::{Digraph, Graph};
 use campion_network::brute_force;
-use campion_network::hits::{self, Hits, HitsError, HitsOptions, HitsViolation, Side, check};
+use campion_network::hits::{self, Hits, HitsError, HitsViolation, Side};
 use campion_network::pagerank::Links;
 use campion_testkit::{property_config, shuffled};
 use proptest::prelude::*;
@@ -29,10 +29,10 @@ const ROUNDING: f64 = 1e-12;
 /// other and takes the solve past the default limit of 10,000 steps. The error falls by
 /// the ratio of the two per step, so a relative gap of `SEPARATED` needs about 28,000
 /// steps.
-fn patient() -> HitsOptions {
-    HitsOptions {
+fn patient() -> hits::Options {
+    hits::Options {
         max_iterations: 100_000,
-        ..HitsOptions::default()
+        ..hits::Options::default()
     }
 }
 
@@ -135,7 +135,7 @@ fn assert_agrees_with_oracle(links: Links<'_>) -> Result<(), TestCaseError> {
     let recomputed = brute_force::hits_residuals(links, &found.hubs, &found.authorities, found.eigenvalue);
     prop_assert!((found.hub_residual - recomputed.hub).abs() <= ROUNDING * scale);
     prop_assert!((found.authority_residual - recomputed.authority).abs() <= ROUNDING * scale);
-    prop_assert_eq!(check(links, &found), Ok(()));
+    prop_assert_eq!(links.check_hits(&found), Ok(()));
     Ok(())
 }
 
@@ -192,7 +192,7 @@ fn self_loops_and_parallel_edges_each_count_as_a_link() {
     ];
 
     for (links, eigenvalue, hubs, authorities) in cases {
-        let found = hits::solve(links, &HitsOptions::default()).unwrap();
+        let found = hits::solve(links, &hits::Options::default()).unwrap();
         assert!(
             largest_difference(&found.hubs, &hubs) <= VECTOR_TOLERANCE,
             "{:?}",
@@ -212,7 +212,7 @@ fn a_disconnected_digraph_with_a_simple_eigenvalue_scores_only_its_principal_blo
     // The block of 0 -> 1, 0 -> 2 and 3 -> 2 has λ = (3 + √5) / 2, and 4 -> 5 has λ = 1.
     let digraph = Digraph::from_edges(6, &[0, 0, 3, 4], &[1, 2, 2, 5]).unwrap();
 
-    let found = hits::solve((&digraph).into(), &HitsOptions::default()).unwrap();
+    let found = hits::solve((&digraph).into(), &hits::Options::default()).unwrap();
     assert!((found.eigenvalue - (3.0 + 5_f64.sqrt()) / 2.0).abs() <= VECTOR_TOLERANCE);
     assert_eq!((found.hubs[4], found.authorities[5]), (0.0, 0.0));
     assert!(found.hubs[0] > found.hubs[3] && found.authorities[2] > found.authorities[1]);
@@ -229,7 +229,7 @@ fn tied_blocks_have_no_unique_hubs_and_authorities() {
     let doubled = Digraph::from_edges(6, &[0, 0, 0, 0, 1, 1, 1, 1], &[2, 2, 3, 3, 4, 4, 5, 5]).unwrap();
 
     for links in [(&star).into(), (&arcs).into(), (&doubled).into()] {
-        assert_eq!(hits::solve(links, &HitsOptions::default()), Err(HitsError::NotUnique));
+        assert_eq!(hits::solve(links, &hits::Options::default()), Err(HitsError::NotUnique));
         assert_eq!(brute_force::hits(links), Err(HitsError::NotUnique));
     }
 }
@@ -240,12 +240,12 @@ fn a_graph_without_arcs_has_no_unique_scores_and_an_empty_one_has_empty_scores()
     let empty = Digraph::from_edges(0, &[], &[]).unwrap();
 
     assert_eq!(
-        hits::solve((&isolated).into(), &HitsOptions::default()),
+        hits::solve((&isolated).into(), &hits::Options::default()),
         Err(HitsError::NoArcs)
     );
     assert_eq!(brute_force::hits((&isolated).into()), Err(HitsError::NoArcs));
     assert_eq!(
-        hits::solve((&empty).into(), &HitsOptions::default()),
+        hits::solve((&empty).into(), &hits::Options::default()),
         Ok(Hits::default())
     );
 }
@@ -254,9 +254,9 @@ fn a_graph_without_arcs_has_no_unique_scores_and_an_empty_one_has_empty_scores()
 fn the_tolerance_must_not_be_negative() {
     let links = Digraph::from_edges(2, &[0], &[1]).unwrap();
     for tolerance in [-1e-12, f64::NAN] {
-        let options = HitsOptions {
+        let options = hits::Options {
             tolerance,
-            ..HitsOptions::default()
+            ..hits::Options::default()
         };
         let error = hits::solve((&links).into(), &options).unwrap_err();
         assert!(matches!(error, HitsError::Tolerance { .. }), "{tolerance}: {error}");
@@ -267,9 +267,9 @@ fn the_tolerance_must_not_be_negative() {
 fn the_iteration_limit_is_an_error_and_never_a_converged_result() {
     // A path 0-1-2-3-4 with a chord 0-2, which is not bipartite.
     let path = Graph::from_edges(5, &[0, 1, 2, 3, 0], &[1, 2, 3, 4, 2]).unwrap();
-    let options = HitsOptions {
+    let options = hits::Options {
         max_iterations: 3,
-        ..HitsOptions::default()
+        ..hits::Options::default()
     };
 
     let error = hits::solve((&path).into(), &options).unwrap_err();
@@ -277,14 +277,14 @@ fn the_iteration_limit_is_an_error_and_never_a_converged_result() {
         matches!(error, HitsError::NotConverged { iterations: 3, residual } if residual > 0.0),
         "{error}"
     );
-    assert!(hits::solve((&path).into(), &HitsOptions::default()).is_ok());
+    assert!(hits::solve((&path).into(), &hits::Options::default()).is_ok());
 }
 
 #[test]
 fn the_checker_rejects_a_perturbed_vector_and_a_wrong_sum() {
     let digraph = Digraph::from_edges(5, &[0, 0, 1, 1, 1, 2, 4], &[2, 3, 2, 3, 4, 2, 4]).unwrap();
-    let found = hits::solve((&digraph).into(), &HitsOptions::default()).unwrap();
-    let check = |result: &Hits| check((&digraph).into(), result);
+    let found = hits::solve((&digraph).into(), &hits::Options::default()).unwrap();
+    let check = |result: &Hits| Links::from(&digraph).check_hits(result);
     assert_eq!(check(&found), Ok(()));
 
     let mut perturbed = found.clone();

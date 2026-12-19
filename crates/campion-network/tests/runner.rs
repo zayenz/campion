@@ -16,11 +16,11 @@ use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
 use campion_graph::{Digraph, Graph, NodeId, Ratio};
-use campion_network::eigenvector::{self, EigenvectorOptions};
-use campion_network::hits::{self, HitsOptions};
-use campion_network::katz::{self, KatzOptions};
+use campion_network::eigenvector;
+use campion_network::hits;
+use campion_network::katz;
 use campion_network::modularity::Objective;
-use campion_network::pagerank::{self, Dangling, PageRankOptions};
+use campion_network::pagerank::{self, Dangling};
 use campion_network::runner::{
     BetweennessCertificate, Brandes, BruteForce, ClosenessCertificate, ClosenessSearch, HitsIteration, Ifub,
     KatzIteration, Leiden, LinkFile, Louvain, PowerIteration, ShiftedPowerIteration, TakesKosters,
@@ -342,10 +342,10 @@ fn power_iteration_records_the_iterations_and_the_scores() {
     let (cost, certificate) = solved(&adapter, "linked-pages.dimacs");
 
     let digraph = Digraph::from_edges(5, &[0, 1, 2, 2, 0, 0, 3, 1], &[1, 2, 0, 2, 3, 3, 1, 4]).unwrap();
-    let options = PageRankOptions {
+    let options = pagerank::Options {
         alpha: 0.5,
         dangling: Dangling::Uniform,
-        ..PageRankOptions::default()
+        ..pagerank::Options::default()
     };
     let found = pagerank::solve((&digraph).into(), &options).unwrap();
     assert_eq!(cost, CostValue::Integer(found.iterations.into()));
@@ -394,7 +394,7 @@ fn shifted_power_iteration_records_the_iterations_and_the_centrality() {
     let (cost, certificate) = solved(&ShiftedPowerIteration, "star.txt");
 
     let star = Graph::from_edges(4, &[0, 0, 0], &[1, 2, 3]).unwrap();
-    let found = eigenvector::solve((&star).into(), &EigenvectorOptions::default()).unwrap();
+    let found = eigenvector::solve((&star).into(), &eigenvector::Options::default()).unwrap();
     assert_eq!(cost, CostValue::Integer(found.iterations.into()));
     assert_eq!(certificate.scores, found.scores);
     assert_eq!(
@@ -420,10 +420,10 @@ fn katz_iteration_records_the_iterations_and_the_centrality() {
     let (cost, certificate) = solved(&adapter, "linked-pages.dimacs");
 
     let digraph = Digraph::from_edges(5, &[0, 1, 2, 2, 0, 0, 3, 1], &[1, 2, 0, 2, 3, 3, 1, 4]).unwrap();
-    let options = KatzOptions {
+    let options = katz::Options {
         alpha: 0.2,
         beta: 2.0,
-        ..KatzOptions::default()
+        ..katz::Options::default()
     };
     let found = katz::solve((&digraph).into(), &options).unwrap();
     assert_eq!(cost, CostValue::Integer(found.iterations.into()));
@@ -458,7 +458,7 @@ fn hits_iteration_records_the_iterations_and_the_scores() {
     let (cost, certificate) = solved(&HitsIteration, "linked-pages.dimacs");
 
     let digraph = Digraph::from_edges(5, &[0, 1, 2, 2, 0, 0, 3, 1], &[1, 2, 0, 2, 3, 3, 1, 4]).unwrap();
-    let found = hits::solve((&digraph).into(), &HitsOptions::default()).unwrap();
+    let found = hits::solve((&digraph).into(), &hits::Options::default()).unwrap();
     assert_eq!(cost, CostValue::Integer(found.iterations.into()));
     assert_eq!(
         (certificate.hubs, certificate.authorities),

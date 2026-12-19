@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-026"
 key = "align-network-api-conventions"
 area = "network"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -35,12 +35,20 @@ Keep `distance::Instance`, `pagerank::Links` and `modularity::Instance` as three
 
 ## Done when
 
-- [ ] `pagerank::check`, `katz::check`, `hits::check` and `diameter::check` are `check_<certificate>` methods on `Links` or `distance::Instance`, and no free check function remains in `campion-network`.
-- [ ] `PageRankOptions`, `KatzOptions`, `EigenvectorOptions`, `HitsOptions` and `BetweennessOptions` are each named `Options` in their module.
-- [ ] `docs/conventions.md` drops both `campion-network` deviations and its workspace table names the new methods.
-- [ ] `docs/architecture.md` and `docs/conventions.md` state that `campion-network` implements no `SolutionChecker` and that its results are checked by the model methods in the workspace table.
+- [x] `pagerank::check`, `katz::check`, `hits::check` and `diameter::check` are `check_<certificate>` methods on `Links` or `distance::Instance`, and no free check function remains in `campion-network`.
+- [x] `PageRankOptions`, `KatzOptions`, `EigenvectorOptions`, `HitsOptions` and `BetweennessOptions` are each named `Options` in their module.
+- [x] `docs/conventions.md` drops both `campion-network` deviations and its workspace table names the new methods.
+- [x] `docs/architecture.md` and `docs/conventions.md` state that `campion-network` implements no `SolutionChecker` and that its results are checked by the model methods in the workspace table.
 
 ## Validation
 
 - cargo test -p campion-network -p campion-cli --locked
 - just rust
+
+## Result
+
+campion-network's free check functions are methods on the input they check (Links::check_pagerank, check_katz, check_hits and distance::Instance::check_diameter, bodies unchanged); PageRankOptions, KatzOptions, EigenvectorOptions, HitsOptions and BetweennessOptions are each Options in their module; docs/conventions.md drops campion-network from both deviations and names the methods in its workspace table; docs/architecture.md and docs/conventions.md state that campion-network implements no SolutionChecker because its results are summaries. Tests, bench manifest test, manifest comments and seven algorithm pages updated; no behaviour change.
+
+Validation:
+
+- just rust end to end in the worktree rebased on main; independent verifier pass

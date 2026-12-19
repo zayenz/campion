@@ -4,9 +4,7 @@
 
 use campion_graph::{Digraph, Graph, NodeId};
 use campion_network::brute_force;
-use campion_network::pagerank::{
-    self, Dangling, Links, PageRank, PageRankError, PageRankOptions, PageRankViolation, check,
-};
+use campion_network::pagerank::{self, Dangling, Links, PageRank, PageRankError, PageRankViolation};
 use campion_testkit::{property_config, shuffled};
 use proptest::prelude::*;
 
@@ -70,7 +68,7 @@ fn distance(first: &[f64], second: &[f64]) -> f64 {
 
 /// Asserts that the solve agrees with the oracle within its error bound, and that the
 /// checker accepts it.
-fn assert_agrees_with_oracle(links: Links<'_>, options: &PageRankOptions<'_>) -> Result<(), TestCaseError> {
+fn assert_agrees_with_oracle(links: Links<'_>, options: &pagerank::Options<'_>) -> Result<(), TestCaseError> {
     let found = pagerank::solve(links, options)?;
     let oracle = brute_force::pagerank(links, options)?;
     prop_assert!(found.converged);
@@ -81,7 +79,7 @@ fn assert_agrees_with_oracle(links: Links<'_>, options: &PageRankOptions<'_>) ->
         found.error_bound,
         oracle
     );
-    prop_assert_eq!(check(links, options, &found), Ok(()));
+    prop_assert_eq!(links.check_pagerank(options, &found), Ok(()));
     Ok(())
 }
 
@@ -90,13 +88,13 @@ proptest! {
 
     #[test]
     fn pagerank_of_a_multigraph_is_the_oracles((nodes, pairs) in any_pairs(10), dangling in any_dangling()) {
-        let options = PageRankOptions { dangling, ..PageRankOptions::default() };
+        let options = pagerank::Options { dangling, ..pagerank::Options::default() };
         assert_agrees_with_oracle((&graph(nodes, &pairs)).into(), &options)?;
     }
 
     #[test]
     fn pagerank_of_a_multi_digraph_is_the_oracles((nodes, pairs) in any_pairs(10), dangling in any_dangling()) {
-        let options = PageRankOptions { dangling, ..PageRankOptions::default() };
+        let options = pagerank::Options { dangling, ..pagerank::Options::default() };
         assert_agrees_with_oracle((&digraph(nodes, &pairs)).into(), &options)?;
     }
 
@@ -108,11 +106,11 @@ proptest! {
         dangling in any_dangling(),
         alpha in 0.05..0.95_f64,
     ) {
-        let options = PageRankOptions {
+        let options = pagerank::Options {
             alpha,
             personalisation: Some(&weights),
             dangling,
-            ..PageRankOptions::default()
+            ..pagerank::Options::default()
         };
         assert_agrees_with_oracle((&digraph(nodes, &pairs)).into(), &options)?;
         assert_agrees_with_oracle((&graph(nodes, &pairs)).into(), &options)?;
@@ -127,7 +125,7 @@ proptest! {
         salt in any::<u64>(),
     ) {
         let new_ids = shuffled(nodes as usize, salt);
-        let options = PageRankOptions::default();
+        let options = pagerank::Options::default();
         let solve = |pairs: &[(u32, u32)]| pagerank::solve((&digraph(nodes, pairs)).into(), &options).unwrap();
         let original = solve(&pairs);
         let moved = solve(&relabelled(&pairs, &new_ids));
@@ -142,7 +140,7 @@ fn a_graph_counts_as_the_digraph_with_both_directions() {
     // A path 0-1-2 with a doubled edge 1-2, a self-loop on node 0 and an isolated node 3.
     let undirected = graph(4, &[(0, 1), (1, 2), (2, 1), (0, 0)]);
     let directed = digraph(4, &[(0, 1), (1, 0), (1, 2), (2, 1), (2, 1), (1, 2), (0, 0)]);
-    let options = PageRankOptions::default();
+    let options = pagerank::Options::default();
 
     let found = pagerank::solve((&undirected).into(), &options).unwrap();
     assert_eq!(found, pagerank::solve((&directed).into(), &options).unwrap());
@@ -155,10 +153,10 @@ fn self_loops_and_parallel_edges_each_count_as_a_link() {
     // x1 = 1/6 + x0/3 + x1/2 + x2/6 and x2 = 1/6 + x0/6 + x2/6, so x0 = 6/29,
     // x1 = 16/29 and x2 = 7/29.
     let links = digraph(3, &[(0, 1), (0, 1), (0, 2), (1, 1)]);
-    let options = PageRankOptions {
+    let options = pagerank::Options {
         alpha: 0.5,
         dangling: Dangling::Uniform,
-        ..PageRankOptions::default()
+        ..pagerank::Options::default()
     };
 
     let found = pagerank::solve((&links).into(), &options).unwrap();
@@ -171,10 +169,10 @@ fn the_dangling_policy_decides_where_a_sink_sends_its_score() {
     // Node 0 links to node 1, which dangles, and all jumps go to node 0.
     let links = digraph(2, &[(0, 1)]);
     let weights = [1.0, 0.0];
-    let options = |dangling| PageRankOptions {
+    let options = |dangling| pagerank::Options {
         personalisation: Some(&weights),
         dangling,
-        ..PageRankOptions::default()
+        ..pagerank::Options::default()
     };
 
     // Following v, node 1 returns everything to node 0: x0 = 0.15 + 0.85 x1, x1 = 0.85 x0.
@@ -189,7 +187,7 @@ fn the_dangling_policy_decides_where_a_sink_sends_its_score() {
 
 #[test]
 fn an_empty_graph_has_no_scores_after_no_iterations() {
-    let options = PageRankOptions::default();
+    let options = pagerank::Options::default();
 
     let found = pagerank::solve((&graph(0, &[])).into(), &options).unwrap();
     assert_eq!((found.scores.len(), found.iterations, found.converged), (0, 0, true));
@@ -200,9 +198,9 @@ fn an_empty_graph_has_no_scores_after_no_iterations() {
 fn alpha_must_be_strictly_between_zero_and_one() {
     let links = graph(2, &[(0, 1)]);
     for alpha in [0.0, 1.0, -0.5, 1.5, f64::NAN] {
-        let options = PageRankOptions {
+        let options = pagerank::Options {
             alpha,
-            ..PageRankOptions::default()
+            ..pagerank::Options::default()
         };
         let error = pagerank::solve((&links).into(), &options).unwrap_err();
         assert!(matches!(error, PageRankError::Alpha { .. }), "{alpha}: {error}");
@@ -213,9 +211,9 @@ fn alpha_must_be_strictly_between_zero_and_one() {
 fn a_personalisation_vector_must_be_a_distribution_over_the_nodes() {
     let links = graph(3, &[(0, 1), (1, 2)]);
     let solve = |weights: &[f64]| {
-        let options = PageRankOptions {
+        let options = pagerank::Options {
             personalisation: Some(weights),
-            ..PageRankOptions::default()
+            ..pagerank::Options::default()
         };
         pagerank::solve((&links).into(), &options).unwrap_err()
     };
@@ -244,15 +242,15 @@ fn a_personalisation_vector_must_be_a_distribution_over_the_nodes() {
 #[test]
 fn the_iteration_limit_returns_the_scores_with_their_residual_unconverged() {
     let links = digraph(4, &[(0, 1), (1, 2), (2, 0), (0, 2), (2, 3)]);
-    let options = PageRankOptions {
+    let options = pagerank::Options {
         max_iterations: 3,
-        ..PageRankOptions::default()
+        ..pagerank::Options::default()
     };
 
     let found = pagerank::solve((&links).into(), &options).unwrap();
     assert_eq!((found.iterations, found.converged), (3, false));
     assert!(found.residual > 4.0 * options.tolerance);
-    assert_eq!(check((&links).into(), &options, &found), Ok(()));
+    assert_eq!(Links::from(&links).check_pagerank(&options, &found), Ok(()));
     let oracle = brute_force::pagerank((&links).into(), &options).unwrap();
     assert!(distance(&found.scores, &oracle) <= found.error_bound + ORACLE_ERROR);
 }
@@ -260,20 +258,20 @@ fn the_iteration_limit_returns_the_scores_with_their_residual_unconverged() {
 /// Returns the converged scores of a small digraph with a dangling node and a self-loop.
 fn solved_example() -> (Digraph, PageRank) {
     let links = digraph(5, &[(0, 1), (1, 2), (2, 0), (2, 2), (0, 3), (3, 1), (1, 4)]);
-    let found = pagerank::solve((&links).into(), &PageRankOptions::default()).unwrap();
+    let found = pagerank::solve((&links).into(), &pagerank::Options::default()).unwrap();
     (links, found)
 }
 
 #[test]
 fn the_checker_rejects_perturbed_scores() {
     let (links, mut found) = solved_example();
-    let options = PageRankOptions::default();
-    assert_eq!(check((&links).into(), &options, &found), Ok(()));
+    let options = pagerank::Options::default();
+    assert_eq!(Links::from(&links).check_pagerank(&options, &found), Ok(()));
 
     // Moving some score between two nodes keeps the sum but breaks the fixed point.
     found.scores[0] += 0.01;
     found.scores[4] -= 0.01;
-    let violation = check((&links).into(), &options, &found).unwrap_err();
+    let violation = Links::from(&links).check_pagerank(&options, &found).unwrap_err();
     assert!(
         matches!(violation, PageRankViolation::ResidualAboveClaim { found, .. } if found > 0.01),
         "{violation}"
@@ -283,11 +281,11 @@ fn the_checker_rejects_perturbed_scores() {
 #[test]
 fn the_checker_rejects_a_short_bound_and_malformed_scores() {
     let (links, found) = solved_example();
-    let options = PageRankOptions::default();
+    let options = pagerank::Options::default();
     let tampered = |tamper: fn(&mut PageRank)| {
         let mut result = found.clone();
         tamper(&mut result);
-        check((&links).into(), &options, &result).unwrap_err()
+        Links::from(&links).check_pagerank(&options, &result).unwrap_err()
     };
 
     assert!(matches!(
@@ -309,22 +307,22 @@ fn the_checker_rejects_a_short_bound_and_malformed_scores() {
 #[test]
 fn dangling_rows_are_normalised_even_close_to_unit_damping() {
     let graph = Digraph::from_edges(1, &[], &[]).unwrap();
-    let options = PageRankOptions {
+    let options = pagerank::Options {
         personalisation: Some(&[1.0 + 2.0_f64.powi(-31)]),
         alpha: 1.0 - 2.0_f64.powi(-30),
         max_iterations: 0,
-        ..PageRankOptions::default()
+        ..pagerank::Options::default()
     };
     let result = pagerank::solve((&graph).into(), &options).unwrap();
     assert_eq!(result.error_bound, 0.0);
-    check((&graph).into(), &options, &result).unwrap();
+    Links::from(&graph).check_pagerank(&options, &result).unwrap();
 }
 
 #[test]
 fn an_overflowing_norm_cannot_justify_a_zero_residual() {
     let graph = Digraph::from_edges(2, &[0, 1], &[0, 1]).unwrap();
-    let options = PageRankOptions::default();
+    let options = pagerank::Options::default();
     let mut result = pagerank::solve((&graph).into(), &options).unwrap();
     result.scores.fill(f64::MAX);
-    assert!(check((&graph).into(), &options, &result).is_err());
+    assert!(Links::from(&graph).check_pagerank(&options, &result).is_err());
 }

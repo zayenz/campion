@@ -7,10 +7,11 @@
 # at most 1e-12 times the largest score, and at most 1000 steps. The recorded cost is the
 # iteration count, and the certificate holds the centrality with its residual and, when
 # alpha times the largest in-degree is below 1, its error bound. The manifest test
-# confirms every residual with campion_network::katz::check, and compares the two smallest
-# entries with the dense linear solve, campion_network::brute_force::katz. The known
-# iteration counts are the solver's own, so they catch regressions, and `just crosscheck`
-# compares every vector with NetworkX's `katz_centrality(..., normalized=False)`.
+# confirms every residual with campion_network::pagerank::Links::check_katz, and compares
+# the two smallest entries with the dense linear solve, campion_network::brute_force::katz.
+# The known iteration counts are the solver's own, so they catch regressions, and
+# `just crosscheck` compares every vector with NetworkX's
+# `katz_centrality(..., normalized=False)`.
 #
 # The files are the PageRank manifest's. The dense graph of 16 nodes and the ring of 800
 # cliques of five nodes are undirected, so each edge links both ways. The directed graphs

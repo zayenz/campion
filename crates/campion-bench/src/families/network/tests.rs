@@ -7,15 +7,15 @@ use std::process;
 
 use campion_core::Status;
 use campion_graph::NodeId;
-use campion_network::betweenness::{self, BetweennessOptions};
+use campion_network::betweenness;
 use campion_network::brute_force::{self as network_oracles, DistanceMatrix};
 use campion_network::closeness;
 use campion_network::diameter;
 use campion_network::eccentricity;
-use campion_network::hits::{self, Hits};
-use campion_network::katz::{self, Katz, KatzOptions};
+use campion_network::hits::Hits;
+use campion_network::katz::{self, Katz};
 use campion_network::modularity::{DEFAULT_RESOLUTION, Instance, Objective};
-use campion_network::pagerank::{self, PageRank, PageRankOptions};
+use campion_network::pagerank::{self, PageRank};
 use campion_network::runner::{
     ClosenessCertificate, HitsIteration, KatzIteration, Leiden, LinkFile, Louvain, PowerIteration,
     ShiftedPowerIteration,
@@ -36,8 +36,9 @@ fn the_weighted_diameter_manifest_holds_checked_results() {
 }
 
 /// Runs every entry of the diameter manifest `name` with the adapter its options give,
-/// requires its known optimum, confirms the solve with `diameter::check`, and compares a
-/// graph of at most 16 nodes with the oracle. Returns how many it compared.
+/// requires its known optimum, confirms the solve with
+/// `distance::Instance::check_diameter`, and compares a graph of at most 16 nodes with the
+/// oracle. Returns how many it compared.
 fn assert_diameter_manifest_holds(name: &str) -> usize {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
     let manifest = Manifest::load(&path).unwrap();
@@ -57,7 +58,7 @@ fn assert_diameter_manifest_holds(name: &str) -> usize {
         let graph = read(&adapter, &file).unwrap();
         let instance = graph.instance().unwrap();
         let found = diameter::solve(&instance).unwrap();
-        assert_eq!(diameter::check(&instance, &found), Ok(()), "{}", entry.name);
+        assert_eq!(instance.check_diameter(&found), Ok(()), "{}", entry.name);
         let witness: Vec<usize> = found.witness.iter().map(|node| node.index()).collect();
         assert_eq!(solution.certificate, witness, "{}", entry.name);
         let length = i64::try_from(found.length).unwrap();
@@ -187,7 +188,7 @@ fn the_betweenness_manifest_holds_checked_results() {
         if entry.name.starts_with("grid-digraph-4x4") {
             let graph = read(&adapter, &file).unwrap();
             let instance = graph.instance().unwrap();
-            let found = betweenness::solve(&instance, &BetweennessOptions::default()).unwrap();
+            let found = betweenness::solve(&instance, &betweenness::Options::default()).unwrap();
             assert_eq!(solution.certificate.nodes, found.as_slice(), "{}", entry.name);
             let exact = network_oracles::betweenness(&instance).unwrap();
             // The module's rounding bound, (n + 3)² · 2⁻⁵³, and the oracle's conversion.
@@ -211,7 +212,7 @@ fn the_pagerank_manifest_holds_checked_results() {
     let manifest = Manifest::load(&path).unwrap();
     let adapter = PowerIteration::default();
     assert_eq!(manifest.solver, adapter.solver().id);
-    let options = PageRankOptions::default();
+    let options = pagerank::Options::default();
     let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
     let cache = Cache::new(directory.clone());
     let mut oracle_checks = 0;
@@ -249,12 +250,7 @@ fn the_pagerank_manifest_holds_checked_results() {
             error_bound: certificate.error_bound,
             converged: certificate.converged,
         };
-        assert_eq!(
-            pagerank::check(graph.links(), &options, &found),
-            Ok(()),
-            "{}",
-            entry.name
-        );
+        assert_eq!(graph.links().check_pagerank(&options, &found), Ok(()), "{}", entry.name);
 
         if graph.links().node_count() <= 40 {
             let oracle = network_oracles::pagerank(graph.links(), &options).unwrap();
@@ -322,7 +318,7 @@ fn the_katz_manifest_holds_checked_results() {
     let manifest = Manifest::load(&path).unwrap();
     let adapter = KatzIteration::default();
     assert_eq!(manifest.solver, adapter.solver().id);
-    let options = KatzOptions::default();
+    let options = katz::Options::default();
     let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
     let cache = Cache::new(directory.clone());
     let mut oracle_checks = 0;
@@ -353,7 +349,7 @@ fn the_katz_manifest_holds_checked_results() {
             residual: certificate.residual,
             error_bound: certificate.error_bound,
         };
-        assert_eq!(katz::check(graph.links(), &options, &found), Ok(()), "{}", entry.name);
+        assert_eq!(graph.links().check_katz(&options, &found), Ok(()), "{}", entry.name);
 
         if graph.links().node_count() <= 40 {
             let exact = network_oracles::katz(graph.links(), &options).unwrap();
@@ -406,7 +402,7 @@ fn the_hits_manifest_holds_checked_results() {
             authority_residual: certificate.authority_residual,
             iterations: u64::try_from(iterations).unwrap(),
         };
-        assert_eq!(hits::check(graph.links(), &found), Ok(()), "{}", entry.name);
+        assert_eq!(graph.links().check_hits(&found), Ok(()), "{}", entry.name);
 
         if graph.links().node_count() <= 40 {
             let oracle = network_oracles::hits(graph.links()).unwrap();

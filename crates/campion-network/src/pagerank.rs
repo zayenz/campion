@@ -2,20 +2,21 @@
 //!
 //! [`solve`] takes the [`Links`] of a [`Graph`] or [`Digraph`] and returns each node's
 //! score, with the residual that bounds its distance from the exact scores, which
-//! [`check`] recomputes from the input and the scores alone:
+//! [`Links::check_pagerank`] recomputes from the input and the scores alone:
 //!
 //! ```
 //! use campion_graph::Digraph;
-//! use campion_network::pagerank::{self, PageRankOptions, check};
+//! use campion_network::pagerank::{self, Links};
 //!
 //! // A cycle 0 -> 1 -> 2 -> 0 with a chord 0 -> 2, and a node 3 with no out-arc.
 //! let digraph = Digraph::from_edges(4, &[0, 1, 2, 0, 2], &[1, 2, 0, 2, 3])?;
-//! let options = PageRankOptions::default();
+//! let links = Links::from(&digraph);
+//! let options = pagerank::Options::default();
 //!
-//! let found = pagerank::solve((&digraph).into(), &options)?;
+//! let found = pagerank::solve(links, &options)?;
 //! assert!(found.converged);
 //! assert!((found.scores.iter().sum::<f64>() - 1.0).abs() <= found.error_bound);
-//! assert_eq!(check((&digraph).into(), &options, &found), Ok(()));
+//! assert_eq!(links.check_pagerank(&options, &found), Ok(()));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -23,7 +24,7 @@
 //!
 //! A random surfer follows an arc out of its node with probability α, and otherwise
 //! jumps to a node drawn from the personalisation vector v, which is uniform unless
-//! [`PageRankOptions::personalisation`] gives it. A node without out-arcs, a dangling
+//! [`Options::personalisation`] gives it. A node without out-arcs, a dangling
 //! node, sends its score along the distribution that [`Dangling`] names. The scores are
 //! the stationary distribution x* = αPᵀx* + (1−α)v, where P is the row-stochastic
 //! transition matrix with those dangling rows. Plain PageRank has the uniform v, and
@@ -51,17 +52,18 @@
 //! so that a step, which takes O(n + m) time, reads them in sequence.
 //!
 //! Before each step it computes the residual r = ‖x − T(x)‖₁. It stops when r is at most
-//! n · [`tolerance`](PageRankOptions::tolerance), and returns x, not T(x), so that r is
+//! n · [`tolerance`](Options::tolerance), and returns x, not T(x), so that r is
 //! the residual of the returned scores. It also stops after
-//! [`max_iterations`](PageRankOptions::max_iterations) steps, and then returns x with its
+//! [`max_iterations`](Options::max_iterations) steps, and then returns x with its
 //! residual, marked unconverged. The iteration count is the number of steps taken.
 //!
 //! # Certificates
 //!
 //! Pᵀ maps a vector to one of no larger 1-norm, so x − x* = αPᵀ(x − x*) + (x − T(x))
 //! gives ‖x − x*‖₁ ≤ r/(1−α), whether or not x converged. [`PageRank::error_bound`] is
-//! that bound. [`check`] recomputes r by pushing each arc's share from the input's edges,
-//! in another order than the solve, and allows for the rounding of both computations.
+//! that bound. [`Links::check_pagerank`] recomputes r by pushing each arc's share from
+//! the input's edges, in another order than the solve, and allows for the rounding of both
+//! computations.
 //!
 //! An empty graph gives an empty vector after zero iterations. [`PageRankWorkspace`]
 //! repeats a solve without allocating.
@@ -73,14 +75,14 @@ use campion_graph::{ArcId, Digraph, Graph, NodeId};
 
 mod check;
 
-pub use check::{PageRankViolation, check};
+pub use check::PageRankViolation;
 
 /// How far from one the personalisation vector's sum may be.
 const SUM_TOLERANCE: f64 = 1e-9;
 
 /// Finds the PageRank scores of `links` under `options`, or returns why the options are
 /// invalid.
-pub fn solve(links: Links<'_>, options: &PageRankOptions<'_>) -> Result<PageRank, PageRankError> {
+pub fn solve(links: Links<'_>, options: &Options<'_>) -> Result<PageRank, PageRankError> {
     let mut workspace = PageRankWorkspace::new();
     workspace.solve(links, options)?;
     Ok(workspace.result)
@@ -168,7 +170,7 @@ impl<'a> Links<'a> {
 
 /// The parameters of a solve.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PageRankOptions<'a> {
+pub struct Options<'a> {
     /// The probability α of following an arc rather than jumping, strictly between 0
     /// and 1. The default is 0.85.
     pub alpha: f64,
@@ -186,7 +188,7 @@ pub struct PageRankOptions<'a> {
     pub max_iterations: u64,
 }
 
-impl Default for PageRankOptions<'_> {
+impl Default for Options<'_> {
     fn default() -> Self {
         Self {
             alpha: 0.85,
@@ -260,7 +262,7 @@ impl PageRankWorkspace {
 
     /// Solves `links` under `options`, as [`solve`] does, and returns the result, which
     /// replaces the previous one.
-    pub fn solve(&mut self, links: Links<'_>, options: &PageRankOptions<'_>) -> Result<&PageRank, PageRankError> {
+    pub fn solve(&mut self, links: Links<'_>, options: &Options<'_>) -> Result<&PageRank, PageRankError> {
         let sum = validate(links.node_count(), options)?;
         let nodes = links.node_count() as usize;
         let jumps = Jumps::new(nodes, options, sum);
@@ -396,7 +398,7 @@ struct Jumps<'a> {
 }
 
 impl<'a> Jumps<'a> {
-    fn new(nodes: usize, options: &PageRankOptions<'a>, sum: f64) -> Self {
+    fn new(nodes: usize, options: &Options<'a>, sum: f64) -> Self {
         Self {
             sum,
             personalisation: options.personalisation,
@@ -421,7 +423,7 @@ impl<'a> Jumps<'a> {
 }
 
 /// Validates the options and returns the normalising sum for personalisation.
-pub(crate) fn validate(nodes: u32, options: &PageRankOptions<'_>) -> Result<f64, PageRankError> {
+pub(crate) fn validate(nodes: u32, options: &Options<'_>) -> Result<f64, PageRankError> {
     let alpha = options.alpha;
     // Written so that NaN fails each test.
     let alpha_in_range = alpha > 0.0 && alpha < 1.0;

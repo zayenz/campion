@@ -5,7 +5,7 @@
 
 use campion_graph::generators::grid;
 use campion_graph::{Digraph, EdgeId, Graph, NodeId};
-use campion_network::betweenness::{self, Betweenness, BetweennessError, BetweennessOptions, Counting};
+use campion_network::betweenness::{self, Betweenness, BetweennessError, Counting};
 use campion_network::brute_force;
 use campion_network::distance::{Instance, WeightError};
 use campion_testkit::{property_config, shuffled};
@@ -14,13 +14,13 @@ use proptest::prelude::*;
 /// The largest weight the property tests draw, small so that shortest paths tie often.
 const MAX_WEIGHT: i64 = 3;
 
-const EXACT: BetweennessOptions = BetweennessOptions {
+const EXACT: betweenness::Options = betweenness::Options {
     counting: Counting::Exact,
     normalized: false,
     endpoints: false,
 };
 
-const FLOAT: BetweennessOptions = BetweennessOptions {
+const FLOAT: betweenness::Options = betweenness::Options {
     counting: Counting::Float,
     ..EXACT
 };
@@ -258,7 +258,7 @@ fn normalisation_follows_networkx() {
     let path = graph(3, &[(0, 1), (1, 2)]);
     let instance = Instance::undirected(&path);
     let solve = |normalized, endpoints| {
-        let options = BetweennessOptions {
+        let options = betweenness::Options {
             normalized,
             endpoints,
             ..EXACT
@@ -275,7 +275,7 @@ fn normalisation_follows_networkx() {
 
     // A directed path 0 → 1 → 2 counts its one pair once, so normalised it is 1/2.
     let directed = digraph(3, &[(0, 1), (1, 2)]);
-    let options = BetweennessOptions {
+    let options = betweenness::Options {
         normalized: true,
         ..EXACT
     };

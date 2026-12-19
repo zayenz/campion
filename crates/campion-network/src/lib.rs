@@ -5,8 +5,10 @@
 //! with strictly positive integer weights, and the multigraph semantics of its distances.
 //! [`diameter::solve`] finds the exact diameter, the largest distance between two nodes,
 //! by iFUB on a graph and by a search from every node on a digraph, with a witness pair
-//! and a certificate that [`diameter::check`] confirms. Self-loops never shorten a
-//! distance, and parallel edges count once, or by the lightest with weights:
+//! and a certificate that
+//! [`Instance::check_diameter`](distance::Instance::check_diameter) confirms. Self-loops
+//! never shorten a distance, and parallel edges count once, or by the lightest with
+//! weights:
 //!
 //! ```
 //! use campion_graph::Graph;
@@ -19,7 +21,7 @@
 //!
 //! let found = diameter::solve(&instance)?;
 //! assert_eq!(found.length, 3);
-//! assert_eq!(diameter::check(&instance, &found), Ok(()));
+//! assert_eq!(instance.check_diameter(&found), Ok(()));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -37,21 +39,24 @@
 //! overflow or `f64` counts that report a value that is not finite.
 //!
 //! [`pagerank::solve`] finds PageRank and personalised PageRank scores by power
-//! iteration, with a residual that [`pagerank::check`] recomputes. It counts every link,
-//! self-loops and parallel edges included, as NetworkX's `pagerank` does on a multigraph.
+//! iteration, with a residual that
+//! [`Links::check_pagerank`](pagerank::Links::check_pagerank) recomputes. It counts every
+//! link, self-loops and parallel edges included, as NetworkX's `pagerank` does on a
+//! multigraph.
 //!
 //! [`eigenvector::solve`] finds the eigenvector centrality of a connected graph by power
 //! iteration on A + I, which converges on bipartite graphs too, with its residual
 //! ‖Ax − λx‖₂. Its adjacency matrix counts links as PageRank does.
 //!
 //! [`katz::solve`] finds the unnormalised Katz centrality x = αAᵀx + β1 by fixed-point
-//! iteration, with an affine residual that [`katz::check`] recomputes, and an error bound
-//! when α times the largest in-degree is below one. It counts links as PageRank does.
+//! iteration, with an affine residual that
+//! [`Links::check_katz`](pagerank::Links::check_katz) recomputes, and an error bound when
+//! α times the largest in-degree is below one. It counts links as PageRank does.
 //!
 //! [`hits::solve`] finds HITS hubs and authorities by power iteration on AᵀA, each
-//! normalised to sum 1, with the residuals of both eigen-equations that [`hits::check`]
-//! recomputes, and refuses a graph on which they are not unique. It counts links as
-//! PageRank does.
+//! normalised to sum 1, with the residuals of both eigen-equations that
+//! [`Links::check_hits`](pagerank::Links::check_hits) recomputes, and refuses a graph on
+//! which they are not unique. It counts links as PageRank does.
 //!
 //! [`modularity::Instance`] scores a partition of a graph's nodes by modularity and by
 //! the constant Potts model, exactly as scaled integers, for unweighted graphs and for

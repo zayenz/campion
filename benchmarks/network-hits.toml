@@ -7,10 +7,10 @@
 # unit vector x of every block of AᵀA, and at most 10,000 steps. The recorded cost is the
 # iteration count, and the certificate holds the hubs and authorities, each summing to 1,
 # with their eigenvalue and both residuals. The manifest test confirms every result with
-# campion_network::hits::check, and compares the two smallest with the dense Jacobi
-# oracle, campion_network::brute_force::hits. The known iteration counts are the solver's
-# own, so they catch regressions, and `just crosscheck` compares every vector with
-# NetworkX's `hits`.
+# campion_network::pagerank::Links::check_hits, and compares the two smallest with the
+# dense Jacobi oracle, campion_network::brute_force::hits. The known iteration counts are
+# the solver's own, so they catch regressions, and `just crosscheck` compares every vector
+# with NetworkX's `hits`.
 #
 # The dense graph of 16 nodes and the random graph of 2,000 nodes with 20 neighbours per
 # node on average are the eigenvector manifest's, and the random digraphs of 40 and 5,000

@@ -6,66 +6,68 @@ use std::fmt::{self, Display, Formatter};
 
 use campion_graph::NodeId;
 
-use super::{Dangling, Links, PageRank, PageRankError, PageRankOptions, validate};
+use super::{Dangling, Links, Options, PageRank, PageRankError, validate};
 
-/// Confirms that the residual and error bound of `result` hold for its scores, without
-/// trusting the solve.
-///
-/// It requires, in this order:
-///
-/// 1. Valid `options` for `links`.
-/// 2. One finite score per node.
-/// 3. The residual ‖x − (αPᵀx + (1−α)v)‖₁ of the scores x, recomputed by pushing each
-///    arc's share along [`Links::arcs`], to be at most the claimed residual, up to a
-///    rounding allowance of 8 (n + m) ε max(1, ‖x‖₁), for n nodes, m arcs and the
-///    machine epsilon ε.
-/// 4. The error bound to be at least the claimed residual divided by 1 − α.
-///
-/// It does not check [`PageRank::converged`] or the iteration count, which bound
-/// nothing. It allocates a buffer per node.
-pub fn check(links: Links<'_>, options: &PageRankOptions<'_>, result: &PageRank) -> Result<(), PageRankViolation> {
-    let nodes = links.node_count() as usize;
-    let sum = validate(links.node_count(), options).map_err(PageRankViolation::Options)?;
-    let scores = &result.scores;
-    if scores.len() != nodes {
-        return Err(PageRankViolation::Length {
-            nodes,
-            length: scores.len(),
-        });
-    }
-    if let Some(index) = scores.iter().position(|score| !score.is_finite()) {
-        return Err(PageRankViolation::NotFinite {
-            node: NodeId::new(index as u32),
-        });
-    }
+impl Links<'_> {
+    /// Confirms that the residual and error bound of the PageRank `result` hold for its
+    /// scores, without trusting the solve.
+    ///
+    /// It requires, in this order:
+    ///
+    /// 1. Valid `options` for these links.
+    /// 2. One finite score per node.
+    /// 3. The residual ‖x − (αPᵀx + (1−α)v)‖₁ of the scores x, recomputed by pushing each
+    ///    arc's share along [`Links::arcs`], to be at most the claimed residual, up to a
+    ///    rounding allowance of 8 (n + m) ε max(1, ‖x‖₁), for n nodes, m arcs and the
+    ///    machine epsilon ε.
+    /// 4. The error bound to be at least the claimed residual divided by 1 − α.
+    ///
+    /// It does not check [`PageRank::converged`] or the iteration count, which bound
+    /// nothing. It allocates a buffer per node.
+    pub fn check_pagerank(self, options: &Options<'_>, result: &PageRank) -> Result<(), PageRankViolation> {
+        let nodes = self.node_count() as usize;
+        let sum = validate(self.node_count(), options).map_err(PageRankViolation::Options)?;
+        let scores = &result.scores;
+        if scores.len() != nodes {
+            return Err(PageRankViolation::Length {
+                nodes,
+                length: scores.len(),
+            });
+        }
+        if let Some(index) = scores.iter().position(|score| !score.is_finite()) {
+            return Err(PageRankViolation::NotFinite {
+                node: NodeId::new(index as u32),
+            });
+        }
 
-    let (found, arcs) = residual(links, options, scores, sum);
-    let norm: f64 = scores.iter().map(|score| score.abs()).sum();
-    let allowance = 8.0 * (nodes + arcs) as f64 * f64::EPSILON * norm.max(1.0);
-    let residual_holds = found.is_finite()
-        && (result.residual + allowance).is_finite()
-        && result.residual >= 0.0
-        && found <= result.residual + allowance;
-    if !residual_holds {
-        return Err(PageRankViolation::ResidualAboveClaim {
-            claimed: result.residual,
-            found,
-        });
+        let (found, arcs) = residual(self, options, scores, sum);
+        let norm: f64 = scores.iter().map(|score| score.abs()).sum();
+        let allowance = 8.0 * (nodes + arcs) as f64 * f64::EPSILON * norm.max(1.0);
+        let residual_holds = found.is_finite()
+            && (result.residual + allowance).is_finite()
+            && result.residual >= 0.0
+            && found <= result.residual + allowance;
+        if !residual_holds {
+            return Err(PageRankViolation::ResidualAboveClaim {
+                claimed: result.residual,
+                found,
+            });
+        }
+        let needed = result.residual / (1.0 - options.alpha);
+        let bound_holds = result.error_bound.is_finite() && result.error_bound >= needed;
+        if !bound_holds {
+            return Err(PageRankViolation::BoundBelowResidual {
+                error_bound: result.error_bound,
+                needed,
+            });
+        }
+        Ok(())
     }
-    let needed = result.residual / (1.0 - options.alpha);
-    let bound_holds = result.error_bound.is_finite() && result.error_bound >= needed;
-    if !bound_holds {
-        return Err(PageRankViolation::BoundBelowResidual {
-            error_bound: result.error_bound,
-            needed,
-        });
-    }
-    Ok(())
 }
 
 /// Returns the residual of `scores`, computed from the definition, and the number of
 /// arcs.
-fn residual(links: Links<'_>, options: &PageRankOptions<'_>, scores: &[f64], sum: f64) -> (f64, usize) {
+fn residual(links: Links<'_>, options: &Options<'_>, scores: &[f64], sum: f64) -> (f64, usize) {
     let nodes = scores.len();
     let alpha = options.alpha;
     let mut out_degrees = vec![0_u64; nodes];
@@ -101,7 +103,7 @@ fn residual(links: Links<'_>, options: &PageRankOptions<'_>, scores: &[f64], sum
     (found, arcs)
 }
 
-/// The first reason [`check`] found that a [`PageRank`] does not hold.
+/// The first reason [`Links::check_pagerank`] found that a [`PageRank`] does not hold.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PageRankViolation {
     /// The options are invalid for the input.

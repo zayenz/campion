@@ -3,20 +3,23 @@
 //!
 //! [`solve`] takes the [`Links`] of a [`Graph`](campion_graph::Graph) or
 //! [`Digraph`](campion_graph::Digraph) and returns each node's hub and authority score,
-//! their common eigenvalue and the residual of each, which [`check`] recomputes from the
-//! input and the scores alone:
+//! their common eigenvalue and the residual of each, which [`Links::check_hits`]
+//! recomputes from the input and the scores alone:
 //!
 //! ```
 //! use campion_graph::Digraph;
-//! use campion_network::hits::{self, HitsOptions, check};
+//! use campion_network::hits;
+//! use campion_network::pagerank::Links;
 //!
 //! // Nodes 0 and 1 both link to 2 and 3, and node 1 also to 4.
 //! let digraph = Digraph::from_edges(5, &[0, 0, 1, 1, 1], &[2, 3, 2, 3, 4])?;
 //!
-//! let found = hits::solve((&digraph).into(), &HitsOptions::default())?;
+//! let links = Links::from(&digraph);
+//!
+//! let found = hits::solve(links, &hits::Options::default())?;
 //! assert!(found.hubs[1] > found.hubs[0] && found.authorities[2] > found.authorities[4]);
 //! assert!((found.authorities.iter().sum::<f64>() - 1.0).abs() < 1e-12);
-//! assert_eq!(check((&digraph).into(), &found), Ok(()));
+//! assert_eq!(links.check_hits(&found), Ok(()));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -68,9 +71,9 @@
 //! Before each step it takes every block's Rayleigh quotient λ = xᵀAᵀAx / xᵀx and its
 //! residual ‖AᵀAx − λx‖₂ / ‖x‖₂, which bounds the distance from λ to an eigenvalue of the
 //! block. It stops when every block's residual is at most
-//! [`tolerance`](HitsOptions::tolerance) times its λ, applies the policy, and returns the
+//! [`tolerance`](Options::tolerance) times its λ, applies the policy, and returns the
 //! principal block's vector with h = Aa, each normalised to sum 1. If a residual is still
-//! above the tolerance after [`max_iterations`](HitsOptions::max_iterations) steps, the
+//! above the tolerance after [`max_iterations`](Options::max_iterations) steps, the
 //! solve returns [`HitsError::NotConverged`]. The iteration count is the number of steps
 //! taken.
 //!
@@ -79,8 +82,9 @@
 //! The result reports ‖AᵀAa − λa‖₂ and ‖AAᵀh − λh‖₂ for the returned vectors and the
 //! principal block's λ. They bound the error only together with the gap below λ, which
 //! the solve does not know, so the result claims no distance from the exact vectors.
-//! [`check`] recomputes both residuals by pushing each arc along [`Links::arcs`], in
-//! another order than the solve. [`HitsWorkspace`] repeats a solve without allocating.
+//! [`Links::check_hits`] recomputes both residuals by pushing each arc along
+//! [`Links::arcs`], in another order than the solve. [`HitsWorkspace`] repeats a solve
+//! without allocating.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -91,7 +95,7 @@ use crate::pagerank::{InArcs, Links};
 
 mod check;
 
-pub use check::{HitsViolation, Side, check};
+pub use check::{HitsViolation, Side};
 
 /// How close, relative to λ and beyond their residuals, the largest eigenvalues of two
 /// blocks may be before they count as tied. It is far above the rounding of the Rayleigh
@@ -100,7 +104,7 @@ const TIE: f64 = 1e-9;
 
 /// Finds the hubs and authorities of `links` under `options`, or returns why they are not
 /// unique or the iteration did not converge.
-pub fn solve(links: Links<'_>, options: &HitsOptions) -> Result<Hits, HitsError> {
+pub fn solve(links: Links<'_>, options: &Options) -> Result<Hits, HitsError> {
     let mut workspace = HitsWorkspace::new();
     workspace.solve(links, options)?;
     Ok(workspace.result)
@@ -108,7 +112,7 @@ pub fn solve(links: Links<'_>, options: &HitsOptions) -> Result<Hits, HitsError>
 
 /// The parameters of a solve.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct HitsOptions {
+pub struct Options {
     /// The solve stops when every block's residual is at most this times its eigenvalue.
     /// It must not be negative, and the default is 1e-12.
     pub tolerance: f64,
@@ -116,7 +120,7 @@ pub struct HitsOptions {
     pub max_iterations: u64,
 }
 
-impl Default for HitsOptions {
+impl Default for Options {
     fn default() -> Self {
         Self {
             tolerance: 1e-12,
@@ -207,7 +211,7 @@ impl HitsWorkspace {
 
     /// Solves `links` under `options`, as [`solve`] does, and returns the result, which
     /// replaces the previous one.
-    pub fn solve(&mut self, links: Links<'_>, options: &HitsOptions) -> Result<&Hits, HitsError> {
+    pub fn solve(&mut self, links: Links<'_>, options: &Options) -> Result<&Hits, HitsError> {
         let tolerance = options.tolerance;
         // Written so that NaN fails it.
         let tolerance_valid = tolerance >= 0.0;
@@ -272,7 +276,7 @@ impl HitsWorkspace {
 
     /// Runs power iteration on every block from the vector of ones until every block
     /// converges, and returns the number of steps taken.
-    fn iterate(&mut self, options: &HitsOptions) -> Result<u64, HitsError> {
+    fn iterate(&mut self, options: &Options) -> Result<u64, HitsError> {
         let nodes = self.block_of.len();
         let authorities = &mut self.result.authorities;
         authorities.clear();

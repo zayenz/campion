@@ -5,7 +5,7 @@
 use campion_graph::{Digraph, EdgeId, Graph, NodeId};
 use campion_network::brute_force::DistanceMatrix;
 use campion_network::diameter::{
-    self, BoundLog, Certificate, Diameter, DiameterError, DiameterViolation, NodeEccentricity, check,
+    self, BoundLog, Certificate, Diameter, DiameterError, DiameterViolation, NodeEccentricity,
 };
 use campion_network::distance::{Instance, WeightError};
 use campion_testkit::{property_config, shuffled};
@@ -86,7 +86,7 @@ fn assert_agrees_with_oracle(instance: &Instance<'_>) -> Result<(), TestCaseErro
     prop_assert_eq!(Ok(found.length), matrix.diameter());
     let [from, to] = found.witness;
     prop_assert_eq!(matrix.distance(from, to), Some(found.length));
-    prop_assert_eq!(check(instance, &found), Ok(()));
+    prop_assert_eq!(instance.check_diameter(&found), Ok(()));
     Ok(())
 }
 
@@ -210,7 +210,7 @@ fn a_single_node_is_its_own_witness() {
 
     let found = diameter::solve(&instance).unwrap();
     assert_eq!((found.length, found.witness), (0, [node(0), node(0)]));
-    assert_eq!(check(&instance, &found), Ok(()));
+    assert_eq!(instance.check_diameter(&found), Ok(()));
 }
 
 #[test]
@@ -310,7 +310,7 @@ fn a_digraph_is_searched_from_every_node() {
     assert_eq!(found.length, 3);
     assert_eq!(found.witness, [node(1), node(0)]);
     assert_eq!(found.certificate, Certificate::Exhaustive);
-    assert_eq!(check(&instance, &found), Ok(()));
+    assert_eq!(instance.check_diameter(&found), Ok(()));
 }
 
 /// Returns the result on [`cycle_with_pendant`] with its bound log changed by `tamper`.
@@ -328,11 +328,11 @@ fn the_checker_rejects_a_tampered_witness() {
     let graph = cycle_with_pendant();
     let instance = Instance::undirected(&graph);
     let mut found = expected_cycle_with_pendant();
-    assert_eq!(check(&instance, &found), Ok(()));
+    assert_eq!(instance.check_diameter(&found), Ok(()));
 
     found.witness = [node(1), node(5)];
     assert_eq!(
-        check(&instance, &found),
+        instance.check_diameter(&found),
         Err(DiameterViolation::WitnessDistance {
             length: 4,
             found: Some(2)
@@ -340,7 +340,7 @@ fn the_checker_rejects_a_tampered_witness() {
     );
     found.witness = [node(1), node(7)];
     assert_eq!(
-        check(&instance, &found),
+        instance.check_diameter(&found),
         Err(DiameterViolation::UnknownNode { node: node(7) })
     );
 }
@@ -352,7 +352,7 @@ fn the_checker_rejects_a_tampered_bound() {
 
     let high = tampered_log(|log| log.threshold = 3);
     assert_eq!(
-        check(&instance, &high),
+        instance.check_diameter(&high),
         Err(DiameterViolation::ThresholdAboveHalf {
             threshold: 3,
             length: 4
@@ -361,19 +361,19 @@ fn the_checker_rejects_a_tampered_bound() {
     // Nodes 3 and 5, at distance 2 from the centre, then need entries.
     let low = tampered_log(|log| log.threshold = 1);
     assert_eq!(
-        check(&instance, &low),
+        instance.check_diameter(&low),
         Err(DiameterViolation::Uncovered { node: node(3) })
     );
     let missing = tampered_log(|log| {
         log.eccentricities.pop();
     });
     assert_eq!(
-        check(&instance, &missing),
+        instance.check_diameter(&missing),
         Err(DiameterViolation::Uncovered { node: node(4) })
     );
     let wrong = tampered_log(|log| log.eccentricities[1].eccentricity = 2);
     assert_eq!(
-        check(&instance, &wrong),
+        instance.check_diameter(&wrong),
         Err(DiameterViolation::EccentricityMismatch {
             node: node(4),
             logged: 2,
@@ -403,7 +403,7 @@ fn the_checker_rejects_a_short_length() {
     };
 
     assert_eq!(
-        check(&Instance::undirected(&graph), &found),
+        Instance::undirected(&graph).check_diameter(&found),
         Err(DiameterViolation::EccentricityAboveLength {
             node: node(6),
             eccentricity: 4,
@@ -426,7 +426,7 @@ fn the_checker_rejects_a_bound_log_on_a_digraph() {
         }),
     };
 
-    assert_eq!(check(&instance, &found), Err(DiameterViolation::FringeOnDigraph));
+    assert_eq!(instance.check_diameter(&found), Err(DiameterViolation::FringeOnDigraph));
 }
 
 #[test]
@@ -441,7 +441,7 @@ fn the_checker_rejects_a_short_length_on_a_digraph() {
     };
 
     assert_eq!(
-        check(&instance, &found),
+        instance.check_diameter(&found),
         Err(DiameterViolation::EccentricityAboveLength {
             node: node(0),
             eccentricity: 3,

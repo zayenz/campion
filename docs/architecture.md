@@ -213,7 +213,11 @@ the minor version.
 
 ## Proofs and certificates
 
-- Every family checks claimed solutions through `campion_core::SolutionChecker`.
+- Every family checks claimed solutions through `campion_core::SolutionChecker`,
+  except `campion-network`. Its results are summaries such as scores, a diameter
+  or a residual, not an assignment with an objective, so it checks them with
+  `check_<certificate>` methods on `distance::Instance` and `pagerank::Links`,
+  which the workspace table in [the conventions](conventions.md) lists.
 - Optimality and infeasibility proofs use pseudo-Boolean proof logging in
   [VeriPB](https://gitlab.com/MIAOresearch/software/VeriPB) format 3.0. The
   `just veripb` and `just proof-check` recipes check them with VeriPB 3.0.2

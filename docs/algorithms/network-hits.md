@@ -14,16 +14,16 @@ h that of AAᵀ, for their common largest eigenvalue λ, the square of A's large
 value. So h ∝ Aa and a ∝ Aᵀh. Each vector is non-negative and normalised to sum 1, as
 NetworkX's `hits` does.
 
-- `hits::solve` takes the `Links` of a `Graph` or `Digraph` and `HitsOptions`, and
+- `hits::solve` takes the `Links` of a `Graph` or `Digraph` and `hits::Options`, and
   returns a `Hits`: `hubs` and `authorities`, one score per node each, `eigenvalue`,
   `hub_residual`, `authority_residual` and `iterations`.
-- `hits::check` recomputes both residuals from the input and the scores alone, and
+- `Links::check_hits` recomputes both residuals from the input and the scores alone, and
   confirms that each vector is non-negative and sums to 1.
 - `hits::HitsWorkspace` solves like `solve`, and keeps its buffers between solves, so a
   warm workspace repeats a solve on a graph with no more nodes and arcs without
   allocating.
 
-`HitsOptions` holds:
+`hits::Options` holds:
 
 - `tolerance`, by default 1e-12: the solve stops once every block's residual, for its
   unit vector, is at most its eigenvalue times it;
@@ -89,7 +89,7 @@ recorded cost.
 The result reports ‖AᵀAa − λa‖₂ and ‖AAᵀh − λh‖₂ for the returned vectors and the
 principal block's λ. They bound the vectors' error only together with the gap between λ
 and the next eigenvalue, which the solve does not know, so the result claims no distance
-from the exact vectors. `hits::check` recomputes both with
+from the exact vectors. `Links::check_hits` recomputes both with
 `campion_network::brute_force::hits_residuals`, which pushes each arc along
 `Links::arcs`, in another order than the solve. It allows 4 (d + 4) ε (λ ‖x‖₂ + r) for
 rounding, for the sum d of the largest in- and out-degree, the machine epsilon ε, the
@@ -152,15 +152,17 @@ The crate is not published yet, so depend on it by path, or on the facade with i
 
 ```rust
 use campion_graph::Digraph;
-use campion_network::hits::{self, HitsError, HitsOptions, HitsWorkspace, check};
+use campion_network::hits::{self, HitsError, HitsWorkspace};
+use campion_network::pagerank::Links;
 
 // Nodes 0 and 1 both link to 2 and 3, and node 1 also to 4.
 let digraph = Digraph::from_edges(5, &[0, 0, 1, 1, 1], &[2, 3, 2, 3, 4])?;
-let options = HitsOptions::default();
+let links = Links::from(&digraph);
+let options = hits::Options::default();
 
-let found = hits::solve((&digraph).into(), &options)?;
+let found = hits::solve(links, &options)?;
 assert!(found.hubs[1] > found.hubs[0] && found.authorities[2] > found.authorities[4]);
-assert_eq!(check((&digraph).into(), &found), Ok(()));
+assert_eq!(links.check_hits(&found), Ok(()));
 
 // Two separate arcs tie, so their scores are not unique.
 let tied = Digraph::from_edges(4, &[0, 2], &[1, 3])?;
@@ -168,7 +170,7 @@ assert_eq!(hits::solve((&tied).into(), &options), Err(HitsError::NotUnique));
 
 // A workspace keeps its buffers, so a repeated solve allocates nothing.
 let mut workspace = HitsWorkspace::new();
-assert_eq!(workspace.solve((&digraph).into(), &options)?.hubs, found.hubs);
+assert_eq!(workspace.solve(links, &options)?.hubs, found.hubs);
 ```
 
 ## Benchmarks
@@ -178,7 +180,7 @@ of 2,000 nodes with 20 neighbours per node on average, from the eigenvector mani
 random digraphs of 40 and 5,000 nodes with two arcs per node on average, from the
 PageRank manifest. None is bipartite, so each has unique hubs and authorities. The
 recorded cost is the iteration count. The manifest test checks each result with
-`hits::check` and compares the two smallest with the dense oracle. To run it:
+`Links::check_hits` and compares the two smallest with the dense oracle. To run it:
 
 ```sh
 just bench benchmarks/network-hits.toml > target/network-hits.jsonl

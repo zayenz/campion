@@ -2,19 +2,21 @@
 //!
 //! [`solve`] takes the [`Links`] of a [`Graph`](campion_graph::Graph) or
 //! [`Digraph`](campion_graph::Digraph) and returns each node's centrality with its
-//! residual, which [`check`] recomputes from the input and the scores alone:
+//! residual, which [`Links::check_katz`] recomputes from the input and the scores alone:
 //!
 //! ```
 //! use campion_graph::Digraph;
-//! use campion_network::katz::{self, KatzOptions, check};
+//! use campion_network::katz;
+//! use campion_network::pagerank::Links;
 //!
 //! // A path 0 -> 1 -> 2: node 1 gets β + αβ, and node 2 gets β + α(β + αβ).
 //! let digraph = Digraph::from_edges(3, &[0, 1], &[1, 2])?;
-//! let options = KatzOptions { alpha: 0.5, ..KatzOptions::default() };
+//! let links = Links::from(&digraph);
+//! let options = katz::Options { alpha: 0.5, ..katz::Options::default() };
 //!
-//! let found = katz::solve((&digraph).into(), &options)?;
+//! let found = katz::solve(links, &options)?;
 //! assert!((found.scores[2] - 1.75).abs() <= found.error_bound.unwrap());
-//! assert_eq!(check((&digraph).into(), &options, &found), Ok(()));
+//! assert_eq!(links.check_katz(&options, &found), Ok(()));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -40,13 +42,13 @@
 //! PageRank uses, so the result is a function of the input. A step takes O(n + m) time.
 //!
 //! Before each step it computes the affine residual r = ‖x − T(x)‖∞. It stops when r is
-//! at most [`tolerance`](KatzOptions::tolerance) times ‖x‖∞, and returns x, not T(x), so
+//! at most [`tolerance`](Options::tolerance) times ‖x‖∞, and returns x, not T(x), so
 //! that r is the residual of the returned scores. The iteration count is the number of
 //! steps taken. A graph without arcs, or α = 0, returns β1 after zero steps, and an empty
 //! graph an empty vector.
 //!
 //! If the residual is still above the tolerance after
-//! [`max_iterations`](KatzOptions::max_iterations) steps, the solve returns
+//! [`max_iterations`](Options::max_iterations) steps, the solve returns
 //! [`KatzError::NotConverged`], since α may be too large for the centrality to exist.
 //!
 //! # The convergence condition
@@ -56,9 +58,9 @@
 //! and [`Katz::error_bound`] is that bound. When αd ≥ 1 the iteration may still converge,
 //! as long as αρ(A) < 1, but the solve knows no bound, and the error bound is `None`.
 //!
-//! [`check`] recomputes the residual by pushing each arc along [`Links::arcs`], in another
-//! order than the solve, and confirms the error bound. [`KatzWorkspace`] repeats a solve
-//! without allocating.
+//! [`Links::check_katz`] recomputes the residual by pushing each arc along
+//! [`Links::arcs`], in another order than the solve, and confirms the error bound.
+//! [`KatzWorkspace`] repeats a solve without allocating.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -67,10 +69,10 @@ use crate::pagerank::{InArcs, Links};
 
 mod check;
 
-pub use check::{KatzViolation, check};
+pub use check::KatzViolation;
 
 /// Finds the Katz centrality of `links` under `options`, or returns why there is none.
-pub fn solve(links: Links<'_>, options: &KatzOptions) -> Result<Katz, KatzError> {
+pub fn solve(links: Links<'_>, options: &Options) -> Result<Katz, KatzError> {
     let mut workspace = KatzWorkspace::new();
     workspace.solve(links, options)?;
     Ok(workspace.result)
@@ -78,7 +80,7 @@ pub fn solve(links: Links<'_>, options: &KatzOptions) -> Result<Katz, KatzError>
 
 /// The parameters of a solve.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct KatzOptions {
+pub struct Options {
     /// The attenuation α per arc, finite and non-negative. The default is 0.1, as in
     /// NetworkX.
     pub alpha: f64,
@@ -91,7 +93,7 @@ pub struct KatzOptions {
     pub max_iterations: u64,
 }
 
-impl Default for KatzOptions {
+impl Default for Options {
     fn default() -> Self {
         Self {
             alpha: 0.1,
@@ -148,7 +150,7 @@ impl KatzWorkspace {
 
     /// Solves `links` under `options`, as [`solve`] does, and returns the result, which
     /// replaces the previous one.
-    pub fn solve(&mut self, links: Links<'_>, options: &KatzOptions) -> Result<&Katz, KatzError> {
+    pub fn solve(&mut self, links: Links<'_>, options: &Options) -> Result<&Katz, KatzError> {
         validate(options)?;
         let nodes = links.node_count() as usize;
         self.in_arcs.index(links);
@@ -179,7 +181,7 @@ impl KatzWorkspace {
     }
 
     /// Writes T(x) of the scores x to `next`, and returns the residual ‖x − T(x)‖∞.
-    fn step(&mut self, options: &KatzOptions) -> f64 {
+    fn step(&mut self, options: &Options) -> f64 {
         let scores = &self.result.scores;
         let mut residual: f64 = 0.0;
         for (index, next) in self.next.iter_mut().enumerate() {
@@ -203,8 +205,8 @@ fn attenuation(alpha: f64, largest_in_degree: usize) -> f64 {
 }
 
 /// Confirms that `options` are valid.
-pub(crate) fn validate(options: &KatzOptions) -> Result<(), KatzError> {
-    let KatzOptions {
+pub(crate) fn validate(options: &Options) -> Result<(), KatzError> {
+    let Options {
         alpha, beta, tolerance, ..
     } = *options;
     // Written so that NaN fails each test.

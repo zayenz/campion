@@ -6,8 +6,9 @@
 # The recorded cost is the diameter of the simple graph, counting edges. The first
 # optimum comes from the Floyd-Warshall oracle, campion_network::brute_force. The other
 # two are too large for it, so they are the solver's own results, which the manifest test
-# confirms with campion_network::diameter::check, one search from each logged node. They
-# catch regressions, and `just crosscheck` compares all three with NetworkX's `diameter`.
+# confirms with campion_network::distance::Instance::check_diameter, one search from each
+# logged node. They catch regressions, and `just crosscheck` compares all three with
+# NetworkX's `diameter`.
 #
 # The first graph is dense, with 64 of its 120 pairs joined. The ring of 800 cliques of
 # five nodes is long and thin, so iFUB searches from many nodes before its bound meets

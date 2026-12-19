@@ -7,10 +7,10 @@
 # their score along the jumps, and a residual of at most 1e-12 per node. The recorded cost
 # is the iteration count, and the certificate holds the scores with their residual and
 # error bound. The manifest test confirms every residual with
-# campion_network::pagerank::check, and compares the two smallest entries with the dense
-# oracle, campion_network::brute_force::pagerank. The known iteration counts are the
-# solver's own, so they catch regressions, and `just crosscheck` compares every vector
-# with NetworkX's `pagerank`.
+# campion_network::pagerank::Links::check_pagerank, and compares the two smallest entries
+# with the dense oracle, campion_network::brute_force::pagerank. The known iteration counts
+# are the solver's own, so they catch regressions, and `just crosscheck` compares every
+# vector with NetworkX's `pagerank`.
 #
 # The dense graph of 16 nodes and the ring of 800 cliques of five nodes are undirected, so
 # each edge links both ways; they are the diameter manifest's files. The directed graphs,

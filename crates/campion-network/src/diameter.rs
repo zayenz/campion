@@ -4,11 +4,11 @@
 //!
 //! [`solve`] takes a [`distance::Instance`](crate::distance::Instance), with or without
 //! weights, and returns the diameter with a witness pair and a certificate that
-//! [`check`] confirms without trusting the search:
+//! [`Instance::check_diameter`] confirms without trusting the search:
 //!
 //! ```
 //! use campion_graph::{Graph, NodeId};
-//! use campion_network::diameter::{self, check};
+//! use campion_network::diameter;
 //! use campion_network::distance::Instance;
 //!
 //! // A path of four nodes with a triangle hanging off node 2.
@@ -18,7 +18,7 @@
 //! let found = diameter::solve(&instance)?;
 //! assert_eq!(found.length, 3);
 //! assert_eq!(found.witness, [NodeId::new(0), NodeId::new(3)]);
-//! assert_eq!(check(&instance, &found), Ok(()));
+//! assert_eq!(instance.check_diameter(&found), Ok(()));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -76,10 +76,10 @@
 //!   and the eccentricity of every node farther from the centre than the threshold.
 //! - [`Certificate::Exhaustive`] on a digraph: every node was searched.
 //!
-//! [`check`] confirms the witness pair's distance by one search, and replays the
-//! certificate: for a [`BoundLog`] one search from the centre and one from each logged
-//! node, and for [`Certificate::Exhaustive`] one search from every node. It shares only
-//! the searches with [`solve`].
+//! [`Instance::check_diameter`] confirms the witness pair's distance by one search, and
+//! replays the certificate: for a [`BoundLog`] one search from the centre and one from
+//! each logged node, and for [`Certificate::Exhaustive`] one search from every node. It
+//! shares only the searches with [`solve`].
 
 use std::cmp::Reverse;
 use std::error::Error;
@@ -91,7 +91,7 @@ use crate::distance::{Instance, Reach, SearchWorkspace, Topology, start_node};
 
 mod check;
 
-pub use check::{DiameterViolation, check};
+pub use check::DiameterViolation;
 
 /// Finds the diameter of `instance`, with a witness pair and a certificate, or returns
 /// why it has none.
