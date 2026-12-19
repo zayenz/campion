@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-078"
 key = "cpp-g12"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -21,8 +21,16 @@ Follow `cpp-directed` (`graph-034`): the Diplomat bridge in `bindings/cpp/src/gr
 
 ## Done when
 
-- [ ] Maximal clique enumeration has a ctest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] Maximal clique enumeration has a ctest on a committed fixture, and a CLI test asserts the same expected result.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+Added campion::graph::maximal_cliques to the C++ bridge with an optional limit, an opaque MaximalCliques result (count, nodes, offsets) and a Panic-only CliqueError; ctest over committed fixtures agrees with the CLI and Python results; regenerated headers; C++ example in docs/algorithms/graph-maximal-cliques.md.
+
+Validation:
+
+- Worktree verifier: just cpp exit 0 (ffi-check clean, ctest 16/16), just rust exit 0; doc example compiled and run; identical staged diff on main.

@@ -17,6 +17,7 @@ use campion_graph::{ArcId, EdgeId, NodeId, arborescence, assignment, cut, cut_tr
 pub mod assignments;
 pub mod circulation;
 pub mod classics;
+pub mod cliques;
 pub mod measures;
 pub mod orders;
 

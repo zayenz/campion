@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 101
-- Ready: 3
+- Ready: 2
 - Blocked: 5
-- Done: 93
+- Done: 94
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -86,7 +86,7 @@
 | [graph-075](tasks/075-add-edge-colouring.md) | Add edge colouring | blocked | graph-101 |
 | [graph-076](tasks/076-promote-planarity-maximal-cliques-and-edge-colouring-to-prev.md) | Promote maximal clique enumeration to preview | done | graph-073 |
 | [graph-077](tasks/077-reach-planarity-maximal-cliques-and-edge-colouring-from-pyth.md) | Reach maximal clique enumeration from Python | done | graph-076 |
-| [graph-078](tasks/078-reach-planarity-maximal-cliques-and-edge-colouring-from-c.md) | Reach maximal clique enumeration from C++ | ready | graph-076 |
+| [graph-078](tasks/078-reach-planarity-maximal-cliques-and-edge-colouring-from-c.md) | Reach maximal clique enumeration from C++ | done | graph-076 |
 | [graph-079](tasks/079-add-the-dulmage-mendelsohn-decomposition.md) | Add the Dulmage-Mendelsohn decomposition | done | — |
 | [graph-080](tasks/080-add-vertex-cover-approximations.md) | Add vertex cover approximations | done | — |
 | [graph-081](tasks/081-add-a-fundamental-cycle-basis.md) | Add a fundamental cycle basis | done | — |

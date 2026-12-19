@@ -2,8 +2,8 @@
 
 Maturity: preview. The function is `campion_graph::maximal_cliques::enumerate`,
 reached through the facade as `campion::graph::maximal_cliques::enumerate`, and its id in
-run records is `graph.maximal_cliques`. Python reaches it as `campion.graph.maximal_cliques`.
-It has no C++ binding yet.
+run records is `graph.maximal_cliques`. Python reaches it as `campion.graph.maximal_cliques`
+and C++ as `campion::graph::maximal_cliques`.
 
 ## What it does
 
@@ -150,6 +150,43 @@ callback, the list holds every clique it returns, so without a limit its memory 
 the number of cliques. A negative `limit` raises `ValueError` and a `Digraph` raises
 `TypeError`. The enumeration releases the GIL and runs until it finishes or reaches the
 limit, so Ctrl-C has no effect until it returns.
+
+## C++
+
+`campion::graph::maximal_cliques` takes a `Graph` and an optional limit, and returns the
+cliques in one `MaximalCliques`. This is the instance of the Rust example:
+
+```cpp
+#include <campion/graph/Graph.hpp>
+#include <campion/graph/MaximalCliques.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+// A triangle 0, 1, 2 with a pendant node 3 on node 0, and an isolated node 4.
+const std::array<uint32_t, 4> sources{0, 1, 2, 0};
+const std::array<uint32_t, 4> targets{1, 2, 0, 3};
+
+auto triangle = graph::Graph::create(5, sources, targets).ok().value();
+auto found = graph::maximal_cliques(*triangle, std::nullopt).ok().value();
+// found->count() is 3, and the cliques are 0, 1, 2 and 0, 3 and 4, in the order
+// the enumeration finds them.
+auto first = graph::maximal_cliques(*triangle, 1).ok().value();
+// first->count() is 1.
+```
+
+Clique `i` is the entries of `nodes()` from `offsets()[i]` up to, but not including,
+`offsets()[i + 1]`, in ascending order. `offsets()` holds `count() + 1` values, starting
+with 0. The nodes are `uint32_t` and the offsets and the count `size_t`, and every span
+lives as long as the result. The cliques come in the order the Rust callback receives
+them, so they match Rust's exactly. With a limit, the enumeration stops once it has that
+many cliques, through the Rust callback, so no C++ code runs during the enumeration.
+Unlike the Rust callback, the result holds every clique it returns, so without a limit
+its memory grows with the number of cliques. Only an undirected `Graph` is accepted. The
+call returns an error result only as `CliqueError::Panic`, when Campion panicked, which
+is a bug. `Graph::create` refuses its input with the `GraphError` values that
+[Kruskal's page](graph-kruskal.md#c) lists. The enumeration runs until it finishes or
+reaches the limit.
 
 ## Measured results
 

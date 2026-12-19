@@ -15,6 +15,7 @@
 #include "ChordalOutcome.hpp"
 #include "CirculationError.hpp"
 #include "CirculationOutcome.hpp"
+#include "CliqueError.hpp"
 #include "Clustering.hpp"
 #include "Colouring.hpp"
 #include "ColouringAlgorithm.hpp"
@@ -47,6 +48,7 @@
 #include "Int64Forest.hpp"
 #include "Int64KBestAssignments.hpp"
 #include "Int64PerfectMatchingOutcome.hpp"
+#include "MaximalCliques.hpp"
 #include "MeasureError.hpp"
 #include "OrderError.hpp"
 #include "SccError.hpp"
@@ -88,6 +90,9 @@ namespace capi {
 
     typedef struct campion_graph_two_sat_result {union {campion::graph::capi::TwoSatOutcome* ok; campion::graph::capi::FormulaError err;}; bool is_ok;} campion_graph_two_sat_result;
     campion_graph_two_sat_result campion_graph_two_sat(const campion::graph::capi::TwoSatFormula* formula);
+
+    typedef struct campion_graph_maximal_cliques_result {union {campion::graph::capi::MaximalCliques* ok; campion::graph::capi::CliqueError err;}; bool is_ok;} campion_graph_maximal_cliques_result;
+    campion_graph_maximal_cliques_result campion_graph_maximal_cliques(const campion::graph::capi::Graph* graph, campion::diplomat::capi::OptionUsize limit);
 
     typedef struct campion_graph_condensation_result {union {campion::graph::capi::Condensation* ok; campion::graph::capi::SccError err;}; bool is_ok;} campion_graph_condensation_result;
     campion_graph_condensation_result campion_graph_condensation(const campion::graph::capi::Digraph* graph);
@@ -219,6 +224,11 @@ inline campion::diplomat::result<std::unique_ptr<campion::graph::EulerTrail>, ca
 inline campion::diplomat::result<std::unique_ptr<campion::graph::TwoSatOutcome>, campion::graph::FormulaError> two_sat(const campion::graph::TwoSatFormula& formula) {
     auto result = campion::graph::capi::campion_graph_two_sat(formula.AsFFI());
     return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::TwoSatOutcome>, campion::graph::FormulaError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::TwoSatOutcome>>(std::unique_ptr<campion::graph::TwoSatOutcome>(campion::graph::TwoSatOutcome::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::TwoSatOutcome>, campion::graph::FormulaError>(campion::diplomat::Err<campion::graph::FormulaError>(campion::graph::FormulaError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::MaximalCliques>, campion::graph::CliqueError> maximal_cliques(const campion::graph::Graph& graph, std::optional<size_t> limit) {
+    auto result = campion::graph::capi::campion_graph_maximal_cliques(graph.AsFFI(),
+        limit.has_value() ? (campion::diplomat::capi::OptionUsize{ { limit.value() }, true }) : (campion::diplomat::capi::OptionUsize{ {}, false }));
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::MaximalCliques>, campion::graph::CliqueError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::MaximalCliques>>(std::unique_ptr<campion::graph::MaximalCliques>(campion::graph::MaximalCliques::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::MaximalCliques>, campion::graph::CliqueError>(campion::diplomat::Err<campion::graph::CliqueError>(campion::graph::CliqueError::FromFFI(result.err)));
 }
 inline campion::diplomat::result<std::unique_ptr<campion::graph::Condensation>, campion::graph::SccError> condensation(const campion::graph::Digraph& graph) {
     auto result = campion::graph::capi::campion_graph_condensation(graph.AsFFI());
