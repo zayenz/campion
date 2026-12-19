@@ -16,8 +16,9 @@ const MAX_FRACTION_DIGITS: usize = 18;
 /// and far below a difference in solution quality worth reporting.
 const F64_RELATIVE_TOLERANCE: f64 = 1e-9;
 
-/// What a manifest knows about the cost of an instance. Both kinds hold a real
-/// cost, so the check divides a record's costs by the record's scale first.
+/// What a manifest knows about the cost of an instance, and what that value
+/// establishes. Each kind holds a real cost, so a check divides a record's
+/// costs by the record's scale first.
 ///
 /// An `i64` or `i128` cost is compared with the value exactly. An `f64` cost equals the
 /// value when they differ by at most 1e-9 relative to the larger magnitude, so
@@ -30,14 +31,40 @@ const F64_RELATIVE_TOLERANCE: f64 = 1e-9;
 pub enum Known {
     /// The proven optimal cost.
     Optimum(Value),
-    /// The cost of the best solution known. It is an upper bound on the optimum
-    /// of a minimising problem and a lower bound on that of a maximising one.
-    BestBound(Value),
+    /// The best known feasible cost: that of the best solution known. It is an
+    /// upper bound on the optimum of a minimising problem and a lower bound on
+    /// that of a maximising one. Older manifests write it as `best_bound`.
+    #[serde(rename = "best_known", alias = "best_bound")]
+    BestFeasible(Value),
+    /// A cost that the manifest's own solver produced at an earlier commit. It
+    /// establishes nothing about the optimum, so a run is compared with it for
+    /// equality only, to catch a change in the solver's result.
+    Regression(Value),
+}
+
+/// How a run disagrees with its entry's known value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Disagreement {
+    /// The run contradicts an optimum or a best known feasible cost, as the
+    /// message says.
+    Contradiction(String),
+    /// The run's cost differs from a regression value, as the message says.
+    ChangedRegression(String),
 }
 
 impl Known {
-    /// Describes how `record` contradicts this value, if it does, in the
-    /// record's direction.
+    /// Describes how `record` disagrees with this value, if it does: a
+    /// contradiction of an optimum or a best known feasible cost, as defined
+    /// below, or a cost other than a regression value.
+    pub fn disagreement<A, W>(&self, record: &RunRecord<A, W>) -> Option<Disagreement> {
+        match self {
+            Self::Regression(value) => regression_change(value, record).map(Disagreement::ChangedRegression),
+            Self::Optimum(_) | Self::BestFeasible(_) => self.contradiction(record).map(Disagreement::Contradiction),
+        }
+    }
+
+    /// Describes how `record` contradicts this optimum or best known feasible
+    /// cost, if it does, in the record's direction.
     ///
     /// A recorded cost is always the problem's objective value, such as a
     /// clique's size, so a maximised objective is not negated. The record's
@@ -47,14 +74,14 @@ impl Known {
     ///
     /// A run contradicts the value if it proves infeasibility, proves optimal a
     /// cost worse than the value, finds a cost better than an optimum, or proves
-    /// a bound worse than the value. A solution better than a best bound is a
-    /// new best, and a run that stopped with a worse solution has only failed to
-    /// reach the value. Neither is a contradiction.
+    /// a bound worse than the value. A solution better than a best known
+    /// feasible cost is a new best, and a run that stopped with a worse solution
+    /// has only failed to reach the value. Neither is a contradiction.
     ///
     /// A lexicographic cost against a scalar value, or a scalar cost against
     /// a lexicographic value, is a contradiction too.
-    pub fn contradiction<A, W>(&self, record: &RunRecord<A, W>) -> Option<String> {
-        let (Self::Optimum(value) | Self::BestBound(value)) = self;
+    fn contradiction<A, W>(&self, record: &RunRecord<A, W>) -> Option<String> {
+        let (Self::Optimum(value) | Self::BestFeasible(value) | Self::Regression(value)) = self;
         let (digits, direction) = (record.costs.digits, record.direction);
         let compared = |cost: &CostValue| compare(cost, digits, value);
         let mut costs = record
@@ -99,9 +126,27 @@ impl Display for Known {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Optimum(value) => write!(formatter, "optimum {value}"),
-            Self::BestBound(value) => write!(formatter, "best bound {value}"),
+            Self::BestFeasible(value) => write!(formatter, "best known feasible cost {value}"),
+            Self::Regression(value) => write!(formatter, "regression value {value}"),
         }
     }
+}
+
+/// Describes how the cost of `record`'s solution differs from the regression
+/// value `value`, if it does. Only the solution's cost counts, so a run
+/// without a solution differs too, and its bound and status do not.
+fn regression_change<A, W>(value: &Value, record: &RunRecord<A, W>) -> Option<String> {
+    let Some(solution) = &record.solution else {
+        return Some(format!("the run found no solution, not the regression value {value}"));
+    };
+    let digits = record.costs.digits;
+    if compare(&solution.cost, digits, value) == Some(Ordering::Equal) {
+        return None;
+    }
+    let cost = real_cost(&solution.cost, digits);
+    Some(format!(
+        "the run found the cost {cost}, not the regression value {value}"
+    ))
 }
 
 /// Orders a cost after a value by how much worse it is in `direction`:
@@ -477,7 +522,7 @@ mod tests {
         mantissa: 175,
         digits: 2,
     }));
-    const BEST_BOUND: Known = Known::BestBound(Value::Scalar(Decimal {
+    const BEST_FEASIBLE: Known = Known::BestFeasible(Value::Scalar(Decimal {
         mantissa: 175,
         digits: 2,
     }));
@@ -486,13 +531,13 @@ mod tests {
     fn a_matching_run_contradicts_nothing() {
         let run = record(optimal(175));
         assert_eq!(OPTIMUM.contradiction(&run), None);
-        assert_eq!(BEST_BOUND.contradiction(&run), None);
+        assert_eq!(BEST_FEASIBLE.contradiction(&run), None);
     }
 
     #[test]
     fn infeasibility_contradicts_either_kind() {
         let run = record(Outcome::Infeasible);
-        for known in [OPTIMUM, BEST_BOUND] {
+        for known in [OPTIMUM, BEST_FEASIBLE] {
             let message = known.contradiction(&run).unwrap();
             assert!(message.contains("infeasibility"), "{message}");
         }
@@ -501,7 +546,7 @@ mod tests {
     #[test]
     fn a_proven_optimum_above_the_value_contradicts_either_kind() {
         let run = record(optimal(176));
-        for known in [OPTIMUM, BEST_BOUND] {
+        for known in [OPTIMUM, BEST_FEASIBLE] {
             let message = known.contradiction(&run).unwrap();
             assert!(message.contains("1.76"), "{message}");
         }
@@ -510,7 +555,7 @@ mod tests {
     #[test]
     fn a_lower_bound_above_the_value_contradicts_either_kind() {
         let run = record(feasible(200, Some(176)));
-        for known in [OPTIMUM, BEST_BOUND] {
+        for known in [OPTIMUM, BEST_FEASIBLE] {
             let message = known.contradiction(&run).unwrap();
             assert!(message.contains("lower bound 1.76"), "{message}");
         }
@@ -527,7 +572,7 @@ mod tests {
         for run in [record(feasible(174, None)), record(optimal(174))] {
             let message = OPTIMUM.contradiction(&run).unwrap();
             assert!(message.contains("1.74"), "{message}");
-            assert_eq!(BEST_BOUND.contradiction(&run), None);
+            assert_eq!(BEST_FEASIBLE.contradiction(&run), None);
         }
     }
 
@@ -540,7 +585,7 @@ mod tests {
         ];
         for run in &stopped {
             assert_eq!(OPTIMUM.contradiction(run), None);
-            assert_eq!(BEST_BOUND.contradiction(run), None);
+            assert_eq!(BEST_FEASIBLE.contradiction(run), None);
         }
     }
 
@@ -554,14 +599,14 @@ mod tests {
         for error in [0.0, 5e-10, -5e-10] {
             let run = float_record(optimal(near_value(error)));
             assert_eq!(OPTIMUM.contradiction(&run), None, "{error}");
-            assert_eq!(BEST_BOUND.contradiction(&run), None, "{error}");
+            assert_eq!(BEST_FEASIBLE.contradiction(&run), None, "{error}");
         }
     }
 
     #[test]
     fn an_f64_optimum_beyond_the_tolerance_above_contradicts_either_kind() {
         let run = float_record(optimal(near_value(1e-8)));
-        for known in [OPTIMUM, BEST_BOUND] {
+        for known in [OPTIMUM, BEST_FEASIBLE] {
             let message = known.contradiction(&run).unwrap();
             assert!(message.contains("above the"), "{message}");
         }
@@ -572,7 +617,7 @@ mod tests {
         let run = float_record(feasible(near_value(-1e-8), None));
         let message = OPTIMUM.contradiction(&run).unwrap();
         assert!(message.contains("below the"), "{message}");
-        assert_eq!(BEST_BOUND.contradiction(&run), None);
+        assert_eq!(BEST_FEASIBLE.contradiction(&run), None);
 
         let run = float_record(feasible(near_value(-5e-10), None));
         assert_eq!(OPTIMUM.contradiction(&run), None);
@@ -582,7 +627,7 @@ mod tests {
     fn a_worse_f64_heuristic_cost_is_no_contradiction() {
         let run = float_record(feasible(9.5, None));
         assert_eq!(OPTIMUM.contradiction(&run), None);
-        assert_eq!(BEST_BOUND.contradiction(&run), None);
+        assert_eq!(BEST_FEASIBLE.contradiction(&run), None);
     }
 
     #[test]
@@ -593,20 +638,20 @@ mod tests {
 
         let run = float_record(feasible(9.5, Some(near_value(5e-10))));
         assert_eq!(OPTIMUM.contradiction(&run), None);
-        assert_eq!(BEST_BOUND.contradiction(&run), None);
+        assert_eq!(BEST_FEASIBLE.contradiction(&run), None);
     }
 
     #[test]
     fn a_maximised_matching_run_contradicts_nothing() {
         let run = maximised_record(optimal(175));
         assert_eq!(OPTIMUM.contradiction(&run), None);
-        assert_eq!(BEST_BOUND.contradiction(&run), None);
+        assert_eq!(BEST_FEASIBLE.contradiction(&run), None);
     }
 
     #[test]
     fn a_maximised_infeasibility_contradicts_either_kind() {
         let run = maximised_record(Outcome::Infeasible);
-        for known in [OPTIMUM, BEST_BOUND] {
+        for known in [OPTIMUM, BEST_FEASIBLE] {
             let message = known.contradiction(&run).unwrap();
             assert!(message.contains("infeasibility"), "{message}");
         }
@@ -620,7 +665,7 @@ mod tests {
         ];
         for run in &stopped {
             assert_eq!(OPTIMUM.contradiction(run), None);
-            assert_eq!(BEST_BOUND.contradiction(run), None);
+            assert_eq!(BEST_FEASIBLE.contradiction(run), None);
         }
     }
 
@@ -629,14 +674,14 @@ mod tests {
         for run in [maximised_record(feasible(176, None)), maximised_record(optimal(176))] {
             let message = OPTIMUM.contradiction(&run).unwrap();
             assert!(message.contains("1.76, above the optimum"), "{message}");
-            assert_eq!(BEST_BOUND.contradiction(&run), None);
+            assert_eq!(BEST_FEASIBLE.contradiction(&run), None);
         }
     }
 
     #[test]
     fn a_maximised_proven_optimum_below_the_value_contradicts_either_kind() {
         let run = maximised_record(optimal(174));
-        for known in [OPTIMUM, BEST_BOUND] {
+        for known in [OPTIMUM, BEST_FEASIBLE] {
             let message = known.contradiction(&run).unwrap();
             assert!(message.contains("proved 1.74 optimal, below the"), "{message}");
         }
@@ -645,7 +690,7 @@ mod tests {
     #[test]
     fn a_maximised_upper_bound_below_the_value_contradicts_either_kind() {
         let run = maximised_record(feasible(100, Some(174)));
-        for known in [OPTIMUM, BEST_BOUND] {
+        for known in [OPTIMUM, BEST_FEASIBLE] {
             let message = known.contradiction(&run).unwrap();
             assert!(message.contains("upper bound 1.74, below the"), "{message}");
         }
@@ -653,8 +698,61 @@ mod tests {
         for bound in [175, 200, i64::MAX] {
             let run = maximised_record(feasible(100, Some(bound)));
             assert_eq!(OPTIMUM.contradiction(&run), None, "{bound}");
-            assert_eq!(BEST_BOUND.contradiction(&run), None, "{bound}");
+            assert_eq!(BEST_FEASIBLE.contradiction(&run), None, "{bound}");
         }
+    }
+
+    const REGRESSION: Known = Known::Regression(Value::Scalar(Decimal {
+        mantissa: 175,
+        digits: 2,
+    }));
+
+    #[test]
+    fn a_regression_value_is_compared_for_equality_only() {
+        for run in [record(optimal(175)), record(feasible(175, Some(176)))] {
+            assert_eq!(REGRESSION.disagreement(&run), None);
+        }
+
+        for (run, cost) in [
+            (record(optimal(176)), "1.76"),
+            (record(optimal(174)), "1.74"),
+            (record(feasible(200, None)), "2.00"),
+        ] {
+            let Some(Disagreement::ChangedRegression(message)) = REGRESSION.disagreement(&run) else {
+                panic!("{cost} is no changed regression value");
+            };
+            assert_eq!(
+                message,
+                format!("the run found the cost {cost}, not the regression value 1.75")
+            );
+        }
+
+        let run = record(Outcome::Infeasible);
+        let Some(Disagreement::ChangedRegression(message)) = REGRESSION.disagreement(&run) else {
+            panic!("infeasibility is no changed regression value");
+        };
+        assert!(message.contains("no solution"), "{message}");
+    }
+
+    #[test]
+    fn the_other_kinds_disagree_by_contradiction() {
+        let run = record(optimal(176));
+        for known in [OPTIMUM, BEST_FEASIBLE] {
+            let disagreement = known.disagreement(&run);
+            assert_eq!(disagreement, known.contradiction(&run).map(Disagreement::Contradiction));
+            assert!(disagreement.is_some());
+        }
+    }
+
+    #[test]
+    fn a_best_bound_reads_as_the_best_known_feasible_cost() {
+        let known: Known = serde_json::from_str(r#"{ "best_bound": "-13" }"#).unwrap();
+        assert!(matches!(known, Known::BestFeasible(_)));
+        assert_eq!(known.to_string(), "best known feasible cost -13");
+        assert_eq!(
+            serde_json::to_value(&known).unwrap(),
+            serde_json::json!({ "best_known": "-13" })
+        );
     }
 
     fn value(text: &str) -> Value {
@@ -680,7 +778,7 @@ mod tests {
     fn a_lex_cost_is_compared_with_a_value_padded_with_zeros() {
         let run = lex_record(optimal(Lex::new([0, 1, 23, 0])));
         assert_eq!(Known::Optimum(value("0,1,23")).contradiction(&run), None);
-        assert_eq!(Known::BestBound(value("0,1,23,0,0")).contradiction(&run), None);
+        assert_eq!(Known::BestFeasible(value("0,1,23,0,0")).contradiction(&run), None);
 
         let message = Known::Optimum(value("0,1,22")).contradiction(&run).unwrap();
         assert!(
@@ -691,7 +789,7 @@ mod tests {
         assert!(message.contains("found the cost 0,1,23,0, below"), "{message}");
 
         let run = lex_record(feasible(Lex::new([1, 0, 0, 0]), Some(Lex::new([0, 2, 0, 0]))));
-        let message = Known::BestBound(value("0,1,9")).contradiction(&run).unwrap();
+        let message = Known::BestFeasible(value("0,1,9")).contradiction(&run).unwrap();
         assert!(message.contains("lower bound 0,2,0,0"), "{message}");
     }
 

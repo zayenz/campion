@@ -7,9 +7,9 @@
 # which is a summary, because the problem has no single objective. A manifest measures the
 # default mode, so longest paths are left to the tests, and the manifest test checks them
 # too. The first optimum comes from the oracle, campion_path_search::brute_force. The other
-# two are too large for it, so they are the solver's own results accepted by its checker.
-# They catch regressions, and the manifest test also compares every instance with
-# Bellman-Ford.
+# two are too large for it, so they are regression values, the solver's own results
+# accepted by its checker. They catch regressions, and the manifest test also compares
+# every instance with Bellman-Ford.
 #
 # Each graph is a random tree from node 0, then a random DAG of 1.2 extra edges per node on
 # the smallest and four on the others, with weights from -1000 to 1000. Every edge of both
@@ -47,7 +47,7 @@ max_weight = 1000
 [[instance]]
 name = "rooted-dag-2000-2.dimacs"
 sha256 = "a1aaec98f40c07276917fadab861b9aacf71de1a76e95cc5be9d7b828cd6ef2b"
-known = { optimum = "-9880291" }
+known = { regression = "-9880291" }
 
 [instance.source.rooted_dag]
 seed = 2
@@ -61,7 +61,7 @@ max_weight = 1000
 [[instance]]
 name = "rooted-dag-20000-2.dimacs"
 sha256 = "a895bb9a79e041605f2fec67b86e926a81fdf5376b66f719dc6cf4813c36a499"
-known = { optimum = "-114458575" }
+known = { regression = "-114458575" }
 
 [instance.source.rooted_dag]
 seed = 2

@@ -6,9 +6,10 @@
 # The recorded cost is the sum of the depths of the reachable nodes in the dominator
 # tree from node 1, the root at depth zero. It is a summary of the tree, because the
 # problem has no objective. The first optimum comes from the node-deletion oracle,
-# campion_graph::brute_force. The other two are too large for it, so they are the
-# solver's own results accepted by its checker. They catch regressions, and the checker
-# proves each tree from its low-high order when the manifest test solves it again.
+# campion_graph::brute_force. The other two are too large for it, so they are
+# regression values, the solver's own results accepted by its checker. They catch
+# regressions, and the checker proves each tree from its low-high order when the
+# manifest test solves it again.
 #
 # Each graph has two edges per node, on average. Node 1 then reaches most of the graph
 # but not all of it, and its dominator tree has deep chains as well as nodes that only
@@ -39,7 +40,7 @@ edges = 80
 [[instance]]
 name = "directed-gnm-5000-2.dimacs"
 sha256 = "3fa069009c902df9e7e77fb9718bc22d3302749d09ca729581b365d5f5e2a9e5"
-known = { optimum = "10451" }
+known = { regression = "10451" }
 
 [instance.source.directed_gnm]
 seed = 2
@@ -49,7 +50,7 @@ edges = 10000
 [[instance]]
 name = "directed-gnm-200000-1.dimacs"
 sha256 = "495cc12dfecbe68c3aeafa9a0039e7ede67d30b51dd504d87c3bff6890c5a083"
-known = { optimum = "427575" }
+known = { regression = "427575" }
 
 [instance.source.directed_gnm]
 seed = 1

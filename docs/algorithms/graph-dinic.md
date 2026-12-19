@@ -335,8 +335,8 @@ do, because its minimum cut usually lies at a terminal, which needs few phases a
 nothing.
 
 The first entry's optimum comes from the oracle. The other two are too large for it, so
-their optima are the solver's own results, accepted by its checker. Agreement with those
-two catches regressions. The manifest's test also solves each entry again through the
-library and checks both closest cuts, which prove the value optimal. For the two larger
-entries it asserts more than ten phases, and that a search that never undoes a push falls
-short of the optimum.
+their known values are regression values, the solver's own results accepted by its
+checker. Agreement with those two catches regressions. The manifest's test also solves
+each entry again through the library and checks both closest cuts, which prove the value
+optimal. For the two larger entries it asserts more than ten phases, and that a search
+that never undoes a push falls short of the optimum.

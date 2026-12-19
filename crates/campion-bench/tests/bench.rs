@@ -10,7 +10,7 @@ use flate2::write::GzEncoder;
 use serde_json::{Value, json};
 
 const ERROR_EXIT: i32 = 1;
-const CONTRADICTION_EXIT: i32 = 3;
+const DISAGREEMENT_EXIT: i32 = 3;
 
 const SOLVER: &str = "pbqp.brute_force";
 
@@ -114,11 +114,12 @@ fn runs_url_and_generated_entries_offline() {
     assert_eq!(records.len(), 2);
     let (fetched, generated) = (&records[0], &records[1]);
 
-    assert_eq!(fetched["schema_version"], 1);
+    assert_eq!(fetched["schema_version"], 2);
     assert_eq!(fetched["name"], "tiny.pbqp.gz");
     assert_eq!(fetched["known"], json!({ "optimum": "1.75" }));
     assert_eq!(fetched["options"], json!({}));
     assert_eq!(fetched["contradiction"], Value::Null);
+    assert_eq!(fetched["changed_regression"], Value::Null);
     assert_eq!(fetched["run"]["status"], "optimal");
     assert_eq!(fetched["run"]["limits"]["time_seconds"], 60.0);
     assert_eq!(fetched["run"]["solution"]["cost"], 1_750_000);
@@ -126,7 +127,8 @@ fn runs_url_and_generated_entries_offline() {
     assert_eq!(fetched["run"]["instance"]["sha256"], TINY_DIGEST);
 
     assert_eq!(generated["name"], "generated.pbqp");
-    assert_eq!(generated["known"], json!({ "best_bound": "-13" }));
+    // An older manifest's `best_bound` is recorded as the best known feasible cost.
+    assert_eq!(generated["known"], json!({ "best_known": "-13" }));
     assert_eq!(generated["contradiction"], Value::Null);
     assert_eq!(generated["run"]["status"], "optimal");
     assert_eq!(generated["run"]["solution"]["cost"], -13);
@@ -368,7 +370,7 @@ fn a_lex_run_reports_a_contradicted_lexicographic_optimum() {
 
     let output = bench_lex(&directory, "known = { optimum = \"0,0,6\" }");
 
-    assert_eq!(output.status.code(), Some(CONTRADICTION_EXIT));
+    assert_eq!(output.status.code(), Some(DISAGREEMENT_EXIT));
     let records = lines(&output);
     let contradiction = records[0]["contradiction"].as_str().unwrap();
     assert!(
@@ -605,7 +607,7 @@ fn a_contradicted_optimum_is_reported_and_the_run_continues() {
 
     let output = bench(&directory, &entries).output().unwrap();
 
-    assert_eq!(output.status.code(), Some(CONTRADICTION_EXIT));
+    assert_eq!(output.status.code(), Some(DISAGREEMENT_EXIT));
     let records = lines(&output);
     assert_eq!(records.len(), 2);
     let contradiction = records[0]["contradiction"].as_str().unwrap();
@@ -614,6 +616,41 @@ fn a_contradicted_optimum_is_reported_and_the_run_continues() {
     assert_eq!(records[1]["contradiction"], Value::Null);
     let error = text(&output.stderr);
     assert!(error.contains(&format!("tiny.pbqp.gz: {contradiction}")), "{error}");
+}
+
+#[test]
+fn a_changed_regression_value_is_reported_apart_from_contradictions() {
+    let directory = scratch("changed-regression");
+    let source = copy_fixture("campion-pbqp/tests/fixtures/tiny.pbqp.gz", &directory);
+    let entries = format!(
+        "{}{}",
+        url_entry(
+            "tiny.pbqp.gz",
+            TINY_GZ_DIGEST,
+            &source,
+            "known = { regression = \"1.7500001\" }"
+        ),
+        generated_entry(GENERATED_DIGEST, "known = { regression = \"-13\" }")
+    );
+
+    let output = bench(&directory, &entries).output().unwrap();
+
+    assert_eq!(output.status.code(), Some(DISAGREEMENT_EXIT));
+    let records = lines(&output);
+    assert_eq!(records[0]["known"], json!({ "regression": "1.7500001" }));
+    assert_eq!(records[0]["contradiction"], Value::Null);
+    let change = records[0]["changed_regression"].as_str().unwrap();
+    assert_eq!(
+        change,
+        "the run found the cost 1.750000, not the regression value 1.7500001"
+    );
+    assert_eq!(records[1]["changed_regression"], Value::Null);
+    let error = text(&output.stderr);
+    assert!(
+        error.contains(&format!("changed regression value: tiny.pbqp.gz: {change}")),
+        "{error}"
+    );
+    assert!(!error.contains("contradiction"), "{error}");
 }
 
 #[test]

@@ -37,7 +37,7 @@ fn the_weighted_diameter_manifest_holds_checked_results() {
 }
 
 /// Runs every entry of the diameter manifest `name` with the adapter its options give,
-/// requires its known optimum, confirms the solve with
+/// requires its known value, confirms the solve with
 /// `distance::Instance::check_diameter`, and compares a graph of at most 16 nodes with the
 /// oracle. Returns how many it compared.
 fn assert_diameter_manifest_holds(name: &str) -> usize {
@@ -53,7 +53,7 @@ fn assert_diameter_manifest_holds(name: &str) -> usize {
         let file = cache.instance(entry).unwrap();
         let record = run(&adapter, &file, manifest.limits()).unwrap();
         let known = entry.known.as_ref().unwrap();
-        assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+        assert_eq!(known.disagreement(&record), None, "{}", entry.name);
 
         let solution = record.solution.unwrap();
         let graph = read(&adapter, &file).unwrap();
@@ -90,7 +90,7 @@ fn the_eccentricity_manifest_holds_checked_results() {
         let file = cache.instance(entry).unwrap();
         let record = run(&adapter, &file, manifest.limits()).unwrap();
         let known = entry.known.as_ref().unwrap();
-        assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+        assert_eq!(known.disagreement(&record), None, "{}", entry.name);
 
         let solution = record.solution.unwrap();
         let graph = read(&adapter, &file).unwrap();
@@ -127,7 +127,7 @@ fn the_closeness_manifest_holds_checked_results() {
         let file = cache.instance(entry).unwrap();
         let record = run(&adapter, &file, manifest.limits()).unwrap();
         let known = entry.known.as_ref().unwrap();
-        assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+        assert_eq!(known.disagreement(&record), None, "{}", entry.name);
 
         let solution = record.solution.unwrap();
         let graph = read(&adapter, &file).unwrap();
@@ -178,7 +178,7 @@ fn the_betweenness_manifest_holds_checked_results() {
         let file = cache.instance(entry).unwrap();
         let record = run(&adapter, &file, manifest.limits()).unwrap();
         let known = entry.known.as_ref().unwrap();
-        assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+        assert_eq!(known.disagreement(&record), None, "{}", entry.name);
 
         // The cost is the largest betweenness of the certificate with three digits.
         let solution = record.solution.unwrap();
@@ -223,7 +223,7 @@ fn the_pagerank_manifest_holds_checked_results() {
         let file = cache.instance(entry).unwrap();
         let record = run(&adapter, &file, manifest.limits()).unwrap();
         let known = entry.known.as_ref().unwrap();
-        assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+        assert_eq!(known.disagreement(&record), None, "{}", entry.name);
 
         let solution = record.solution.unwrap();
         let CostValue::Integer(iterations) = solution.cost else {
@@ -285,7 +285,7 @@ fn the_eigenvector_manifest_holds_checked_results() {
         let file = cache.instance(entry).unwrap();
         let record = run(&adapter, &file, manifest.limits()).unwrap();
         let known = entry.known.as_ref().unwrap();
-        assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+        assert_eq!(known.disagreement(&record), None, "{}", entry.name);
 
         let certificate = record.solution.unwrap().certificate;
         assert!(certificate.converged, "{}", entry.name);
@@ -330,7 +330,7 @@ fn the_katz_manifest_holds_checked_results() {
         let file = cache.instance(entry).unwrap();
         let record = run(&adapter, &file, manifest.limits()).unwrap();
         let known = entry.known.as_ref().unwrap();
-        assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+        assert_eq!(known.disagreement(&record), None, "{}", entry.name);
 
         let solution = record.solution.unwrap();
         let CostValue::Integer(iterations) = solution.cost else {
@@ -382,7 +382,7 @@ fn the_hits_manifest_holds_checked_results() {
         let file = cache.instance(entry).unwrap();
         let record = run(&adapter, &file, manifest.limits()).unwrap();
         let known = entry.known.as_ref().unwrap();
-        assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+        assert_eq!(known.disagreement(&record), None, "{}", entry.name);
 
         let solution = record.solution.unwrap();
         let CostValue::Integer(iterations) = solution.cost else {

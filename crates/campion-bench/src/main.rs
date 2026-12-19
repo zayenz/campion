@@ -68,6 +68,7 @@ use serde::Deserialize;
 use cache::Cache;
 use environment::{Commit, Hardware};
 use families::clustering::{Agreement, GroundTruth, Labelled};
+use known::Disagreement;
 use manifest::{Entry, Manifest};
 use options::Options;
 use record::BenchRecord;
@@ -81,14 +82,15 @@ mod options;
 mod record;
 
 const ERROR_EXIT: u8 = 1;
-const CONTRADICTION_EXIT: u8 = 3;
+const DISAGREEMENT_EXIT: u8 = 3;
 
 const EXIT_CODES: &str = "\
 Exit codes:
   0  Every result agrees with the manifest
   1  The manifest, an instance, a run or the output failed
   2  The command line is invalid
-  3  Every entry ran, and a result contradicts a known value";
+  3  Every entry ran, and a result contradicts a known value or changes a
+     regression value";
 
 #[derive(Parser)]
 #[command(version, about = "Run Campion's solvers over an instance manifest", after_help = EXIT_CODES)]
@@ -125,9 +127,9 @@ enum CostType {
 fn main() -> ExitCode {
     match bench(&Cli::parse(), &mut io::stdout().lock()) {
         Ok(0) => ExitCode::SUCCESS,
-        Ok(contradictions) => {
-            eprintln!("error: results that contradict the manifest: {contradictions}");
-            ExitCode::from(CONTRADICTION_EXIT)
+        Ok(disagreements) => {
+            eprintln!("error: results that disagree with the manifest: {disagreements}");
+            ExitCode::from(DISAGREEMENT_EXIT)
         }
         Err(error) => {
             eprintln!("error: {error}");
@@ -137,7 +139,7 @@ fn main() -> ExitCode {
 }
 
 /// Runs the solver that the manifest names and writes one line per entry to
-/// `out`. Returns how many results contradict the manifest.
+/// `out`. Returns how many results disagree with the manifest.
 ///
 /// To add a solver, add an arm to the `match` below, or for a PBQP solver to
 /// the one in [`run_pbqp`], that maps its id to a run of its adapter, whose
@@ -318,10 +320,10 @@ fn lex_sizes(manifest: &Manifest, cache: &Cache) -> Result<Vec<usize>, BenchErro
 }
 
 /// Runs each of `runs`, a lexicographic PBQP manifest split by the K of
-/// [`lex_sizes`], with `Lex<K>`, and returns the contradictions of them all.
+/// [`lex_sizes`], with `Lex<K>`, and returns the disagreements of them all.
 /// A manifest of one width runs as one.
 fn run_lex(runs: Vec<(usize, Manifest)>, cache: &Cache, out: &mut impl Write) -> Result<usize, BenchError> {
-    let mut contradictions = 0;
+    let mut disagreements = 0;
     for (size, manifest) in runs {
         let solver = manifest.solver.as_str();
         let runner = &mut Running { cache, out: &mut *out };
@@ -330,9 +332,9 @@ fn run_lex(runs: Vec<(usize, Manifest)>, cache: &Cache, out: &mut impl Write) ->
             4 => run_pbqp::<Lex<4>>(solver, &manifest, runner),
             _ => run_pbqp::<Lex<8>>(solver, &manifest, runner),
         };
-        contradictions += result.expect("the solver was checked as a PBQP solver")?;
+        disagreements += result.expect("the solver was checked as a PBQP solver")?;
     }
-    Ok(contradictions)
+    Ok(disagreements)
 }
 
 /// Runs a PBQP solver's manifest with cost type `C` through `runner`, as
@@ -373,7 +375,7 @@ fn run_pbqp<C: FileCost + RecordedCost + ExactCost>(
 /// What [`run_pbqp`] does with the adapter builder of its solver.
 trait EntryRunner {
     /// Runs or checks every entry of `manifest` with the adapter that `build`
-    /// makes from its options, and returns the number of contradictions.
+    /// makes from its options, and returns the number of disagreements.
     fn run<A: Adapter>(
         &mut self,
         build: impl Fn(&Options) -> Result<A, String>,
@@ -413,7 +415,7 @@ impl EntryRunner for Checking {
 
 /// Runs every entry of the manifest with the adapter that `build` makes from
 /// the entry's options, and writes one line each to `out`. Returns how many
-/// results contradict the manifest. An entry with ground truth is refused.
+/// results disagree with the manifest. An entry with ground truth is refused.
 fn run_entries<A: Adapter>(
     build: impl Fn(&Options) -> Result<A, String>,
     manifest: &Manifest,
@@ -482,13 +484,13 @@ fn run_compared_entries<A: Adapter>(
     let hardware = Hardware::capture();
 
     let limits = manifest.limits();
-    let mut contradictions = 0;
+    let mut disagreements = 0;
     for (entry, (adapter, (path, truth))) in zip(&manifest.instances, zip(&adapters, zip(&paths, &truths))) {
         let record = run(adapter, path, limits).map_err(|source| BenchError::Run {
             name: entry.name.clone(),
             source,
         })?;
-        let contradiction = entry.known.as_ref().and_then(|known| known.contradiction(&record));
+        let disagreement = entry.known.as_ref().and_then(|known| known.disagreement(&record));
         let agreement = match (&comparison, truth, &record.solution) {
             (Some(comparison), Some(truth), Some(solution)) => {
                 let found = (comparison.found_labels)(&solution.certificate);
@@ -504,7 +506,7 @@ fn run_compared_entries<A: Adapter>(
             entry,
             commit.as_ref(),
             &hardware,
-            contradiction.as_deref(),
+            disagreement.as_ref(),
             &record,
             agreement.as_ref(),
         );
@@ -513,12 +515,16 @@ fn run_compared_entries<A: Adapter>(
         writeln!(writer)
             .and_then(|()| writer.flush())
             .map_err(BenchError::Output)?;
-        if let Some(message) = contradiction {
-            eprintln!("contradiction: {}: {message}", entry.name);
-            contradictions += 1;
+        match &disagreement {
+            Some(Disagreement::Contradiction(message)) => eprintln!("contradiction: {}: {message}", entry.name),
+            Some(Disagreement::ChangedRegression(message)) => {
+                eprintln!("changed regression value: {}: {message}", entry.name);
+            }
+            None => {}
         }
+        disagreements += usize::from(disagreement.is_some());
     }
-    Ok(contradictions)
+    Ok(disagreements)
 }
 
 /// Returns each entry's adapter, as [`build_adapters`] does. Unless the

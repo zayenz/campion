@@ -5,9 +5,10 @@
 #
 # The recorded cost is the component count, a summary of the labels, because the
 # problem has no objective. The first optimum comes from the reachability oracle,
-# campion_graph::brute_force. The other two are too large for it, so they are the
-# solver's own results accepted by its checker. They catch regressions, and the checker
-# proves each labelling exact when the manifest test solves it again.
+# campion_graph::brute_force. The other two are too large for it, so they are
+# regression values, the solver's own results accepted by its checker. They catch
+# regressions, and the checker proves each labelling exact when the manifest test
+# solves it again.
 #
 # Each graph has two edges per node, on average. That density leaves about 60% of the
 # nodes in one giant component and most of the rest alone, so a run takes a long path
@@ -41,7 +42,7 @@ edges = 80
 [[instance]]
 name = "directed-gnm-5000-1.dimacs"
 sha256 = "6b5b35a9279762fd831a81edcd0ff75dba92094fc7fdc76bdc38d3c5c5433565"
-known = { optimum = "1785" }
+known = { regression = "1785" }
 
 [instance.source.directed_gnm]
 seed = 1
@@ -51,7 +52,7 @@ edges = 10000
 [[instance]]
 name = "directed-gnm-200000-1.dimacs"
 sha256 = "495cc12dfecbe68c3aeafa9a0039e7ede67d30b51dd504d87c3bff6890c5a083"
-known = { optimum = "72940" }
+known = { regression = "72940" }
 
 [instance.source.directed_gnm]
 seed = 1

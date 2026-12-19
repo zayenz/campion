@@ -6,8 +6,9 @@
 # The optimum is the sum of the tree's values, which every cut tree of an instance shares.
 # The first optimum comes from the oracle, campion_graph::brute_force, by way of the
 # manifest test, which compares every pair of nodes with it. The other two are too large
-# for it, so they are the solver's own results accepted by its checkers. They catch
-# regressions, and Instance::check_minimum proves each tree with a flow per tree edge.
+# for it, so they are regression values, the solver's own results accepted by its
+# checkers. They catch regressions, and Instance::check_minimum proves each tree with a
+# flow per tree edge.
 #
 # The shape is a ring of cliques because the tree then has work to do. Its light edges
 # join cliques and its heavy edges lie within them, so nodes move between parents all
@@ -45,7 +46,7 @@ max_bridge_weight = 50
 [[instance]]
 name = "cut-tree-20x20-1.dimacs"
 sha256 = "66c652c50d07b27a3c393bd60d6855fe7fb2a70d22702aafa537d81b72865f04"
-known = { optimum = "3868830" }
+known = { regression = "3868830" }
 
 [instance.source.ring_of_cliques]
 seed = 4
@@ -62,7 +63,7 @@ max_bridge_weight = 50
 [[instance]]
 name = "cut-tree-40x25-1.dimacs"
 sha256 = "5efaa941d407f04ffc31d0964454e9dea3815aa5cd67fea16502273bf54f27f6"
-known = { optimum = "12582032" }
+known = { regression = "12582032" }
 
 [instance.source.ring_of_cliques]
 seed = 7

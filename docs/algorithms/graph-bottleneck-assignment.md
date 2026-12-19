@@ -194,10 +194,10 @@ auto found = graph::bottleneck_assignment(*bipartite, is_right, costs).ok().valu
 `benchmarks/graph-bottleneck-assignment.toml` holds three generated bipartite graphs with
 uniform costs from 0 to 1,000,000, of 8 × 8, 1010 × 1000 and 2000 × 2000 nodes, and the
 geometric 2000 × 2000 entry of `graph-assignment.toml`. The first optimum comes from the
-oracle and the others from the solver's checked results. The manifest's test solves each
-entry again and confirms the recorded edges with the checker and the new violator.
-`just crosscheck` compares each bottleneck with a threshold search over SciPy's
-`maximum_bipartite_matching`.
+oracle, and the others are regression values from the solver's checked results. The
+manifest's test solves each entry again and confirms the recorded edges with the checker
+and the new violator. `just crosscheck` compares each bottleneck with a threshold search
+over SciPy's `maximum_bipartite_matching`.
 
 The figures below come from that manifest, which has a 60-second time limit. They were
 measured at commit `e87f4d8e` on an Apple M1 Max with 10 logical cores and 64 GiB of

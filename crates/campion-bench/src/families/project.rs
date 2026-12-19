@@ -143,7 +143,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&Cpm, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.disagreement(&record), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let Source::PrecedenceOnly(generator) = &entry.source else {
@@ -176,7 +176,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&Stn::default(), &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.disagreement(&record), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let Source::MaximumLags(generator) = &entry.source else {
@@ -242,7 +242,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.disagreement(&record), None, "{}", entry.name);
 
             let recorded = record.solution.unwrap();
             let Source::ResourceConstrained(generator) = &entry.source else {

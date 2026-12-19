@@ -4,10 +4,11 @@
 # crates/campion-bench/src/manifest.rs defines the format.
 #
 # The first optimum comes from the oracle, campion_graph::brute_force. The other
-# two are too large for it, so they are the solver's own results accepted by its
-# checker. They catch regressions, and each result's König cover proves it
-# maximum when the manifest test solves it again. The minimum-degree start alone
-# solves the smaller entries, so the largest is sparse enough to need the search.
+# two are too large for it, so they are regression values, the solver's own
+# results accepted by its checker. They catch regressions, and each result's
+# König cover proves it maximum when the manifest test solves it again. The
+# minimum-degree start alone solves the smaller entries, so the largest is sparse
+# enough to need the search.
 #
 # Each sha256 pins the generator's stream and the output of the `p edge` writer.
 # A change to either must update this file in the same commit, and earlier
@@ -33,7 +34,7 @@ edges = 20
 [[instance]]
 name = "bipartite-1000-1.dimacs"
 sha256 = "5a6e88ff38af284a3c0e0045775ada3642ebb798b61035fa98b959409006b639"
-known = { optimum = "973" }
+known = { regression = "973" }
 
 [instance.source.random_bipartite]
 seed = 1
@@ -44,7 +45,7 @@ edges = 4000
 [[instance]]
 name = "bipartite-50000-1.dimacs"
 sha256 = "e9e3a90a76cb13d2dd8fda644cf42fd051a62b70e62741b31d988c730fb0a6aa"
-known = { optimum = "46284" }
+known = { regression = "46284" }
 
 [instance.source.random_bipartite]
 seed = 1

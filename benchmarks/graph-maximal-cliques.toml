@@ -7,8 +7,8 @@
 # The recorded cost is the number of maximal cliques, a summary of the counts by size in
 # the certificate, because the problem has no objective. The first optimum comes from
 # the oracle over node subsets, campion_graph::brute_force. The others are too large for
-# it, so they are the solver's own results, which `just crosscheck` confirms with
-# NetworkX's find_cliques. They catch regressions.
+# it, so they are regression values, the solver's own results, which `just crosscheck`
+# confirms with NetworkX's find_cliques. They catch regressions.
 #
 # The first graph is dense, with 64 of its 120 pairs joined. The random graph of 200
 # nodes joins 8,000 of its 19,900 pairs, which gives tens of thousands of maximal cliques
@@ -45,7 +45,7 @@ max_weight = 0
 [[instance]]
 name = "gnm-200-1.dimacs"
 sha256 = "cd9dd4ce0e2bcf0da8efdb6907b87d1ea8d2d3bbd04a256cf7d90dc07ac3fdc0"
-known = { optimum = "87419" }
+known = { regression = "87419" }
 
 [instance.source.gnm]
 seed = 1
@@ -58,7 +58,7 @@ max_weight = 0
 [[instance]]
 name = "gnm-1000-1.dimacs"
 sha256 = "f02e65fc0f648a6133c8e00a10bbae3b11399678264c66d7542f52ea8909cff5"
-known = { optimum = "6874" }
+known = { regression = "6874" }
 
 [instance.source.gnm]
 seed = 1
@@ -71,7 +71,7 @@ max_weight = 0
 [[instance]]
 name = "ring-of-cliques-800x5-1.dimacs"
 sha256 = "88f33b2480f141500cd6ecabfd2cdc9537607903762de4e3a8d3b05c643006a2"
-known = { optimum = "2143" }
+known = { regression = "2143" }
 
 [instance.source.ring_of_cliques]
 seed = 1
@@ -88,7 +88,7 @@ max_bridge_weight = 10
 [[instance]]
 name = "gnm-50000-1.dimacs"
 sha256 = "afcb398c823fd435b7c295ca586a8cc72320e66c0416e97e577af4d8c1a06d49"
-known = { optimum = "398667" }
+known = { regression = "398667" }
 
 [instance.source.gnm]
 seed = 1

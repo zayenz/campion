@@ -5,14 +5,14 @@ use serde::Serialize;
 
 use crate::environment::{Commit, Hardware};
 use crate::families::clustering::Agreement;
-use crate::known::Known;
+use crate::known::{Disagreement, Known};
 use crate::manifest::Entry;
 use crate::options::Options;
 
 /// The schema version that every [`BenchRecord`] carries. It changes whenever
 /// the JSON changes in a way that a reader of the old schema would
 /// misunderstand, independently of the schema of the nested run record.
-const SCHEMA_VERSION: u32 = 1;
+const SCHEMA_VERSION: u32 = 2;
 
 /// A run of one manifest entry, and the schema of its JSON line.
 ///
@@ -21,7 +21,7 @@ const SCHEMA_VERSION: u32 = 1;
 ///
 /// ```json
 /// {
-///   "schema_version": 1,
+///   "schema_version": 2,
 ///   "name": "uniform-12-1.pbqp",
 ///   "commit": { "id": "81963c7c1bc73157fbbcc51c6dac2f09b68ce342", "dirty": false },
 ///   "hardware": {
@@ -34,6 +34,7 @@ const SCHEMA_VERSION: u32 = 1;
 ///   "known": { "optimum": "-267" },
 ///   "options": {},
 ///   "contradiction": null,
+///   "changed_regression": null,
 ///   "run": { "schema_version": 3, "instance": { "...": "..." } }
 /// }
 /// ```
@@ -47,14 +48,19 @@ const SCHEMA_VERSION: u32 = 1;
 ///   changes.
 /// - `hardware` describes the machine: `os` and `arch` as Rust names them, then
 ///   the `cpu` model, the `logical_cores` and the `memory_bytes`.
-/// - `known` is the entry's `optimum` or `best_bound`, as a string with the
-///   manifest's real cost.
+/// - `known` is the entry's known value, as a string with the manifest's real
+///   cost, under its kind: `optimum`, a proven optimum; `best_known`, the best
+///   known feasible cost, which a manifest may still write as `best_bound`; or
+///   `regression`, a cost that the same solver produced earlier.
 /// - `options` is the entry's `options` table as the manifest writes it, and
 ///   `{}` for an entry without one, so copying it into a manifest repeats the
 ///   run. The settings the adapter actually used, including its defaults, are
 ///   in `run.solver.configuration` and `run.solver.seed`, as each adapter
 ///   documents.
-/// - `contradiction` says how the run contradicts `known`.
+/// - `contradiction` says how the run contradicts an `optimum` or a
+///   `best_known` value.
+/// - `changed_regression` says how the run's cost differs from a `regression`
+///   value. That is a change in the solver's result, not a contradiction.
 /// - `run` is the [`RunRecord`], with its own schema version. It stays nested
 ///   because the two versions would otherwise clash.
 /// - `agreement` belongs to the clustering family alone. A k-means run of an
@@ -68,7 +74,7 @@ const SCHEMA_VERSION: u32 = 1;
 /// records of other families keep their schema, a missing value is always JSON
 /// `null`, and no key is ever left out. That covers `commit` outside a Git
 /// checkout, `cpu`, `logical_cores` and `memory_bytes` on a system that does
-/// not report them, and `known` and `contradiction`.
+/// not report them, and `known`, `contradiction` and `changed_regression`.
 #[derive(Debug, Serialize)]
 pub struct BenchRecord<'a, A, W> {
     schema_version: u32,
@@ -78,6 +84,7 @@ pub struct BenchRecord<'a, A, W> {
     known: Option<&'a Known>,
     options: &'a Options,
     contradiction: Option<&'a str>,
+    changed_regression: Option<&'a str>,
     run: &'a RunRecord<A, W>,
     #[serde(skip_serializing_if = "Option::is_none")]
     agreement: Option<&'a Agreement>,
@@ -88,7 +95,7 @@ impl<'a, A, W> BenchRecord<'a, A, W> {
         entry: &'a Entry,
         commit: Option<&'a Commit>,
         hardware: &'a Hardware,
-        contradiction: Option<&'a str>,
+        disagreement: Option<&'a Disagreement>,
         run: &'a RunRecord<A, W>,
         agreement: Option<&'a Agreement>,
     ) -> Self {
@@ -99,7 +106,14 @@ impl<'a, A, W> BenchRecord<'a, A, W> {
             hardware,
             known: entry.known.as_ref(),
             options: &entry.options,
-            contradiction,
+            contradiction: match disagreement {
+                Some(Disagreement::Contradiction(message)) => Some(message),
+                _ => None,
+            },
+            changed_regression: match disagreement {
+                Some(Disagreement::ChangedRegression(message)) => Some(message),
+                _ => None,
+            },
             run,
             agreement,
         }

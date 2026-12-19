@@ -326,7 +326,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&Jps, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.disagreement(&record), None, "{}", entry.name);
 
             let Source::SingleMachine(generator) = &entry.source else {
                 panic!("{} is not generated on one machine", entry.name);
@@ -371,7 +371,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&Carlier, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.disagreement(&record), None, "{}", entry.name);
             assert_eq!(record.status, Status::Optimal, "{}", entry.name);
 
             let Source::SingleMachine(generator) = &entry.source else {
@@ -422,7 +422,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&SubsetDp, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.disagreement(&record), None, "{}", entry.name);
             assert_eq!(record.status, Status::Optimal, "{}", entry.name);
 
             let Source::SingleMachine(generator) = &entry.source else {
@@ -482,7 +482,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&Assignment, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.disagreement(&record), None, "{}", entry.name);
 
             let Source::UnrelatedMachines(generator) = &entry.source else {
                 panic!("{} is not generated on unrelated machines", entry.name);
@@ -583,7 +583,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.disagreement(&record), None, "{}", entry.name);
 
             let Source::Intervals(generator) = &entry.source else {
                 panic!("{} is not a generated fixed-interval instance", entry.name);
@@ -619,7 +619,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.disagreement(&record), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let Source::IdenticalMachines(generator) = &entry.source else {
@@ -673,7 +673,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.disagreement(&record), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let Source::SingleMachine(generator) = &entry.source else {

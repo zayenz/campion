@@ -4,9 +4,9 @@
 # crates/campion-bench/src/manifest.rs defines the format.
 #
 # The first optimum comes from the oracle, campion_graph::brute_force. The other
-# two are too large for it, so they are the solver's own results accepted by its
-# checker. They catch regressions, and the duals of a second solve prove each
-# result optimal when the manifest test checks it.
+# two are too large for it, so they are regression values, the solver's own
+# results accepted by its checker. They catch regressions, and the duals of a
+# second solve prove each result optimal when the manifest test checks it.
 #
 # Rings of cliques of an odd size close far more blossoms than random graphs do. A
 # gnm graph of 4,000 nodes and 20,000 edges with weights up to 1,000 closes 6, and the
@@ -47,7 +47,7 @@ max_bridge_weight = 10
 [[instance]]
 name = "weighted-blossom-200x5-1.dimacs"
 sha256 = "af6d6f65308d4db54a2df9702ffdc6e1e2236b1c0d5f75b1df1b4ed4d0bc213c"
-known = { optimum = "3836" }
+known = { regression = "3836" }
 
 [instance.source.ring_of_cliques]
 seed = 1
@@ -64,7 +64,7 @@ max_bridge_weight = 10
 [[instance]]
 name = "weighted-blossom-800x5-1.dimacs"
 sha256 = "88f33b2480f141500cd6ecabfd2cdc9537607903762de4e3a8d3b05c643006a2"
-known = { optimum = "15381" }
+known = { regression = "15381" }
 
 [instance.source.ring_of_cliques]
 seed = 1

@@ -217,8 +217,9 @@ Rust reports a solve that reaches `max_iterations` as an error, so C++ returns
 of 16 nodes, a ring of 800 cliques of five nodes, and random digraphs of 40 and 5,000
 nodes with two arcs per node on average. On the dense graph and the larger digraph, α
 times the largest in-degree is at least 1, so they converge without an error bound. The
-recorded cost is the iteration count. The manifest test checks each result with
-`Links::check_katz` and compares the two smallest with the dense solve. To run it:
+recorded cost is the iteration count, and the known counts are regression values, the
+solver's own. The manifest test checks each result with `Links::check_katz` and compares
+the two smallest with the dense solve. To run it:
 
 ```sh
 just bench benchmarks/network-katz.toml > target/network-katz.jsonl

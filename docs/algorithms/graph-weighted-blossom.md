@@ -464,7 +464,8 @@ manifest stops at 4,000 nodes so that its test can run in a debug build. It fini
 the time limit, with room for larger graphs. Timing at larger sizes belongs in divan.
 
 The first entry's optimum comes from the oracle. The other two are too large for it, so
-their optima are the solver's own results, accepted by its checker. Agreement with those
-two catches regressions. The manifest's test also solves each entry through the library
-and checks the recorded edges against the duals, which proves the weight optimal because
-the manifest runs on `i64`, and it asserts that every entry closes a blossom.
+their known values are regression values, the solver's own results accepted by its
+checker. Agreement with those two catches regressions. The manifest's test also solves
+each entry through the library and checks the recorded edges against the duals, which
+proves the weight optimal because the manifest runs on `i64`, and it asserts that every
+entry closes a blossom.

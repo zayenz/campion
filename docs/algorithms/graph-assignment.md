@@ -451,12 +451,12 @@ nodes on the left, so its smaller side is the right side.
   the same columns, so searches displace many earlier choices.
 
 The 8 × 8 entries' optima come from the oracle. The others are too large for it, so
-their optima are the solver's own results, accepted by its checker. Agreement with those
-catches regressions, and `just crosscheck` compares every entry with SciPy. The
-manifest's test also solves each entry again through the library and checks its
-potentials, which prove the cost optimal. It asserts that the searches that the
-initialisation leaves on the larger entries scan more than five rows each, so that no
-class is trivially easy.
+their known values are regression values, the solver's own results accepted by its
+checker. Agreement with those catches regressions, and `just crosscheck` compares every
+entry with SciPy. The manifest's test also solves each entry again through the library
+and checks its potentials, which prove the cost optimal. It asserts that the searches
+that the initialisation leaves on the larger entries scan more than five rows each, so
+that no class is trivially easy.
 
 ## Jonker-Volgenant initialisation
 

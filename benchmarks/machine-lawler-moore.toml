@@ -12,9 +12,9 @@
 # 2.5 * 10^7.
 #
 # The recorded cost is the total weight of the late jobs, and the certificate each job's
-# placement. The program is exact, so each optimum is the solver's own result, which the
-# manifest test confirms with the instance's checker, and with the brute-force oracle on
-# small instances in the crate's tests.
+# placement. The program is exact, and each known value is a regression value: the
+# solver's own result, which the manifest test confirms with the instance's checker, and
+# with the brute-force oracle on small instances in the crate's tests.
 #
 # Each sha256 pins generate and the output of the native machine-scheduling writer. A
 # change to either must update this file in the same commit, and earlier results are then
@@ -26,7 +26,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "single-machine-sum-wu-100-1.machine"
 sha256 = "32952eb601bae36940354536b131c848681d00574d01df1d47a5d9a36d1dedd4"
-known = { optimum = "105" }
+known = { regression = "105" }
 
 [instance.source.single_machine]
 seed = 1
@@ -39,7 +39,7 @@ max_weight = 10
 [[instance]]
 name = "single-machine-sum-wu-500-1.machine"
 sha256 = "74d752aa7308149c83dad3395b66f1094a22c3bdb96e92965a8be654a3b6dbc1"
-known = { optimum = "469" }
+known = { regression = "469" }
 
 [instance.source.single_machine]
 seed = 1
@@ -52,7 +52,7 @@ max_weight = 10
 [[instance]]
 name = "single-machine-sum-wu-1000-1.machine"
 sha256 = "3f8efd249330f7670da07ed3c48afea6ec1460e103453a35d18d8512e3ec962f"
-known = { optimum = "904" }
+known = { regression = "904" }
 
 [instance.source.single_machine]
 seed = 1

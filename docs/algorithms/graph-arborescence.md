@@ -347,8 +347,8 @@ with extra random arcs, with weights from −1000 to 1000. Their seeds give each
 contracted inside a cycle, which the manifest test asserts.
 
 The first entry's weight comes from the oracle. The other two are too large for it, so
-their weights are the solver's own results, accepted by its checker, whose duals prove
-each one minimum on these integer weights.
+their known values are regression values, the solver's own results accepted by its
+checker, whose duals prove each one minimum on these integer weights.
 
 ## References
 

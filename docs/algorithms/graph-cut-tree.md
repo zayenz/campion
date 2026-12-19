@@ -332,5 +332,6 @@ star's total.
 
 The first entry's optimum comes from the oracle, by way of the test, which compares every
 pair of nodes with `brute_force::minimum_cut`. The other two are too large for it, so their
-optima are the solver's own results, accepted by its checks. The test also runs
-`check_minimum` on each tree, and compares its lightest edge with Stoer-Wagner.
+known values are regression values, the solver's own results accepted by its checks. The
+test also runs `check_minimum` on each tree, and compares its lightest edge with
+Stoer-Wagner.

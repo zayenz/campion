@@ -333,9 +333,10 @@ weighing from 1 to 1000, and a 30 × 30 one with and without its weights, whose 
 path counts exceed 2^53; a directed random graph of 40 nodes and 80 arcs, which is not
 strongly connected; a random graph of 200 nodes and 150 edges, with weights from 1 to 20,
 which is not connected; and a random graph of 1,000 nodes and 8,000 edges, with and without
-weights from 1 to 100. Every known optimum is the largest betweenness with three decimal
-digits. The manifest test checks every cost against its certificate, and compares the 4 × 4
-grid digraph with the library and the oracle. To run them:
+weights from 1 to 100. Every known value is a regression value, the solver's own largest
+betweenness with three decimal digits. The manifest test checks every cost against its
+certificate, and compares the 4 × 4 grid digraph with the library and the oracle. To run
+them:
 
 ```sh
 just bench benchmarks/network-betweenness.toml > target/network-betweenness.jsonl

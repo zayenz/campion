@@ -10,11 +10,12 @@
 #
 # The options give k, the generator's number of clusters.
 #
-# Each known value is the DP's own optimum, the partition SSE of its labels as the
-# k-means checker computes it, rounded to 14 significant digits. The manifest test
-# solves each instance again, recomputes the cost with the checker, confirms the
-# smallest instance's optimum with the brute-force oracle, and checks that Lloyd's
-# algorithm is never below the optimum of the larger ones.
+# Each known value is a regression value, the cost of the DP's own run: the
+# partition SSE of its labels as the k-means checker computes it, rounded to 14
+# significant digits. The manifest test solves each instance again, recomputes the
+# cost with the checker, confirms the smallest instance's optimum with the
+# brute-force oracle, and checks that Lloyd's algorithm is never below the optimum
+# of the larger ones.
 #
 # Each sha256 pins line_clusters and the output of the points writer. A change to
 # either must update this file in the same commit, and earlier results are then not
@@ -28,7 +29,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "line-10-3-0-1.points"
 sha256 = "33c392694268239b2fc51a5f4480a60ad4a34a0fe896851395837d073e617134"
-known = { optimum = "10.666666666667" }
+known = { regression = "10.666666666667" }
 options = { k = 3 }
 
 [instance.source.line_clusters]
@@ -42,7 +43,7 @@ offset = 0.0
 [[instance]]
 name = "line-1000-8-1e9-1.points"
 sha256 = "81d543861fbc54b55a45836383b3cb658855065c87705b9272bc92b2b7c1389c"
-known = { optimum = "879168.29983731" }
+known = { regression = "879168.29983731" }
 options = { k = 8 }
 
 [instance.source.line_clusters]
@@ -56,7 +57,7 @@ offset = 1e9
 [[instance]]
 name = "line-20000-16-1e12-1.points"
 sha256 = "44c01622f8a205bfb47637eb42c80f936edb916200859d25c2ec546baaf0437c"
-known = { optimum = "1555983310.5413" }
+known = { regression = "1555983310.5413" }
 options = { k = 16 }
 
 [instance.source.line_clusters]

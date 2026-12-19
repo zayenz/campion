@@ -59,10 +59,16 @@
 //!   entry's `name`, and the entry's own `sha256` covers the extracted bytes, so
 //!   the name's suffixes tell the runner the format and any compression as for
 //!   any other entry.
-//! - `known` is optional, and [`Known`] defines it, including the tolerance
-//!   with which an `f64` cost matches it. The check follows the direction of
-//!   the run record, so a manifest does not say which way the solver
-//!   optimises, and one that still sets `objective` is refused.
+//! - `known` is optional, and gives one value under the kind of what it
+//!   establishes: `optimum`, a proven optimum; `best_known`, the best known
+//!   feasible cost, which older manifests write as `best_bound`; or
+//!   `regression`, a cost that the manifest's own solver produced earlier.
+//!   Where no independent optimum exists, a regression value or no value
+//!   replaces an optimum. [`Known`] defines the kinds, how a run is checked
+//!   against each, and the tolerance with which an `f64` cost matches a value.
+//!   The check follows the direction of the run record, so a manifest does not
+//!   say which way the solver optimises, and one that still sets `objective` is
+//!   refused.
 //! - `options` is optional, and configures the adapter that runs the entry. Its
 //!   values are TOML integers, finite floats, booleans or strings. Each solver
 //!   declares the keys it accepts, as [`Options`] describes, and

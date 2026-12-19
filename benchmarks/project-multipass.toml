@@ -13,8 +13,9 @@
 #
 # The recorded cost is the makespan, and the certificate the starts. Multipass takes no
 # options. It is a heuristic, so it reports its schedule as feasible, with max(LB0, LB1) as
-# its lower bound, which may not exceed the entry's value. Each best_bound is the makespan of multipass, the best of the serial and parallel schemes under
-# the four rules, LFT, LST, MTS and GRPW, at the commit that added this manifest; the optima
+# its lower bound, which may not exceed the entry's value. Each known value is a regression
+# value: the makespan of multipass itself, the best of the serial and parallel schemes under
+# the four rules, LFT, LST, MTS and GRPW, at the commit that added this manifest. The optima
 # are unknown. The manifest test checks each schedule with the project's checker and compares
 # it with the run record.
 #
@@ -28,7 +29,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "resource-constrained-30-1.project"
 sha256 = "49a12dd2e9c94c75bf397666d9b5ae4b670632937e774d6b1cbab4076e2679d2"
-known = { best_bound = "95" }
+known = { regression = "95" }
 
 [instance.source.resource_constrained]
 seed = 1
@@ -43,7 +44,7 @@ demand_percent = 50
 [[instance]]
 name = "resource-constrained-120-1.project"
 sha256 = "ae5ad12b1811719a2e0ce8284e79ea4077dfeada17327043b96458f1a099853e"
-known = { best_bound = "269" }
+known = { regression = "269" }
 
 [instance.source.resource_constrained]
 seed = 1
@@ -58,7 +59,7 @@ demand_percent = 50
 [[instance]]
 name = "resource-constrained-1000-1.project"
 sha256 = "1e07b65e0f24b5f420859f510cefd9208745d3e12725e8c6d205ad5bf9f0fa20"
-known = { best_bound = "1877" }
+known = { regression = "1877" }
 
 [instance.source.resource_constrained]
 seed = 1

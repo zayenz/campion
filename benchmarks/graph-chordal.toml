@@ -5,14 +5,15 @@
 #
 # The recorded cost is the size of the largest clique, which the problem maximises. Every
 # instance is chordal, because a graph that is not is infeasible and `Known` treats
-# infeasible as a contradiction. Each optimum is proven:
+# infeasible as a contradiction. Each value is proven:
 #
 # - random-chordal-16-4 has its clique number from the oracle over node subsets,
 #   campion_graph::brute_force::clique_number.
 # - A k-tree's largest cliques have k + 1 nodes.
-# - random-chordal-20000-12 has the solver's own result, accepted by its checker: the
-#   certificate holds a perfect elimination order, and every clique has a first node in
-#   it whose later neighbours hold the rest, so the largest such set is a maximum clique.
+# - random-chordal-20000-12 has a regression value, the solver's own result accepted by
+#   its checker. The certificate holds a perfect elimination order, and every clique has
+#   a first node in it whose later neighbours hold the rest, so the largest such set is a
+#   maximum clique.
 #
 # The manifest test checks every certificate in that way and compares the first entry
 # with the oracle.
@@ -48,7 +49,7 @@ width = 8
 [[instance]]
 name = "random-chordal-20000-12.dimacs"
 sha256 = "3320d9f4bf26941af34ae305c2d240883350dcce12e594aff70acf1c651286ed"
-known = { optimum = "9" }
+known = { regression = "9" }
 
 [instance.source.random_chordal]
 seed = 1

@@ -6,8 +6,9 @@
 # The recorded cost is the sum of the finite distances from the default source, which is a
 # summary, because the problem has no single objective. The first optimum comes from the
 # oracle, campion_path_search::brute_force. The other two are too large for it, so they are
-# the solver's own results accepted by its checker. They catch regressions, and the checker
-# proves every distance when the manifest test solves each instance again.
+# regression values, the solver's own results accepted by its checker. They catch
+# regressions, and the checker proves every distance when the manifest test solves each
+# instance again.
 #
 # Each graph is a random tree from node 0 with four extra arcs per node, or two on the
 # smallest. Weights run from 0 to 1000, so an extra arc often beats the tree's path and a
@@ -42,7 +43,7 @@ max_weight = 1000
 [[instance]]
 name = "rooted-gnm-2000-1.dimacs"
 sha256 = "df0d32e834b865e795916b855efd2e85f3f333c1a65bb628dc52fac4e67dd453"
-known = { optimum = "2255727" }
+known = { regression = "2255727" }
 
 [instance.source.rooted_gnm]
 seed = 1
@@ -55,7 +56,7 @@ max_weight = 1000
 [[instance]]
 name = "rooted-gnm-20000-1.dimacs"
 sha256 = "4a70f38c064b9049dd004a29e2f52e8caaf4dfd985d962c882474b071afbe970"
-known = { optimum = "30376278" }
+known = { regression = "30376278" }
 
 [instance.source.rooted_gnm]
 seed = 1

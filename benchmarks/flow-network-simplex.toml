@@ -9,10 +9,10 @@
 #
 # The recorded cost is the total cost of the flow. The first optimum comes from the oracle,
 # campion_flow::brute_force, and the first network is shared with flow-ssp.toml. The others
-# are too large for the oracle, so they are the solver's own results accepted by its checker,
-# which successive shortest paths finds too. They catch regressions, and the manifest test
-# proves each optimum from its potentials and against successive shortest paths when it solves
-# each instance again.
+# are too large for the oracle, so they are regression values, the solver's own results
+# accepted by its checker, which successive shortest paths finds too. They catch regressions,
+# and the manifest test proves each optimum from its potentials and against successive
+# shortest paths when it solves each instance again.
 #
 # Each sha256 pins Netgen and the output of the `p min` writer. A change to either must update
 # this file in the same commit, and earlier results are then not comparable.
@@ -44,7 +44,7 @@ max_capacity = 30
 [[instance]]
 name = "netgen-300-30000-1.dimacs"
 sha256 = "37e4a2ce5c929b34bd5bd5877f6ab40361cf8ec2a4b26cd3327dc49c8534a3bf"
-known = { optimum = "224372" }
+known = { regression = "224372" }
 
 [instance.source.netgen]
 seed = 1
@@ -60,7 +60,7 @@ max_capacity = 100
 [[instance]]
 name = "netgen-1000-100000-1.dimacs"
 sha256 = "4dd68c68b9a703ddaa6ccf98afde8a2df1f39ad81483dd486a60e4d585b99804"
-known = { optimum = "149145" }
+known = { regression = "149145" }
 
 [instance.source.netgen]
 seed = 1

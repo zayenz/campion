@@ -254,7 +254,7 @@ just bench benchmarks/project-cpm.toml > target/project-cpm.jsonl
 | `precedence-only-3000-1.project` | 3,000 | 771 | 3,139.083 |
 
 All three runs finished with an optimal outcome and no contradiction, and each matched its
-known optimum.
+known value, a regression value from the solver's own earlier run.
 
 ## References
 

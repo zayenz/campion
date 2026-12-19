@@ -13,10 +13,10 @@
 # those of graph-assignment.toml, to keep the manifest's debug test quick.
 #
 # The 8 x 8 optimum comes from the oracle, campion_graph::brute_force, which tries
-# every assignment. The others are too large for it, so they are the solver's own
-# results accepted by its checker, which confirms complete, distinct assignments in
-# order of cost, and the manifest test confirms that the first costs as much as the
-# least-cost solver's result. They catch regressions.
+# every assignment. The others are too large for it, so they are regression values,
+# the solver's own results accepted by its checker, which confirms complete,
+# distinct assignments in order of cost, and the manifest test confirms that the
+# first costs as much as the least-cost solver's result. They catch regressions.
 #
 # Each sha256 pins the generator's stream and the output of the `p asn` writer. A
 # change to either must update this file in the same commit, and earlier results
@@ -47,7 +47,7 @@ max_cost = 1000000
 [[instance]]
 name = "k-best-110-1.dimacs"
 sha256 = "d65d0b28487a5a4bee2f33be36a2e2a03b5c0481e67453d1aaa742f05f37be62"
-known = { optimum = "129614731" }
+known = { regression = "129614731" }
 
 [instance.source.random_assignment]
 seed = 1
@@ -61,7 +61,7 @@ max_cost = 1000000
 [[instance]]
 name = "k-best-300-1.dimacs"
 sha256 = "674a1e14b7dea698a1058947edb313466a276cb1b6102fd2a89c95c1715f2e35"
-known = { optimum = "360048758" }
+known = { regression = "360048758" }
 
 [instance.source.random_assignment]
 seed = 1
@@ -75,7 +75,7 @@ max_cost = 1000000
 [[instance]]
 name = "k-best-geometric-300-1.dimacs"
 sha256 = "25f0e6bc278982ad629b82bdca6b45f1892d5b0876a226f757b45a5c78b05914"
-known = { optimum = "625964246" }
+known = { regression = "625964246" }
 
 [instance.source.geometric_assignment]
 seed = 6

@@ -9,10 +9,10 @@
 # mixture followed by `noise` points drawn uniformly from the box of its centres. Each
 # entry's options give eps and min_points.
 #
-# The cost is the number of noise points, which the definitions fix, so each known value
-# is an optimum: the noise count of DBSCAN's own run, whose labels the DBSCAN checker
-# accepted. These sets are too large for the debug-build manifest tests, so the check is
-# a release run of this manifest.
+# The cost is the number of noise points, which the definitions fix. Each known value is
+# a regression value: the noise count of DBSCAN's own run, whose labels the DBSCAN
+# checker accepted. These sets are too large for the debug-build manifest tests, so the
+# check is a release run of this manifest.
 #
 # Each sha256 pins its generator and the points writer. A change to either must update
 # this file in the same commit, and earlier results are then not comparable.
@@ -25,7 +25,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "gaussian-noise-220000-2-20-6.points"
 sha256 = "27198d8e1838b926fbb9a6ae2d0aa3aa53a5857b0a7db13e3a4bbe324c412e96"
-known = { optimum = "24773" }
+known = { regression = "24773" }
 options = { eps = 2.0, min_points = 10 }
 
 [instance.source.gaussian_mixture]
@@ -40,7 +40,7 @@ noise = 20000
 [[instance]]
 name = "gaussian-noise-550000-2-25-7.points"
 sha256 = "a9523ad22901ab74407d549bb65a22ff9536b460f6b40ef7d33bd7823ada4213"
-known = { optimum = "58180" }
+known = { regression = "58180" }
 options = { eps = 1.5, min_points = 8 }
 
 [instance.source.gaussian_mixture]

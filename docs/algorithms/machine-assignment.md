@@ -142,9 +142,10 @@ assert_eq!(instance.check(&solution), Ok(()));
 `benchmarks/machine-assignment.toml` holds three instances from
 `campion_machine_scheduling::generators::generate`: 50 jobs on 2 unrelated machines, 100 on
 4 and 200 on 8, with processing times up to 100 and unit weights. The reduction is exact,
-so each optimum is its own result. The manifest test solves each instance again, checks the
-schedule and the potentials and compares them with the run record. Results are not
-committed. The task that promotes machine scheduling records the figures here. To run them:
+and each known value is a regression value, its own result. The manifest test solves each
+instance again, checks the schedule and the potentials and compares them with the run
+record. Results are not committed. The task that promotes machine scheduling records the
+figures here. To run them:
 
 ```sh
 just bench benchmarks/machine-assignment.toml > target/machine-assignment.jsonl

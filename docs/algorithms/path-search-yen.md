@@ -210,7 +210,8 @@ just bench benchmarks/path-search-yen.toml > target/path-search-yen.jsonl
 | `grid-digraph-50x50-1.dimacs` | 2,500 | 230,915 | 152,593.792 |
 
 All three runs finished with an optimal outcome and no contradiction, and each matched its
-known optimum.
+known value: the oracle's optimum for the smallest and regression values, Yen's own
+results, for the other two.
 
 `benchmarks/path-search-yen.toml` holds three generated grids of 4 × 4, 20 × 20 and 50 × 50
 nodes whose arcs run both ways, with weights from 1 to 1000. Each run finds ten paths from the

@@ -173,10 +173,11 @@ error result rather than an exception, a `clustering::ClusteringError`, and a bu
 `campion_clustering::generators::line_clusters`: 10 points in 3 clusters, 1,000 points
 in 8 overlapping clusters translated by 1e9, and 20,000 points in 16 overlapping
 clusters translated by 1e12. Small spreads repeat values. Each entry's options give k.
-The known values are optima: the DP's own partition SSE, written to 14 significant
-digits. The manifest test solves each instance again, checks the labels with the
-checker, confirms the smallest optimum with the brute-force oracle, and checks that
-Lloyd's algorithm is never below the optimum of the others. Results are not committed.
+The known values are regression values: the partition SSE of the DP's own runs,
+written to 14 significant digits. The manifest test solves each instance again, checks
+the labels with the checker, confirms the smallest optimum with the brute-force
+oracle, and checks that Lloyd's algorithm is never below the optimum of the others.
+Results are not committed.
 
 These figures were measured at commit `ef26b6a0` on an Apple M1 Max with 10 logical cores
 and 64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is
@@ -194,7 +195,7 @@ just bench benchmarks/clustering-kmeans-1d.toml > target/clustering-kmeans-1d.js
 | `line-20000-16-1e12-1.points` | 20,000 | 16 | 1,555,983,310.5413 | 53,429.750 |
 
 All three runs finished with an optimal outcome and no contradiction, and each matched its
-known optimum.
+known value.
 
 ## References
 

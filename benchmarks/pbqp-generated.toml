@@ -4,8 +4,9 @@
 # generated. Each entry materialises into the cache from its seed and
 # parameters. crates/campion-bench/src/manifest.rs defines the format.
 #
-# The optima come from the brute-force solver itself. They catch regressions
-# and check later solvers, but they do not validate brute force.
+# The known values come from the brute-force solver itself, so they are
+# regression values here. Other manifests reuse them as optima to check
+# later solvers, but they do not validate brute force.
 #
 # Each sha256 pins the generator's stream and the output of the .pbqp writer.
 # A change to either must update this file, the pbqp-rn-*.toml manifests, the
@@ -18,7 +19,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "uniform-12-1.pbqp"
 sha256 = "9712ae86923f9ae17ccc2e22d5028c1f4c594db8acedd0847eade6e0c873a310"
-known = { optimum = "-267" }
+known = { regression = "-267" }
 
 [instance.source.uniform]
 seed = 1
@@ -31,7 +32,7 @@ max_magnitude = 100
 [[instance]]
 name = "uniform-12-2.pbqp"
 sha256 = "298decc1157208d7572e479a86ff97912adb10c9067d25dde9d8532611349d8b"
-known = { optimum = "-1023" }
+known = { regression = "-1023" }
 
 [instance.source.uniform]
 seed = 2
@@ -44,7 +45,7 @@ max_magnitude = 100
 [[instance]]
 name = "uniform-16-1.pbqp"
 sha256 = "632b4ca9fb09818cab0dae0f5e5096bdf239eae11171da4f02d10155aa5865e7"
-known = { optimum = "-789" }
+known = { regression = "-789" }
 
 [instance.source.uniform]
 seed = 1
@@ -57,7 +58,7 @@ max_magnitude = 100
 [[instance]]
 name = "uniform-16-2.pbqp"
 sha256 = "5a772f13b5180211c3907d5a345ddc1e1da2ed098caf582423e96a88b2b165b6"
-known = { optimum = "-1644" }
+known = { regression = "-1644" }
 
 [instance.source.uniform]
 seed = 2
@@ -70,7 +71,7 @@ max_magnitude = 100
 [[instance]]
 name = "uniform-20-1.pbqp"
 sha256 = "ed24cb9ef27db3c1559a4d2ebaeed196623c583baa0995bd46d2ad5ea94a8065"
-known = { optimum = "-1337" }
+known = { regression = "-1337" }
 
 [instance.source.uniform]
 seed = 1
@@ -83,7 +84,7 @@ max_magnitude = 100
 [[instance]]
 name = "uniform-20-2.pbqp"
 sha256 = "8ce7d16cf4548ee476f2b17f7d5d46c301238ffb0f49e6a10798eb262b204b99"
-known = { optimum = "-1732" }
+known = { regression = "-1732" }
 
 [instance.source.uniform]
 seed = 2
@@ -96,7 +97,7 @@ max_magnitude = 100
 [[instance]]
 name = "regalloc-10-1.pbqp"
 sha256 = "09ab8521e47b155a801d4084c39388c4094048f800bac7aad241edd1c1197eea"
-known = { optimum = "2" }
+known = { regression = "2" }
 
 [instance.source.regalloc]
 seed = 1
@@ -112,7 +113,7 @@ max_cost = 100
 [[instance]]
 name = "grid-4x3-1.pbqp"
 sha256 = "ff6422a025a9431aa5e35f8368e9cbe1a014cee0a239ec6a59a1f0cd1b597fce"
-known = { optimum = "97" }
+known = { regression = "97" }
 
 [instance.source.grid]
 seed = 1
@@ -125,7 +126,7 @@ pairwise = { truncated_linear = { truncation = 2 } }
 [[instance]]
 name = "isel-12-1.pbqp"
 sha256 = "01eda9e446dc5e2bbbfbeaf047b913674f250a0b8606ec375a0ada7265ccb5bf"
-known = { optimum = "145" }
+known = { regression = "145" }
 
 [instance.source.isel]
 seed = 1

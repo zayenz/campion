@@ -84,8 +84,8 @@ def point(elapsed: float, cost: int) -> dict:
 def test_a_track_excludes_instances_without_a_reference_and_lists_beaten_references():
     records = [
         record("reached", {"optimum": "1.5"}, [point(1.0, 300), point(6.0, 150)], digits=2),
-        record("missed", {"best_bound": "10"}, []),
-        record("beaten", {"best_bound": "10"}, [point(2.0, 9)]),
+        record("missed", {"best_known": "10"}, []),
+        record("beaten", {"best_known": "10"}, [point(2.0, 9)]),
         record("unknown", None, [point(1.0, 4)]),
     ]
 

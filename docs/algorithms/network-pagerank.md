@@ -252,10 +252,11 @@ C++ has no checker.
 ## Benchmarks
 
 `benchmarks/network-pagerank.toml` holds a dense random graph of 16 nodes and a ring of
-800 cliques of five nodes, which are undirected, and random digraphs of 40 and 5,000
-nodes with nodes without out-links. The recorded cost is the iteration count. The manifest
-test confirms each residual with `Links::check_pagerank`, and compares the two smallest
-entries with the dense oracle. To run it:
+800 cliques of five nodes, which are undirected, and random digraphs of 40 and 5,000 nodes
+with nodes without out-links. The recorded cost is the iteration count, and the known
+counts are regression values, the solver's own. The manifest test confirms each residual
+with `Links::check_pagerank`, and compares the two smallest entries with the dense oracle.
+To run it:
 
 ```sh
 just bench benchmarks/network-pagerank.toml > target/network-pagerank.jsonl

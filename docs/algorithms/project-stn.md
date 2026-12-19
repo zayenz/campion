@@ -267,7 +267,7 @@ just bench benchmarks/project-stn.toml > target/project-stn.jsonl
 | `maximum-lags-3000-1.project` | 3,000 | 995,827 | 2,851.584 |
 
 All three runs finished with an optimal outcome and no contradiction, and each matched its
-known optimum.
+known value, a regression value from the solver's own earlier run.
 
 ## References
 

@@ -461,9 +461,10 @@ solve runs to completion.
 
 These figures come from `benchmarks/flow-ssp.toml`, which has a 60-second time limit. They were
 measured at commit `cfe15427` on an Apple M1 Max with 10 logical cores and 64 GiB of memory,
-running macOS. Every instance was solved to optimality, matching its known optimum. The time is
-that of the solve alone, from one run of each instance. To reproduce them, run this from a
-clean checkout. The output is evidence, so it is not committed.
+running macOS. Every instance was solved to optimality, matching its known value: the oracle's
+optimum for the smallest and regression values, the solver's own results, for the others. The
+time is that of the solve alone, from one run of each instance. To reproduce them, run this
+from a clean checkout. The output is evidence, so it is not committed.
 
 ```sh
 just bench benchmarks/flow-ssp.toml > target/flow-ssp.jsonl

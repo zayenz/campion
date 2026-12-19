@@ -172,8 +172,8 @@ no checker, so to check a result, use Rust's.
 `benchmarks/project-multipass.toml` holds the three projects of the serial scheme's manifest,
 from `campion_project_scheduling::generators::resource_constrained`, of 30, 120 and 1,000
 activities on four resources, with plain finish-to-start precedences. The optima are unknown,
-so each entry records as `best_bound` the makespan of multipass at the commit that added the
-manifest, which is below the serial scheme's best on all three. The manifest test solves each
+so each entry records as a regression value the makespan of multipass at the commit that
+added the manifest, which is below the serial scheme's best on all three. The manifest test solves each
 project again, checks the schedule and compares it with the run record. Results are not
 committed.
 
@@ -193,7 +193,7 @@ just bench benchmarks/project-multipass.toml > target/project-multipass.jsonl
 just bench benchmarks/project-multipass-j30.toml > target/project-multipass-j30.jsonl
 ```
 
-| Instance | Activities | Makespan | Lower bound | `best_bound` | Microseconds |
+| Instance | Activities | Makespan | Lower bound | Regression value | Microseconds |
 |---|---:|---:|---:|---:|---:|
 | `resource-constrained-30-1.project` | 30 | 95 | 75 | 95 | 426.166 |
 | `resource-constrained-120-1.project` | 120 | 269 | 247 | 269 | 1,645.500 |

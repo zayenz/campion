@@ -363,8 +363,8 @@ measures the default mode, without weights. `benchmarks/network-diameter-weighte
 the ring of cliques with its weights from 1 to 10, and two strongly connected grid digraphs
 of 4 × 4 and 30 × 30 nodes, each arc weighing from 1 to 1000. One more entry runs the small
 grid digraph without the option, counting arcs. In each manifest the diameters of graphs of
-16 nodes come from the oracle, and the others are the solver's own results, which the
-manifest test confirms with `Instance::check_diameter`. To run them:
+16 nodes come from the oracle, and the others are regression values, the solver's own
+results, which the manifest test confirms with `Instance::check_diameter`. To run them:
 
 ```sh
 just bench benchmarks/network-diameter.toml > target/network-diameter.jsonl

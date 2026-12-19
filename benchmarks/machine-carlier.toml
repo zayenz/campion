@@ -9,10 +9,11 @@
 # while the machine works, and max_due_date a little more than the total, so some jobs are
 # late and some early.
 #
-# The recorded cost is the maximum lateness and the certificate each job's start. Each
-# optimum is Carlier's own proven result at this commit: status Optimal, with the bound
-# equal to the cost. The manifest test re-checks every schedule with the instance's checker,
-# and confirms the entries of at most eight jobs with the brute-force oracle.
+# The recorded cost is the maximum lateness and the certificate each job's start. Each known
+# value is a regression value, Carlier's own result when the manifest was written: status
+# Optimal, with the bound equal to the cost. The manifest test re-checks every schedule with
+# the instance's checker, and confirms the entries of at most eight jobs with the
+# brute-force oracle.
 #
 # Each sha256 pins generate and the output of the native machine-scheduling writer. A
 # change to either must update this file in the same commit, and earlier results are then
@@ -24,7 +25,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "single-machine-lmax-8-1.machine"
 sha256 = "d3c7bf22ee4b0fa3d85c1ec7bbae59790d733ae7c79b918125f9fb37812b41a5"
-known = { optimum = "214" }
+known = { regression = "214" }
 
 [instance.source.single_machine]
 seed = 1
@@ -37,7 +38,7 @@ max_due_date = 480
 [[instance]]
 name = "single-machine-lmax-100-1.machine"
 sha256 = "39b611fd654be7afc3a2fa43ee866eede38dedd715e1c265fc432e7440e73073"
-known = { optimum = "2346" }
+known = { regression = "2346" }
 
 [instance.source.single_machine]
 seed = 1
@@ -50,7 +51,7 @@ max_due_date = 6000
 [[instance]]
 name = "single-machine-lmax-1000-1.machine"
 sha256 = "d7c38b7aec771e50596424b4a722c00ecfb08287b185dbf47f1288285429273c"
-known = { optimum = "22255" }
+known = { regression = "22255" }
 
 [instance.source.single_machine]
 seed = 1
@@ -63,7 +64,7 @@ max_due_date = 60000
 [[instance]]
 name = "single-machine-lmax-10000-1.machine"
 sha256 = "a2794e4686f1ada5fca2259e8995e657077a6c425be1c56ded9bdbb8c659b97e"
-known = { optimum = "244502" }
+known = { regression = "244502" }
 
 [instance.source.single_machine]
 seed = 1

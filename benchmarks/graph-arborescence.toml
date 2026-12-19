@@ -4,9 +4,9 @@
 # crates/campion-bench/src/manifest.rs defines the format.
 #
 # The recorded cost is the arborescence's weight. The first optimum comes from the oracle,
-# campion_graph::brute_force. The other two are too large for it, so they are the solver's
-# own results accepted by its checker. They catch regressions, and the checker proves each
-# one minimum when the manifest test solves it again.
+# campion_graph::brute_force. The other two are too large for it, so they are regression
+# values, the solver's own results accepted by its checker. They catch regressions, and
+# the checker proves each one minimum when the manifest test solves it again.
 #
 # Each graph is a random tree from node 0 with four extra arcs per node, or one and a half
 # on the smallest. Weights run from -1000 to 1000, so most nodes take a negative arc. The
@@ -42,7 +42,7 @@ max_weight = 1000
 [[instance]]
 name = "rooted-gnm-2000-3.dimacs"
 sha256 = "d140e6c3976ec4f547ca8912e4af8d41f0ccde492052c768e04d66b8ed179d94"
-known = { optimum = "-1261461" }
+known = { regression = "-1261461" }
 
 [instance.source.rooted_gnm]
 seed = 3
@@ -55,7 +55,7 @@ max_weight = 1000
 [[instance]]
 name = "rooted-gnm-20000-1.dimacs"
 sha256 = "318c492855b3828d84ba8b27878917caee29578f7612ffaaec18a566d603f506"
-known = { optimum = "-12417683" }
+known = { regression = "-12417683" }
 
 [instance.source.rooted_gnm]
 seed = 1

@@ -284,6 +284,7 @@ The manifest holds three generated bipartite graphs with 8, 1,000 and 50,000 nod
 each side.
 
 The first entry's optimum comes from the oracle. The other two are too large for it,
-so their optima are the solver's own results, accepted by its checker. Agreement with
-those two catches regressions. The manifest's test also solves each entry again
-through the library and checks its König cover, which proves the size maximum.
+so their known values are regression values, the solver's own results accepted by its
+checker. Agreement with those two catches regressions. The manifest's test also
+solves each entry again through the library and checks its König cover, which proves
+the size maximum.

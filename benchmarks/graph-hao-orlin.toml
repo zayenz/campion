@@ -4,9 +4,9 @@
 # crates/campion-bench/src/manifest.rs defines the format.
 #
 # The first optimum comes from the oracle, campion_graph::brute_force. The other two
-# are too large for it, so they are the solver's own results accepted by its checker.
-# They catch regressions, and the manifest test also confirms every optimum with Dinic,
-# from the first node to each other node and back.
+# are too large for it, so they are regression values, the solver's own results
+# accepted by its checker. They catch regressions, and the manifest test also confirms
+# every optimum with Dinic, from the first node to each other node and back.
 #
 # The shape is a ring of cliques with each edge as two opposite arcs, because a random
 # digraph usually has its minimum cut at the lightest node, so it would measure an easy
@@ -47,7 +47,7 @@ max_bridge_weight = 50
 [[instance]]
 name = "hao-orlin-20x20-1.dimacs"
 sha256 = "31c8c729c7eb275cfbd67985f09d894f1918439e831e092f18541e5fca311ce9"
-known = { optimum = "24" }
+known = { regression = "24" }
 
 [instance.source.directed_ring_of_cliques]
 seed = 14
@@ -64,7 +64,7 @@ max_bridge_weight = 50
 [[instance]]
 name = "hao-orlin-40x25-1.dimacs"
 sha256 = "59e4e603fe5467938113cbe6653520ae78daf786189d23864795032cf2e68abc"
-known = { optimum = "19" }
+known = { regression = "19" }
 
 [instance.source.directed_ring_of_cliques]
 seed = 17

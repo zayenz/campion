@@ -7,9 +7,9 @@
 # node with itself at zero and a pair whose target its source cannot reach left out. It is a
 # summary, because the problem has no single objective, and the certificate is the whole
 # row-major distance matrix. The first optimum comes from the oracle,
-# campion_path_search::brute_force, run from every node. The other two are too large for
-# it, so they are the solver's own results accepted by its checker. They catch
-# regressions, and the manifest test also compares the two smaller instances with
+# campion_path_search::brute_force, run from every node. The other two are too large for it,
+# so they are regression values, the solver's own results accepted by its checker. They
+# catch regressions, and the manifest test also compares the two smaller instances with
 # Floyd-Warshall.
 #
 # Each graph is a random tree from node 0 with four extra arcs per node, or two on the
@@ -47,7 +47,7 @@ potentials = { seed = 5, max = 2000 }
 [[instance]]
 name = "rooted-gnm-potentials-300-1200-2.dimacs"
 sha256 = "c7103189d92b7463eab6b9500a47c4a5c1a2d40d8d58c17543a34b46ea743352"
-known = { optimum = "105908689" }
+known = { regression = "105908689" }
 
 [instance.source.rooted_gnm]
 seed = 2
@@ -61,7 +61,7 @@ potentials = { seed = 5, max = 2000 }
 [[instance]]
 name = "rooted-gnm-potentials-1000-4000-2.dimacs"
 sha256 = "d267ab9c342af829cbfd007f59eded54a64f7337aa09c3f57edaebbc831211ac"
-known = { optimum = "1464986681" }
+known = { regression = "1464986681" }
 
 [instance.source.rooted_gnm]
 seed = 2

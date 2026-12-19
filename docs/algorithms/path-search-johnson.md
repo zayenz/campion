@@ -191,8 +191,8 @@ just bench benchmarks/path-search-johnson.toml > target/path-search-johnson.json
 | `rooted-gnm-potentials-1000-4000-2.dimacs` | 1,000 | 4,999 | 1464986681 | 214,488.084 |
 
 All three runs finished with an optimal outcome and no contradiction. The first entry's
-optimum comes from the oracle. The other two are too large for it, so their optima are the
-solver's own results, accepted by its checker.
+optimum comes from the oracle. The other two are too large for it, so their known values
+are regression values, the solver's own results accepted by its checker.
 
 `benchmarks/path-search-johnson.toml` holds three generated sparse digraphs from `rooted_gnm`
 with four extra arcs per node, or two on the smallest, with weights from 0 to 1000 shifted by

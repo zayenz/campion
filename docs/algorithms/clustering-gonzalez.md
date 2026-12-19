@@ -212,10 +212,11 @@ complete graph whose edge weights are the matrix's entries, so their shortest di
 are a metric. No entry needs options.
 
 Published p-center optima for the pmed instances are unverified, so their known values
-are best bounds: the traversal's own radii, from runs whose clustering the checker
-accepted. The generated entries' known values are the oracle's optima, and the manifest
-test confirms each, checks the clustering and the separation's bound with the checkers,
-and checks that the radius is at most twice the optimum. Results are not committed.
+are regression values: the traversal's own radii, from runs whose clustering the
+checker accepted. The generated entries' known values are the oracle's optima, and the
+manifest test confirms each, checks the clustering and the separation's bound with the
+checkers, and checks that the radius is at most twice the optimum. Results are not
+committed.
 
 These figures were measured at commit `ef26b6a0` on an Apple M1 Max with 10 logical cores
 and 64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is
@@ -276,9 +277,9 @@ just bench benchmarks/clustering-gonzalez.toml > target/clustering-gonzalez.json
 | `random-20-5-6.pmed` | 20 | 5 | 11 | 6 | 10 | 1.375 |
 
 All 46 runs finished with a feasible outcome and no contradiction. The k column counts the
-search nodes, the centres chosen. On each pmed instance the radius matches its best bound
-and the certified lower bound is half the radius, rounded up. On the generated matrices the
-radius is within twice the optimum, and the lower bound never exceeds it.
+search nodes, the centres chosen. On each pmed instance the radius matches its regression
+value and the certified lower bound is half the radius, rounded up. On the generated
+matrices the radius is within twice the optimum, and the lower bound never exceeds it.
 
 ## References
 

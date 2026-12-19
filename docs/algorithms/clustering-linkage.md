@@ -235,13 +235,13 @@ refused input is an error result rather than an exception, a
 `benchmarks/clustering-linkage.toml` holds five generated Gaussian mixtures of 200 to 500
 points in two to four dimensions, from `campion_clustering::generators::gaussian_mixture`:
 one for single, complete and average linkage and two for Ward. Each entry's options give
-the method and, for some, the k of a cut, for example
-`options = { method = "ward", k = 5 }`. The known values are the height sums of the
-solver's own runs, whose dendrograms the checker accepted, and they agree with
+the method and, for some, the k of a cut, for example `options = { method = "ward", k = 5
+}`. The known values are regression values, the height sums of the solver's own runs,
+whose dendrograms the checker accepted, and they agree with
 `scipy.cluster.hierarchy.linkage` on the same points to within 1e-15 relative. The
-single-linkage value is an optimum and the others are best bounds, because ties can
-change their height sums. The manifest test checks every entry's dendrogram with the
-checker again and its labels against the cut. Results are not committed.
+single-linkage height sum is an optimum, and ties can change the others. The manifest test
+checks every entry's dendrogram with the checker again and its labels against the cut.
+Results are not committed.
 
 These figures were measured at commit `ef26b6a0` on an Apple M1 Max with 10 logical cores
 and 64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is

@@ -12,9 +12,9 @@
 # limit allows, whose table takes exactly 64 MiB.
 #
 # The recorded cost is the weighted tardiness, and the certificate each job's placement. The
-# program is exact, so each optimum is the solver's own result, which the manifest test
-# confirms with the instance's checker, and with the brute-force oracle on the smallest
-# entry.
+# program is exact, and each known value is a regression value: the solver's own result,
+# which the manifest test confirms with the instance's checker, and with the brute-force
+# oracle on the smallest entry.
 #
 # Each sha256 pins generate and the output of the native machine-scheduling writer. A
 # change to either must update this file in the same commit, and earlier results are then
@@ -26,7 +26,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "single-machine-sum-wt-8-1.machine"
 sha256 = "01818c0c6e4acc470819966201bf7c5c263eeca75aa9f7919035b35539028c60"
-known = { optimum = "406" }
+known = { regression = "406" }
 
 [instance.source.single_machine]
 seed = 1
@@ -39,7 +39,7 @@ max_weight = 10
 [[instance]]
 name = "single-machine-sum-wt-12-1.machine"
 sha256 = "86b9f79c4bcb27a3eff6c956a436fd6c0a9ff05e41c0dfd3a6deded8c394b29a"
-known = { optimum = "1140" }
+known = { regression = "1140" }
 
 [instance.source.single_machine]
 seed = 1
@@ -52,7 +52,7 @@ max_weight = 10
 [[instance]]
 name = "single-machine-sum-wt-16-1.machine"
 sha256 = "d0359f9beb84299cc64aa5ece6ab381d42d4aa37fee8f2ed9b67c748d782b593"
-known = { optimum = "1158" }
+known = { regression = "1158" }
 
 [instance.source.single_machine]
 seed = 1
@@ -65,7 +65,7 @@ max_weight = 10
 [[instance]]
 name = "single-machine-sum-wt-20-1.machine"
 sha256 = "0ab385857a1bd525a22a23238bb8fe1b5646cd7773627bf10b83e3621d12dedc"
-known = { optimum = "1417" }
+known = { regression = "1417" }
 
 [instance.source.single_machine]
 seed = 1
@@ -78,7 +78,7 @@ max_weight = 10
 [[instance]]
 name = "single-machine-sum-wt-23-1.machine"
 sha256 = "08368dbe1b31e44c2bdc37019057a8430108dabd056b5070b0ccbf08ab917c41"
-known = { optimum = "5553" }
+known = { regression = "5553" }
 
 [instance.source.single_machine]
 seed = 1

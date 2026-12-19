@@ -183,12 +183,13 @@ assert!(!workspace.is_optimal());
 `benchmarks/machine-carlier.toml` holds four instances from
 `campion_machine_scheduling::generators::generate`: 8, 100, 1,000 and 10,000 jobs on one
 machine without preemption, with processing times up to 100, release dates up to about
-half the expected total work and due dates up to a little more than it. Each optimum is
-the solver's own proven result at the commit that added it, with status `Optimal` and the
-bound equal to the cost. The manifest test solves each instance again, checks the schedule
-with the instance's checker, confirms the 8-job optimum with the brute-force oracle and
-compares the result with the run record. Results are not committed. The task that promotes
-machine scheduling records the figures here. To run them:
+half the expected total work and due dates up to a little more than it. Each known value
+is a regression value, the solver's own proven result at the commit that added it, with
+status `Optimal` and the bound equal to the cost. The manifest test solves each instance
+again, checks the schedule with the instance's checker, confirms the 8-job optimum with
+the brute-force oracle and compares the result with the run record. Results are not
+committed. The task that promotes machine scheduling records the figures here. To run
+them:
 
 ```sh
 just bench benchmarks/machine-carlier.toml > target/machine-carlier.jsonl

@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-032"
 key = "known-value-kinds"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -30,11 +30,19 @@ Decided 2026-12-12 after the external review: reports call `best_bound` the "bes
 
 ## Done when
 
-- [ ] `campion-bench` reads a regression kind for known values, compares a run with it for equality only, and reports a difference without calling it a contradiction of optimality; a test covers this.
-- [ ] `best_bound` still parses, and reports and the run-record wrapper describe it as the best known feasible cost; ADR 0009 states the three kinds and their meaning.
-- [ ] Every manifest whose comments say the known values are the solver's own uses the regression kind or drops the value, and the documentation pages that cite those values say so.
+- [x] `campion-bench` reads a regression kind for known values, compares a run with it for equality only, and reports a difference without calling it a contradiction of optimality; a test covers this.
+- [x] `best_bound` still parses, and reports and the run-record wrapper describe it as the best known feasible cost; ADR 0009 states the three kinds and their meaning.
+- [x] Every manifest whose comments say the known values are the solver's own uses the regression kind or drops the value, and the documentation pages that cite those values say so.
 
 ## Validation
 
 - `cargo test -p campion-bench --locked`
 - `just rust`
+
+## Result
+
+campion-bench reads three known-value kinds: optimum, best_known (best known feasible cost; best_bound still parses as an alias) and regression (compared for equality only; a change is reported as a changed regression value, not a contradiction). Bench record schema 2 with changed_regression. Manifests whose values are the solver's own (63 plus project-multipass) now use regression; ADR 0009, testing docs and the algorithm pages that cite those values say so.
+
+Validation:
+
+- Worktree verifier: cargo test -p campion-bench and just rust exit 0, pbqp_primal tests pass, >25 manifests' classification checked; multipass and roommates fixes rechecked. After rebasing onto pbqp-130 (record.rs doc conflict resolved), campion-bench tests (144+22) and pbqp_primal tests (13) pass; changed lines identical to the verified diff.

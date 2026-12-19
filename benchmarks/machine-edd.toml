@@ -8,9 +8,9 @@
 # time, so some jobs are late and some early.
 #
 # The recorded cost is the maximum lateness, and the certificate each job's placement. The
-# EDD rule is exact, so each optimum is the solver's own result, which the manifest test
-# confirms with the instance's checker, and with the brute-force oracle on small instances
-# in the crate's tests.
+# EDD rule is exact, and each known value is a regression value: the solver's own result,
+# which the manifest test confirms with the instance's checker, and with the brute-force
+# oracle on small instances in the crate's tests.
 #
 # Each sha256 pins generate and the output of the native machine-scheduling writer. A
 # change to either must update this file in the same commit, and earlier results are then
@@ -22,7 +22,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "single-machine-lmax-100-1.machine"
 sha256 = "e0f221a79fcecc9326ac26b614335e13694e29b531b5657eca18bf728638bd1c"
-known = { optimum = "32" }
+known = { regression = "32" }
 
 [instance.source.single_machine]
 seed = 1
@@ -34,7 +34,7 @@ max_due_date = 5000
 [[instance]]
 name = "single-machine-lmax-1000-1.machine"
 sha256 = "3ed73011125b0d9eb3e4da0d590bf258f015166fe150d3200789c2ec5e1862b4"
-known = { optimum = "1797" }
+known = { regression = "1797" }
 
 [instance.source.single_machine]
 seed = 1
@@ -46,7 +46,7 @@ max_due_date = 50000
 [[instance]]
 name = "single-machine-lmax-10000-1.machine"
 sha256 = "e8f4cd573eb8f9ca23b20c6f508702443a5bdafd1d7f9e479cc69513c6751eb5"
-known = { optimum = "2067" }
+known = { regression = "2067" }
 
 [instance.source.single_machine]
 seed = 1

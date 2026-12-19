@@ -3,15 +3,15 @@
 # Each entry materialises into the cache from its seeds and parameters.
 # crates/campion-bench/src/manifest.rs defines the format.
 #
-# The solver runs with its defaults: alpha 0.1, beta 1, a residual ‖x − (αAᵀx + β1)‖∞ of
-# at most 1e-12 times the largest score, and at most 1000 steps. The recorded cost is the
+# The solver runs with its defaults: alpha 0.1, beta 1, a residual ‖x − (αAᵀx + β1)‖∞ of at
+# most 1e-12 times the largest score, and at most 1000 steps. The recorded cost is the
 # iteration count, and the certificate holds the centrality with its residual and, when
-# alpha times the largest in-degree is below 1, its error bound. The manifest test
-# confirms every residual with campion_network::pagerank::Links::check_katz, and compares
-# the two smallest entries with the dense linear solve, campion_network::brute_force::katz.
-# The known iteration counts are the solver's own, so they catch regressions, and
-# `just crosscheck` compares every vector with NetworkX's
-# `katz_centrality(..., normalized=False)`.
+# alpha times the largest in-degree is below 1, its error bound. The manifest test confirms
+# every residual with campion_network::pagerank::Links::check_katz, and compares the two
+# smallest entries with the dense linear solve, campion_network::brute_force::katz. The
+# known iteration counts are the solver's own, so they are regression values, and `just
+# crosscheck` compares every vector with NetworkX's `katz_centrality(...,
+# normalized=False)`.
 #
 # The files are the PageRank manifest's. The dense graph of 16 nodes and the ring of 800
 # cliques of five nodes are undirected, so each edge links both ways. The directed graphs
@@ -31,7 +31,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "gnm-16-1.dimacs"
 sha256 = "26a0c1c6f39097bcbebbdfdb9f4d53be90dfcace5b4a0c221a756cc3033b4e6f"
-known = { optimum = "175" }
+known = { regression = "175" }
 
 [instance.source.gnm]
 seed = 1
@@ -44,7 +44,7 @@ max_weight = 0
 [[instance]]
 name = "directed-gnm-40-1.dimacs"
 sha256 = "fb177d02987fed1cb39991ad43d862f83c1cb710ab2fa2cabce7384d300755a8"
-known = { optimum = "17" }
+known = { regression = "17" }
 
 [instance.source.directed_gnm]
 seed = 1
@@ -54,7 +54,7 @@ edges = 80
 [[instance]]
 name = "ring-of-cliques-800x5-1.dimacs"
 sha256 = "88f33b2480f141500cd6ecabfd2cdc9537607903762de4e3a8d3b05c643006a2"
-known = { optimum = "39" }
+known = { regression = "39" }
 
 [instance.source.ring_of_cliques]
 seed = 1
@@ -71,7 +71,7 @@ max_bridge_weight = 10
 [[instance]]
 name = "directed-gnm-5000-1.dimacs"
 sha256 = "6b5b35a9279762fd831a81edcd0ff75dba92094fc7fdc76bdc38d3c5c5433565"
-known = { optimum = "17" }
+known = { regression = "17" }
 
 [instance.source.directed_gnm]
 seed = 1

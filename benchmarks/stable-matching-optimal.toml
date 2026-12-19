@@ -12,9 +12,9 @@
 # The solver runs in its default egalitarian mode, so the recorded cost is the least sum of
 # every matched agent's rank of its partner, counting from one, over all stable matchings.
 # The first optimum comes from the oracle, campion_stable_matching::brute_force. The other
-# two are too large for it, so they are the solver's own results accepted by
-# TwoSided::check_optimal. They catch regressions, and the manifest test checks each result
-# again.
+# two are too large for it, so they are regression values, the solver's own results
+# accepted by TwoSided::check_optimal. They catch regressions, and the manifest test checks
+# each result again.
 #
 # Each sha256 pins UniformTwoSided and the output of the stable matching writer. A change to
 # either must update this file in the same commit, and earlier results are then not
@@ -41,7 +41,7 @@ max_capacity = 1
 [[instance]]
 name = "marriage-300-1.stable"
 sha256 = "e460049d028c3b600db3dc3f1be0865043dbcc1a87bd623a5f3863d3a1ee7c39"
-known = { optimum = "10293" }
+known = { regression = "10293" }
 
 [instance.source.uniform_two_sided]
 seed = 1
@@ -53,7 +53,7 @@ max_capacity = 1
 [[instance]]
 name = "marriage-2000-1500-1.stable"
 sha256 = "eef1dfd0dfd145051312817b6613204fba3a7a4b0371017e14fc1cbd3eabde47"
-known = { optimum = "46743" }
+known = { regression = "46743" }
 
 [instance.source.uniform_two_sided]
 seed = 1

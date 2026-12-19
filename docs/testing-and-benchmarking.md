@@ -72,8 +72,8 @@ Each manifest targets one solver and one budget:
 
 ### Instance sources and cache
 
-Each entry specifies a `name`, a source, a `sha256`, and a known optimum or best
-bound:
+Each entry specifies a `name`, a source, a `sha256`, and optionally a known
+value:
 
 - **URL source**: fetched with `curl`.
 - **Archive source**: a `.tar.gz` URL, the archive's `sha256`, and the member
@@ -103,17 +103,27 @@ comparable.
 ### Known values and contradictions
 
 Known values are decimal strings holding the exact cost, because TOML floats
-would round them:
+would round them. Each has one of three kinds, named by what it establishes
+([ADR 0009](adr/0009-benchmark-manifests.md)):
 
-- `optimum` is the exact optimal value; `best_bound` is the cost of the best
-  known solution (an upper bound when minimising, a lower bound when maximising).
+- `optimum` is a proven optimal value from a source independent of the
+  manifest's solver.
+- `best_known` is the best known feasible cost: the cost of the best known
+  solution (an upper bound when minimising, a lower bound when maximising).
+  Older manifests write it as `best_bound`, which still parses.
+- `regression` is a cost that the manifest's own solver produced earlier. A run
+  must equal it, and a difference is a changed regression value, not a
+  contradiction. A value that the solver produced is never recorded as an
+  optimum; without an independent optimum, an entry has a regression value or
+  none.
 - The run record's objective direction determines how checks run; recorded costs
   always store the objective value itself.
 - `i64` and `i128` costs are compared exactly; `f64` costs match within a
   relative tolerance of `1e-9`; lexicographic costs are comma-separated
   components such as `"0,3,-2"` compared exactly after zero-padding.
-- A result that contradicts a known value is flagged in the JSON line and exits
-  with code 3.
+- A result that contradicts an optimum or a best known feasible cost is flagged
+  in the JSON line's `contradiction`, and one that changes a regression value in
+  its `changed_regression`. Either makes `campion-bench` exit with code 3.
 
 ### Entry options and ground truth
 
@@ -130,7 +140,7 @@ would round them:
 ### Results
 
 `campion-bench` writes one JSON line per entry to stdout, wrapping the run
-record with the entry name, known value, options, any contradiction, git commit,
-and hardware details. Results are evidence, not source, so they stay out of the
+record with the entry name, known value, options, any contradiction or changed
+regression value, git commit, and hardware details. Results are evidence, not source, so they stay out of the
 repository. Algorithm documentation pages record measured figures with their
 commit hash and the manifest that reproduces them.

@@ -258,7 +258,6 @@ mod tests {
     use campion_clustering::brute_force::{MAX_POINTS, solve_kcenter};
     use campion_clustering::formats::read_pmed;
     use campion_clustering::kmeans::{Clustering, Instance as ClusteringInstance};
-    use campion_clustering::linkage::Method;
     use campion_clustering::runner::{DbscanObjects, KMeansCertificate, PointSet};
     use campion_clustering::{dbscan, kcenter, linkage};
     use campion_core::{Bound, Limits, Solution, SolutionChecker, Status};
@@ -342,7 +341,7 @@ mod tests {
     }
 
     /// Runs the generated entries of the Gonzalez manifest, whose pmed entries are fetched
-    /// only. Asserts that no result contradicts its known value, that the k-center
+    /// only. Asserts that no result disagrees with its known value, that the k-center
     /// checker accepts the clustering and the separation's bound, that the known value is
     /// the oracle's optimum, and that the radius is at most twice it.
     #[test]
@@ -363,7 +362,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.disagreement(&record), None, "{}", entry.name);
 
             let pmed = read_pmed(&fs::read(&file).unwrap()).unwrap();
             let instance = kcenter::Instance::new(&pmed.dissimilarity, pmed.medians).unwrap();
@@ -399,7 +398,7 @@ mod tests {
     }
 
     /// Runs every entry of the DBSCAN manifest, all generated. Asserts that no result
-    /// contradicts its known value, and that the DBSCAN checker accepts each recorded
+    /// disagrees with its known value, and that the DBSCAN checker accepts each recorded
     /// labelling with its noise count.
     #[test]
     fn the_dbscan_manifest_holds_checked_results() {
@@ -414,7 +413,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.disagreement(&record), None, "{}", entry.name);
 
             let recorded = record.solution.unwrap();
             let CostValue::Integer(noise) = recorded.cost else {
@@ -450,9 +449,8 @@ mod tests {
     }
 
     /// Runs every entry of the linkage manifest, all generated. Asserts that no result
-    /// contradicts its known value, that a known value is an optimum exactly for single
-    /// linkage, that the linkage checker accepts each recorded dendrogram with its height
-    /// sum, and that recorded labels are the dendrogram's cut.
+    /// disagrees with its known value, that the linkage checker accepts each recorded
+    /// dendrogram with its height sum, and that recorded labels are the dendrogram's cut.
     #[test]
     fn the_linkage_manifest_holds_checked_results() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/clustering-linkage.toml");
@@ -466,13 +464,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
-            assert_eq!(
-                matches!(known, Known::Optimum(_)),
-                adapter.method == Method::Single,
-                "{}",
-                entry.name
-            );
+            assert_eq!(known.disagreement(&record), None, "{}", entry.name);
 
             let recorded = record.solution.unwrap();
             let CostValue::Float(cost) = recorded.cost else {
@@ -491,7 +483,7 @@ mod tests {
     }
 
     /// Runs every entry of the clustering manifest `name` with the adapter that `build`
-    /// makes from its options. Asserts that no result contradicts its known value and
+    /// makes from its options. Asserts that no result disagrees with its known value and
     /// that the checker gives each certificate's labels the recorded cost. For a
     /// Gaussian mixture, it also asserts that the known value is the partition SSE of
     /// the generating components. Then passes the entry, its points and the recorded
@@ -515,7 +507,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.disagreement(&record), None, "{}", entry.name);
 
             // The checksum ties these points to the file.
             let (points, clusters) = match &entry.source {

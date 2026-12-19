@@ -6,10 +6,10 @@
 # The solver runs with its defaults: a residual ‖Ax − λx‖₂ of at most 1e-12 λ and at most
 # 10,000 steps. The recorded cost is the iteration count, and the certificate holds the
 # centrality with its eigenvalue and residual. The manifest test checks every result with
-# campion_network::pagerank::Links::check_eigenvector, and compares the two
-# smallest entries with the dense Jacobi oracle, campion_network::brute_force::eigenvector.
-# The known iteration counts are the solver's own, so they catch regressions, and
-# `just crosscheck` compares every vector with NetworkX's `eigenvector_centrality`.
+# campion_network::pagerank::Links::check_eigenvector, and compares the two smallest
+# entries with the dense Jacobi oracle, campion_network::brute_force::eigenvector. The
+# known iteration counts are the solver's own, so they are regression values, and `just
+# crosscheck` compares every vector with NetworkX's `eigenvector_centrality`.
 #
 # Every graph is connected. The dense graph of 16 nodes is the diameter manifest's file,
 # and the random graph of 2,000 nodes has 20 neighbours per node on average. The random
@@ -29,7 +29,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "gnm-16-1.dimacs"
 sha256 = "26a0c1c6f39097bcbebbdfdb9f4d53be90dfcace5b4a0c221a756cc3033b4e6f"
-known = { optimum = "26" }
+known = { regression = "26" }
 
 [instance.source.gnm]
 seed = 1
@@ -42,7 +42,7 @@ max_weight = 0
 [[instance]]
 name = "bipartite-8x8-40-1.dimacs"
 sha256 = "bdb42bda4d9266287b0355fb5c0429838aaea354d0497e63d1db8a90f1f11b3c"
-known = { optimum = "64" }
+known = { regression = "64" }
 
 [instance.source.random_bipartite]
 seed = 1
@@ -53,7 +53,7 @@ edges = 40
 [[instance]]
 name = "gnm-2000-20000-1.dimacs"
 sha256 = "19a01bef5165ff28e80cbea2ecd07f488b22b71d498bd3ffc85d43b87ed9dc7d"
-known = { optimum = "29" }
+known = { regression = "29" }
 
 [instance.source.gnm]
 seed = 1
@@ -66,7 +66,7 @@ max_weight = 0
 [[instance]]
 name = "bipartite-1000x1000-20000-1.dimacs"
 sha256 = "3ffef139f620c15cde8a7053d16c1e43a9dac9898a874dbcf184035784168851"
-known = { optimum = "222" }
+known = { regression = "222" }
 
 [instance.source.random_bipartite]
 seed = 1

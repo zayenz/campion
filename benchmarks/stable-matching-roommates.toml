@@ -10,14 +10,15 @@
 # since `just crosscheck-stable-matching` compares this manifest with a reference library that
 # needs complete lists.
 #
-# An instance without a stable matching is infeasible, which the known optimum counts as a
-# contradiction, so each seed is the first from 1 whose instance has a stable matching.
+# An instance without a stable matching is infeasible, which disagrees with the known value,
+# so each seed is the first from 1 whose instance has a stable matching.
 # Seeds 1 to 3 of the 300 agents have none.
 #
 # The recorded cost is the number of matched agents. Every stable matching of a roommates
 # instance matches the same agents, so the optimum does not depend on the solver. It is too
-# large for the oracle, so it is the solver's own result accepted by the stability checker.
-# It catches regressions, and the manifest test checks the result again.
+# large for the oracle, so it is a regression value, the solver's own result accepted by
+# the stability checker. It catches regressions, and the manifest test checks the result
+# again.
 #
 # Each sha256 pins UniformRoommates and the output of the stable matching writer. A change
 # to either must update this file in the same commit, and earlier results are then not
@@ -31,7 +32,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "roommates-300-4.stable"
 sha256 = "bf9988d628bb0174ce3aa8009e24bda3165eecc37d1f4675aa24187bf1b4056d"
-known = { optimum = "300" }
+known = { regression = "300" }
 
 [instance.source.uniform_roommates]
 seed = 4

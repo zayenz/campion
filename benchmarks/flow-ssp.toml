@@ -8,9 +8,9 @@
 # skeleton are worth finding, and their capacities make a solve take several paths.
 #
 # The recorded cost is the total cost of the flow. The first optimum comes from the oracle,
-# campion_flow::brute_force. The other two are too large for it, so they are the solver's own
-# results accepted by its checker. They catch regressions, and the manifest test proves each
-# optimum from its potentials when it solves each instance again.
+# campion_flow::brute_force. The other two are too large for it, so they are regression
+# values, the solver's own results accepted by its checker. They catch regressions, and the
+# manifest test proves each optimum from its potentials when it solves each instance again.
 #
 # Each sha256 pins Netgen and the output of the `p min` writer. A change to either must update
 # this file in the same commit, and earlier results are then not comparable.
@@ -42,7 +42,7 @@ max_capacity = 30
 [[instance]]
 name = "netgen-2000-10000-1.dimacs"
 sha256 = "c712dfa4091cc976b5372263012eb09ddb2a3083e6c2ff0f9b1fa3b755f22e71"
-known = { optimum = "842603" }
+known = { regression = "842603" }
 
 [instance.source.netgen]
 seed = 1
@@ -58,7 +58,7 @@ max_capacity = 100
 [[instance]]
 name = "netgen-20000-100000-1.dimacs"
 sha256 = "ca122b8abf0711115374d1c9ca4fe0ca63fcc9c8b0e862040477a9d61a814e2a"
-known = { optimum = "989581" }
+known = { regression = "989581" }
 
 [instance.source.netgen]
 seed = 1

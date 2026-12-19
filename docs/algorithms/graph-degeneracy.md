@@ -193,7 +193,7 @@ All three runs finished with an optimal outcome and no contradiction.
 
 The manifest holds three random graphs with eight edges per node, which gives cores of
 several sizes. The first entry's degeneracy comes from the oracle, and the other two are
-the solver's own results, accepted by its checker.
+regression values, the solver's own results, accepted by its checker.
 
 `just crosscheck` compares the degeneracy and every core number with NetworkX's
 `core_number` on the same instances.

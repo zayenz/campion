@@ -244,9 +244,9 @@ uniform noise, of 660 to 2200 points in two and four dimensions, from
 `campion_clustering::generators::noisy_gaussian_mixture`, and two generated p-median
 matrices of 30 and 60 objects from `random_dissimilarity`. Each entry's options give
 `eps` and `min_points`, for example `options = { eps = 3.0, min_points = 5 }`. The
-known values are the noise counts of DBSCAN's own runs, whose labels the checker
-accepted; the definitions fix them, so they are optima, and the manifest test checks
-every entry's labels with the checker again. Results are not committed.
+known values are regression values: the noise counts of DBSCAN's own runs, whose
+labels the checker accepted. The manifest test checks every entry's labels with the
+checker again. Results are not committed.
 
 These figures were measured at commit `ef26b6a0` on an Apple M1 Max with 10 logical cores
 and 64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is
@@ -272,9 +272,9 @@ with the same labels.
 `benchmarks/clustering-dbscan-plane.toml` holds two generated 2-D Gaussian mixtures with
 uniform noise that are too large for a matrix: 220,000 points, whose triangle alone would
 take about 190 GB of `f64` entries, and 550,000 points. They come from the same
-generator, and their known values are again the noise counts of DBSCAN's own runs, whose
-labels the checker accepted. They are too large for the debug-build manifest tests, so a
-release run of the manifest checks them:
+generator, and their known values are again regression values, the noise counts of
+DBSCAN's own runs, whose labels the checker accepted. They are too large for the
+debug-build manifest tests, so a release run of the manifest checks them:
 
 ```sh
 just bench benchmarks/clustering-dbscan-plane.toml > target/clustering-dbscan-plane.jsonl

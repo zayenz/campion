@@ -208,13 +208,14 @@ just bench benchmarks/graph-k-truss.toml > target/graph-k-truss.jsonl
 | `ring-of-cliques-800x5-1.dimacs` | 4,000 | 9,600 | 5 | 970 |
 | `gnm-50000-1.dimacs` | 50,000 | 400,000 | 3 | 1,553,120 |
 
-All three runs finished with an optimal outcome, matching the known optimum, and no
+All three runs finished with an optimal outcome, matching the known value, and no
 contradiction.
 
 The manifest holds the instances of the triangles manifest: a dense random graph of 16
 nodes, a ring of 800 cliques of five nodes, and a sparse random graph of 50,000 nodes.
-The first entry's largest truss number comes from the oracle, and the other two are the
-solver's own results, which the manifest test confirms with the checker.
+The first entry's largest truss number comes from the oracle, and the other two are
+regression values, the solver's own results, which the manifest test confirms with the
+checker.
 
 `just crosscheck` compares, for each k from 2 to one past the largest truss number, the
 number of edges in the k-truss with NetworkX's `k_truss` on the simple graph.

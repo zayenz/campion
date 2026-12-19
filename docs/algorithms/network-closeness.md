@@ -261,9 +261,9 @@ graph of 16 nodes, with and without weights from 1 to 100; a 4 × 4 and a 30 × 
 connected grid digraph, each arc weighing from 1 to 1000; a directed random graph of 40
 nodes and 80 arcs, which is not strongly connected; a random graph of 200 nodes and 150
 edges, with weights from 1 to 20, which is not connected; and a random graph of 1,000 nodes
-and 8,000 edges, with and without weights from 1 to 100. Every known optimum is the distance
-total. The manifest test compares every certificate with the library, and the entries of at
-most 40 nodes with the oracle. To run them:
+and 8,000 edges, with and without weights from 1 to 100. Every known value is a regression
+value, the solver's own distance total. The manifest test compares every certificate with
+the library, and the entries of at most 40 nodes with the oracle. To run them:
 
 ```sh
 just bench benchmarks/network-closeness.toml > target/network-closeness.jsonl

@@ -284,8 +284,8 @@ two. A random graph would not do, because its minimum cut usually lies at the li
 node, which the first phase finds with no contraction.
 
 The first entry's optimum comes from the oracle. The other two are too large for it, so
-their optima are the solver's own results, accepted by its checker. Agreement with those
-two catches regressions. The manifest's test also confirms every optimum with Dinic, from
-the first node to each other node, because every cut separates the first node from some
-node. It asserts that each optimum is below the lightest cut around one node, which is all
-a search without contraction can reach.
+their known values are regression values, the solver's own results accepted by its
+checker. Agreement with those two catches regressions. The manifest's test also confirms
+every optimum with Dinic, from the first node to each other node, because every cut
+separates the first node from some node. It asserts that each optimum is below the
+lightest cut around one node, which is all a search without contraction can reach.

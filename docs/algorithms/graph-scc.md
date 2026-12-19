@@ -274,4 +274,5 @@ The manifest holds three directed random graphs with two edges per node, which l
 giant component and many small ones.
 
 The first entry's count comes from the oracle. The other two are too large for it, so
-their counts are the solver's own results, accepted by its checker.
+their known values are regression values, the solver's own results accepted by its
+checker.

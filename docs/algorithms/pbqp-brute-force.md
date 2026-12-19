@@ -169,7 +169,7 @@ just bench > target/pbqp-generated.jsonl
 | `uniform-20-1` | 15,925,248 | -1337 | 3.128 |
 | `uniform-20-2` | 2,654,208 | -1732 | 0.673 |
 
-All six runs finished with a proven optimum. The manifest's known optima came
-from this solver, so agreement with them catches regressions but does not
-validate the solver. The solution checker and fixtures with hand-computed
+All six runs finished with a proven optimum. The manifest's known values came
+from this solver, so they are regression values: agreement with them catches
+regressions but does not validate the solver. The solution checker and fixtures with hand-computed
 optima do that.

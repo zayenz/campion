@@ -229,8 +229,8 @@ contradiction.
 
 `benchmarks/graph-triangles.toml` holds a dense random graph of 16 nodes, a ring of 800
 cliques of five nodes, and a sparse random graph of 50,000 nodes. The first entry's count
-comes from the oracle, and the other two are the solver's own results, which the
-manifest test confirms node by node with the node iterator.
+comes from the oracle, and the other two are regression values, the solver's own results,
+which the manifest test confirms node by node with the node iterator.
 `benchmarks/graph-triangles-public.toml` names three SNAP graphs, the ca-GrQc and
 ca-HepTh collaboration networks and the combined Facebook ego networks, as gzipped edge
 lists. campion-bench fetches them into its cache and checks their checksums; they are

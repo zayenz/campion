@@ -2,8 +2,9 @@
 
 Both read the trace of improving solutions in a campion-bench record (`run.trace`, which the
 run record's documentation defines) and the entry's fixed reference, its manifest `known` value:
-an `optimum` or a `best_bound`, the best cost known. The reference is never taken from the runs
-being compared, so a run can beat a `best_bound`.
+an `optimum` or a `best_known`, the best known feasible cost, which older manifests write as
+`best_bound`. The reference is never taken from the runs being compared, so a run can beat a
+`best_known`.
 
 The primal gap of a cost c against the reference r is that of Berthold (2013), with r fixed:
 
@@ -73,7 +74,7 @@ def run_record(record: dict[str, Any]) -> dict[str, Any]:
 
 
 def reference(record: dict[str, Any]) -> Decimal | None:
-    """Returns the entry's `optimum` or `best_bound` from a campion-bench record, or None."""
+    """Returns the entry's `optimum` or `best_known` from a campion-bench record, or None."""
     known = record["known"]
     return None if known is None else Decimal(next(iter(known.values())))
 

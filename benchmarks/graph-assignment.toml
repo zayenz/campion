@@ -12,9 +12,9 @@
 # - McGeoch's products C * i * j of the ends' positions within their sides, with C = 1.
 #
 # The 8 x 8 optima come from the oracle, campion_graph::brute_force. The others are
-# too large for it, so they are the solver's own results accepted by its checker.
-# They catch regressions, and each result's potentials prove it optimal when the
-# manifest test solves it again.
+# too large for it, so they are regression values, the solver's own results
+# accepted by its checker. They catch regressions, and each result's potentials
+# prove it optimal when the manifest test solves it again.
 #
 # Slack makes this problem easy, because a free column is usually close by, so the
 # sides are equal or nearly so. The second entry has more left nodes than right, so
@@ -49,7 +49,7 @@ max_cost = 50000
 [[instance]]
 name = "assignment-1010-1.dimacs"
 sha256 = "2f12bc474f13c4a4fb912976b5013a7344bf266205363b5ecab4f7f0afdda314"
-known = { optimum = "-36074406" }
+known = { regression = "-36074406" }
 
 [instance.source.random_assignment]
 seed = 1
@@ -63,7 +63,7 @@ max_cost = 50000
 [[instance]]
 name = "assignment-2000-1.dimacs"
 sha256 = "6787308934f88f89d457f6fd4e90767ecd138c5967a1dc1855bb58923d55b6e2"
-known = { optimum = "-76015326" }
+known = { regression = "-76015326" }
 
 [instance.source.random_assignment]
 seed = 1
@@ -91,7 +91,7 @@ max_cost = 9
 [[instance]]
 name = "assignment-ties-1000-1.dimacs"
 sha256 = "5e8ccb84facd1794458f13ecbc045c81a08af7a2c9417b7db5bfdbd6020d3186"
-known = { optimum = "858" }
+known = { regression = "858" }
 
 [instance.source.random_assignment]
 seed = 3
@@ -105,7 +105,7 @@ max_cost = 9
 [[instance]]
 name = "assignment-ties-2000-1.dimacs"
 sha256 = "04f1397547f086e73856bbd462b1d856e76013c3a5632cd6ab55a1aaf2286f28"
-known = { optimum = "1385" }
+known = { regression = "1385" }
 
 [instance.source.random_assignment]
 seed = 3
@@ -132,7 +132,7 @@ side = 1000000
 [[instance]]
 name = "assignment-geometric-1000-1.dimacs"
 sha256 = "271812b1f0fe4333816bef598c2c3169828dc3da3dfd7136d9311b1e17a9ad14"
-known = { optimum = "216398928" }
+known = { regression = "216398928" }
 
 [instance.source.geometric_assignment]
 seed = 5
@@ -145,7 +145,7 @@ side = 1000000
 [[instance]]
 name = "assignment-geometric-2000-1.dimacs"
 sha256 = "a2a81ca6edc36100cfb8059f7afdf73bb8e90a5a138985ce16707ad234fb648c"
-known = { optimum = "414366901" }
+known = { regression = "414366901" }
 
 [instance.source.geometric_assignment]
 seed = 5
@@ -170,7 +170,7 @@ scale = 1
 [[instance]]
 name = "assignment-product-1000-1.dimacs"
 sha256 = "45db6007ff54200dc217aa0e778704ef9fcd864067485d4cf4c41856cd92de21"
-known = { optimum = "172358356" }
+known = { regression = "172358356" }
 
 [instance.source.product_assignment]
 seed = 7
@@ -182,7 +182,7 @@ scale = 1
 [[instance]]
 name = "assignment-product-2000-1.dimacs"
 sha256 = "4ae2c3d45c5fa592857ef7240c2b56a72f1c6df82b0c874e2ad910a4e7af1475"
-known = { optimum = "1364792746" }
+known = { regression = "1364792746" }
 
 [instance.source.product_assignment]
 seed = 7

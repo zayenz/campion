@@ -206,8 +206,9 @@ weight and weights out of [Range](#range) are the errors `WeightCount`, `Negativ
 These figures come from `benchmarks/flow-chinese-postman.toml`, which has a 60-second time
 limit. They were measured at commit `cfe15427` on an Apple M1 Max with 10 logical cores and 64
 GiB of memory, running macOS. Every instance was solved to optimality, matching its known
-optimum. The time is that of the solve alone, from one run of each instance. To reproduce them,
-run this from a clean checkout. The output is evidence, so it is not committed.
+value, a regression value from the solver's own earlier run. The time is that of the solve
+alone, from one run of each instance. To reproduce them, run this from a clean checkout. The
+output is evidence, so it is not committed.
 
 ```sh
 just bench benchmarks/flow-chinese-postman.toml > target/flow-chinese-postman.jsonl

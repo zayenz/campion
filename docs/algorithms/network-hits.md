@@ -239,8 +239,9 @@ Rust reports a solve that reaches `max_iterations` as an error, so C++ returns
 of 2,000 nodes with 20 neighbours per node on average, from the eigenvector manifest, and
 random digraphs of 40 and 5,000 nodes with two arcs per node on average, from the
 PageRank manifest. None is bipartite, so each has unique hubs and authorities. The
-recorded cost is the iteration count. The manifest test checks each result with
-`Links::check_hits` and compares the two smallest with the dense oracle. To run it:
+recorded cost is the iteration count, and the known counts are regression values, the
+solver's own. The manifest test checks each result with `Links::check_hits` and compares
+the two smallest with the dense oracle. To run it:
 
 ```sh
 just bench benchmarks/network-hits.toml > target/network-hits.jsonl

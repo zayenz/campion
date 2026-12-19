@@ -104,10 +104,10 @@ assert_eq!(instance.check(&solution), Ok(()));
 
 `benchmarks/machine-spt.toml` holds three instances from
 `campion_machine_scheduling::generators::generate`: 100 jobs on 5 machines, 1,000 on 20 and
-10,000 on 100, with processing times up to 100 and unit weights. SPT is exact, so each
-optimum is its own result. The manifest test solves each instance again, checks the
-schedule and compares it with the run record. Results are not committed. The task that
-promotes machine scheduling records the figures here. To run them:
+10,000 on 100, with processing times up to 100 and unit weights. SPT is exact, and each
+known value is a regression value, its own result. The manifest test solves each instance
+again, checks the schedule and compares it with the run record. Results are not committed.
+The task that promotes machine scheduling records the figures here. To run them:
 
 ```sh
 just bench benchmarks/machine-spt.toml > target/machine-spt.jsonl

@@ -11,8 +11,9 @@
 # The recorded cost is the number of matched agents, counting a receiver once per pair,
 # which is the same in every stable matching of an instance, so these optima do not depend
 # on the solver. The first comes from the oracle, campion_stable_matching::brute_force. The
-# other two are too large for it, so they are the solver's own results accepted by the
-# stability checker. They catch regressions, and the manifest test checks each result again.
+# other two are too large for it, so they are regression values, the solver's own results
+# accepted by the stability checker. They catch regressions, and the manifest test checks
+# each result again.
 #
 # Each sha256 pins UniformTwoSided and the output of the stable matching writer. A change to
 # either must update this file in the same commit, and earlier results are then not
@@ -39,7 +40,7 @@ max_capacity = 3
 [[instance]]
 name = "marriage-300-1.stable"
 sha256 = "e460049d028c3b600db3dc3f1be0865043dbcc1a87bd623a5f3863d3a1ee7c39"
-known = { optimum = "600" }
+known = { regression = "600" }
 
 [instance.source.uniform_two_sided]
 seed = 1
@@ -51,7 +52,7 @@ max_capacity = 1
 [[instance]]
 name = "hospitals-5000-200-1.stable"
 sha256 = "bc25d52495854cc6104dc2d4b3b92367c6f620167d19fe292e2982fb457c65e4"
-known = { optimum = "8138" }
+known = { regression = "8138" }
 
 [instance.source.uniform_two_sided]
 seed = 1

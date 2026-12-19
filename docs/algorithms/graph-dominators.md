@@ -209,13 +209,14 @@ just bench benchmarks/graph-dominators.toml > target/graph-dominators.jsonl
 | `directed-gnm-5000-2.dimacs` | 5,000 | 10,000 | 10,451 | 1,896 |
 | `directed-gnm-200000-1.dimacs` | 200,000 | 400,000 | 427,575 | 88,002 |
 
-All three runs finished with an optimal outcome, matching the known optimum, and no
+All three runs finished with an optimal outcome, matching the known value, and no
 contradiction.
 
 `benchmarks/graph-dominators.toml` holds three directed random graphs of 40, 5,000 and
 200,000 nodes with two edges per node, from which node 1 reaches most but not all of the
 graph. The first entry's depth sum comes from the oracle. The other two are too large for
-it, so their sums are the solver's own results, accepted by its checker.
+it, so their known values are regression values, the solver's own results accepted by its
+checker.
 
 ## References
 

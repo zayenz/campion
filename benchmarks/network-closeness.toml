@@ -19,13 +19,13 @@
 # of 200 nodes and 150 edges, with weights from 1 to 20, is not connected, so both have
 # nodes that others do not reach.
 #
-# The optima are the distance totals of campion_network::closeness, and the manifest test
-# compares every entry's certificate with it, and every closeness and harmonic closeness
-# of the entries of at most 40 nodes with the Floyd-Warshall oracle,
-# campion_network::brute_force, the closeness exactly and the harmonic closeness within
-# its rounding bound. `just crosscheck` compares every score with NetworkX's
-# `closeness_centrality` or `harmonic_centrality`, and every distance total with the sum
-# of NetworkX's shortest path lengths.
+# The known values are regression values, the distance totals of
+# campion_network::closeness, and the manifest test compares every entry's certificate
+# with it, and every closeness and harmonic closeness of the entries of at most 40 nodes
+# with the Floyd-Warshall oracle, campion_network::brute_force, the closeness exactly and
+# the harmonic closeness within its rounding bound. `just crosscheck` compares every
+# score with NetworkX's `closeness_centrality` or `harmonic_centrality`, and every
+# distance total with the sum of NetworkX's shortest path lengths.
 #
 # Each sha256 pins gnm, grid_digraph, directed_gnm, fill_weights and the output of the
 # `p edge` and `p sp` writers. A change to any of them must update this file in the same
@@ -39,7 +39,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "gnm-16-1.dimacs"
 sha256 = "26a0c1c6f39097bcbebbdfdb9f4d53be90dfcace5b4a0c221a756cc3033b4e6f"
-known = { optimum = "356" }
+known = { regression = "356" }
 
 [instance.source.gnm]
 seed = 1
@@ -52,7 +52,7 @@ max_weight = 0
 [[instance]]
 name = "gnm-16-1.dimacs"
 sha256 = "26a0c1c6f39097bcbebbdfdb9f4d53be90dfcace5b4a0c221a756cc3033b4e6f"
-known = { optimum = "356" }
+known = { regression = "356" }
 options = { harmonic = true }
 
 [instance.source.gnm]
@@ -66,7 +66,7 @@ max_weight = 0
 [[instance]]
 name = "gnm-16-1-weighted.dimacs"
 sha256 = "39f8a0b022234b87ebf3465bdff0b12ee89e3be909ef8d163e5fd7637d27f8af"
-known = { optimum = "10712" }
+known = { regression = "10712" }
 options = { weighted = true }
 
 [instance.source.gnm]
@@ -80,7 +80,7 @@ max_weight = 100
 [[instance]]
 name = "gnm-16-1-weighted.dimacs"
 sha256 = "39f8a0b022234b87ebf3465bdff0b12ee89e3be909ef8d163e5fd7637d27f8af"
-known = { optimum = "10712" }
+known = { regression = "10712" }
 options = { weighted = true, harmonic = true }
 
 [instance.source.gnm]
@@ -94,7 +94,7 @@ max_weight = 100
 [[instance]]
 name = "grid-digraph-4x4-1.dimacs"
 sha256 = "bf9f2cf1ec44d4f9170c8ceb55ef3288b680d307ffab0c6575509e94a6300260"
-known = { optimum = "262229" }
+known = { regression = "262229" }
 options = { weighted = true }
 
 [instance.source.grid_digraph]
@@ -107,7 +107,7 @@ max_weight = 1000
 [[instance]]
 name = "grid-digraph-4x4-1.dimacs"
 sha256 = "bf9f2cf1ec44d4f9170c8ceb55ef3288b680d307ffab0c6575509e94a6300260"
-known = { optimum = "262229" }
+known = { regression = "262229" }
 options = { weighted = true, harmonic = true }
 
 [instance.source.grid_digraph]
@@ -120,7 +120,7 @@ max_weight = 1000
 [[instance]]
 name = "directed-gnm-40-1.dimacs"
 sha256 = "fb177d02987fed1cb39991ad43d862f83c1cb710ab2fa2cabce7384d300755a8"
-known = { optimum = "2962" }
+known = { regression = "2962" }
 
 [instance.source.directed_gnm]
 seed = 1
@@ -130,7 +130,7 @@ edges = 80
 [[instance]]
 name = "directed-gnm-40-1.dimacs"
 sha256 = "fb177d02987fed1cb39991ad43d862f83c1cb710ab2fa2cabce7384d300755a8"
-known = { optimum = "2962" }
+known = { regression = "2962" }
 options = { harmonic = true }
 
 [instance.source.directed_gnm]
@@ -141,7 +141,7 @@ edges = 80
 [[instance]]
 name = "gnm-200-1-weighted.dimacs"
 sha256 = "f8a1bde9c71df8da944f0cae775a2521d4a31ebd6bdfb19ce4ac08b9ca230916"
-known = { optimum = "1406954" }
+known = { regression = "1406954" }
 options = { weighted = true }
 
 [instance.source.gnm]
@@ -155,7 +155,7 @@ max_weight = 20
 [[instance]]
 name = "gnm-200-1-weighted.dimacs"
 sha256 = "f8a1bde9c71df8da944f0cae775a2521d4a31ebd6bdfb19ce4ac08b9ca230916"
-known = { optimum = "1406954" }
+known = { regression = "1406954" }
 options = { weighted = true, harmonic = true }
 
 [instance.source.gnm]
@@ -169,7 +169,7 @@ max_weight = 20
 [[instance]]
 name = "gnm-1000-1.dimacs"
 sha256 = "f02e65fc0f648a6133c8e00a10bbae3b11399678264c66d7542f52ea8909cff5"
-known = { optimum = "2772296" }
+known = { regression = "2772296" }
 
 [instance.source.gnm]
 seed = 1
@@ -182,7 +182,7 @@ max_weight = 0
 [[instance]]
 name = "gnm-1000-1-weighted.dimacs"
 sha256 = "53a2810f897480d668197b3960ece9b54c3f06a55c36092eb871e9e33b323b48"
-known = { optimum = "50497142" }
+known = { regression = "50497142" }
 options = { weighted = true, harmonic = true }
 
 [instance.source.gnm]
@@ -196,7 +196,7 @@ max_weight = 100
 [[instance]]
 name = "grid-digraph-30x30-1.dimacs"
 sha256 = "7f01a7e7f7a58abede59b8295a33c13183aeb26f8d7958feb9687dc01819ff59"
-known = { optimum = "4583660600" }
+known = { regression = "4583660600" }
 options = { weighted = true }
 
 [instance.source.grid_digraph]

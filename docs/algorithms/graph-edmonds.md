@@ -269,6 +269,7 @@ ones have 1.5 edges per node, because the start leaves the search work to do at 
 density.
 
 The first entry's optimum comes from the oracle. The other two are too large for it,
-so their optima are the solver's own results, accepted by its checker. Agreement with
-those two catches regressions. The manifest's test also solves each entry again
-through the library and checks its barrier, which proves the size maximum.
+so their known values are regression values, the solver's own results accepted by its
+checker. Agreement with those two catches regressions. The manifest's test also
+solves each entry again through the library and checks its barrier, which proves the
+size maximum.

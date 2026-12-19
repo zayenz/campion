@@ -212,9 +212,9 @@ All three runs finished with an optimal outcome and no contradiction.
 residents and 3 hospitals and lists of about 70%, stable marriage of 300 by 300 with
 complete lists, and hospitals/residents with 5,000 residents and 200 hospitals of up to 40
 places and lists of about 5%. Every two-sided instance has a stable matching, so every
-instance is feasible. The first optimum comes from the oracle, and the others are the
-solver's own results accepted by the checker. The manifest test solves each instance
-again, checks the result, and compares the smallest with the oracle.
+instance is feasible. The first optimum comes from the oracle, and the others are
+regression values, the solver's own results accepted by the checker. The manifest test
+solves each instance again, checks the result, and compares the smallest with the oracle.
 
 ## References
 

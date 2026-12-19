@@ -253,8 +253,8 @@ just bench benchmarks/graph-kruskal.toml > target/graph-kruskal.jsonl
 
 All three runs finished with an optimal outcome and no contradiction. The first
 entry's optimum comes from the oracle. The other two are too large for it, so
-their optima are Kruskal's own results, accepted by its checker. Agreement with
-those two catches regressions but does not validate Kruskal.
-[Filter-Kruskal](graph-filter-kruskal.md#measured-results) and
+their known values are regression values, Kruskal's own results accepted by its
+checker. Agreement with those two catches regressions but does not validate
+Kruskal. [Filter-Kruskal](graph-filter-kruskal.md#measured-results) and
 [Prim](graph-prim.md#measured-results) find the same forests independently, which
 cross-checks the three.

@@ -11,9 +11,9 @@
 # can be compared on it.
 #
 # The 8 x 8 optimum comes from the oracle, campion_graph::brute_force. The others are
-# too large for it, so they are the solver's own results accepted by its checker. They
-# catch regressions, and the Hall violator of a second solve proves each recorded
-# assignment optimal in the manifest test.
+# too large for it, so they are regression values, the solver's own results accepted
+# by its checker. They catch regressions, and the Hall violator of a second solve
+# proves each recorded assignment optimal in the manifest test.
 #
 # Each sha256 pins the generator's stream and the output of the `p asn` writer. A
 # change to either must update this file in the same commit, and earlier results
@@ -43,7 +43,7 @@ max_cost = 1000000
 [[instance]]
 name = "bottleneck-1010-1.dimacs"
 sha256 = "20141bc9ecf892dbd2e68ab6dc1f2038274fbca97323eb9e05238d6fa3d8a0a9"
-known = { optimum = "529361" }
+known = { regression = "529361" }
 
 [instance.source.random_assignment]
 seed = 1
@@ -57,7 +57,7 @@ max_cost = 1000000
 [[instance]]
 name = "bottleneck-2000-1.dimacs"
 sha256 = "a984d400a8bf0a94b177514f3226258d896891beac693ce9385d060ba48fc7e9"
-known = { optimum = "584635" }
+known = { regression = "584635" }
 
 [instance.source.random_assignment]
 seed = 1
@@ -71,7 +71,7 @@ max_cost = 1000000
 [[instance]]
 name = "bottleneck-geometric-2000-1.dimacs"
 sha256 = "a2a81ca6edc36100cfb8059f7afdf73bb8e90a5a138985ce16707ad234fb648c"
-known = { optimum = "692588" }
+known = { regression = "692588" }
 
 [instance.source.geometric_assignment]
 seed = 5

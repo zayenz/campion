@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-11-04.
+Accepted, 2026-11-04. Amended 2026-12-12.
 
 ## Context
 
@@ -14,8 +14,8 @@ committing large corpora ([Benchmarking](../testing-and-benchmarking.md#benchmar
 Microbenchmarks use divan in each crate's `benches/`. Solver benchmarks run
 through the unpublished `campion-bench` over instance sets declared in TOML
 manifests, giving the id of the one solver that runs the set, each instance's
-source, checksum and known optimum or best bound, and one time limit and an
-optional node limit for the set.
+source, checksum and known value, and one time limit and an optional node
+limit for the set.
 
 The `solver` field is required, and `campion-bench` refuses a missing or unknown
 id before it fetches anything. It holds the id that run records show, such as
@@ -32,14 +32,36 @@ update the manifests and their known values in the same commit, and earlier
 results are then not comparable.
 
 Known values are decimal strings holding the real cost, because a TOML float
-would round them. `best_bound` is the cost of the best known solution, which is
-an upper bound on the optimum of a minimising family.
+would round them. Each value has one of three kinds, named by what it
+establishes:
+
+- `optimum` is a proven optimum from a source independent of the manifest's
+  solver, such as a publication, an oracle or another solver. A run
+  contradicts it by proving infeasibility, proving optimal a worse cost,
+  finding a better cost, or proving a bound on the wrong side of it.
+- `best_known` is the best known feasible cost: the cost of the best solution
+  known, an upper bound on the optimum of a minimising problem and a lower
+  bound on that of a maximising one. Reports call it the best known feasible
+  cost. A run contradicts it as it does an optimum, except that finding a
+  better cost is a new best. Manifests written before this kind was named use
+  the key `best_bound`, which `campion-bench` still reads as `best_known`.
+- `regression` is a cost that the manifest's own solver produced at an earlier
+  commit. It establishes nothing about the optimum, so a run is compared with
+  it for equality only, and a difference is reported as a changed regression
+  value, not as a contradiction.
+
+A manifest never records a value that its own solver produced as an optimum,
+even when a checker accepted the solver's certificate. Where no independent
+optimum exists, the entry has a regression value or no known value, and its
+manifest test checks the solution.
 
 Instances are fetched or materialised into a local cache, `target/bench-cache`
 by default, and never committed, apart from tiny test instances. Results are
 JSON lines, compared between commits. Each line nests the run record in a
-wrapper with the entry's name, its known value, any contradiction, the commit
-and the hardware. Results are evidence and are not committed either, because a
+wrapper with the entry's name, its known value under its kind, any
+contradiction, any changed regression value, the commit and the hardware.
+`campion-bench` exits with status 3 when a result contradicts a known value or
+changes a regression value. Results are evidence and are not committed either, because a
 certificate per line makes them large: a documentation page states the measured
 figures and their commit. Benchmarks are not part of ordinary CI.
 

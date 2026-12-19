@@ -194,9 +194,9 @@ reaches the limit.
 graph of 16 nodes, a random graph of 200 nodes that joins 8,000 of its pairs and has
 87,419 maximal cliques of up to nine nodes, a sparser one of 1,000 nodes, a ring of 800
 cliques of five nodes and a sparse random graph of 50,000 nodes. The first count comes
-from the oracle, and the others are the solver's own results. The manifest's test
-compares the first entry's counts by size with the oracle's, and `just crosscheck`
-compares every entry's counts by size with NetworkX's `find_cliques`.
+from the oracle, and the others are regression values, the solver's own results. The
+manifest's test compares the first entry's counts by size with the oracle's, and `just
+crosscheck` compares every entry's counts by size with NetworkX's `find_cliques`.
 
 The figures below come from that manifest, which has a 60-second time limit. They were
 measured at commit `f39b05c4` on an Apple M1 Max with 10 logical cores and 64 GiB of

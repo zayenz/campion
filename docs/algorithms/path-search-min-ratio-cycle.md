@@ -264,15 +264,16 @@ just bench benchmarks/path-search-min-ratio-cycle.toml > target/path-search-min-
 | `rooted-gnm-timed-20000-2.dimacs` | 20,000 | 99,999 | -488.95 | 50,299.083 |
 
 All three runs finished with an optimal outcome and no contradiction, and each matched its
-known optimum.
+known value.
 
 `benchmarks/path-search-min-ratio-cycle.toml` holds three generated digraphs from
 `rooted_gnm`, a random tree from node 0 with extra random arcs, of 10, 2,000 and 20,000
 nodes, with weights from −1000 to 1000 and times from 1 to 5, or from 0 to 4 on the
 smallest. Each has several strongly connected components. The oracle gives the known optimum
 of the smallest. The oracle cannot enumerate the cycles of the larger two, so their known
-optima come from Howard's results with their certificates checked, which prove them. All are
-rounded half-to-even to six decimal digits as the run record holds them.
+values are regression values, Howard's own results with their certificates checked, which
+prove them optimal. All are rounded half-to-even to six decimal digits as the run record
+holds them.
 
 ## References
 

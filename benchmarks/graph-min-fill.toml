@@ -7,14 +7,15 @@
 # Every instance is chordal, because a heuristic's width can depend on how it breaks ties,
 # and on a chordal graph min-fill adds no fill whatever the ties, so its width is the
 # treewidth: the size of the largest clique minus one. That keeps the comparison with
-# NetworkX's `treewidth_min_fill_in` in `just crosscheck` exact. Each optimum is proven:
+# NetworkX's `treewidth_min_fill_in` in `just crosscheck` exact. Each value is proven:
 #
 # - random-chordal-16-4 has its treewidth from the oracle over elimination orders,
 #   campion_graph::brute_force::treewidth.
 # - A k-tree's largest cliques have k + 1 nodes, so its treewidth is k.
-# - random-chordal-2000-12 has the solver's own result, accepted by its checker: the
-#   decomposition is valid, and its width is one less than the largest clique, which
-#   chordal recognition finds, so no decomposition is narrower.
+# - random-chordal-2000-12 has a regression value, the solver's own result accepted
+#   by its checker. The decomposition is valid, and its width is one less than the
+#   largest clique, which chordal recognition finds, so no decomposition is
+#   narrower.
 #
 # The manifest test checks every certificate in that way, compares the first entry with
 # the oracle, and requires each run to prove its optimum, as the degeneracy of a chordal
@@ -51,7 +52,7 @@ width = 8
 [[instance]]
 name = "random-chordal-2000-12.dimacs"
 sha256 = "0feefbe471a11258bdcb4bcfac68ea58d134670026bb880885fc68799d71707b"
-known = { optimum = "5" }
+known = { regression = "5" }
 
 [instance.source.random_chordal]
 seed = 1

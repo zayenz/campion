@@ -225,18 +225,18 @@ auto found = graph::k_best_assignments(*bipartite, is_right, costs, 5).ok().valu
 ## Measured results
 
 `benchmarks/graph-k-best-assignment.toml` holds three generated bipartite graphs with
-uniform costs from 0 to 1,000,000, of 8 × 8, 110 × 100 and 300 × 300 nodes, and a
-geometric 300 × 300 graph whose costs are distances between random points. Each forced-pair
+uniform costs from 0 to 1,000,000, of 8 × 8, 110 × 100 and 300 × 300 nodes, and a geometric
+300 × 300 graph whose costs are distances between random points. Each forced-pair
 computation is far dearer than a solve, so these graphs are much smaller than those of the
 other assignment manifests. The 8 × 8 optimum, the sum of the ten costs, comes from the
-oracle and the others from the solver's checked results. The manifest's test confirms each
-recorded list with the checker, its first cost with the least-cost solver, and the first
-entry with the oracle. `just crosscheck` compares each first cost with SciPy's
-`min_weight_full_bipartite_matching`. On the 8 × 8 entry it also enumerates every
-assignment in Python, parallel edges apart, and compares the whole list of ten costs with
-the ten least, so a missing or extra assignment shows as a mismatch. The larger entries
-are too large to enumerate, so their later costs rest on the checker and the oracle
-comparisons of the tests.
+oracle, and the others are regression values from the solver's checked results. The
+manifest's test confirms each recorded list with the checker, its first cost with the
+least-cost solver, and the first entry with the oracle. `just crosscheck` compares each
+first cost with SciPy's `min_weight_full_bipartite_matching`. On the 8 × 8 entry it also
+enumerates every assignment in Python, parallel edges apart, and compares the whole list of
+ten costs with the ten least, so a missing or extra assignment shows as a mismatch. The
+larger entries are too large to enumerate, so their later costs rest on the checker and the
+oracle comparisons of the tests.
 
 The figures below come from that manifest, which has a 60-second time limit. They were
 measured at commit `e87f4d8e` on an Apple M1 Max with 10 logical cores and 64 GiB of

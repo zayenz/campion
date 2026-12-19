@@ -6,8 +6,8 @@
 # The recorded cost is the largest truss number, a summary of the truss numbers in the
 # certificate, because the problem has no objective. The first optimum comes from the
 # deletion oracle, campion_graph::brute_force. The other two are too large for it, so
-# they are the solver's own results, which the manifest test confirms with the
-# decomposition's checker. They catch regressions.
+# they are regression values, the solver's own results, which the manifest test
+# confirms with the decomposition's checker. They catch regressions.
 #
 # The entries are those of the triangles manifest, so the two share their files. The
 # first graph is dense, with 64 of its 120 pairs joined, and reaches a 5-truss. Each
@@ -41,7 +41,7 @@ max_weight = 0
 [[instance]]
 name = "ring-of-cliques-800x5-1.dimacs"
 sha256 = "88f33b2480f141500cd6ecabfd2cdc9537607903762de4e3a8d3b05c643006a2"
-known = { optimum = "5" }
+known = { regression = "5" }
 
 [instance.source.ring_of_cliques]
 seed = 1
@@ -58,7 +58,7 @@ max_bridge_weight = 10
 [[instance]]
 name = "gnm-50000-1.dimacs"
 sha256 = "afcb398c823fd435b7c295ca586a8cc72320e66c0416e97e577af4d8c1a06d49"
-known = { optimum = "3" }
+known = { regression = "3" }
 
 [instance.source.gnm]
 seed = 1

@@ -6,9 +6,9 @@
 # The recorded cost is the degeneracy, the largest core number, a summary of the core
 # numbers, because the problem has no objective. The first optimum comes from the
 # oracle over node subsets, campion_graph::brute_force. The other two are too large for
-# it, so they are the solver's own results accepted by its checker. They catch
-# regressions, and the checker proves each certificate exact when the manifest test
-# solves it again.
+# it, so they are regression values, the solver's own results accepted by its checker.
+# They catch regressions, and the checker proves each certificate exact when the
+# manifest test solves it again.
 #
 # Each graph has eight edges per node, on average. That density gives cores of several
 # sizes, so the peeling moves many nodes down more than one bucket and the order has
@@ -41,7 +41,7 @@ max_weight = 0
 [[instance]]
 name = "gnm-1000-1.dimacs"
 sha256 = "f02e65fc0f648a6133c8e00a10bbae3b11399678264c66d7542f52ea8909cff5"
-known = { optimum = "11" }
+known = { regression = "11" }
 
 [instance.source.gnm]
 seed = 1
@@ -54,7 +54,7 @@ max_weight = 0
 [[instance]]
 name = "gnm-50000-1.dimacs"
 sha256 = "afcb398c823fd435b7c295ca586a8cc72320e66c0416e97e577af4d8c1a06d49"
-known = { optimum = "11" }
+known = { regression = "11" }
 
 [instance.source.gnm]
 seed = 1

@@ -289,8 +289,8 @@ just bench benchmarks/path-search-dag-paths.toml > target/path-search-dag-paths.
 | `rooted-dag-20000-2.dimacs` | 20,000 | 99,999 | -114458575 | 3,376.666 |
 
 All three runs finished with an optimal outcome and no contradiction. The first entry's
-optimum comes from the oracle. The other two are too large for it, so their optima are the
-solver's own results, accepted by its checker.
+optimum comes from the oracle. The other two are too large for it, so their known values
+are regression values, the solver's own results accepted by its checker.
 
 `benchmarks/path-search-dag-paths.toml` holds three generated DAGs of 10, 2,000 and 20,000
 nodes: a random tree from node 0 and a random DAG of extra edges, with weights from −1000 to

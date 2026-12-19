@@ -222,8 +222,9 @@ PageRank.
 `benchmarks/network-eigenvector.toml` holds a dense random graph of 16 nodes, a random
 graph of 2,000 nodes with 20 neighbours per node on average, and random bipartite graphs
 of 8 + 8 and 1,000 + 1,000 nodes, all connected. The recorded cost is the iteration
-count. The manifest test checks each result with `Links::check_eigenvector` and compares
-the two smallest entries with the dense oracle. To run it:
+count, and the known counts are regression values, the solver's own. The manifest test
+checks each result with `Links::check_eigenvector` and compares the two smallest entries
+with the dense oracle. To run it:
 
 ```sh
 just bench benchmarks/network-eigenvector.toml > target/network-eigenvector.jsonl

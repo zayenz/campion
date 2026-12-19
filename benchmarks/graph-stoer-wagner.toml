@@ -4,9 +4,9 @@
 # crates/campion-bench/src/manifest.rs defines the format.
 #
 # The first optimum comes from the oracle, campion_graph::brute_force. The other two
-# are too large for it, so they are the solver's own results accepted by its checker.
-# They catch regressions, and the manifest test also confirms every optimum with Dinic,
-# from the first node to each other node.
+# are too large for it, so they are regression values, the solver's own results
+# accepted by its checker. They catch regressions, and the manifest test also confirms
+# every optimum with Dinic, from the first node to each other node.
 #
 # The shape is a ring of cliques because a random graph usually has its minimum cut at
 # the lightest node, which the first phase already finds, so it would measure an easy
@@ -46,7 +46,7 @@ max_bridge_weight = 50
 [[instance]]
 name = "stoer-wagner-20x20-1.dimacs"
 sha256 = "66c652c50d07b27a3c393bd60d6855fe7fb2a70d22702aafa537d81b72865f04"
-known = { optimum = "24" }
+known = { regression = "24" }
 
 [instance.source.ring_of_cliques]
 seed = 4
@@ -63,7 +63,7 @@ max_bridge_weight = 50
 [[instance]]
 name = "stoer-wagner-40x25-1.dimacs"
 sha256 = "5efaa941d407f04ffc31d0964454e9dea3815aa5cd67fea16502273bf54f27f6"
-known = { optimum = "12" }
+known = { regression = "12" }
 
 [instance.source.ring_of_cliques]
 seed = 7

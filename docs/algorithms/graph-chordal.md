@@ -238,10 +238,11 @@ just bench benchmarks/graph-chordal.toml > target/graph-chordal.jsonl
 All three runs finished with an optimal outcome and no contradiction.
 
 The manifest holds three generated chordal graphs, because a graph that is not chordal is
-infeasible and a manifest's instances must be feasible. Every optimum is proven: the first
+infeasible and a manifest's instances must be feasible. Every value is proven: the first
 entry's by the clique oracle, the k-tree's by its structure, because its largest cliques
 have k + 1 nodes, and the large random chordal graph's by its certificate, a perfect
-elimination order with a clique as large as the largest that the order gives.
+elimination order with a clique as large as the largest that the order gives. The large
+graph's value is the solver's own, so the manifest records it as a regression value.
 
 `just crosscheck` runs the command on the same instances and compares the verdict with
 NetworkX's `is_chordal`, and the clique size with the largest of

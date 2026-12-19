@@ -14,10 +14,10 @@
 # The recorded cost is a summary: the sum of the ten lengths. The certificate lists each path
 # as its edge count and then its edge ids. The first optimum comes from the oracle,
 # campion_path_search::brute_force::shortest_simple_paths, which enumerates every simple path.
-# The other two are too large for it, so they come from Yen's algorithm itself, and the
-# manifest test checks from the input that every recorded path is simple, runs between the
-# corners, has its length, is not repeated and comes in order, and that the first is as short
-# as a checked Dijkstra solve gives.
+# The other two are too large for it, so they are regression values from Yen's algorithm
+# itself, and the manifest test checks from the input that every recorded path is simple, runs
+# between the corners, has its length, is not repeated and comes in order, and that the first
+# is as short as a checked Dijkstra solve gives.
 #
 # Every arc has a finite weight and runs both ways, so each grid has far more than ten simple
 # paths between the corners. A run that reports the instance infeasible contradicts the
@@ -47,7 +47,7 @@ max_weight = 1000
 [[instance]]
 name = "grid-digraph-20x20-1.dimacs"
 sha256 = "312e8b44d3b001f839ce623ae310f2b6d00de4b4ab8d6abc0c68f3b10476ae36"
-known = { optimum = "90005" }
+known = { regression = "90005" }
 
 [instance.source.grid_digraph]
 seed = 1
@@ -59,7 +59,7 @@ max_weight = 1000
 [[instance]]
 name = "grid-digraph-50x50-1.dimacs"
 sha256 = "fb8df0a40bfd022fc63da3a3955d6fa9ef0b8b90859a6bd258b79fa3f731e60e"
-known = { optimum = "230915" }
+known = { regression = "230915" }
 
 [instance.source.grid_digraph]
 seed = 1

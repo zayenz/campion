@@ -241,11 +241,11 @@ completion.
 `benchmarks/graph-hao-orlin.toml` holds three generated directed rings of cliques, of 4
 cliques of 4 nodes, 20 of 20 and 40 of 25, in which each edge is two opposite arcs with
 their own capacities: 100 to 1000 inside a clique and 1 to 50 between cliques. The first
-optimum comes from the oracle and the other two from the solver's checked results. The
-manifest's test solves each entry again, checks each cut, asserts that it is lighter than
-any cut into or out of one node, and confirms its value with Dinic from the first node to
-every other node and back. `just crosscheck` compares each value with SciPy's maximum flows
-in the same way.
+optimum comes from the oracle, and the other two are regression values from the solver's
+checked results. The manifest's test solves each entry again, checks each cut, asserts that
+it is lighter than any cut into or out of one node, and confirms its value with Dinic from
+the first node to every other node and back. `just crosscheck` compares each value with
+SciPy's maximum flows in the same way.
 
 The figures below come from `benchmarks/graph-hao-orlin.toml`, which has a 60-second time
 limit. They were measured at commit `efe2ecd0` on an Apple M1 Max with 10 logical cores and
