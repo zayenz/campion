@@ -3,7 +3,7 @@ schema_version = 1
 id = "resource-constrained-path-001"
 key = "simple"
 area = "resource-constrained-path"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -35,15 +35,23 @@ Shape the instance as the external review of 2026-12-12 (section 4D) proposed:
 
 ## Done when
 
-- [ ] A validated instance holds the graph, source, sink and non-negative additive resources with budgets; signed `i64` costs can be replaced between solves without rebuilding it, and the cached reverse resource minima are reused after repricing.
-- [ ] A checker verifies a returned path's endpoints, arc connectivity by edge id, elementarity, resource use within every budget and recomputed cost, with checked sums that never saturate.
-- [ ] The forward labelling solver applies the brief's dominance rule (cost, each resource, visited(A) ⊆ visited(B)), keeps the ancestors of live labels, prunes with the reverse resource minima and the documented cost bound, and adds no bound it cannot justify for signed costs.
-- [ ] A completed solve reports optimal or infeasible; a solve stopped by `Limits` reports that it was interrupted, with the best complete path found if any, and never reports the cheapest queued prefix as a lower bound.
-- [ ] An independent exhaustive oracle agrees with the solver on optimal cost or infeasibility on small seeded graphs, including the brief's testing cases: competing visited sets where cost and resources alone would prune wrongly, a negative last arc, negative costs, zero resource increments, parallel arcs, infeasible budgets and interrupted search.
-- [ ] The result records whether the hop-capped reverse Bellman–Ford bound was kept, with the label counts that decided it.
-- [ ] A documented Rust example models, solves, reprices, solves again and checks a path.
+- [x] A validated instance holds the graph, source, sink and non-negative additive resources with budgets; signed `i64` costs can be replaced between solves without rebuilding it, and the cached reverse resource minima are reused after repricing.
+- [x] A checker verifies a returned path's endpoints, arc connectivity by edge id, elementarity, resource use within every budget and recomputed cost, with checked sums that never saturate.
+- [x] The forward labelling solver applies the brief's dominance rule (cost, each resource, visited(A) ⊆ visited(B)), keeps the ancestors of live labels, prunes with the reverse resource minima and the documented cost bound, and adds no bound it cannot justify for signed costs.
+- [x] A completed solve reports optimal or infeasible; a solve stopped by `Limits` reports that it was interrupted, with the best complete path found if any, and never reports the cheapest queued prefix as a lower bound.
+- [x] An independent exhaustive oracle agrees with the solver on optimal cost or infeasibility on small seeded graphs, including the brief's testing cases: competing visited sets where cost and resources alone would prune wrongly, a negative last arc, negative costs, zero resource increments, parallel arcs, infeasible budgets and interrupted search.
+- [x] The result records whether the hop-capped reverse Bellman–Ford bound was kept, with the label counts that decided it.
+- [x] A documented Rust example models, solves, reprices, solves again and checks a path.
 
 ## Validation
 
 - Run `just check`.
 - Run the documented example and the oracle comparisons.
+
+## Result
+
+New crate campion-resource-constrained-path (publish = false, off-by-default facade feature): a validated Instance with replaceable costs and cached reverse resource minima, an independent SolutionChecker, a topology-only brute-force oracle, and FIFO forward labelling with full dominance (cost, resources, visited subset) and a signed-cost bound. Hop-bound decision: kept the hop-capped walk bound max(negative cost sum, least walk to the sink in n - |visited| edges); labels extended on 500 seeds fell from 1088 to 688 (never worse; ~80% from reachability). Graphs capped at 64 nodes; task 003 will need a multiword visited set. No runner adapter, so no algorithms.toml entry.
+
+Validation:
+
+- just check (implementer); cargo test/clippy/doc for the crate and facade doctests, registry test, fmt, git diff --check (verifier); verifier stress run of 180,000 solves against the oracle; independent verifier PASS.

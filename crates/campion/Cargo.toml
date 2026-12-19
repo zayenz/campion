@@ -19,6 +19,7 @@ network = ["dep:campion-network", "graph"]
 path-search = ["dep:campion-path-search", "graph"]
 pbqp = ["dep:campion-pbqp"]
 project-scheduling = ["dep:campion-project-scheduling"]
+resource-constrained-path = ["dep:campion-resource-constrained-path", "graph"]
 stable-matching = ["dep:campion-stable-matching"]
 
 [dependencies]
@@ -31,12 +32,13 @@ campion-network = { path = "../campion-network", optional = true }
 campion-path-search = { path = "../campion-path-search", optional = true }
 campion-pbqp = { path = "../campion-pbqp", optional = true }
 campion-project-scheduling = { path = "../campion-project-scheduling", optional = true }
+campion-resource-constrained-path = { path = "../campion-resource-constrained-path", optional = true }
 campion-stable-matching = { path = "../campion-stable-matching", optional = true }
 
 [dev-dependencies]
-# Turns on `clique`, `flow`, `machine-scheduling` and `stable-matching`
-# for every test run, so that `just rust` covers them.
-campion = { path = ".", features = ["clique", "flow", "machine-scheduling", "stable-matching"] }
+# Turns on `clique`, `flow`, `machine-scheduling`, `resource-constrained-path` and
+# `stable-matching` for every test run, so that `just rust` covers them.
+campion = { path = ".", features = ["clique", "flow", "machine-scheduling", "resource-constrained-path", "stable-matching"] }
 campion-clique = { path = "../campion-clique", features = ["runner"] }
 # `experimental` lets the registry test check e-means's module and solver id; the
 # facade's own features never turn it on.

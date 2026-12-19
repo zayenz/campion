@@ -111,6 +111,7 @@ or independent checker.
 | `HitsWorkspace` | `campion-network` | Not applicable | Residuals of both eigen-equations (`Links::check_hits`) |
 | `LouvainWorkspace` | `campion-network` | Not applicable | Not applicable (heuristic; tests check post-conditions) |
 | `LeidenWorkspace` | `campion-network` | Not applicable | Not applicable (heuristic; tests check post-conditions) |
+| `LabellingWorkspace` | `campion-resource-constrained-path` | Gap | Gap: the checker confirms a path's feasibility and cost, not its optimality |
 
 ## Known deviations
 

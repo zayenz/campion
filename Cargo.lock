@@ -142,6 +142,7 @@ dependencies = [
  "campion-path-search",
  "campion-pbqp",
  "campion-project-scheduling",
+ "campion-resource-constrained-path",
  "campion-stable-matching",
  "serde",
  "toml",
@@ -409,6 +410,16 @@ dependencies = [
 [[package]]
 name = "campion-random"
 version = "0.0.0"
+
+[[package]]
+name = "campion-resource-constrained-path"
+version = "0.0.0"
+dependencies = [
+ "campion-core",
+ "campion-graph",
+ "campion-random",
+ "campion-testkit",
+]
 
 [[package]]
 name = "campion-runner"

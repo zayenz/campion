@@ -1,8 +1,8 @@
 //! Campion's algorithm families, each behind a Cargo feature of the same name.
 //!
 //! `pbqp`, `graph`, `path-search`, `flow`, `stable-matching`, `clique`, `project-scheduling`,
-//! `clustering` and `network` are default features. `machine-scheduling` is off by default
-//! until its algorithms reach preview.
+//! `clustering` and `network` are default features. `machine-scheduling` and
+//! `resource-constrained-path` are off by default until their algorithms reach preview.
 
 /// Partitioned Boolean Quadratic Programming, from `campion-pbqp`.
 ///
@@ -138,6 +138,24 @@ pub use campion_project_scheduling as project_scheduling;
 /// ```
 #[cfg(feature = "machine-scheduling")]
 pub use campion_machine_scheduling as machine_scheduling;
+
+/// Elementary resource-constrained shortest paths on `campion-graph` digraphs, from
+/// `campion-resource-constrained-path`.
+///
+/// ```
+/// use campion::graph::{Digraph, NodeId};
+/// use campion::resource_constrained_path::{Instance, labelling};
+///
+/// // The direct edge costs more than the way through node 1, which exceeds the budget.
+/// let graph = Digraph::from_edges(3, &[0, 0, 1], &[2, 1, 2])?;
+/// let instance = Instance::new(graph, NodeId::new(0), NodeId::new(2), vec![1, 2, 2], vec![3], vec![5, 1, 1])?;
+///
+/// let report = labelling::solve(&instance, Default::default());
+/// assert_eq!(report.outcome.solution().map(|path| path.cost()), Some(5));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[cfg(feature = "resource-constrained-path")]
+pub use campion_resource_constrained_path as resource_constrained_path;
 
 /// Stable marriage, hospitals/residents, stable roommates and egalitarian or minimum-weight
 /// stable marriage, from `campion-stable-matching`.
