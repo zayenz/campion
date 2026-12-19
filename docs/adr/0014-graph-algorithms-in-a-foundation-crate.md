@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-11-05.
+Accepted, 2026-11-05. Amended 2026-11-11, 2026-12-12 and 2026-12-18.
 
 ## Context
 
@@ -23,6 +23,12 @@ connectivity. Although it is a foundation crate, it follows the family rules:
 the family features, an oracle, a registry entry per solver, the maturity gates,
 and an adapter behind a `runner` feature. Building blocks that solve no problem
 of their own, such as union-find, need no entry.
+
+A standalone library result, such as girth in `campion-path-search` or closure
+in `campion-graph`, gets a runner adapter, and with it a registry entry, only
+when a command and a benchmark would be useful. Without an adapter it is still
+an algorithm with its own tests, not an inert data structure, and it needs no
+entry until the adapter lands (amended 2026-12-12).
 
 A group of graph algorithms becomes a family crate on `campion-graph` when it is
 a problem class in its own right. `campion-path-search` is the first, for

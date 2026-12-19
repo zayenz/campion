@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-11-04. Amended 2026-11-14.
+Accepted, 2026-11-04. Amended 2026-11-14 and 2026-12-12.
 
 ## Context
 
@@ -25,8 +25,13 @@ runnable through a runner adapter. A promotion task later changes the level;
 it does not add the entry. A test fails when a runnable solver has no entry.
 
 Each family lists the algorithms that need entries in `runner::SOLVER_IDS`.
-A benchmark preset that changes parameters of an existing algorithm shares
-its maturity. PBQP lists these presets separately in `runner::CONFIGURATION_IDS`.
+A new search with different guarantees, such as a future DDS for PBQP, is a
+new solver: it gets its own id and an experimental entry when it lands. A
+changed knob on the same algorithm, such as another branching heuristic or
+restart policy, is a configuration. A configuration may have a runner id
+for benchmark manifests, but it shares its algorithm's maturity and needs no
+entry. PBQP lists these ids separately in `runner::CONFIGURATION_IDS`, so the
+registry test reads the split from the family (amended 2026-12-12).
 
 Ordinary new algorithms live at their final module path in their family's
 crate. Speculative work, which may well be deleted, lives under

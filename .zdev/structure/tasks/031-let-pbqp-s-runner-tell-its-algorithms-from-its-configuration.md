@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-031"
 key = "registry-configurations"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -30,11 +30,19 @@ Rule to record, decided 2026-12-12 after the external review: a new search with 
 
 ## Done when
 
-- [ ] `crates/campion/tests/registry.rs` has no list of PBQP ids; it takes PBQP's algorithm ids from `campion-pbqp`'s runner, and a PBQP configuration id without an entry still passes while an algorithm id without one fails.
-- [ ] The configuration ids live in `crates/campion-pbqp/src/runner.rs` beside the configurations they name.
-- [ ] ADR 0006 states the solver-versus-configuration rule, and ADR 0014 states when a standalone library result gets a runner adapter and registry entry.
+- [x] `crates/campion/tests/registry.rs` has no list of PBQP ids; it takes PBQP's algorithm ids from `campion-pbqp`'s runner, and a PBQP configuration id without an entry still passes while an algorithm id without one fails.
+- [x] The configuration ids live in `crates/campion-pbqp/src/runner.rs` beside the configurations they name.
+- [x] ADR 0006 states the solver-versus-configuration rule, and ADR 0014 states when a standalone library result gets a runner adapter and registry entry.
 
 ## Validation
 
 - `cargo test -p campion --locked`
 - `just rust`
+
+## Result
+
+Code split was already on main (SOLVER_IDS and CONFIGURATION_IDS in campion-pbqp runner.rs with a classification test; the registry test reads only SOLVER_IDS). Amended ADR 0006 with the solver-versus-configuration rule and ADR 0014 with when a standalone library result gets a runner adapter and registry entry.
+
+Validation:
+
+- Worktree verifier: git diff --check clean; cargo test -p campion and campion-pbqp runner tests pass; ADR claims checked against code; identical staged diff on main.

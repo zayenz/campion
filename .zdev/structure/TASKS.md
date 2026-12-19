@@ -3,9 +3,9 @@
 # Tasks: structure
 
 - Total: 33
-- Ready: 4
+- Ready: 3
 - Blocked: 2
-- Done: 27
+- Done: 28
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -39,6 +39,6 @@
 | [structure-028](tasks/028-settle-the-cross-family-parallelism-policy-adr-0015.md) | Settle ADR 0015 by accepting both current parallel designs | done | — |
 | [structure-029](tasks/029-resolve-solver-id-prefix-mismatches-with-crate-names-in-algo.md) | Document the short solver id prefixes and path-search's lean default as decisions | ready | — |
 | [structure-030](tasks/030-bring-the-architecture-principle-and-adr-0010-in-line-with-c.md) | Bring the architecture principle and ADR 0010 in line with current practice | done | — |
-| [structure-031](tasks/031-let-pbqp-s-runner-tell-its-algorithms-from-its-configuration.md) | Let PBQP's runner tell its algorithms from its configurations | ready | — |
+| [structure-031](tasks/031-let-pbqp-s-runner-tell-its-algorithms-from-its-configuration.md) | Let PBQP's runner tell its algorithms from its configurations | done | — |
 | [structure-032](tasks/032-label-known-benchmark-values-by-what-they-establish.md) | Label known benchmark values by what they establish | ready | — |
 | [structure-033](tasks/033-mark-run-record-costs-that-are-summaries-rather-than-objecti.md) | Mark run-record costs that are summaries rather than objectives | blocked | structure-032 |
