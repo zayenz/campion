@@ -117,6 +117,16 @@ def test_dbscan_keeps_integer_radii_exact():
         assert clustering.dbscan(matrix, radius, 2).tolist() == [0, 0]
     assert clustering.dbscan(matrix, distance - 1, 2).tolist() == [-1, -1]
     assert clustering.dbscan(matrix, float(distance), 2).tolist() == [-1, -1]
+    assert clustering.dbscan(matrix, 2**63, 2).tolist() == [0, 0]
+    with pytest.raises(ValueError, match="eps is NaN or negative"):
+        clustering.dbscan(matrix, -1, 2)
+
+
+def test_dbscan_floors_a_float_radius_on_an_int64_matrix():
+    matrix = np.array([[0, 2], [2, 0]], dtype=np.int64)
+
+    assert clustering.dbscan(matrix, 2.5, 2).tolist() == [0, 0]
+    assert clustering.dbscan(matrix, 1.9, 2).tolist() == [-1, -1]
 
 
 def test_dbscan_labels_clusters_and_noise():

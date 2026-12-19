@@ -207,8 +207,9 @@ def dbscan(dissimilarities: npt.ArrayLike, eps: float | np.integer, min_points: 
 
     Objects at most `eps` apart are neighbours, and an object with at least
     `min_points` neighbours, itself included, is a core object, as in
-    scikit-learn. On an `int64` matrix, an integer radius is exact and a
-    floating-point radius counts as its floor.
+    scikit-learn. On an `int64` matrix, an integer `eps` is used exactly, one
+    above the largest `int64` covers every distance, and a float `eps` counts
+    as its floor. On a `float64` matrix, `eps` is converted to a float.
 
     Raises `ValueError` for a matrix that is not square or not a valid
     dissimilarity matrix, if `eps` is negative or NaN, or if `min_points` is
