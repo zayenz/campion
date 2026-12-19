@@ -12,6 +12,8 @@
 //! value of a selection from the instance alone, and
 //! [`IntervalInstance::check_maximum_selection`] confirms that a selection has
 //! the most intervals with a set of stabbing points.
+//! [`IntervalInstance::check_weighted_points`] confirms that a selection has
+//! the largest total weight with points that carry weights.
 //! [`IntervalInstance::check_minimum_partition`] confirms that an assignment
 //! of the intervals to machines keeps each machine's intervals disjoint and
 //! uses the fewest machines, with a point that lies in that many intervals:
@@ -76,6 +78,17 @@ impl Interval {
     pub fn contains(self, point: i64) -> bool {
         self.start <= point && point < self.end
     }
+}
+
+/// A time with a non-negative weight, part of the proof that a selection has
+/// the largest total weight. A disjoint set of intervals holds each point at
+/// most once, so when the points in every interval weigh at least as much as
+/// the interval, no disjoint set weighs more than all the points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "runner", derive(serde::Serialize))]
+pub struct WeightedPoint {
+    pub time: i64,
+    pub weight: i64,
 }
 
 /// A checked fixed-interval instance.

@@ -6,7 +6,7 @@ use campion_core::{CheckError, Solution, SolutionChecker};
 use campion_machine_scheduling::activity_selection::{self, NonUnitWeight};
 use campion_machine_scheduling::generators::{IntervalParameters, generate_intervals};
 use campion_machine_scheduling::intervals::{
-    Interval, IntervalError, IntervalId, IntervalInstance, PartitionViolation, SelectionViolation,
+    Interval, IntervalError, IntervalId, IntervalInstance, PartitionViolation, SelectionViolation, WeightedPoint,
 };
 use campion_machine_scheduling::{MachineId, interval_partitioning, weighted_intervals};
 use proptest::prelude::*;
@@ -174,19 +174,89 @@ fn activity_selection_refuses_weights() {
     );
 }
 
-#[test]
-fn weighted_interval_scheduling_prefers_the_heavier_intervals() {
+/// The intervals of [`activities`] with weights, of which [3, 5), [5, 7) and
+/// [8, 11) weigh the most, 14.
+fn weighted_activities() -> IntervalInstance {
     let weights = [2, 4, 4, 7, 2, 1, 6, 3];
     let unweighted = activities();
     let intervals = unweighted.intervals().iter().zip(weights);
     let weighted = intervals
         .map(|(&interval, weight)| Interval { weight, ..interval })
         .collect();
-    let instance = IntervalInstance::new(weighted).unwrap();
+    IntervalInstance::new(weighted).unwrap()
+}
+
+fn points(pairs: &[(i64, i64)]) -> Vec<WeightedPoint> {
+    pairs
+        .iter()
+        .map(|&(time, weight)| WeightedPoint { time, weight })
+        .collect()
+}
+
+#[test]
+fn weighted_interval_scheduling_prefers_the_heavier_intervals() {
+    let instance = weighted_activities();
     let selection = weighted_intervals::solve(&instance);
 
     assert_eq!(selection.intervals, ids(&[1, 3, 7]));
     assert_eq!(selection.value, 14);
+    assert_eq!(selection.points, points(&[(3, 2), (4, 2), (6, 7), (10, 3)]));
+    assert_eq!(
+        instance.check_weighted_points(&selection.intervals, &selection.points),
+        Ok(())
+    );
+}
+
+#[test]
+fn weighted_points_lie_before_the_ends_of_touching_intervals() {
+    let weighted = |start, end, weight| Interval { start, end, weight };
+    let instance = IntervalInstance::new(vec![weighted(0, 3, 2), weighted(3, 5, 3), weighted(1, 5, 4)]).unwrap();
+    let selection = weighted_intervals::solve(&instance);
+
+    // The point 2 lies only in [0, 3), and the two intervals that end at 5
+    // share the point 4.
+    assert_eq!(selection.intervals, ids(&[0, 1]));
+    assert_eq!(selection.points, points(&[(2, 2), (4, 3)]));
+    assert_eq!(
+        instance.check_weighted_points(&selection.intervals, &selection.points),
+        Ok(())
+    );
+}
+
+#[test]
+fn the_weighted_points_check_rejects_tampered_points() {
+    let instance = weighted_activities();
+    let selection = ids(&[1, 3, 7]);
+    let check = |pairs: &[(i64, i64)]| instance.check_weighted_points(&selection, &points(pairs));
+
+    assert_eq!(
+        check(&[(3, 2), (4, -2), (6, 11), (10, 3)]),
+        Err(SelectionViolation::NegativePointWeight {
+            position: 1,
+            weight: -2
+        })
+    );
+    assert_eq!(
+        check(&[(3, 2), (4, 2), (6, 7), (10, 4)]),
+        Err(SelectionViolation::PointTotal { total: 15, value: 14 })
+    );
+    // Interval 0, [1, 4), weighs 2 but holds no point once 3 moves to 0.
+    assert_eq!(
+        check(&[(0, 2), (4, 2), (6, 7), (10, 3)]),
+        Err(SelectionViolation::Undercovered {
+            interval: IntervalId::new(0),
+            covered: 0
+        })
+    );
+    // [3, 5) and [6, 10) weigh 10, which is not the most, so points that
+    // weigh 10 leave the heavier [5, 7) short.
+    assert_eq!(
+        instance.check_weighted_points(&ids(&[1, 6]), &points(&[(3, 2), (4, 2), (6, 3), (10, 3)])),
+        Err(SelectionViolation::Undercovered {
+            interval: IntervalId::new(3),
+            covered: 3
+        })
+    );
 }
 
 #[test]
@@ -328,6 +398,24 @@ proptest! {
         let solution = Solution::new(selection.intervals, selection.value).unwrap();
         prop_assert_eq!(instance.check(&solution), Ok(()));
         prop_assert_eq!(selection.value, oracle_value(&instance));
+    }
+
+    #[test]
+    fn weighted_points_prove_the_optimum(intervals in 0..=10_usize, seed in any::<u64>()) {
+        // Short intervals in a narrow range share ends and touch often.
+        let parameters = IntervalParameters {
+            intervals,
+            max_start: 6,
+            max_length: 4,
+            max_weight: Some(9),
+        };
+        let instance = generate_intervals(&parameters, seed).unwrap();
+        let selection = weighted_intervals::solve(&instance);
+
+        let total: i64 = selection.points.iter().map(|point| point.weight).sum();
+        prop_assert_eq!(total, selection.value);
+        prop_assert_eq!(selection.value, oracle_value(&instance));
+        prop_assert_eq!(instance.check_weighted_points(&selection.intervals, &selection.points), Ok(()));
     }
 
     #[test]

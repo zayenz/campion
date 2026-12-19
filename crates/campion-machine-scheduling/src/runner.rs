@@ -72,9 +72,10 @@
 //! generated instances use `.intervals`. They maximise, ignore [`Limits`],
 //! visit no nodes and always prove their selection optimal. Each records the
 //! selection's total weight as its cost, and as its certificate the selected
-//! interval ids in increasing order of end. [`ActivitySelection`] also records
-//! its stabbing points as the run record's witness, in the same order, and
-//! reports an instance with a weight other than 1 as a
+//! interval ids in increasing order of end. [`ActivitySelection`] records its
+//! stabbing points as the run record's witness, in the same order, and
+//! [`WeightedIntervals`] its [`WeightedPoint`]s in increasing order of time.
+//! [`ActivitySelection`] reports an instance with a weight other than 1 as a
 //! [`NonUnitWeight`](activity_selection::NonUnitWeight), which the runner
 //! reports as a failed solve.
 //!
@@ -93,7 +94,7 @@ use campion_runner::{Adapter, FamilyError, SolverInfo};
 use serde::Serialize;
 
 use crate::formats::{intervals, machine};
-use crate::intervals::{IntervalId, IntervalInstance};
+use crate::intervals::{IntervalId, IntervalInstance, WeightedPoint};
 use crate::{
     Approximation, ClassError, Instance, Schedule, Sequence, activity_selection, assignment, brute_force, carlier, edd,
     interval_partitioning, jps, lawler, lawler_moore, list, lpt, mcnaughton, moore_hodgson, smith, spt, subset_dp,
@@ -641,7 +642,7 @@ impl Adapter for WeightedIntervals {
     type Instance = IntervalInstance;
     type Cost = i64;
     type Assignment = Vec<usize>;
-    type Witness = ();
+    type Witness = Vec<WeightedPoint>;
 
     fn direction(&self) -> Direction {
         Direction::Maximise
@@ -659,7 +660,11 @@ impl Adapter for WeightedIntervals {
         0
     }
 
-    fn solve(&self, instance: &IntervalInstance, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+    fn solve(
+        &self,
+        instance: &IntervalInstance,
+        _limits: Limits,
+    ) -> Result<Report<i64, Vec<usize>, Vec<WeightedPoint>>, FamilyError> {
         let solve = |instance: &IntervalInstance| {
             let selection = weighted_intervals::solve(instance);
             if selection.value == i64::MAX {
@@ -669,8 +674,9 @@ impl Adapter for WeightedIntervals {
             }
             Ok(selection)
         };
-        timed_report(solve, instance, |selection| {
-            optimal(indices(&selection.intervals), selection.value)
+        timed_report(solve, instance, |selection| Outcome::Optimal {
+            solution: Solution::new(indices(&selection.intervals), selection.value).expect("the cost is finite"),
+            witness: selection.points,
         })
     }
 }

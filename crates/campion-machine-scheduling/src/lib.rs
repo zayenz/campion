@@ -118,7 +118,8 @@
 //!   intervals, which proves its selection optimal with as many stabbing
 //!   points;
 //! - [`weighted_intervals`], the dynamic program for disjoint intervals of the
-//!   largest total weight;
+//!   largest total weight, which proves the weight optimal with weighted
+//!   points;
 //! - [`interval_partitioning`], the greedy algorithm that puts every interval
 //!   on one of the fewest machines, which proves the number optimal with a
 //!   point that lies in that many intervals.

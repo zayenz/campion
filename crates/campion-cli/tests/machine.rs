@@ -305,6 +305,24 @@ fn weighted_intervals_prints_the_total_weight_and_the_selection() {
 }
 
 #[test]
+fn weighted_intervals_records_the_weighted_points_as_the_witness() {
+    let output = select(&fixture("weighted.intervals"), "weighted-intervals", &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "machine.weighted_intervals");
+    assert_eq!(record["solution"]["cost"], 14);
+    assert_eq!(record["solution"]["certificate"], json!([1, 3, 7]));
+    let points = json!([
+        {"time": 3, "weight": 2},
+        {"time": 4, "weight": 2},
+        {"time": 6, "weight": 7},
+        {"time": 10, "weight": 3},
+    ]);
+    assert_eq!(record["witness"], points);
+}
+
+#[test]
 fn activity_selection_refuses_a_weighted_instance() {
     let output = select(&fixture("weighted.intervals"), "activity-selection", &[]);
 

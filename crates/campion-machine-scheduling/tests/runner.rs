@@ -9,7 +9,7 @@ use std::time::Duration;
 use campion_core::{Direction, Limits, Status};
 use campion_machine_scheduling::activity_selection::NonUnitWeight;
 use campion_machine_scheduling::brute_force::BruteForceError;
-use campion_machine_scheduling::intervals::IntervalId;
+use campion_machine_scheduling::intervals::{IntervalId, WeightedPoint};
 use campion_machine_scheduling::runner::{
     ActivitySelection, Assignment, BruteForce, Carlier, Edd, IntervalPartitioning, Jps, List, McNaughton, Placement,
     Smith, Spt, Stretch, SubsetDp, WeightedIntervals,
@@ -355,7 +355,7 @@ fn interval_partitioning_records_the_machines_and_the_point_as_the_witness() {
 }
 
 #[test]
-fn weighted_intervals_records_the_heaviest_selection() {
+fn weighted_intervals_records_the_heaviest_selection_and_the_points_as_the_witness() {
     let record = run(&WeightedIntervals, &fixture("weighted.intervals"), Limits::default()).unwrap();
 
     assert_eq!(record.solver.id, "machine.weighted_intervals");
@@ -367,4 +367,6 @@ fn weighted_intervals_records_the_heaviest_selection() {
             certificate: vec![1, 3, 7],
         })
     );
+    let points = [(3, 2), (4, 2), (6, 7), (10, 3)].map(|(time, weight)| WeightedPoint { time, weight });
+    assert_eq!(record.witness, Some(points.to_vec()));
 }

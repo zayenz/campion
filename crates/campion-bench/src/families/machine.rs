@@ -528,16 +528,18 @@ mod tests {
     }
 
     /// Runs weighted interval scheduling on each entry of its manifest, solves each
-    /// instance again, checks the selection and compares it with the run record.
+    /// instance again, checks the selection with its weighted points and compares
+    /// them with the run record.
     #[test]
     fn the_weighted_intervals_manifest_holds_checked_results() {
         for_each_interval_entry("machine-weighted-intervals", WeightedIntervals, |instance, record| {
             let selection = weighted_intervals::solve(instance);
-            let checked = Solution::new(selection.intervals.clone(), selection.value).unwrap();
-            assert_eq!(instance.check(&checked), Ok(()));
+            let proof = instance.check_weighted_points(&selection.intervals, &selection.points);
+            assert_eq!(proof, Ok(()));
             let solution = record.solution.as_ref().unwrap();
             assert_eq!(solution.cost, CostValue::Integer(selection.value.into()));
             assert_eq!(solution.certificate, indices(&selection.intervals));
+            assert_eq!(record.witness.as_ref(), Some(&selection.points));
         });
     }
 

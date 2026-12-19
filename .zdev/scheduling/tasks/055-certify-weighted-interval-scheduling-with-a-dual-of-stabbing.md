@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-055"
 key = "interval-dual"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,10 +21,18 @@ blocked_by = []
 
 ## Done when
 
-- [ ] On random instances, including equal ends and touching intervals, the certificate passes the check and its total equals the dynamic program's value and the brute-force optimum.
-- [ ] The check rejects a negative weight, an interval whose contained weight is below its own weight, and a total that differs from the selection's weight, each with a typed violation.
-- [ ] `campion machine intervals --algorithm weighted-intervals --json` records the certificate as the witness, and the page describes it.
+- [x] On random instances, including equal ends and touching intervals, the certificate passes the check and its total equals the dynamic program's value and the brute-force optimum.
+- [x] The check rejects a negative weight, an interval whose contained weight is below its own weight, and a total that differs from the selection's weight, each with a typed violation.
+- [x] `campion machine intervals --algorithm weighted-intervals --json` records the certificate as the witness, and the page describes it.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+weighted_intervals::solve returns WeightedSelection.points (for each distinct end e, point e-1 weighted by the DP's gain), IntervalInstance::check_weighted_points proves optimality from the instance by weak LP duality (NegativePointWeight, PointTotal, Undercovered); the runner witness, CLI --json and bench manifest test carry the points; docs explain the certificate.
+
+Validation:
+
+- Worktree verifier: just rust exit 0; soundness and overflow argument checked; on main after the auto-merge with scheduling-050, changed lines identical and cargo test -p campion-cli --test machine passes (24).
