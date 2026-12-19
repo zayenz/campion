@@ -12,7 +12,7 @@
 
 use std::iter::zip;
 
-use campion_flow::bipartite::{self, BuildError, CostOverflow, Link, Outcome, Quota};
+use campion_flow::bipartite::{self, BipartiteOutcome, BuildError, CostOverflow, Link, Quota};
 use campion_flow::chinese_postman::{self, Instance, InstanceError};
 use campion_flow::ssp::{self, Rounding, SspOutcome};
 use campion_flow::{Arc, FlowCost, FlowOutcome, Network, NetworkError, network_simplex};
@@ -196,11 +196,11 @@ struct BipartiteResult<C> {
 impl<C: FlowCost> BipartiteResult<C> {
     /// Returns the result of a builder's `outcome`, whose solution `to_values` converts.
     fn new<S>(
-        outcome: Result<Outcome<S, C>, CostOverflow>,
+        outcome: Result<BipartiteOutcome<S, C>, CostOverflow>,
         to_values: impl FnOnce(S) -> Vec<i64>,
     ) -> Result<Self, ffi::FlowError> {
         Ok(match outcome? {
-            Outcome::Optimal { solution, cost, flow } => Self {
+            BipartiteOutcome::Optimal { solution, cost, flow } => Self {
                 status: ffi::FlowStatus::Optimal,
                 solution: to_values(solution),
                 cost,
@@ -208,7 +208,7 @@ impl<C: FlowCost> BipartiteResult<C> {
                 potentials: flow.potentials,
                 inside: Vec::new(),
             },
-            Outcome::Infeasible(cut) => Self {
+            BipartiteOutcome::Infeasible(cut) => Self {
                 status: ffi::FlowStatus::Infeasible,
                 solution: Vec::new(),
                 cost: C::ZERO,

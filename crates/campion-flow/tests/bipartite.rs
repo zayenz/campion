@@ -1,7 +1,7 @@
 //! The bipartite builders against the oracle, exhaustive search, minimum-cost assignment
 //! and the checks, on generated and hand-made problems.
 
-use campion_flow::bipartite::{BMatching, BuildError, Link, Outcome, Quota, SemiAssignment, Transportation};
+use campion_flow::bipartite::{BMatching, BipartiteOutcome, BuildError, Link, Quota, SemiAssignment, Transportation};
 use campion_flow::{FlowOutcome, Network, brute_force};
 use campion_graph::assignment::{AssignmentOutcome, minimum_assignment};
 use campion_graph::{Graph, Sides};
@@ -188,13 +188,13 @@ impl SemiAssignmentProblem {
 
 /// Confirms `outcome` by the network's checks, and returns its solution and cost, or
 /// `None` if it is infeasible.
-fn checked<S>(network: &Network<i64>, outcome: Outcome<S, i64>) -> Option<(S, i64)> {
+fn checked<S>(network: &Network<i64>, outcome: BipartiteOutcome<S, i64>) -> Option<(S, i64)> {
     match outcome {
-        Outcome::Optimal { solution, cost, flow } => {
+        BipartiteOutcome::Optimal { solution, cost, flow } => {
             assert_eq!(network.check_optimal(&flow), Ok(cost));
             Some((solution, cost))
         }
-        Outcome::Infeasible(cut) => {
+        BipartiteOutcome::Infeasible(cut) => {
             assert_eq!(network.check_infeasible(&cut), Ok(()));
             None
         }
@@ -396,10 +396,10 @@ fn permuted<T: Copy>(values: &[T], order: &[usize]) -> Vec<T> {
     old_indices.iter().map(|&index| values[index]).collect()
 }
 
-fn optimal_cost<S>(outcome: Outcome<S, i64>) -> Option<i64> {
+fn optimal_cost<S>(outcome: BipartiteOutcome<S, i64>) -> Option<i64> {
     match outcome {
-        Outcome::Optimal { cost, .. } => Some(cost),
-        Outcome::Infeasible(_) => None,
+        BipartiteOutcome::Optimal { cost, .. } => Some(cost),
+        BipartiteOutcome::Infeasible(_) => None,
     }
 }
 

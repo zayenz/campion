@@ -3,7 +3,7 @@ schema_version = 1
 id = "flow-012"
 key = "rename-bipartite-outcome"
 area = "flow"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "low"
@@ -26,10 +26,18 @@ blocked_by = []
 
 ## Done when
 
-- [ ] `campion_flow::bipartite::Outcome` is renamed `BipartiteOutcome` across `crates/campion-flow`, `crates/campion`, the bindings, and tests.
-- [ ] docs/conventions.md removes the bipartite::Outcome deviation.
-- [ ] Rust, Python, and C++ checks pass.
+- [x] `campion_flow::bipartite::Outcome` is renamed `BipartiteOutcome` across `crates/campion-flow`, `crates/campion`, the bindings, and tests.
+- [x] docs/conventions.md removes the bipartite::Outcome deviation.
+- [x] Rust, Python, and C++ checks pass.
 
 ## Validation
 
 - just check
+
+## Result
+
+Renamed campion_flow::bipartite::Outcome to BipartiteOutcome across the solver, its tests, the Python and C++ bridges and the flow-ssp page, and removed the shadowed-Outcome known deviation from docs/conventions.md.
+
+Validation:
+
+- cargo test -p campion-flow --locked; cargo check -p campion-python -p campion-ffi --locked; just ffi-check (no header change); git diff --check; independent verifier PASS.

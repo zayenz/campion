@@ -17,13 +17,13 @@
 //!   each column's count of rows lies within its [`Quota`]. The solution is a column per
 //!   row.
 //!
-//! [`solve`](Transportation::solve) runs [`ssp::solve`] and returns an [`Outcome`]:
+//! [`solve`](Transportation::solve) runs [`ssp::solve`] and returns a [`BipartiteOutcome`]:
 //! the solution, its cost and the [`OptimalFlow`] that proves it, or the
 //! [`InfeasibleCut`] that proves there is none. Both certificates are in terms of the
 //! network, and its checks confirm them:
 //!
 //! ```
-//! use campion_flow::bipartite::{Link, Outcome, Quota, SemiAssignment};
+//! use campion_flow::bipartite::{Link, BipartiteOutcome, Quota, SemiAssignment};
 //!
 //! // Both rows prefer column 0, but column 1 must take at least one of them.
 //! let links = [
@@ -35,7 +35,7 @@
 //! let quotas = [Quota { lower: 0, upper: 2 }, Quota { lower: 1, upper: 2 }];
 //! let problem = SemiAssignment::new(2, &quotas, &links)?;
 //!
-//! let Outcome::Optimal { solution, cost, flow } = problem.solve()? else { panic!("feasible") };
+//! let BipartiteOutcome::Optimal { solution, cost, flow } = problem.solve()? else { panic!("feasible") };
 //! assert_eq!(solution, [0, 1]);
 //! assert_eq!(cost, 3);
 //! assert_eq!(problem.network().check_optimal(&flow), Ok(3));
@@ -88,7 +88,7 @@ pub struct Quota {
 
 /// The outcome of a builder's solve, with certificates in terms of its network.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Outcome<S, C> {
+pub enum BipartiteOutcome<S, C> {
     /// A solution of least cost, its cost, and the optimal flow of the network that
     /// proves it, for [`Network::check_optimal`].
     Optimal { solution: S, cost: C, flow: OptimalFlow<C> },
@@ -128,7 +128,7 @@ impl<C: FlowCost> Transportation<C> {
     }
 
     /// Solves the problem by [`ssp::solve`]. The solution is a shipment per link.
-    pub fn solve(&self) -> Result<Outcome<Vec<i64>, C>, CostOverflow> {
+    pub fn solve(&self) -> Result<BipartiteOutcome<Vec<i64>, C>, CostOverflow> {
         solve_network(&self.network, |flows| self.shipments(flows))
     }
 
@@ -174,7 +174,7 @@ impl<C: FlowCost> BMatching<C> {
     }
 
     /// Solves the problem by [`ssp::solve`]. The solution is the chosen links.
-    pub fn solve(&self) -> Result<Outcome<Vec<usize>, C>, CostOverflow> {
+    pub fn solve(&self) -> Result<BipartiteOutcome<Vec<usize>, C>, CostOverflow> {
         solve_network(&self.network, |flows| self.chosen_links(flows))
     }
 
@@ -221,7 +221,7 @@ impl<C: FlowCost> SemiAssignment<C> {
     }
 
     /// Solves the problem by [`ssp::solve`]. The solution is a column per row.
-    pub fn solve(&self) -> Result<Outcome<Vec<u32>, C>, CostOverflow> {
+    pub fn solve(&self) -> Result<BipartiteOutcome<Vec<u32>, C>, CostOverflow> {
         solve_network(&self.network, |flows| self.columns(flows))
     }
 
@@ -329,17 +329,17 @@ fn confirm_amounts(side: Side, amounts: &[i64]) -> Result<(), BuildError> {
 fn solve_network<C: FlowCost, S>(
     network: &Network<C>,
     read: impl FnOnce(&[i64]) -> S,
-) -> Result<Outcome<S, C>, CostOverflow> {
+) -> Result<BipartiteOutcome<S, C>, CostOverflow> {
     match ssp::solve(network) {
         Ok(FlowOutcome::Optimal(flow)) => {
             let cost = total_cost(network, &flow.flows).ok_or(CostOverflow)?;
-            Ok(Outcome::Optimal {
+            Ok(BipartiteOutcome::Optimal {
                 solution: read(&flow.flows),
                 cost,
                 flow,
             })
         }
-        Ok(FlowOutcome::Infeasible(cut)) => Ok(Outcome::Infeasible(cut)),
+        Ok(FlowOutcome::Infeasible(cut)) => Ok(BipartiteOutcome::Infeasible(cut)),
         Err(ssp::Rounding) => Err(CostOverflow),
         Ok(FlowOutcome::Unbounded(_)) => {
             unreachable!("no cycle of a builder's network is made of infinite edges")

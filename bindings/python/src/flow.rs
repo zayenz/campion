@@ -7,7 +7,7 @@
 use std::iter::zip;
 use std::sync::{Mutex, MutexGuard};
 
-use campion_flow::bipartite::{self, CostOverflow, Link, Outcome, Quota};
+use campion_flow::bipartite::{self, BipartiteOutcome, CostOverflow, Link, Quota};
 use campion_flow::chinese_postman::{Instance, PostmanOutcome};
 use campion_flow::ssp::SspWorkspace as Workspace;
 use campion_flow::{FlowCost, FlowOutcome, NetworkView};
@@ -361,17 +361,17 @@ fn zip_links<C>(rows: &[u32], columns: &[u32], costs: Vec<C>) -> PyResult<Vec<Li
 /// solution.
 fn bipartite_object<S, C: PyFlowCost>(
     py: Python<'_>,
-    outcome: Result<Outcome<S, C>, CostOverflow>,
+    outcome: Result<BipartiteOutcome<S, C>, CostOverflow>,
     solution_array: fn(Python<'_>, S) -> PyResult<Py<PyAny>>,
 ) -> PyResult<Py<PyAny>> {
     match outcome.map_err(value_error)? {
-        Outcome::Optimal { solution, cost, flow } => BipartiteSolution {
+        BipartiteOutcome::Optimal { solution, cost, flow } => BipartiteSolution {
             solution: solution_array(py, solution)?,
             cost: cost.into_py_any(py)?,
             flow: Py::new(py, OptimalFlow::new(py, flow, cost)?)?,
         }
         .into_py_any(py),
-        Outcome::Infeasible(cut) => InfeasibleCut::new(py, cut)?.into_py_any(py),
+        BipartiteOutcome::Infeasible(cut) => InfeasibleCut::new(py, cut)?.into_py_any(py),
     }
 }
 

@@ -122,8 +122,6 @@ deviations remain in the codebase:
 - **Free check functions:** `contraction_hierarchy::check_query` in
   `campion-path-search` is a free function rather than a method on the instance
   or model.
-- **Shadowed `Outcome`:** `campion-flow::bipartite::Outcome` shadows
-  `campion_core::Outcome`.
 - **Heuristics without `Limits`:** `campion-network::louvain` and
   `campion-network::leiden` run to completion without taking `Limits` and return
   `Communities` with an exact `i128` quality; their runner adapters report

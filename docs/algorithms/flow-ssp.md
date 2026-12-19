@@ -169,7 +169,7 @@ cost per unit:
   column's count of rows lies within its `Quota` of a lower and an upper bound. The solution
   is a column per row. This is the core of a global cardinality constraint with costs.
 
-`solve` returns an `Outcome`: the solution, its cost and the `OptimalFlow` of the network that
+`solve` returns a `BipartiteOutcome`: the solution, its cost and the `OptimalFlow` of the network that
 proves it, or the `InfeasibleCut` that proves there is none. A cost that does not fit the cost
 type is the error `CostOverflow`. For R rows, row r is node r of the network and column c is
 node R + c, and edge i is link i, from its row to its column:
