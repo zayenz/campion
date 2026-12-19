@@ -16,7 +16,7 @@
 #
 # Each sha256 pins generate and the output of the native machine-scheduling writer. A
 # change to either must update this file in the same commit, and earlier results are then
-# not comparable. The recorded run belongs to the task that promotes machine scheduling.
+# not comparable. The measured figures are on its documentation page.
 
 solver = "machine.lawler"
 time_limit_seconds = 60

@@ -73,7 +73,7 @@ interfaces, assumptions and checks for each solver.
 | `crates/campion-clique` | Maximum clique, maximum independent set, and minimum vertex cover | [Clique, independent set and vertex cover](docs/algorithms/README.md#clique-independent-set-and-vertex-cover) |
 | `crates/campion-clustering` | k-means (Lloyd, Hamerly, mini-batch, 1-D exact), k-medoids, k-center, DBSCAN, and hierarchical linkage | [Clustering](docs/algorithms/README.md#clustering) |
 | `crates/campion-project-scheduling` | Critical path method (CPM), simple temporal networks (STN), and RCPSP | [Project scheduling](docs/algorithms/README.md#project-scheduling) |
-| `crates/campion-machine-scheduling` | Single-machine, parallel-machine, and fixed-interval scheduling (experimental) | [Machine scheduling](docs/algorithms/README.md#machine-scheduling) |
+| `crates/campion-machine-scheduling` | Single-machine, parallel-machine, and fixed-interval scheduling | [Machine scheduling](docs/algorithms/README.md#machine-scheduling) |
 | `crates/campion-resource-constrained-path` | Elementary resource-constrained shortest paths by forward labelling (experimental) | None yet |
 | `crates/campion-stable-matching` | Stable marriage, hospitals/residents, optimal stable marriage, and stable roommates | [Stable matching](docs/algorithms/README.md#stable-matching) |
 

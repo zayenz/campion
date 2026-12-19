@@ -1,12 +1,10 @@
 # Jackson's preemptive schedule
 
-Maturity: experimental, on its way to preview. The modules are
-`campion_machine_scheduling::jps` for the model and `campion_machine_scheduling::unary` for
-the embeddable workspace, which are their final paths, and its id in run records and
-`algorithms.toml` is `machine.jps`. A later task records its benchmark results and promotes
-it with the other machine-scheduling algorithms. The facade reaches it as
-`campion::machine_scheduling::jps` with the `machine-scheduling` feature, which is not a
-default feature. It has no Python or C++ interface yet.
+Maturity: preview. The modules are `campion_machine_scheduling::jps` for the model and
+`campion_machine_scheduling::unary` for the embeddable workspace, and its id in run records
+and `algorithms.toml` is `machine.jps`. The facade reaches it as
+`campion::machine_scheduling::jps` with the default `machine-scheduling` feature. Its α|β|γ
+class is 1|rj,pmtn|Lmax. It has no Python or C++ interface yet.
 
 ## What it does
 
@@ -118,8 +116,8 @@ outside the class print an error and exit with code 1. `statistics.nodes` is zer
 
 ## Rust
 
-The crate is not published yet, so depend on it by path, or on the facade with the
-`machine-scheduling` feature.
+Depend on `campion-machine-scheduling`, or on the facade, which re-exports it as
+`campion::machine_scheduling` with the default `machine-scheduling` feature.
 
 ```rust
 use campion_machine_scheduling::JobId;
@@ -141,12 +139,28 @@ assert_eq!(workspace.max_lateness(), Some(2));
 machine with processing times up to 100, release dates up to about half the expected total
 work and due dates up to a little more than it. The manifest test solves each instance
 again, checks the schedule and the bound of the witness and compares them with the run
-record. Results are not committed. The task that promotes machine scheduling records the
-figures here. To run them:
+record. Results are not committed.
+
+These figures were measured at commit `eaf96ec` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is that
+of the solve alone, from one run of each instance. Other work kept the load average near 520
+during the runs, so the times are noisy and show orders of magnitude only; the values and
+their checks do not depend on load. To reproduce them, run this from a clean checkout:
 
 ```sh
 just bench benchmarks/machine-jps.toml > target/machine-jps.jsonl
 ```
+
+| Instance | Jobs | Maximum lateness | Microseconds |
+|---|---:|---:|---:|
+| `single-machine-preemptive-lmax-100-1.machine` | 100 | 2,346 | 58.500 |
+| `single-machine-preemptive-lmax-1000-1.machine` | 1,000 | 22,255 | 112.625 |
+| `single-machine-preemptive-lmax-10000-1.machine` | 10,000 | 244,502 | 1,247.208 |
+
+All three runs finished as optimal with no contradiction, and each matched its regression
+value. The manifest test computes the bound min r + Σp − max d of each witness set from the
+instance, and it equals the maximum lateness, so each value is proven optimal, not only
+regression evidence.
 
 ## References
 

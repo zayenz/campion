@@ -1,11 +1,9 @@
 # Lawler and Moore's dynamic program
 
-Maturity: experimental, on its way to preview. The module is
-`campion_machine_scheduling::lawler_moore`, which is its final path, and its id in run
-records and `algorithms.toml` is `machine.lawler_moore`. A later task records its
-benchmark results and promotes it with the other machine-scheduling algorithms. The facade
-reaches it as `campion::machine_scheduling::lawler_moore` with the `machine-scheduling`
-feature, which is not a default feature. It has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_machine_scheduling::lawler_moore`, and its id in
+run records and `algorithms.toml` is `machine.lawler_moore`. The facade reaches it as
+`campion::machine_scheduling::lawler_moore` with the default `machine-scheduling` feature.
+Its α|β|γ class is 1‖ΣwjUj. It has no Python or C++ interface yet.
 
 ## What it does
 
@@ -96,8 +94,8 @@ and exit with code 1. `statistics.nodes` is zero.
 
 ## Rust
 
-The crate is not published yet, so depend on it by path, or on the facade with the
-`machine-scheduling` feature.
+Depend on `campion-machine-scheduling`, or on the facade, which re-exports it as
+`campion::machine_scheduling` with the default `machine-scheduling` feature.
 
 ```rust
 use campion_core::{Solution, SolutionChecker};
@@ -123,15 +121,31 @@ assert_eq!(instance.check(&solution), Ok(()));
 `benchmarks/machine-lawler-moore.toml` holds three instances from
 `campion_machine_scheduling::generators::generate`, of 100, 500 and 1,000 jobs on one
 machine, with processing times up to 100, due dates up to 25 per job, about half the
-expected total processing time, and weights up to 10. The largest needs about 2.5·10^7
-table cells, below the limit. The manifest test solves
-each instance again, checks the schedule and compares it with the run record. Results are
-not committed. The task that promotes machine scheduling records the figures here. To run
-them:
+expected total processing time, and weights up to 10. The largest needs about 2.5·10^7 table
+cells, below the limit. The manifest test solves each instance again, checks the schedule
+and compares it with the run record. Results are not committed.
+
+These figures were measured at commit `eaf96ec` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is that
+of the solve alone, from one run of each instance. Other work kept the load average near 520
+during the runs, so the times are noisy and show orders of magnitude only; the values and
+their checks do not depend on load. To reproduce them, run this from a clean checkout:
 
 ```sh
 just bench benchmarks/machine-lawler-moore.toml > target/machine-lawler-moore.jsonl
 ```
+
+| Instance | Jobs | Weight of late jobs | Microseconds |
+|---|---:|---:|---:|
+| `single-machine-sum-wu-100-1.machine` | 100 | 105 | 544.666 |
+| `single-machine-sum-wu-500-1.machine` | 500 | 469 | 6,715.584 |
+| `single-machine-sum-wu-1000-1.machine` | 1,000 | 904 | 25,041.167 |
+
+All three runs finished as optimal with no contradiction, and each matched its regression
+value. They are the solver's own results: the checker proves each schedule feasible, and
+optimality on these sizes rests on the dynamic program's recurrence and on agreement with
+the brute-force oracle on small instances in the crate's tests, not on an independent check
+of these values.
 
 ## References
 

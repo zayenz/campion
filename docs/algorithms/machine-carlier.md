@@ -1,12 +1,10 @@
 # Carlier's branch and bound
 
-Maturity: experimental, on its way to preview. The modules are
-`campion_machine_scheduling::carlier` for the model and `campion_machine_scheduling::unary`
-for the embeddable workspace, which are their final paths, and its id in run records and
-`algorithms.toml` is `machine.carlier`. A later task records its benchmark results and
-promotes it with the other machine-scheduling algorithms. The facade reaches it as
-`campion::machine_scheduling::carlier` with the `machine-scheduling` feature, which is not a
-default feature. It has no Python or C++ interface yet.
+Maturity: preview. The modules are `campion_machine_scheduling::carlier` for the model and
+`campion_machine_scheduling::unary` for the embeddable workspace, and its id in run records
+and `algorithms.toml` is `machine.carlier`. The facade reaches it as
+`campion::machine_scheduling::carlier` with the default `machine-scheduling` feature. Its
+α|β|γ class is 1|rj|Lmax. It has no Python or C++ interface yet.
 
 ## What it does
 
@@ -158,8 +156,8 @@ lower bound: 106
 
 ## Rust
 
-The crate is not published yet, so depend on it by path, or on the facade with the
-`machine-scheduling` feature.
+Depend on `campion-machine-scheduling`, or on the facade, which re-exports it as
+`campion::machine_scheduling` with the default `machine-scheduling` feature.
 
 ```rust
 use campion_core::Limits;
@@ -182,18 +180,36 @@ assert!(!workspace.is_optimal());
 
 `benchmarks/machine-carlier.toml` holds four instances from
 `campion_machine_scheduling::generators::generate`: 8, 100, 1,000 and 10,000 jobs on one
-machine without preemption, with processing times up to 100, release dates up to about
-half the expected total work and due dates up to a little more than it. Each known value
-is a regression value, the solver's own proven result at the commit that added it, with
-status `Optimal` and the bound equal to the cost. The manifest test solves each instance
-again, checks the schedule with the instance's checker, confirms the 8-job optimum with
-the brute-force oracle and compares the result with the run record. Results are not
-committed. The task that promotes machine scheduling records the figures here. To run
-them:
+machine without preemption, with processing times up to 100, release dates up to about half
+the expected total work and due dates up to a little more than it. Each known value is a
+regression value, the solver's own proven result at the commit that added it, with status
+`Optimal` and the bound equal to the cost. The manifest test solves each instance again,
+checks the schedule with the instance's checker, confirms the 8-job optimum with the
+brute-force oracle and compares the result with the run record. Results are not committed.
+
+These figures were measured at commit `eaf96ec` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is that
+of the solve alone, from one run of each instance. Other work kept the load average near 520
+during the runs, so the times are noisy and show orders of magnitude only; the values and
+their checks do not depend on load. To reproduce them, run this from a clean checkout:
 
 ```sh
 just bench benchmarks/machine-carlier.toml > target/machine-carlier.jsonl
 ```
+
+| Instance | Jobs | Maximum lateness | Nodes | Microseconds |
+|---|---:|---:|---:|---:|
+| `single-machine-lmax-8-1.machine` | 8 | 214 | 4 | 20.958 |
+| `single-machine-lmax-100-1.machine` | 100 | 2,346 | 50 | 590.291 |
+| `single-machine-lmax-1000-1.machine` | 1,000 | 22,255 | 110 | 17,640.166 |
+| `single-machine-lmax-10000-1.machine` | 10,000 | 244,502 | 42 | 90,391.458 |
+
+All four runs finished as optimal, with the bound equal to the cost and no contradiction,
+and each matched its regression value. The brute-force oracle confirms the 8-job optimum.
+The three larger instances are those of `benchmarks/machine-jps.toml` without preemption,
+and each value equals the preemptive optimum that [Jackson's preemptive
+schedule](machine-jps.md) proves there. That optimum is a lower bound for the non-preemptive
+problem, so these three values are proven optimal independently of Carlier's own bound.
 
 ## References
 

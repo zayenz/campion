@@ -1,11 +1,9 @@
 # The assignment reduction for R‖ΣCj
 
-Maturity: experimental, on its way to preview. The module is
-`campion_machine_scheduling::assignment`, which is its final path, and its id in run
-records and `algorithms.toml` is `machine.assignment`. A later task records its benchmark
-results and promotes it with the other machine-scheduling algorithms. The facade reaches it
-as `campion::machine_scheduling::assignment` with the `machine-scheduling` feature, which is
-not a default feature. It has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_machine_scheduling::assignment`, and its id in run
+records and `algorithms.toml` is `machine.assignment`. The facade reaches it as
+`campion::machine_scheduling::assignment` with the default `machine-scheduling` feature. Its
+α|β|γ class is R‖ΣCj. It has no Python or C++ interface yet.
 
 ## What it does
 
@@ -118,8 +116,8 @@ be read and an instance the reduction refuses print an error and exit with code 
 
 ## Rust
 
-The crate is not published yet, so depend on it by path, or on the facade with the
-`machine-scheduling` feature.
+Depend on `campion-machine-scheduling`, or on the facade, which re-exports it as
+`campion::machine_scheduling` with the default `machine-scheduling` feature.
 
 ```rust
 use campion_core::{Solution, SolutionChecker};
@@ -144,12 +142,27 @@ assert_eq!(instance.check(&solution), Ok(()));
 4 and 200 on 8, with processing times up to 100 and unit weights. The reduction is exact,
 and each known value is a regression value, its own result. The manifest test solves each
 instance again, checks the schedule and the potentials and compares them with the run
-record. Results are not committed. The task that promotes machine scheduling records the
-figures here. To run them:
+record. Results are not committed.
+
+These figures were measured at commit `eaf96ec` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is that
+of the solve alone, from one run of each instance. Other work kept the load average near 520
+during the runs, so the times are noisy and show orders of magnitude only; the values and
+their checks do not depend on load. To reproduce them, run this from a clean checkout:
 
 ```sh
 just bench benchmarks/machine-assignment.toml > target/machine-assignment.jsonl
 ```
+
+| Instance | Jobs | Machines | Total completion | Microseconds |
+|---|---:|---:|---:|---:|
+| `unrelated-sum-c-50-2-1.machine` | 50 | 2 | 12,509 | 619.583 |
+| `unrelated-sum-c-100-4-1.machine` | 100 | 4 | 14,279 | 4,236.500 |
+| `unrelated-sum-c-200-8-1.machine` | 200 | 8 | 16,378 | 29,619.334 |
+
+All three runs finished as optimal with no contradiction, and each matched its regression
+value. The manifest test checks the potentials of each run against the cost matrix, and they
+prove each assignment optimal.
 
 ## References
 

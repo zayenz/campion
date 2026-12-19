@@ -1,11 +1,9 @@
 # The longest processing time rule
 
-Maturity: experimental, on its way to preview. The module is
-`campion_machine_scheduling::lpt`, which is its final path, and its id in run records and
-`algorithms.toml` is `machine.lpt`. A later task records its benchmark results and promotes
-it with the other machine-scheduling algorithms. The facade reaches it as
-`campion::machine_scheduling::lpt` with the `machine-scheduling` feature, which is not a
-default feature. It has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_machine_scheduling::lpt`, and its id in run
+records and `algorithms.toml` is `machine.lpt`. The facade reaches it as
+`campion::machine_scheduling::lpt` with the default `machine-scheduling` feature. Its α|β|γ
+class is P‖Cmax. It has no Python or C++ interface yet.
 
 ## What it does
 
@@ -80,8 +78,8 @@ an error and exit with code 1. `statistics.nodes` is zero.
 
 ## Rust
 
-The crate is not published yet, so depend on it by path, or on the facade with the
-`machine-scheduling` feature.
+Depend on `campion-machine-scheduling`, or on the facade, which re-exports it as
+`campion::machine_scheduling` with the default `machine-scheduling` feature.
 
 ```rust
 use campion_core::{Solution, SolutionChecker};
@@ -101,17 +99,32 @@ assert_eq!(instance.check(&solution), Ok(()));
 
 ## Benchmarks
 
-`benchmarks/machine-lpt.toml` holds the three instances of
-`benchmarks/machine-list.toml`: 100 jobs on 5 machines, 1,000 on 20 and 10,000 on 100, with
-processing times up to 100, and the same known values. LPT meets the lower bound on the two
-larger instances, which proves its makespan optimal there. The manifest test solves each
-instance again, checks the schedule and compares it with the run record. Results are not
-committed. The task that promotes machine scheduling records the figures here. To run
-them:
+`benchmarks/machine-lpt.toml` holds the three instances of `benchmarks/machine-list.toml`:
+100 jobs on 5 machines, 1,000 on 20 and 10,000 on 100, with processing times up to 100, and
+the same known values. LPT meets the lower bound on the two larger instances, which proves
+its makespan optimal there. The manifest test solves each instance again, checks the
+schedule and compares it with the run record. Results are not committed.
+
+These figures were measured at commit `eaf96ec` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is that
+of the solve alone, from one run of each instance. Other work kept the load average near 520
+during the runs, so the times are noisy and show orders of magnitude only; the values and
+their checks do not depend on load. To reproduce them, run this from a clean checkout:
 
 ```sh
 just bench benchmarks/machine-lpt.toml > target/machine-lpt.jsonl
 ```
+
+| Instance | Jobs | Machines | Makespan | Lower bound | Known | Above bound | Microseconds |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `identical-cmax-100-5-1.machine` | 100 | 5 | 994 | 991 | 994 | 0.3% | 58.541 |
+| `identical-cmax-1000-20-1.machine` | 1,000 | 20 | 2,552 | 2,552 | 2,552 | 0.0% | 119.792 |
+| `identical-cmax-10000-100-1.machine` | 10,000 | 100 | 5,022 | 5,022 | 5,022 | 0.0% | 1,211.250 |
+
+All three runs finished with a feasible schedule and no contradiction. LPT meets the lower
+bound max(p_max, ⌈Σp / m⌉) on the two larger instances, which proves those makespans
+optimal. On the 100-job instance it is 3 above the bound, and whether 994 is optimal is not
+known.
 
 ## References
 

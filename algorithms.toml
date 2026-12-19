@@ -699,56 +699,64 @@ source = "Exhaustive enumeration of job orders and machine assignments, each sch
 id = "machine.smith"
 family = "machine-scheduling"
 module = "campion_machine_scheduling::smith"
-maturity = "experimental"
+maturity = "preview"
+class = "1||ΣwjCj"
 source = "Smith, Various optimizers for single-stage production, Naval Research Logistics Quarterly 3, 1956: the weighted shortest processing time rule for 1||sum wjCj"
 
 [[algorithm]]
 id = "machine.edd"
 family = "machine-scheduling"
 module = "campion_machine_scheduling::edd"
-maturity = "experimental"
+maturity = "preview"
+class = "1||Lmax"
 source = "Jackson, Scheduling a production line to minimize maximum tardiness, Research Report 43, Management Science Research Project, UCLA, 1955: the earliest due date rule for 1||Lmax"
 
 [[algorithm]]
 id = "machine.moore_hodgson"
 family = "machine-scheduling"
 module = "campion_machine_scheduling::moore_hodgson"
-maturity = "experimental"
+maturity = "preview"
+class = "1||ΣUj"
 source = "Moore, An n job, one machine sequencing algorithm for minimizing the number of tardy jobs, Management Science 15(1), 1968, with Hodgson's simplification: the algorithm for 1||sum Uj"
 
 [[algorithm]]
 id = "machine.lawler_moore"
 family = "machine-scheduling"
 module = "campion_machine_scheduling::lawler_moore"
-maturity = "experimental"
+maturity = "preview"
+class = "1||ΣwjUj"
 source = "Lawler and Moore, A functional equation and its application to resource allocation and sequencing problems, Management Science 16(1), 1969: the pseudo-polynomial dynamic program for 1||sum wjUj"
 
 [[algorithm]]
 id = "machine.lawler"
 family = "machine-scheduling"
 module = "campion_machine_scheduling::lawler"
-maturity = "experimental"
+maturity = "preview"
+class = "1|prec|fmax"
 source = "Lawler, Optimal sequencing of a single machine subject to precedence constraints, Management Science 19(5), 1973: the backward algorithm for 1|prec|fmax"
 
 [[algorithm]]
 id = "machine.mcnaughton"
 family = "machine-scheduling"
 module = "campion_machine_scheduling::mcnaughton"
-maturity = "experimental"
+maturity = "preview"
+class = "P|pmtn|Cmax"
 source = "McNaughton, Scheduling with deadlines and loss functions, Management Science 6(1), 1959: the wrap-around rule for P|pmtn|Cmax"
 
 [[algorithm]]
 id = "machine.jps"
 family = "machine-scheduling"
 module = "campion_machine_scheduling::jps"
-maturity = "experimental"
+maturity = "preview"
+class = "1|rj,pmtn|Lmax"
 source = "Horn, Some simple scheduling algorithms, Naval Research Logistics Quarterly 21(1), 1974, and Carlier, The one-machine sequencing problem, EJOR 11(1), 1982: Jackson's preemptive schedule for 1|rj,pmtn|Lmax"
 
 [[algorithm]]
 id = "machine.carlier"
 family = "machine-scheduling"
 module = "campion_machine_scheduling::carlier"
-maturity = "experimental"
+maturity = "preview"
+class = "1|rj|Lmax"
 source = "Carlier, The one-machine sequencing problem, EJOR 11(1), 1982: branch and bound for 1|rj|Lmax with Schrage's schedule as the upper bound and Jackson's preemptive schedule as the lower bound"
 
 [[algorithm]]
@@ -763,49 +771,53 @@ source = "Held and Karp, A dynamic programming approach to sequencing problems, 
 id = "machine.list"
 family = "machine-scheduling"
 module = "campion_machine_scheduling::list"
-maturity = "experimental"
+maturity = "preview"
+class = "P||Cmax"
 source = "Graham, Bounds for certain multiprocessing anomalies, Bell System Technical Journal 45(9), 1966: list scheduling for P||Cmax within 2 - 1/m"
 
 [[algorithm]]
 id = "machine.lpt"
 family = "machine-scheduling"
 module = "campion_machine_scheduling::lpt"
-maturity = "experimental"
+maturity = "preview"
+class = "P||Cmax"
 source = "Graham, Bounds on multiprocessing timing anomalies, SIAM Journal on Applied Mathematics 17(2), 1969: the longest processing time rule for P||Cmax within 4/3 - 1/(3m)"
 
 [[algorithm]]
 id = "machine.spt"
 family = "machine-scheduling"
 module = "campion_machine_scheduling::spt"
-maturity = "experimental"
+maturity = "preview"
+class = "P||ΣCj"
 source = "Conway, Maxwell and Miller, Theory of Scheduling, Addison-Wesley, 1967: the shortest processing time rule for P||sum Cj"
 
 [[algorithm]]
 id = "machine.assignment"
 family = "machine-scheduling"
 module = "campion_machine_scheduling::assignment"
-maturity = "experimental"
+maturity = "preview"
+class = "R||ΣCj"
 source = "Brucker, Scheduling Algorithms, Springer: R||sum Cj as an assignment of jobs to positions, solved by campion_graph::assignment::dense_minimum_assignment"
 
 [[algorithm]]
 id = "machine.activity_selection"
 family = "machine-scheduling"
 module = "campion_machine_scheduling::activity_selection"
-maturity = "experimental"
+maturity = "preview"
 source = "Cormen, Leiserson, Rivest and Stein, Introduction to Algorithms, MIT Press: the greedy activity selector by earliest end, with one stabbing point per selected interval as the optimality certificate"
 
 [[algorithm]]
 id = "machine.weighted_intervals"
 family = "machine-scheduling"
 module = "campion_machine_scheduling::weighted_intervals"
-maturity = "experimental"
+maturity = "preview"
 source = "Kleinberg and Tardos, Algorithm Design, Addison-Wesley, 2006, section 6.1: the dynamic program for weighted interval scheduling over intervals sorted by end"
 
 [[algorithm]]
 id = "machine.interval_partitioning"
 family = "machine-scheduling"
 module = "campion_machine_scheduling::interval_partitioning"
-maturity = "experimental"
+maturity = "preview"
 source = "Kleinberg and Tardos, Algorithm Design, Addison-Wesley, 2006, section 4.1: interval partitioning by earliest start, with a point of maximum depth as the optimality certificate"
 
 [[algorithm]]

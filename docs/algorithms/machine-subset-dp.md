@@ -5,8 +5,8 @@ final path, and its id in run records and `algorithms.toml` is `machine.subset_d
 class 1‖ΣwjTj. It is the bounded exact reference for later weighted-tardiness solvers, and
 stays experimental until one of them needs it promoted; the promotion of the other
 machine-scheduling algorithms does not wait for it. The facade reaches it as
-`campion::machine_scheduling::subset_dp` with the `machine-scheduling` feature, which is not
-a default feature. It has no Python or C++ interface yet.
+`campion::machine_scheduling::subset_dp` with the default `machine-scheduling`
+feature. It has no Python or C++ interface yet.
 
 ## What it does
 
@@ -110,8 +110,8 @@ error: cannot solve twenty-four-jobs-tardiness.machine: the dynamic program need
 
 ## Rust
 
-The crate is not published yet, so depend on it by path, or on the facade with the
-`machine-scheduling` feature.
+Depend on `campion-machine-scheduling`, or on the facade, which re-exports it as
+`campion::machine_scheduling` with the default `machine-scheduling` feature.
 
 ```rust
 use campion_core::{Limits, Status};

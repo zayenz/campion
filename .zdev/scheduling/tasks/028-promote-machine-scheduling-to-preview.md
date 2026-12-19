@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-028"
 key = "promote-machine"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -35,13 +35,21 @@ Promoting the first group gives the crate its first preview algorithm, so under 
 
 ## Done when
 
-- [ ] A clean run of every manifest of each promoted group gives lines with `dirty` false and no contradiction.
-- [ ] Every solver of the single-machine and unary group has a preview entry in `algorithms.toml` with its class, and the consistency test passes.
-- [ ] Each of the parallel-machine and fixed-interval groups is either promoted as a whole, with classes for the parallel-machine solvers and none for the fixed-interval solvers, or left experimental with its failing gate named in the Result.
-- [ ] `machine.brute_force` keeps its experimental entry.
-- [ ] `campion-machine-scheduling` is enabled in the facade's default features, `publish = false` and its comment are gone from its `Cargo.toml`, the crate table in `docs/architecture.md` marks it publishable, and the pages of the promoted solvers state the measured figures and their commit.
+- [x] A clean run of every manifest of each promoted group gives lines with `dirty` false and no contradiction.
+- [x] Every solver of the single-machine and unary group has a preview entry in `algorithms.toml` with its class, and the consistency test passes.
+- [x] Each of the parallel-machine and fixed-interval groups is either promoted as a whole, with classes for the parallel-machine solvers and none for the fixed-interval solvers, or left experimental with its failing gate named in the Result.
+- [x] `machine.brute_force` keeps its experimental entry.
+- [x] `campion-machine-scheduling` is enabled in the facade's default features, `publish = false` and its comment are gone from its `Cargo.toml`, the crate table in `docs/architecture.md` marks it publishable, and the pages of the promoted solvers state the measured figures and their commit.
 
 ## Validation
 
 - Run `just rust`.
 - Run `zdev check scheduling --format json`.
+
+## Result
+
+Promoted the single-machine and unary, parallel-machine and fixed-interval groups to preview with alpha|beta|gamma classes; brute_force and subset_dp stay experimental. machine-scheduling is now a facade default feature and publishable. The pages record 15 clean manifest runs at eaf96ec and separate proven optima (McNaughton bound, certificates, preemptive bound for Carlier) from regression evidence.
+
+Validation:
+
+- Independent verifier PASS (after one wording fix): cargo test -p campion --test registry (8), cargo test -p campion-machine-scheduling, cargo test -p campion --doc (11), git diff --check; implementer just rust passed; page figures match the run records.

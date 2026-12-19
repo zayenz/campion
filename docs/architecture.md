@@ -58,7 +58,7 @@ Related guides:
 | `campion-flow` | family | Minimum-cost flow, transportation, b-matching, and Chinese postman | yes |
 | `campion-network` | family | Distances, centralities, and Louvain/Leiden community detection | yes |
 | `campion-project-scheduling` | family | CPM, simple temporal networks, and RCPSP | yes |
-| `campion-machine-scheduling` | family | Single-machine, parallel-machine, and fixed-interval scheduling | no (experimental) |
+| `campion-machine-scheduling` | family | Single-machine, parallel-machine, and fixed-interval scheduling | yes |
 | `campion-resource-constrained-path` | family | Elementary resource-constrained shortest paths on `campion-graph` | no (experimental) |
 | `campion-stable-matching` | family | Stable marriage, hospitals/residents, and stable roommates | yes |
 | `campion-clique` | family | Maximum clique, independent set, and minimum vertex cover | yes |
