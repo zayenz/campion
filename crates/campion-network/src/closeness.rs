@@ -2,7 +2,8 @@
 //! [`Graph`](campion_graph::Graph) or a [`Digraph`](campion_graph::Digraph).
 //!
 //! [`solve`] takes a [`distance::Instance`](crate::distance::Instance), with or without
-//! weights, and returns the [`Closeness`] of every node, both variants at once:
+//! weights, and returns the [`Closeness`] of every node, both variants at once, which
+//! [`Instance::check_closeness`] recomputes by a slower route:
 //!
 //! ```
 //! use campion_graph::{Graph, NodeId, Ratio};
@@ -19,6 +20,7 @@
 //! assert_eq!(found.of(NodeId::new(3)), Ratio::from_integer(0));
 //! assert_eq!(found.harmonic(), [1.5, 2.0, 1.5, 0.0]);
 //! assert_eq!(found.distance_total(), 8);
+//! assert_eq!(Instance::undirected(&graph).check_closeness(&found), Ok(()));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -60,10 +62,25 @@
 //! Dijkstra's algorithm with weights, and adds each finite distance d(u, v) to the sums of
 //! v. That gives every node's incoming distances without reversing a digraph, in O(nm)
 //! time without weights and O(n(m + n log n)) with them, and O(n + m) space.
+//!
+//! # The check
+//!
+//! No small certificate proves a closeness: the result does not show every distance it
+//! comes from. [`Instance::check_closeness`] instead recomputes every value from the
+//! Floyd-Warshall distances of [`DistanceMatrix`](crate::brute_force::DistanceMatrix),
+//! which share nothing with the solve's searches, and compares them: the closeness and the
+//! distance total exactly, and the harmonic closeness within its rounding. A pass means
+//! that the two computations agree. The check takes O(n³) time and O(n²) space, so it
+//! suits small and medium graphs and tests. [`Closeness::new`] builds a result from
+//! elsewhere for it to compare.
 
 use campion_graph::{NodeId, Ratio};
 
 use crate::distance::{Instance, SearchWorkspace};
+
+mod check;
+
+pub use check::ClosenessViolation;
 
 /// Finds the closeness and the harmonic closeness of every node of `instance`.
 pub fn solve(instance: &Instance<'_>) -> Closeness {
@@ -84,6 +101,17 @@ pub struct Closeness {
 }
 
 impl Closeness {
+    /// Creates a result from each node's closeness and harmonic closeness, indexed by node
+    /// id, and the distance total, such as a result from elsewhere for
+    /// [`Instance::check_closeness`] to compare.
+    pub fn new(by_node: Vec<Ratio>, harmonic: Vec<f64>, distance_total: u128) -> Self {
+        Self {
+            by_node,
+            harmonic,
+            distance_total,
+        }
+    }
+
     /// Returns each node's closeness, indexed by node id.
     pub fn as_slice(&self) -> &[Ratio] {
         &self.by_node

@@ -23,14 +23,18 @@ share of shortest paths that take it. This is NetworkX's `betweenness_centrality
   edge's;
 - `maximum` gives the largest node betweenness, or 0 without nodes.
 
+`distance::Instance::check_betweenness` compares a `Betweenness`, solved under given
+options, with a slower recomputation, as [the check](#the-check) describes, and
+`Betweenness::new` builds a result from elsewhere for it to compare.
+
 `betweenness::BetweennessWorkspace` solves like `solve`, and keeps its buffers between
 solves, so a warm workspace repeats a solve on an instance of the same kind, no larger,
 under the same counting, without allocating.
 
 Any graph is accepted, connected or not. An empty graph gives empty results.
 
-There is no checker. The tests compare every node and edge value with an exact rational
-oracle within the rounding bound below, on small graphs.
+The tests compare every node and edge value with an exact rational oracle within the
+rounding bound below, on small graphs.
 
 ## Options and normalisation
 
@@ -108,6 +112,27 @@ the other distance measures. It orders the reached nodes by distance and then id
 σ(s, w) forward along the steps that keep a path shortest, then accumulates each node's
 dependency δ(v) backward, adding each step's share to its lightest edges as it goes. It
 takes O(nm + n² log n) time and O(n + m) space.
+
+## The check
+
+No small certificate proves a betweenness, since the result does not show the shortest
+paths it counts, and keeping every source's shortest-path DAG in the workspace would cost
+O(nm) memory. `Instance::check_betweenness` instead recomputes every value. It finds every
+distance with the Floyd-Warshall algorithm of `brute_force::DistanceMatrix`, counts the
+shortest paths σ(s, t) between every pair from those distances in a checked `u128`, sums
+each node's pair dependencies σ(s, v) σ(v, t) / σ(s, t) and each lightest edge's shares
+from the counts, and scales them as the options say. It shares nothing with Brandes'
+searches.
+
+It requires one value per node and one per edge, and each value within a relative
+(n + 3)² · 2^−51 of the recomputed one, which covers the solve's bound and the
+recomputation's own rounding; a value whose exact value is 0 must be 0. A count beyond
+`u128::MAX` is `BetweennessViolation::CountOverflow`, which means the check cannot
+recompute, not that the result is wrong. It counts exactly whatever the options' counting
+is, so a result from `Counting::Float` is sure to pass only while its counts stay below
+2^53. A pass
+means that the two computations agree, not that a certificate holds. It takes
+O(n³ + nm) time and O(n²) space, so it suits small and medium graphs and tests.
 
 ## The oracle
 

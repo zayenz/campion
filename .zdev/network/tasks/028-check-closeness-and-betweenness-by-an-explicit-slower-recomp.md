@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-028"
 key = "closeness-betweenness-checks"
 area = "network"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -33,11 +33,19 @@ These checks are O(n^3) time and O(n^2) memory; document the cost and that they 
 
 ## Done when
 
-- [ ] `distance::Instance` has check methods for closeness and betweenness results that recompute independently, with documentation stating cost and that a pass means agreement with a recomputation.
-- [ ] Tests show valid results pass on graphs with loops, parallel edges, weights and digraphs, and that a tampered value fails.
-- [ ] The `docs/conventions.md` workspace table names both checks as recomputations.
+- [x] `distance::Instance` has check methods for closeness and betweenness results that recompute independently, with documentation stating cost and that a pass means agreement with a recomputation.
+- [x] Tests show valid results pass on graphs with loops, parallel edges, weights and digraphs, and that a tampered value fails.
+- [x] The `docs/conventions.md` workspace table names both checks as recomputations.
 
 ## Validation
 
 - cargo test -p campion-network --locked
 - just rust
+
+## Result
+
+distance::Instance gains check_closeness (exact Ratio and distance total against Floyd-Warshall DistanceMatrix, harmonic within n·2^-50) and check_betweenness (checked u128 shortest-path counts from the distance matrix, node and edge values within (n+3)^2·2^-51, CountOverflow its own variant); Closeness::new and Betweenness::new; DistanceMatrix::closeness sums in u128; docs state the O(n^3) cost and that a pass means agreement with a recomputation; conventions table updated.
+
+Validation:
+
+- Worktree verifier: cargo test -p campion-network and just rust exit 0; tolerance soundness checked; overflow finding fixed with a regression test and rechecked (probe passes debug and release); identical staged diff on main.

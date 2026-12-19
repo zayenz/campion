@@ -3,7 +3,7 @@
 //!
 //! [`solve`] takes a [`distance::Instance`](crate::distance::Instance), with or without
 //! weights, and [`Options`], and returns the [`Betweenness`] of every node and
-//! every edge:
+//! every edge, which [`Instance::check_betweenness`] recomputes by a slower route:
 //!
 //! ```
 //! use campion_graph::{EdgeId, Graph, NodeId};
@@ -20,6 +20,8 @@
 //! assert_eq!(found.edges(), [2.0, 2.0, 2.0, 0.0]);
 //! assert_eq!(found.of_edge(EdgeId::new(3)), 0.0);
 //! assert_eq!(found.maximum(), 1.0);
+//! let options = betweenness::Options::default();
+//! assert_eq!(Instance::undirected(&graph).check_betweenness(&found, &options), Ok(()));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -88,6 +90,18 @@
 //! uses the breadth-first queue directly on unweighted graphs, taking O(n(n + m))
 //! time. With weights it sorts reached nodes after each Dijkstra search.
 //! Both cases use O(n + m) space.
+//!
+//! # The check
+//!
+//! No small certificate proves a betweenness: the result does not show the shortest paths
+//! it counts. [`Instance::check_betweenness`] instead recomputes every value from the
+//! Floyd-Warshall distances of [`DistanceMatrix`](crate::brute_force::DistanceMatrix) and
+//! shortest-path counts taken from them between every pair, which share nothing with
+//! Brandes' searches, and compares the two within their rounding. A pass means that the two
+//! computations agree. The check counts paths in a checked `u128`, and a count beyond it is
+//! its own violation, distinct from a mismatch. It takes O(n³ + nm) time and O(n²) space,
+//! so it suits small and medium graphs and tests. [`Betweenness::new`] builds a result
+//! from elsewhere for it to compare.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -95,6 +109,10 @@ use std::fmt::{self, Display, Formatter};
 use campion_graph::{EdgeId, NodeId};
 
 use crate::distance::{Instance, SearchWorkspace, Step};
+
+mod check;
+
+pub use check::BetweennessViolation;
 
 /// Finds the betweenness of every node and every edge of `instance` under `options`.
 pub fn solve(instance: &Instance<'_>, options: &Options) -> Result<Betweenness, BetweennessError> {
@@ -136,6 +154,12 @@ pub struct Betweenness {
 }
 
 impl Betweenness {
+    /// Creates a result from each node's and each edge's betweenness, indexed by id, such
+    /// as a result from elsewhere for [`Instance::check_betweenness`] to compare.
+    pub fn new(by_node: Vec<f64>, by_edge: Vec<f64>) -> Self {
+        Self { by_node, by_edge }
+    }
+
     /// Returns each node's betweenness, indexed by node id.
     pub fn as_slice(&self) -> &[f64] {
         &self.by_node

@@ -1,11 +1,11 @@
 //! Closeness against the Floyd-Warshall oracle exactly, and harmonic closeness against an
 //! exact rational oracle within its rounding bound, on multigraphs and digraphs with and
 //! without weights, connected or not, with the distance total, the empty graph, refused
-//! weights and relabelling.
+//! weights, relabelling, and the check against tampered results.
 
 use campion_graph::{Digraph, EdgeId, Graph, NodeId, Ratio};
 use campion_network::brute_force::DistanceMatrix;
-use campion_network::closeness::{self, Closeness};
+use campion_network::closeness::{self, Closeness, ClosenessViolation};
 use campion_network::distance::{Instance, WeightError};
 use campion_testkit::{property_config, shuffled};
 use proptest::prelude::*;
@@ -61,10 +61,11 @@ fn harmonic_tolerance(nodes: u32) -> f64 {
 }
 
 /// Solves `instance`, and requires the oracle's closeness, its harmonic closeness within
-/// the rounding bound, and the sum of the oracle's finite distances.
+/// the rounding bound, and the sum of the oracle's finite distances, and the check to pass.
 fn assert_agrees_with_oracle(instance: &Instance<'_>) -> Result<(), TestCaseError> {
     let matrix = DistanceMatrix::of(instance);
     let found = closeness::solve(instance);
+    prop_assert_eq!(instance.check_closeness(&found), Ok(()));
     let exact = matrix.closeness();
     prop_assert_eq!(found.as_slice(), exact.as_slice());
 
@@ -129,6 +130,50 @@ proptest! {
     ) {
         let graph = digraph(nodes, &pairs);
         assert_agrees_with_oracle(&Instance::weighted_directed(&graph, &weights).unwrap())?;
+    }
+
+    /// The check refuses a solved result with one value changed, on a graph and a
+    /// digraph, with and without weights.
+    #[test]
+    fn the_check_refuses_a_tampered_value(
+        (nodes, pairs, weights) in any_pairs(10).prop_flat_map(with_weights),
+        tampered in any::<prop::sample::Index>(),
+    ) {
+        let (undirected, directed) = (graph(nodes, &pairs), digraph(nodes, &pairs));
+        let instances = [
+            Instance::undirected(&undirected),
+            Instance::weighted_undirected(&undirected, &weights).unwrap(),
+            Instance::directed(&directed),
+            Instance::weighted_directed(&directed, &weights).unwrap(),
+        ];
+        let node = NodeId::new(tampered.index(nodes as usize) as u32);
+        for instance in instances {
+            let found = closeness::solve(&instance);
+            let (by_node, harmonic, total) = (found.as_slice().to_vec(), found.harmonic().to_vec(), found.distance_total());
+
+            let mut changed = by_node.clone();
+            let exact = changed[node.index()];
+            let claimed = Ratio::new(exact.numerator() + 1, exact.denominator()).unwrap();
+            changed[node.index()] = claimed;
+            prop_assert_eq!(
+                instance.check_closeness(&Closeness::new(changed, harmonic.clone(), total)),
+                Err(ClosenessViolation::ClosenessMismatch { node, claimed, found: exact })
+            );
+
+            let mut changed = harmonic.clone();
+            let exact = changed[node.index()];
+            let claimed = exact * 1.001 + 0.001;
+            changed[node.index()] = claimed;
+            prop_assert_eq!(
+                instance.check_closeness(&Closeness::new(by_node.clone(), changed, total)),
+                Err(ClosenessViolation::HarmonicMismatch { node, claimed, found: exact })
+            );
+
+            prop_assert_eq!(
+                instance.check_closeness(&Closeness::new(by_node, harmonic, total + 1)),
+                Err(ClosenessViolation::DistanceTotalMismatch { claimed: total + 1, found: total })
+            );
+        }
     }
 
     #[test]
@@ -227,4 +272,36 @@ fn a_weight_that_is_not_positive_and_finite_is_refused() {
         assert_eq!(Instance::weighted_undirected(&graph, &weights).unwrap_err(), error);
         assert_eq!(Instance::weighted_directed(&directed, &weights).unwrap_err(), error);
     }
+}
+
+#[test]
+fn the_check_refuses_a_result_of_the_wrong_length() {
+    let path = graph(3, &[(0, 1), (1, 2)]);
+    let instance = Instance::undirected(&path);
+    let found = closeness::solve(&instance);
+    let (by_node, harmonic) = (found.as_slice().to_vec(), found.harmonic().to_vec());
+
+    assert_eq!(
+        instance.check_closeness(&Closeness::new(by_node[..2].to_vec(), harmonic.clone(), 8)),
+        Err(ClosenessViolation::Length { nodes: 3, length: 2 })
+    );
+    assert_eq!(
+        instance.check_closeness(&Closeness::new(by_node, Vec::new(), 8)),
+        Err(ClosenessViolation::HarmonicLength { nodes: 3, length: 0 })
+    );
+}
+
+#[test]
+fn the_check_sums_distances_beyond_u64() {
+    // A path through nodes 0 to 16, and node 16 as the hub of 15 leaves, every edge as
+    // heavy as the range rule allows on 32 nodes, so a node's distance sum passes 2⁶⁴.
+    let path = (0..16).map(|node| (node, node + 1));
+    let leaves = (17..32).map(|leaf| (16, leaf));
+    let tree = graph(32, &path.chain(leaves).collect::<Pairs>());
+    let weights = vec![(1 << 56) - 1; tree.edge_count() as usize];
+    let instance = Instance::weighted_undirected(&tree, &weights).unwrap();
+
+    let found = closeness::solve(&instance);
+    assert!(found.distance_total() > u128::from(u64::MAX));
+    assert_eq!(instance.check_closeness(&found), Ok(()));
 }

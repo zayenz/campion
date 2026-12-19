@@ -35,10 +35,14 @@
 //! [`closeness::solve`] finds every node's closeness, an exact rational with the
 //! Wasserman-Faust correction for nodes that do not reach it, and its harmonic closeness,
 //! by a search from every node, with the same distances taken to each node.
+//! [`Instance::check_closeness`](distance::Instance::check_closeness) compares it with a
+//! slower recomputation from all-pairs distances.
 //!
 //! [`betweenness::solve`] finds every node's and every edge's betweenness by Brandes'
 //! algorithm, over the same shortest paths, with exact `u128` path counts that report
 //! overflow or `f64` counts that report a value that is not finite.
+//! [`Instance::check_betweenness`](distance::Instance::check_betweenness) compares it with
+//! a slower recomputation from all-pairs distances and path counts.
 //!
 //! [`pagerank::solve`] finds PageRank and personalised PageRank scores by power
 //! iteration, with a residual that
@@ -80,9 +84,10 @@
 //!   workspace and the checker.
 //! - [`eccentricity`] holds Takes-Kosters bounding, the search from every node of a
 //!   digraph, the reusable workspace and the checker.
-//! - [`closeness`] holds the search from every node for both closeness measures and its
-//!   reusable workspace.
-//! - [`betweenness`] holds Brandes' algorithm and its reusable workspace.
+//! - [`closeness`] holds the search from every node for both closeness measures, its
+//!   reusable workspace and the recomputing check.
+//! - [`betweenness`] holds Brandes' algorithm, its reusable workspace and the recomputing
+//!   check.
 //! - [`pagerank`] holds power iteration, its reusable workspace and the checker.
 //! - [`eigenvector`] holds power iteration on A + I, its reusable workspace and the
 //!   checker.

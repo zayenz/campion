@@ -1,11 +1,11 @@
 //! Node and edge betweenness against the exact rational oracle within the module's
 //! rounding bound, on multigraphs and digraphs with and without weights, with path counts
 //! beyond `u64`, `u128` and f64's exact integers, normalisation, the empty graph, refused
-//! weights and relabelling.
+//! weights, relabelling, and the check against tampered results.
 
 use campion_graph::generators::grid;
 use campion_graph::{Digraph, EdgeId, Graph, NodeId};
-use campion_network::betweenness::{self, Betweenness, BetweennessError, Counting};
+use campion_network::betweenness::{self, Betweenness, BetweennessError, BetweennessViolation, Counting};
 use campion_network::brute_force;
 use campion_network::distance::{Instance, WeightError};
 use campion_testkit::{property_config, shuffled};
@@ -99,8 +99,18 @@ fn assert_close(found: &[f64], expected: &[f64], relative: f64) -> Result<(), Te
     Ok(())
 }
 
+/// Every combination of normalisation and endpoints, with exact counts.
+fn scalings() -> [betweenness::Options; 4] {
+    [(false, false), (true, false), (false, true), (true, true)].map(|(normalized, endpoints)| betweenness::Options {
+        normalized,
+        endpoints,
+        ..EXACT
+    })
+}
+
 /// Solves `instance` with exact and with floating counts, and requires both to agree
-/// with the oracle's exact rationals within the rounding bound.
+/// with the oracle's exact rationals within the rounding bound, and the check to pass
+/// them and the solve under every scaling.
 fn assert_agrees_with_oracle(instance: &Instance<'_>) -> Result<(), TestCaseError> {
     let exact = brute_force::betweenness(instance).expect("small graphs give small denominators");
     let expected_nodes: Vec<f64> = exact.nodes.iter().map(|value| value.to_f64()).collect();
@@ -110,6 +120,11 @@ fn assert_agrees_with_oracle(instance: &Instance<'_>) -> Result<(), TestCaseErro
         let found = betweenness::solve(instance, &options).unwrap();
         assert_close(found.as_slice(), &expected_nodes, relative)?;
         assert_close(found.edges(), &expected_edges, relative)?;
+        prop_assert_eq!(instance.check_betweenness(&found, &options), Ok(()));
+    }
+    for options in scalings() {
+        let found = betweenness::solve(instance, &options).unwrap();
+        prop_assert_eq!(instance.check_betweenness(&found, &options), Ok(()));
     }
     Ok(())
 }
@@ -155,6 +170,51 @@ proptest! {
     ) {
         let graph = digraph(nodes, &pairs);
         assert_agrees_with_oracle(&Instance::weighted_directed(&graph, &weights).unwrap())?;
+    }
+
+    /// The check refuses a solved result with one node's or one edge's value changed, on
+    /// a graph and a digraph, with and without weights.
+    #[test]
+    fn the_check_refuses_a_tampered_value(
+        (nodes, pairs, weights) in any_pairs(8).prop_flat_map(with_weights),
+        tampered in any::<prop::sample::Index>(),
+        options in prop::sample::select(scalings().to_vec()),
+    ) {
+        let (undirected, directed) = (graph(nodes, &pairs), digraph(nodes, &pairs));
+        let instances = [
+            Instance::undirected(&undirected),
+            Instance::weighted_undirected(&undirected, &weights).unwrap(),
+            Instance::directed(&directed),
+            Instance::weighted_directed(&directed, &weights).unwrap(),
+        ];
+        let change = |value: f64| value * 1.001 + 0.001;
+        for instance in instances {
+            let found = betweenness::solve(&instance, &options).unwrap();
+            let (by_node, by_edge) = (found.as_slice().to_vec(), found.edges().to_vec());
+
+            let node = tampered.index(by_node.len());
+            let mut changed = by_node.clone();
+            changed[node] = change(changed[node]);
+            let error = instance.check_betweenness(&Betweenness::new(changed, by_edge.clone()), &options);
+            let is_node_mismatch = matches!(
+                error,
+                Err(BetweennessViolation::NodeMismatch { node: found, .. }) if found.index() == node
+            );
+            prop_assert!(is_node_mismatch, "{error:?}");
+
+            if by_edge.is_empty() {
+                continue;
+            }
+            let edge = tampered.index(by_edge.len());
+            let mut changed = by_edge;
+            changed[edge] = change(changed[edge]);
+            let error = instance.check_betweenness(&Betweenness::new(by_node, changed), &options);
+            let is_edge_mismatch = matches!(
+                error,
+                Err(BetweennessViolation::EdgeMismatch { edge: found, .. }) if found.index() == edge
+            );
+            prop_assert!(is_edge_mismatch, "{error:?}");
+        }
     }
 
     #[test]
@@ -205,8 +265,47 @@ fn exact_counts_reach_beyond_u64_on_a_grid() {
 fn exact_counts_beyond_u128_are_an_overflow() {
     let chain = diamond_chain(130);
 
-    let error = betweenness::solve(&Instance::undirected(&chain), &EXACT).unwrap_err();
+    let instance = Instance::undirected(&chain);
+    let error = betweenness::solve(&instance, &EXACT).unwrap_err();
     assert_eq!(error, BetweennessError::CountOverflow);
+
+    // The check counts exactly too, so it cannot recompute these values, whatever they are.
+    let zeros = Betweenness::new(
+        vec![0.0; chain.node_count() as usize],
+        vec![0.0; chain.edge_count() as usize],
+    );
+    assert_eq!(
+        instance.check_betweenness(&zeros, &EXACT),
+        Err(BetweennessViolation::CountOverflow)
+    );
+}
+
+#[test]
+fn the_check_passes_exact_counts_beyond_u64() {
+    // 2⁸⁰ paths from end to end, beyond u64 and f64's exact integers.
+    let chain = diamond_chain(80);
+    let instance = Instance::undirected(&chain);
+    let found = betweenness::solve(&instance, &EXACT).unwrap();
+    assert_eq!(instance.check_betweenness(&found, &EXACT), Ok(()));
+}
+
+#[test]
+fn the_check_refuses_a_result_of_the_wrong_length() {
+    let path = graph(3, &[(0, 1), (1, 2)]);
+    let instance = Instance::undirected(&path);
+    let check = |by_node: &[f64], by_edge: &[f64]| {
+        instance.check_betweenness(&Betweenness::new(by_node.to_vec(), by_edge.to_vec()), &EXACT)
+    };
+
+    assert_eq!(check(&[0.0, 1.0, 0.0], &[2.0, 2.0]), Ok(()));
+    assert_eq!(
+        check(&[0.0, 1.0], &[2.0, 2.0]),
+        Err(BetweennessViolation::Length { nodes: 3, length: 2 })
+    );
+    assert_eq!(
+        check(&[0.0, 1.0, 0.0], &[2.0]),
+        Err(BetweennessViolation::EdgeLength { edges: 2, length: 1 })
+    );
 }
 
 #[test]

@@ -1,4 +1,8 @@
-//! The oracles that tests compare the measures with, written from the definitions.
+//! The oracles that tests compare the measures with, written from the definitions. The
+//! public closeness and betweenness checks,
+//! [`Instance::check_closeness`](crate::distance::Instance::check_closeness) and
+//! [`Instance::check_betweenness`](crate::distance::Instance::check_betweenness), also
+//! recompute their values from [`DistanceMatrix`].
 //!
 //! [`DistanceMatrix::of`] finds every distance at once, by the Floyd-Warshall algorithm:
 //!
@@ -335,8 +339,10 @@ impl DistanceMatrix {
         self.distances_to_each_node()
             .map(|distances| {
                 let reachers = distances.len() as i128;
-                let sum: u64 = distances.iter().sum();
-                Ratio::new(reachers * reachers, i128::from(sum) * (nodes - 1)).unwrap_or(Ratio::from_integer(0))
+                // A distance is below 2⁶², so the sum of up to n − 1 of them is below 2⁹⁴ and
+                // its product with n − 1 below 2¹²⁶, as the closeness module describes.
+                let sum: u128 = distances.iter().copied().map(u128::from).sum();
+                Ratio::new(reachers * reachers, sum as i128 * (nodes - 1)).unwrap_or(Ratio::from_integer(0))
             })
             .collect()
     }
@@ -436,7 +442,7 @@ pub fn betweenness(instance: &Instance<'_>) -> Option<ExactBetweenness> {
 
 /// Returns the length of the lightest edge from node a to node b ≠ a at a · n + b, or
 /// `None` if there is none, both ways along an undirected edge.
-fn lightest_lengths(instance: &Instance<'_>) -> Vec<Option<u64>> {
+pub(crate) fn lightest_lengths(instance: &Instance<'_>) -> Vec<Option<u64>> {
     let nodes = instance.node_count() as usize;
     let mut lengths: Vec<Option<u64>> = vec![None; nodes * nodes];
     for ([first, second], length) in instance.edge_lengths() {

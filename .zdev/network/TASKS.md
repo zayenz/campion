@@ -3,9 +3,9 @@
 # Tasks: network
 
 - Total: 29
-- Ready: 3
+- Ready: 2
 - Blocked: 0
-- Done: 26
+- Done: 27
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -36,5 +36,5 @@
 | [network-025](tasks/025-allow-for-rounding-in-the-pagerank-relabelling-property-test.md) | Allow for rounding in the PageRank relabelling property test | done | network-012 |
 | [network-026](tasks/026-rename-options-structs-to-options-and-move-free-check-functi.md) | Move campion-network's free check functions onto models and name every settings struct Options | done | — |
 | [network-027](tasks/027-add-independent-result-checks-for-eigenvector-eccentricity-c.md) | Check eigenvector centrality by its residual and eccentricities by Takes-Kosters bounds | done | network-026 |
-| [network-028](tasks/028-check-closeness-and-betweenness-by-an-explicit-slower-recomp.md) | Check closeness and betweenness by an explicit slower recomputation | ready | network-026 |
+| [network-028](tasks/028-check-closeness-and-betweenness-by-an-explicit-slower-recomp.md) | Check closeness and betweenness by an explicit slower recomputation | done | network-026 |
 | [network-029](tasks/029-benchmark-ifub-pagerank-and-communities-on-real-graphs-and-r.md) | Benchmark iFUB, PageRank and communities on real graphs and record exact modularity | ready | — |

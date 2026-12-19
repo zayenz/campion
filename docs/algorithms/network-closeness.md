@@ -27,6 +27,10 @@ once:
 - `distance_total` gives the exact sum of every finite distance d(u, v) over ordered pairs
   u ≠ v, as a `u128`, so an undirected pair counts twice.
 
+`distance::Instance::check_closeness` compares a `Closeness` with a slower recomputation,
+as [the check](#the-check) describes, and `Closeness::new` builds a result from elsewhere
+for it to compare.
+
 `closeness::ClosenessWorkspace` solves like `solve`, and keeps its buffers between solves,
 so a warm workspace repeats a solve on an instance of the same kind, no larger, without
 allocating.
@@ -34,9 +38,8 @@ allocating.
 Any graph is accepted, connected or not, so the solve cannot fail. An empty graph gives
 empty results and a distance total of 0, and a graph of one node gives closeness 0.
 
-There is no checker. The tests compare the closeness exactly with the Floyd-Warshall
-oracle, and the harmonic closeness with an exact rational oracle within its rounding
-bound, on small graphs.
+The tests compare the closeness exactly with the Floyd-Warshall oracle, and the harmonic
+closeness with an exact rational oracle within its rounding bound, on small graphs.
 
 ## Graph semantics
 
@@ -77,6 +80,18 @@ graph without weights, or by Dijkstra's algorithm from `campion-path-search`,
 its count of reaching nodes and its harmonic sum. That gives every node's incoming
 distances without reversing a digraph. It takes O(nm) time without weights and
 O(n(m + n log n)) with them, and O(n + m) space.
+
+## The check
+
+No small certificate proves a closeness, since the result does not show every distance it
+comes from, and keeping every source's search in the workspace would cost O(nm) memory.
+`Instance::check_closeness` instead recomputes every value from the Floyd-Warshall
+distances of `brute_force::DistanceMatrix`, which share nothing with the solve's searches.
+It requires one closeness and one harmonic closeness per node, each closeness equal to the
+recomputed exact value, each harmonic closeness within a relative n · 2^−50 of the
+recomputed one, which covers the rounding of both, and the distance total equal to the
+recomputed one. A pass means that the two computations agree, not that a certificate
+holds. It takes O(n³) time and O(n²) space, so it suits small and medium graphs and tests.
 
 ## The oracle
 

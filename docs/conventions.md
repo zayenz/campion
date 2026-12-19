@@ -100,8 +100,8 @@ or independent checker.
 | `EigenvectorWorkspace` | `campion-network` | Not applicable | Residual and normalisation, not an error bound on the scores (`Links::check_eigenvector`) |
 | `DiameterWorkspace` | `campion-network` | Not applicable | Bound log, or a search from every node of a digraph (`distance::Instance::check_diameter`) |
 | `EccentricityWorkspace` | `campion-network` | Not applicable | Every eccentricity, by Takes-Kosters bounds from the searched sources and a search from each node they leave open (`distance::Instance::check_eccentricities`) |
-| `ClosenessWorkspace` | `campion-network` | Not applicable | Gap: no check |
-| `BetweennessWorkspace` | `campion-network` | Not applicable | Gap: no check |
+| `ClosenessWorkspace` | `campion-network` | Not applicable | Recomputation, not a certificate: every value from Floyd-Warshall distances (`distance::Instance::check_closeness`) |
+| `BetweennessWorkspace` | `campion-network` | Not applicable | Recomputation, not a certificate: every value from all-pairs distances and checked path counts (`distance::Instance::check_betweenness`) |
 | `HitsWorkspace` | `campion-network` | Not applicable | Residuals of both eigen-equations (`Links::check_hits`) |
 | `LouvainWorkspace` | `campion-network` | Not applicable | Not applicable (heuristic; tests check post-conditions) |
 | `LeidenWorkspace` | `campion-network` | Not applicable | Not applicable (heuristic; tests check post-conditions) |
