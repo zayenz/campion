@@ -60,6 +60,8 @@
 //! [`bounded_path`](DifferenceConstraints::bounded_path) finds a path of constraints
 //! older than a mark whose weight is at most a bound, which explains why the difference
 //! between its ends was already bounded at that mark.
+//! [`check_bounded_path`](DifferenceConstraints::check_bounded_path) confirms such a path
+//! without searching, for a host that keeps the ids.
 //! A node may have several constraints to another, and a self-loop of negative weight is
 //! rejected with an empty path. Removing constraints never makes feasible potentials
 //! infeasible, so a rollback keeps the current ones.
@@ -189,6 +191,47 @@ impl Display for ConstraintError {
 }
 
 impl Error for ConstraintError {}
+
+/// Why [`check_bounded_path`](DifferenceConstraints::check_bounded_path) refused a path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PathViolation {
+    /// Constraint `id` is not older than the mark, which covers `constraints`
+    /// constraints.
+    AfterMark { id: EdgeId, constraints: usize },
+    /// The first constraint, `id`, does not leave the source.
+    WrongStart { id: EdgeId },
+    /// Constraint `id` does not leave the node where the one before it ends.
+    BrokenWalk { id: EdgeId },
+    /// The path ends at `end` rather than at the target. An empty path ends at the
+    /// source.
+    WrongEnd { end: NodeId },
+    /// The total weight of the path is above the bound.
+    AboveBound { weight: i128, bound: i64 },
+}
+
+impl Display for PathViolation {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AfterMark { id, constraints } => write!(
+                formatter,
+                "constraint {} is not among the {constraints} older than the mark",
+                id.index()
+            ),
+            Self::WrongStart { id } => write!(formatter, "constraint {} does not leave the source", id.index()),
+            Self::BrokenWalk { id } => write!(
+                formatter,
+                "constraint {} does not leave where the one before it ends",
+                id.index()
+            ),
+            Self::WrongEnd { end } => write!(formatter, "the path ends at node {}, not the target", end.index()),
+            Self::AboveBound { weight, bound } => {
+                write!(formatter, "the path weighs {weight}, above the bound {bound}")
+            }
+        }
+    }
+}
+
+impl Error for PathViolation {}
 
 /// The weight limit is too large for the number of nodes, as the
 /// [module documentation](self#range-and-the-bound-on-potentials) describes.
@@ -362,6 +405,85 @@ impl DifferenceConstraints {
             .scratch
             .shortest_path(&self.graph, potentials, source, target, mark.0, limit);
         found.then_some(self.scratch.path.as_slice())
+    }
+
+    /// Confirms, without searching, that `path` witnesses x_target − x_source ≤ `bound`
+    /// at `mark`, as a path from [`bounded_path`](Self::bounded_path) does: a walk from
+    /// `source` to `target` over constraints older than `mark` whose total weight is at
+    /// most `bound`. The empty path is a witness only when `source` equals `target` and
+    /// `bound` is not negative. The walk need not be a shortest one, and its weight is
+    /// summed in `i128`, so a long walk of large weights does not overflow.
+    ///
+    /// A host that keeps the ids of a returned path as an explanation can check them
+    /// again while the mark is valid.
+    ///
+    /// ```
+    /// use campion_path_search::difference_constraints::{
+    ///     DifferenceConstraint, DifferenceConstraints, EdgeId, NodeId, PathViolation,
+    /// };
+    ///
+    /// let (a, b) = (NodeId::new(0), NodeId::new(1));
+    /// let mut system = DifferenceConstraints::new(2, 10)?;
+    /// system.add(DifferenceConstraint { from: a, to: b, weight: -3 })?;
+    /// let mark = system.mark();
+    ///
+    /// let path = [EdgeId::new(0)];
+    /// assert_eq!(system.check_bounded_path(a, b, -3, mark, &path), Ok(()));
+    /// assert_eq!(
+    ///     system.check_bounded_path(a, b, -4, mark, &path),
+    ///     Err(PathViolation::AboveBound { weight: -3, bound: -4 })
+    /// );
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// Returns the first [`PathViolation`] along the path.
+    ///
+    /// Panics if the workspace has no node `source` or `target`, or if `mark` is later
+    /// than the current constraints, as [`bounded_path`](Self::bounded_path) does.
+    pub fn check_bounded_path(
+        &self,
+        source: NodeId,
+        target: NodeId,
+        bound: i64,
+        mark: Mark,
+        path: &[EdgeId],
+    ) -> Result<(), PathViolation> {
+        self.assert_not_rolled_back(mark);
+        let nodes = self.potentials.len();
+        for end in [source, target] {
+            assert!(
+                end.index() < nodes,
+                "the workspace has {nodes} nodes and no node {}",
+                end.index()
+            );
+        }
+        let mut node = source;
+        let mut weight = 0_i128;
+        for (position, &id) in path.iter().enumerate() {
+            if id.index() >= mark.0 {
+                return Err(PathViolation::AfterMark {
+                    id,
+                    constraints: mark.0,
+                });
+            }
+            let constraint = self.graph.constraints[id.index()];
+            if constraint.from != node {
+                return Err(if position == 0 {
+                    PathViolation::WrongStart { id }
+                } else {
+                    PathViolation::BrokenWalk { id }
+                });
+            }
+            node = constraint.to;
+            weight += i128::from(constraint.weight);
+        }
+        if node != target {
+            return Err(PathViolation::WrongEnd { end: node });
+        }
+        if weight > i128::from(bound) {
+            return Err(PathViolation::AboveBound { weight, bound });
+        }
+        Ok(())
     }
 
     /// Returns how many times a repair has lowered a node's potential, recomputations

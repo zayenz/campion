@@ -5,6 +5,7 @@ use campion_graph::Digraph;
 use campion_path_search::bellman_ford::{self, ShortestPathsOutcome};
 use campion_path_search::difference_constraints::{
     Addition, ConstraintError, DifferenceConstraint, DifferenceConstraints, EdgeId, Mark, NodeId, Overflow,
+    PathViolation,
 };
 use campion_path_search::single_source::Instance;
 use campion_testkit::property_config;
@@ -228,15 +229,9 @@ fn check_query(
         return;
     };
     assert!(within, "a path {path:?} within {bound}, but {distance:?}");
-    let mut node = source;
-    let mut weight = 0;
-    for id in path {
-        let step = older.get(id.index()).expect("the path uses older constraints");
-        assert_eq!(step.from, node, "path {path:?} is not a walk");
-        node = step.to;
-        weight += step.weight;
-    }
-    assert_eq!(node, target, "path {path:?} does not end at the target");
+    let path = path.to_vec();
+    assert_eq!(system.check_bounded_path(source, target, bound, mark, &path), Ok(()));
+    let weight: i64 = path.iter().map(|id| older[id.index()].weight).sum();
     assert_eq!(Some(weight), distance, "path {path:?} is not a shortest one");
 }
 
@@ -334,6 +329,96 @@ fn bounded_path_panics_at_a_rolled_back_mark() {
     let later = system.mark();
     system.rollback(start);
     system.bounded_path(NodeId::new(0), NodeId::new(1), 0, later);
+}
+
+fn ids(indices: &[u32]) -> Vec<EdgeId> {
+    indices.iter().map(|&index| EdgeId::new(index)).collect()
+}
+
+/// Tampers with the path 0 → 1 → 2 of weight −3 over the constraints before a mark.
+#[test]
+fn check_bounded_path_reports_each_violation_of_a_tampered_path() {
+    let mut system = DifferenceConstraints::new(3, 10).unwrap();
+    for (from, to, weight) in [(0, 1, -1), (1, 2, -2), (2, 0, 5)] {
+        system.add(constraint(from, to, weight)).unwrap();
+    }
+    let mark = system.mark();
+    system.add(constraint(0, 2, -4)).unwrap();
+    let (a, b, c) = (NodeId::new(0), NodeId::new(1), NodeId::new(2));
+    let check =
+        |source, target, bound, path: &[u32]| system.check_bounded_path(source, target, bound, mark, &ids(path));
+
+    assert_eq!(check(a, c, -3, &[0, 1]), Ok(()));
+    assert_eq!(check(a, c, 10, &[0, 1, 2, 0, 1]), Ok(()));
+    assert_eq!(check(a, a, 0, &[]), Ok(()));
+    assert_eq!(
+        check(a, c, -4, &[3]),
+        Err(PathViolation::AfterMark {
+            id: EdgeId::new(3),
+            constraints: 3
+        })
+    );
+    assert_eq!(
+        check(a, c, -3, &[0, 7]),
+        Err(PathViolation::AfterMark {
+            id: EdgeId::new(7),
+            constraints: 3
+        })
+    );
+    assert_eq!(
+        check(a, c, -3, &[1, 0]),
+        Err(PathViolation::WrongStart { id: EdgeId::new(1) })
+    );
+    assert_eq!(
+        check(a, c, -3, &[0, 0]),
+        Err(PathViolation::BrokenWalk { id: EdgeId::new(0) })
+    );
+    assert_eq!(check(a, c, -3, &[0]), Err(PathViolation::WrongEnd { end: b }));
+    assert_eq!(check(a, c, 0, &[]), Err(PathViolation::WrongEnd { end: a }));
+    assert_eq!(
+        check(a, c, -4, &[0, 1]),
+        Err(PathViolation::AboveBound { weight: -3, bound: -4 })
+    );
+    assert_eq!(
+        check(a, a, -1, &[]),
+        Err(PathViolation::AboveBound { weight: 0, bound: -1 })
+    );
+}
+
+/// Five turns of a self-loop at the largest weight limit weigh more than `i64::MAX`.
+#[test]
+fn check_bounded_path_sums_a_weight_that_would_overflow_i64() {
+    let weight_limit = i64::MAX as u64 / k(1);
+    let mut system = DifferenceConstraints::new(1, weight_limit).unwrap();
+    let weight = weight_limit as i64;
+    system.add(constraint(0, 0, weight)).unwrap();
+    let mark = system.mark();
+    let node = NodeId::new(0);
+
+    let total = 5 * i128::from(weight);
+    assert!(total > i128::from(i64::MAX));
+    assert_eq!(
+        system.check_bounded_path(node, node, i64::MAX, mark, &ids(&[0; 5])),
+        Err(PathViolation::AboveBound {
+            weight: total,
+            bound: i64::MAX
+        })
+    );
+    assert_eq!(
+        system.check_bounded_path(node, node, i64::MAX, mark, &ids(&[0; 3])),
+        Ok(())
+    );
+}
+
+#[test]
+#[should_panic(expected = "has been rolled back")]
+fn check_bounded_path_panics_at_a_rolled_back_mark() {
+    let mut system = DifferenceConstraints::new(2, 10).unwrap();
+    let start = system.mark();
+    system.add(constraint(0, 1, -1)).unwrap();
+    let later = system.mark();
+    system.rollback(start);
+    let _ = system.check_bounded_path(NodeId::new(0), NodeId::new(1), 0, later, &[]);
 }
 
 #[test]

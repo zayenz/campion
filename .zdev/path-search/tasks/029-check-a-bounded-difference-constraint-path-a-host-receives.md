@@ -3,7 +3,7 @@ schema_version = 1
 id = "path-search-029"
 key = "difference-path-check"
 area = "path-search"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -27,12 +27,20 @@ path-search-024 added `DifferenceConstraints::bounded_path` (`crates/campion-pat
 
 ## Done when
 
-- [ ] A documented check method on `DifferenceConstraints` returns a typed violation for an id at or after the mark, a broken walk, a wrong start or end, and a sum above the bound.
-- [ ] The random add/rollback property test passes every returned path through the new check instead of its hand-written walk.
-- [ ] Focused tests show each violation on a tampered path, including a sum that would overflow `i64`.
-- [ ] The `DifferenceConstraints` row in `docs/conventions.md` names the check.
+- [x] A documented check method on `DifferenceConstraints` returns a typed violation for an id at or after the mark, a broken walk, a wrong start or end, and a sum above the bound.
+- [x] The random add/rollback property test passes every returned path through the new check instead of its hand-written walk.
+- [x] Focused tests show each violation on a tampered path, including a sum that would overflow `i64`.
+- [x] The `DifferenceConstraints` row in `docs/conventions.md` names the check.
 
 ## Validation
 
 - Run `cargo test -p campion-path-search --locked`.
 - Run `just check`.
+
+## Result
+
+DifferenceConstraints::check_bounded_path confirms without searching that a host's path is a walk from source to target over constraints older than the mark whose i128 weight is within the bound, reporting a typed PathViolation (AfterMark, WrongStart, BrokenWalk, WrongEnd, AboveBound); panics like bounded_path on a rolled-back mark or unknown node. The add/rollback property test validates returned paths through it; tamper and i64-overflow tests cover each violation; docs/conventions.md names bounded_path and check_bounded_path as the witness.
+
+Validation:
+
+- just check in the worktree; verifier just rust on the rebased branch; independent verifier pass; landed changed lines identical to the verified commit (only diff context in docs/conventions.md differs)
