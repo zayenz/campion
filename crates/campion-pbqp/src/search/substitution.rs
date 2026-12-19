@@ -103,7 +103,16 @@
 //! c₀^ḡ lies between 0 and −offset, so B is exact, and the test compares c̃^ḡ
 //! with −B without forming another sum; a negation that saturates only moves
 //! more options to K. The active rule compares costs with zero only. On f64
-//! the differences round, as dead-end elimination's comparisons do.
+//! the differences round, as dead-end elimination's comparisons do. On
+//! [`Lex`](campion_core::Lex) each trailing component of a live c̃ or C̃ lies
+//! within 3·2⁵⁹ (the working range of [`crate::working`]), so a difference
+//! lies within 6·2⁵⁹ and a sum of two within 12·2⁵⁹, inside `i64`. The
+//! builder refuses ḡ if a component exceeds its bound, and the pass then
+//! removes nothing. Soft arc consistency on an accepted ḡ can still drift a
+//! trailing component of its own Δ past the working range; the difference
+//! state then records a fault, and the pass removes nothing either. The
+//! fault stays in the difference state, which the pass drops, so the
+//! search goes on.
 //!
 //! **Certificate.** On i64, when the root has a certificate, the pass returns
 //! a [`SubstitutionCertificate`] of the root certificate before the pass, N,
@@ -260,8 +269,9 @@ struct DualBound {
 /// Bounds the difference `instance` with the soft arc consistency of
 /// `classes`, then VACε if it `is_scaled`, all without an upper bound, and
 /// returns which of `substituted` its reparametrisation cannot prove. Returns
-/// `None` if the engine removed an option or failed, which the ∞ closure
-/// rules out.
+/// `None` if a write of the difference state left the
+/// [working range](crate::working#working-range), or if the engine removed
+/// an option or failed, which the ∞ closure rules out.
 fn bound_difference<C: ExactCost>(
     instance: &Instance<C>,
     is_scaled: bool,
@@ -276,6 +286,9 @@ fn bound_difference<C: ExactCost>(
         outcome = C::enforce_vac(&mut state, C::INFINITY, Stop::AtFixpoint);
     }
     let graph = state.graph();
+    if graph.range_fault().is_some() {
+        return None;
+    }
     let is_whole = (0..graph.node_count()).all(|index| {
         let domain = graph.domain(NodeId::new(index));
         domain.count() == domain.len()
@@ -532,4 +545,32 @@ impl<C: Cost> Residual<C> {
 /// Returns the least of `costs`, ∞ if there are none.
 fn lowest<C: Cost>(costs: impl Iterator<Item = C>) -> C {
     costs.fold(C::INFINITY, |least, cost| if cost < least { cost } else { least })
+}
+
+#[cfg(test)]
+mod tests {
+    use campion_core::Lex;
+
+    use super::*;
+
+    /// A difference instance whose soft arc consistency would move a
+    /// trailing component past the working range proves nothing, rather
+    /// than failing. Its unary cost of 2⁶⁰ in component 1 is one the builder
+    /// would refuse, so that the first projection faults.
+    #[test]
+    fn a_difference_state_beyond_the_working_range_proves_nothing() {
+        let mut builder = Instance::builder();
+        builder.add_node(vec![Lex::new([0, 0]), Lex::new([1, 0])]).unwrap();
+        let mut instance = builder.build().unwrap();
+        for costs in &mut instance.vectors {
+            *costs = vec![Lex::new([0, 1 << 60]), Lex::new([1, 0])];
+        }
+        let classes = Classes {
+            reductions: None,
+            dead_end_elimination: false,
+            ..Classes::SEARCH
+        };
+
+        assert!(bound_difference(&instance, false, classes, &[Bitset::new(2)]).is_none());
+    }
 }

@@ -28,6 +28,11 @@
 //!   counts as one node of the root task. Each worker propagates its root
 //!   before its first task, under the incumbent's bound when the search
 //!   started, so every root is the same state; only the root task's counts.
+//! - **Range faults.** A worker's own control records a range fault of its
+//!   search, which then stops; a worker left without a root by one abandons
+//!   every later task. The task reports the fault, and the master's merge
+//!   passes it to the solve's control, which ends the search after the
+//!   round ([`Control::stop_on_range_fault`]).
 //! - **Termination and bounds** are those of [`phbfs`](super::phbfs) and its
 //!   [`GlobalBound`]: between rounds no lease is outstanding, so an empty pool
 //!   proves the incumbent optimal, or the instance infeasible without one.
@@ -72,7 +77,7 @@ use super::{Control, Decision};
 use crate::certificate::Certificate;
 use crate::exact::{ExactCost, Searched};
 use crate::model::Instance;
-use crate::working::{NoObserver, WorkerId};
+use crate::working::{NoObserver, RangeFault, WorkerId};
 
 /// The most search nodes that one task explores. It bounds the length of a
 /// round, and so how far past a time limit a run can go.
@@ -168,7 +173,8 @@ pub(super) struct Task<C, S> {
 }
 
 /// What a task found: its probe, its best solution if it found a better one
-/// than the round's incumbent, and the search nodes it explored.
+/// than the round's incumbent, the search nodes it explored and the range
+/// fault that stopped its worker, if one did.
 #[derive(Debug)]
 pub(super) struct TaskReport<C, S> {
     index: usize,
@@ -176,6 +182,7 @@ pub(super) struct TaskReport<C, S> {
     probe: Probe<Decision, C>,
     solution: Option<Arc<Solution<C, usize>>>,
     nodes: u64,
+    range_fault: Option<RangeFault>,
 }
 
 /// What a worker sends the master.
@@ -281,8 +288,8 @@ impl<'m, 'a, C: ExactCost, S: NodeOrder + Clone, O: SearchObserver<C>> Rounds<'m
 
     /// Merges the reports of a round, in task order: offers each solution
     /// to the incumbent and passes it on if accepted, merges each probe into
-    /// the pool, takes back each lane and counts each task's nodes. Then
-    /// reports the global lower bound if it rose.
+    /// the pool, takes back each lane, counts each task's nodes and passes
+    /// on its range fault. Then reports the global lower bound if it rose.
     pub(super) fn merge(&mut self, reports: Vec<TaskReport<C, S>>) {
         for report in reports {
             if let Some(solution) = report.solution {
@@ -295,6 +302,9 @@ impl<'m, 'a, C: ExactCost, S: NodeOrder + Clone, O: SearchObserver<C>> Rounds<'m
             self.pool.merge(report.probe);
             self.lanes[report.index] = Some(report.lane);
             self.control.add_nodes(report.nodes);
+            if let Some(fault) = report.range_fault {
+                self.control.stop_on_range_fault(fault);
+            }
         }
         if self.pool.is_root_explored() {
             self.bound.report_rise(&self.pool, self.view, self.observer);
@@ -411,12 +421,18 @@ impl<C: ExactCost, S: NodeOrder> Worker<'_, '_, C, S> {
         );
         let mut root: Option<Root> = None;
         for task in tasks {
-            let root = root.get_or_insert_with(|| {
-                search
-                    .propagate_root(self.root_cutoff)
-                    .expect("a worker's own control never stops it")
-            });
-            let report = explore(&mut search, &incumbent, root, task);
+            if root.is_none() {
+                // Only a range fault stops a worker's own control.
+                root = search.propagate_root(self.root_cutoff);
+            }
+            let report = match &root {
+                Some(root) => explore(&mut search, &incumbent, root, task),
+                None => abandon(task),
+            };
+            let report = TaskReport {
+                range_fault: control.range_fault(),
+                ..report
+            };
             self.reports
                 .send(Message::Done { worker, report })
                 .expect("the master receives until every worker has ended");
@@ -472,6 +488,26 @@ fn explore<C: ExactCost, S: NodeOrder>(
         probe,
         solution,
         nodes,
+        range_fault: None,
+    }
+}
+
+/// Returns the report of `task` on a worker without a root, which abandons
+/// the leased region.
+fn abandon<C: ExactCost, S>(task: Task<C, S>) -> TaskReport<C, S> {
+    TaskReport {
+        index: task.index,
+        lane: task.lane,
+        probe: Probe {
+            lease: task.lease.id,
+            below: Vec::new(),
+            open: Vec::new(),
+            abandoned: task.lease.bound,
+            cutoff: C::INFINITY,
+        },
+        solution: None,
+        nodes: 0,
+        range_fault: None,
     }
 }
 

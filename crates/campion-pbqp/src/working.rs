@@ -47,6 +47,38 @@
 //! explanation still reads them after undo, after the edge's index is reused
 //! and after the graph is dropped.
 //!
+//! **Working range.** On a [`Lex`](campion_core::Lex) cost, the kernel keeps
+//! every trailing component of every finite cost it stores within W = 2⁵⁹
+//! in magnitude: the Δ entries, the unary costs before the projected amounts
+//! are subtracted, those amounts, c₀ and the matrices of created edges. The
+//! leading component follows the scalar rule, as on i64. Soft arc
+//! consistency can drift a trailing component of Δ without bound, because
+//! a move of a lexicographically small amount may carry a trailing component
+//! of any size, so no bound on the moves of a solve exists, and the kernel
+//! checks instead. A cost move or unary projection that would store a value
+//! beyond W changes nothing and records a [`RangeFault`]; a created edge with
+//! an entry beyond W is still created, so that its reduction stays
+//! consistent, and records the fault too. The fault is sticky: undo and
+//! dropping history keep it, and a fork copies it. The propagation engine
+//! stops at the end of the step that faulted, and the search turns the fault
+//! into a typed error of the solve, so no value of the faulted state reaches
+//! a bound, an incumbent or a proof.
+//!
+//! The limit leaves every fixed sum of stored values inside i64. The
+//! instance builder's range rule bounds each normalised entry, and each sum
+//! of parallel edges' entries, by 2⁴⁸ ≤ W, so a reparametrised
+//! edge cost C(a,b) − Δ(a) − Δ(b) lies within 3W and a reparametrised unary
+//! cost within 2W. The largest fixed sum of those that the solver forms is
+//! RII's: a unary cost, two edge costs and the replaced edge's cost, within
+//! 11W; the amounts of cost moves stay within 8W and the stored values they
+//! change within 9W before the check. 11W is below 2⁶³, so none of these
+//! sums reaches the failure of [`Lex`](campion_core::Lex) arithmetic. Sums
+//! over every edge of a node, or over a whole subproblem, have no such
+//! bound: dead-end elimination checks each partial sum against W and
+//! declines the test beyond it, and bucket elimination checks the summed
+//! magnitudes of its tables before it adds any. Scalar costs have no
+//! components, so none of these checks costs them anything.
+//!
 //! Edge matrices are read through an [`Orientation`], a zero-sized type that
 //! lets one kernel serve both endpoints of the stored matrix. Callers dispatch
 //! once on an adjacency entry's [`Side`]:
@@ -330,6 +362,38 @@ pub(crate) struct Mark {
     moves: usize,
 }
 
+/// W, the largest magnitude of a trailing component of a lexicographic cost
+/// that the working graph stores, as the
+/// [module documentation](self#working-range) argues.
+const WORKING_LIMIT: u64 = 1 << 59;
+
+/// A write that would have taken trailing component `component` of a
+/// lexicographic cost beyond the working range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RangeFault {
+    /// The component's index, at least 1.
+    pub(crate) component: usize,
+}
+
+impl RangeFault {
+    /// Returns the fault that storing `cost` would be: its first trailing
+    /// component beyond W in magnitude. Returns `None` for a scalar cost,
+    /// for ∞ and for a cost within the range.
+    #[inline]
+    pub(crate) fn of<C: Cost>(cost: C) -> Option<Self> {
+        let components = cost.components()?;
+        if cost.is_infinite() {
+            return None;
+        }
+        let position = components[1..]
+            .iter()
+            .position(|component| component.unsigned_abs() > WORKING_LIMIT)?;
+        Some(Self {
+            component: position + 1,
+        })
+    }
+}
+
 /// The solver's working graph over an instance.
 ///
 /// Nodes are the instance's nodes and options keep their original indices.
@@ -349,8 +413,12 @@ pub(crate) struct Mark {
 /// `Clone` is an exact copy, history and observer included.
 ///
 /// Equality compares graph state, not history: it ignores the change feed,
-/// the move journal, the next inference id and whether events are marked as
-/// recomputation.
+/// the move journal, the next inference id, whether events are marked as
+/// recomputation and the range fault.
+///
+/// A write that would leave the [working range](self#working-range) records
+/// a [`RangeFault`], which [`range_fault`](Self::range_fault) returns from
+/// then on.
 ///
 /// [`project_edge`]: Self::project_edge
 /// [`extend_edge`]: Self::extend_edge
@@ -420,6 +488,9 @@ pub(crate) struct WorkingGraph<'a, C, Obs = NoObserver> {
     /// before, which every event carries. A session setting, like the
     /// worker: neither trailed nor part of the graph's state.
     is_recomputing: bool,
+    /// The first write that would have left the working range. Undo keeps
+    /// it, so a search that sees it ends instead of going on.
+    range_fault: Option<RangeFault>,
     observer: Obs,
 }
 
@@ -448,6 +519,7 @@ impl<C: PartialEq, Obs: PartialEq> PartialEq for WorkingGraph<'_, C, Obs> {
             next_inference: _,
             worker,
             is_recomputing: _,
+            range_fault: _,
             observer,
         } = self;
         *instance == other.instance
@@ -535,6 +607,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             next_inference: InferenceId::FIRST,
             worker,
             is_recomputing: false,
+            range_fault: None,
             observer,
         }
     }
@@ -550,7 +623,8 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     /// Its trail starts empty, so it cannot undo past the fork, and its change
     /// feed has no pending changes and a history of its own. Its move journal
     /// is enabled if the graph's is, and starts empty. It continues the
-    /// graph's inference ids. Forking emits no events.
+    /// graph's inference ids and keeps its range fault. Forking emits no
+    /// events.
     pub(crate) fn fork<Fob: Observer<C>>(&self, worker: WorkerId, observer: Fob) -> WorkingGraph<'a, C, Fob> {
         // Destructured in full, so that a new field cannot be left out.
         let Self {
@@ -575,6 +649,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             next_inference,
             worker: _,
             is_recomputing: _,
+            range_fault,
             observer: _,
         } = self;
         WorkingGraph {
@@ -599,6 +674,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             next_inference: *next_inference,
             worker,
             is_recomputing: false,
+            range_fault: *range_fault,
             observer,
         }
     }
@@ -616,6 +692,12 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     /// stops doing so.
     pub(crate) fn set_recomputing(&mut self, is_recomputing: bool) {
         self.is_recomputing = is_recomputing;
+    }
+
+    /// Returns the first write that would have left the
+    /// [working range](self#working-range), or `None` if no write did.
+    pub(crate) fn range_fault(&self) -> Option<RangeFault> {
+        self.range_fault
     }
 
     pub(crate) fn node_count(&self) -> usize {
@@ -801,6 +883,10 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     /// Panics if `amount` is negative or ∞, or if the move would take the Δ
     /// entry or a finite unary cost to ∞ or to the lowest finite cost. The
     /// graph is then unchanged.
+    ///
+    /// A move that would take a trailing component of the Δ entry or the
+    /// unary cost beyond the [working range](self#working-range) records a
+    /// [`RangeFault`] and changes nothing else.
     pub(crate) fn project_edge(&mut self, edge: GraphEdge, side: Side, option: usize, amount: C) {
         self.move_edge_cost(edge, side, option, Direction::Project, amount);
     }
@@ -818,6 +904,10 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     /// Moves `amount` from every unary cost of `node`, live or not, into c₀.
     /// The caller chooses an amount no larger than the least live cost.
     ///
+    /// A projection that would take a trailing component of the projected
+    /// amount or of c₀ beyond the [working range](self#working-range)
+    /// records a [`RangeFault`] and changes nothing else.
+    ///
     /// # Panics
     ///
     /// Panics if `amount` is negative or ∞.
@@ -828,8 +918,12 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         }
         let projected = self.projected[node.0];
         let constant = self.constant;
-        self.projected[node.0] = projected.plus(amount);
-        self.constant = constant.plus(amount);
+        let (projected_after, constant_after) = (projected.plus(amount), constant.plus(amount));
+        if self.record_range_fault(&[projected_after, constant_after]) {
+            return;
+        }
+        self.projected[node.0] = projected_after;
+        self.constant = constant_after;
         self.trail.push(Change::UnaryProjected {
             node,
             projected,
@@ -908,7 +1002,10 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     ///
     /// This adds the matrix to the cost of every assignment, so the caller
     /// takes the same cost out, as a reduction does when it eliminates the
-    /// node `eliminated` and replaces its edges. The edge's [`Origin`] records
+    /// node `eliminated` and replaces its edges. A matrix with an entry
+    /// beyond the [working range](self#working-range) records a
+    /// [`RangeFault`], and the edge is still created, so that the reduction
+    /// leaves a consistent graph. The edge's [`Origin`] records
     /// that node, its live options now, which are those it is eliminated with,
     /// and the next inference id. The matrix lives in the graph's arena until
     /// undo releases it, and as long as an explanation keeps it.
@@ -944,6 +1041,9 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         sources.sort();
         let edge = GraphEdge(self.edge_count());
         trail::check_edge(edge.0);
+        // The edge is created even with a fault, so that the reduction leaves
+        // a consistent graph.
+        self.record_range_fault(matrix.costs());
         let metadata = MatrixMetadata::of(&matrix);
         self.created.push(Arc::new(CreatedEdge {
             edge: EdgeRecord {
@@ -1192,9 +1292,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         let node = self.endpoint(edge, side);
         let delta_index = self.delta_index(edge, side, option);
         let unary_index = self.unary_index(node, option);
-        let delta_entry = &mut self.deltas[delta_index];
-        let unary_entry = &mut self.unary[unary_index];
-        let (delta, unary) = (*delta_entry, *unary_entry);
+        let (delta, unary) = (self.deltas[delta_index], self.unary[unary_index]);
         let (delta_after, unary_after) = match direction {
             Direction::Project => (delta.plus(amount), unary.plus(amount)),
             Direction::Extend => (delta.minus(amount), unary.minus(amount)),
@@ -1206,7 +1304,10 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             stays_in_range(delta, delta_after) && stays_in_range(unary, unary_after),
             "moving {amount:?} would take a cost to the end of its range"
         );
-        (*delta_entry, *unary_entry) = (delta_after, unary_after);
+        if self.record_range_fault(&[delta_after, unary_after]) {
+            return;
+        }
+        (self.deltas[delta_index], self.unary[unary_index]) = (delta_after, unary_after);
         self.feed
             .record(self.trail.len(), direction.graph_change(edge, side, option));
         self.trail.push(Change::EdgeMoved {
@@ -1224,6 +1325,17 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             }
         }
         self.record_move(direction.cost_move(edge, side, option, amount));
+    }
+
+    /// Records the fault of the first of `costs` that lies beyond the
+    /// [working range](self#working-range), unless the graph holds a fault
+    /// already, and returns whether one did.
+    fn record_range_fault(&mut self, costs: &[C]) -> bool {
+        let Some(fault) = costs.iter().find_map(|&cost| RangeFault::of(cost)) else {
+            return false;
+        };
+        self.range_fault.get_or_insert(fault);
+        true
     }
 
     /// Lists `cost_move` in the move journal, if it is enabled, and emits it.
@@ -1825,6 +1937,7 @@ mod tests {
     use std::collections::BTreeSet;
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
+    use campion_core::Lex;
     use campion_testkit::property_config;
     use proptest::prelude::*;
     use proptest::sample::Index;
@@ -1838,20 +1951,72 @@ mod tests {
 
     /// A cost type the tests build instances of from drawn i64 costs.
     trait TestCost: Cost {
+        /// The sum of an assignment's cost terms, as the checks compare it.
+        type Sum: PartialEq + std::fmt::Debug;
+
         /// Converts a draw, where `INF` stands for ∞.
         fn from_draw(draw: i64) -> Self;
+
+        /// Converts a drawn amount of a cost move, which is not negative.
+        fn amount_from_draw(draw: i64) -> Self {
+            Self::from_draw(draw)
+        }
+
+        /// Returns the sum of `terms`, exactly where the cost type is exact.
+        fn sum(terms: &[Self]) -> Self::Sum;
     }
 
     impl TestCost for i64 {
+        type Sum = i64;
+
         fn from_draw(draw: i64) -> Self {
             draw
+        }
+
+        fn sum(terms: &[Self]) -> i64 {
+            terms.iter().fold(0, |sum, &term| sum.plus(term))
         }
     }
 
     /// Dyadic costs, whose sums are exact, so f64 costs compare exactly.
     impl TestCost for f64 {
+        type Sum = f64;
+
         fn from_draw(draw: i64) -> Self {
             if draw == INF { f64::INFINITY } else { draw as f64 / 8.0 }
+        }
+
+        fn sum(terms: &[Self]) -> f64 {
+            terms.iter().fold(0.0, |sum, &term| sum.plus(term))
+        }
+    }
+
+    /// Costs whose trailing components have opposite signs, within the
+    /// builder's bound for up to 11 tables, and amounts whose trailing
+    /// components are a large part of the working range W = 2⁵⁹, so that two
+    /// moves on one entry can cross it, some with a leading component of 0.
+    impl TestCost for Lex<3> {
+        /// Each component summed in i128, or `None` for ∞: a widened
+        /// oracle, which no sum of terms can overflow.
+        type Sum = Option<[i128; 3]>;
+
+        fn from_draw(draw: i64) -> Self {
+            if draw == INF {
+                Lex::INFINITY
+            } else {
+                Lex::new([draw, draw << 40, -(draw << 40)])
+            }
+        }
+
+        fn amount_from_draw(draw: i64) -> Self {
+            Lex::new([draw % 2, draw << 56, -(draw << 55)])
+        }
+
+        fn sum(terms: &[Self]) -> Option<[i128; 3]> {
+            terms.iter().try_fold([0; 3], |sum, term| {
+                let components = term.to_array();
+                (!term.is_infinite()).then(|| std::array::from_fn(|k| sum[k] + i128::from(components[k])))
+            })
         }
     }
 
@@ -1927,13 +2092,18 @@ mod tests {
         })
     }
 
-    /// The sum over the instance's normalised unary costs and edge matrices.
-    fn normalised_cost<C: Cost>(instance: &Instance<C>, assignment: &[usize]) -> C {
-        let unary = (0..instance.node_count()).fold(C::ZERO, |sum, index| {
+    /// The terms of the instance's normalised unary costs and edge matrices.
+    fn normalised_terms<C: Cost>(instance: &Instance<C>, assignment: &[usize]) -> Vec<C> {
+        let unary = (0..instance.node_count()).map(|index| {
             let costs = instance.vector(instance.node(NodeId::new(index)).costs());
-            sum.plus(costs[assignment[index]])
+            costs[assignment[index]]
         });
-        unary.plus(instance_edge_cost(instance, assignment))
+        let edges = instance.edges().iter().map(|edge| {
+            instance
+                .matrix(edge.matrix())
+                .cost(assignment[edge.first().index()], assignment[edge.second().index()])
+        });
+        unary.chain(edges).collect()
     }
 
     fn graph_edge_cost(graph: &WorkingGraph<'_, i64>, assignment: &[usize]) -> i64 {
@@ -1946,19 +2116,17 @@ mod tests {
         })
     }
 
-    /// c₀ plus the reparametrised unary costs and the reparametrised matrices
-    /// of every edge, connected or not.
-    fn reparametrised_cost<C: Cost>(graph: &WorkingGraph<'_, C>, assignment: &[usize]) -> C {
-        let unary = (0..graph.node_count()).fold(graph.constant(), |sum, index| {
-            sum.plus(graph.unary_cost(NodeId::new(index), assignment[index]))
-        });
-        graph_edges(graph).fold(unary, |sum, edge| {
+    /// The terms c₀, the reparametrised unary costs and the reparametrised
+    /// matrices of every edge, connected or not.
+    fn reparametrised_terms<C: Cost>(graph: &WorkingGraph<'_, C>, assignment: &[usize]) -> Vec<C> {
+        let unary = (0..graph.node_count()).map(|index| graph.unary_cost(NodeId::new(index), assignment[index]));
+        let edges = graph_edges(graph).map(|edge| {
             let (first, second) = graph.endpoints(edge);
-            let cost = graph
+            graph
                 .reparametrised::<AtFirst>(edge)
-                .cost(assignment[first.index()], assignment[second.index()]);
-            sum.plus(cost)
-        })
+                .cost(assignment[first.index()], assignment[second.index()])
+        });
+        std::iter::once(graph.constant()).chain(unary).chain(edges).collect()
     }
 
     /// Returns each created edge of `graph` with the matrix it was created
@@ -1977,8 +2145,9 @@ mod tests {
     /// Checks that every assignment within the domains costs what the
     /// instance's normalised tables and the `created` matrices, oldest first,
     /// say, and that both endpoints read the same reparametrised matrices,
-    /// by entry and by line.
-    fn assert_costs_kept<C: Cost>(
+    /// by entry and by line. Each cost is a sum of terms, which
+    /// [`TestCost::sum`] adds up.
+    fn assert_costs_kept<C: TestCost>(
         graph: &WorkingGraph<'_, C>,
         assignments: &[Assignment],
         created: &[Matrix<C>],
@@ -1991,12 +2160,13 @@ mod tests {
                 .all(|(index, &option)| graph.domain(NodeId::new(index)).contains(option))
         };
         for assignment in assignments.iter().filter(within_domains) {
-            let expected =
-                created_edges(graph, created).fold(normalised_cost(instance, assignment), |sum, (edge, matrix)| {
-                    let (first, second) = graph.endpoints(edge);
-                    sum.plus(matrix.cost(assignment[first.index()], assignment[second.index()]))
-                });
-            prop_assert_eq!(reparametrised_cost(graph, assignment), expected, "at {:?}", assignment);
+            let mut expected = normalised_terms(instance, assignment);
+            expected.extend(created_edges(graph, created).map(|(edge, matrix)| {
+                let (first, second) = graph.endpoints(edge);
+                matrix.cost(assignment[first.index()], assignment[second.index()])
+            }));
+            let kept = reparametrised_terms(graph, assignment);
+            prop_assert_eq!(C::sum(&kept), C::sum(&expected), "at {:?}", assignment);
         }
         for edge in graph_edges(graph) {
             let (first, second) = graph.endpoints(edge);
@@ -2191,8 +2361,9 @@ mod tests {
             match step {
                 Step::ProjectEdge(step) => {
                     if let Some((edge, option, amount)) = pick_edge_move(&graph, &step) {
+                        let made = moves.len();
                         graph.project_edge(edge, step.side, option, amount);
-                        if amount != C::ZERO {
+                        if is_applied(&graph, start, made, amount)? {
                             moves.push(CostMove::EdgeProjected {
                                 edge,
                                 side: step.side,
@@ -2209,8 +2380,9 @@ mod tests {
                 }
                 Step::ExtendEdge(step) => {
                     if let Some((edge, option, amount)) = pick_edge_move(&graph, &step) {
+                        let made = moves.len();
                         graph.extend_edge(edge, step.side, option, amount);
-                        if amount != C::ZERO {
+                        if is_applied(&graph, start, made, amount)? {
                             moves.push(CostMove::EdgeExtended {
                                 edge,
                                 side: step.side,
@@ -2227,9 +2399,10 @@ mod tests {
                 }
                 Step::ProjectUnary { node, amount } => {
                     let node = NodeId::new(node % instance.node_count());
-                    let amount = C::from_draw(amount);
+                    let amount = C::amount_from_draw(amount);
+                    let made = moves.len();
                     graph.project_unary(node, amount);
-                    if amount != C::ZERO {
+                    if is_applied(&graph, start, made, amount)? {
                         moves.push(CostMove::UnaryProjected { node, amount });
                     }
                 }
@@ -2323,6 +2496,7 @@ mod tests {
             assert_adjacency_matches(&graph, &created);
             assert_costs_kept(&graph, &assignments, &created)?;
             assert_buckets_reach_every_largest_cost(&graph)?;
+            assert_within_working_range(&graph)?;
             prop_assert_eq!(graph.moves_since(start), Some(moves.as_slice()));
             for snapshot in &snapshots {
                 prop_assert_eq!(graph.moves_since(snapshot.mark), Some(&moves[snapshot.moves..]));
@@ -2334,6 +2508,31 @@ mod tests {
         }
         graph.undo_to(start);
         prop_assert_eq!(graph, at_start);
+        Ok(())
+    }
+
+    /// Returns whether the cost move of `amount` just made was applied: the
+    /// move journal since `start` holds more than the `made` moves before it.
+    /// Checks that a move of a positive amount that was not applied recorded
+    /// a range fault.
+    fn is_applied<C: Cost>(
+        graph: &WorkingGraph<'_, C>,
+        start: Mark,
+        made: usize,
+        amount: C,
+    ) -> Result<bool, TestCaseError> {
+        let is_applied = graph.moves_since(start).map_or(0, <[_]>::len) > made;
+        prop_assert!(is_applied || amount == C::ZERO || graph.range_fault().is_some());
+        Ok(is_applied)
+    }
+
+    /// Checks that every Δ entry, stored unary cost, projected amount and c₀
+    /// lies within the working range.
+    fn assert_within_working_range<C: Cost>(graph: &WorkingGraph<'_, C>) -> Result<(), TestCaseError> {
+        let stored = (graph.deltas.iter().chain(&graph.unary).chain(&graph.projected)).chain([&graph.constant]);
+        for &cost in stored {
+            prop_assert_eq!(RangeFault::of(cost), None, "at {:?}", cost);
+        }
         Ok(())
     }
 
@@ -2358,7 +2557,7 @@ mod tests {
         let edge = pick_live_edge(graph, step.edge)?;
         let node = graph.endpoint(edge, step.side);
         let option = step.option % graph.instance().domain_size(node);
-        Some((edge, option, C::from_draw(step.amount)))
+        Some((edge, option, C::amount_from_draw(step.amount)))
     }
 
     proptest! {
@@ -2398,6 +2597,53 @@ mod tests {
         fn kernel_steps_keep_costs_and_undo_exactly_on_dyadic_f64(instance in instances::<f64>(), steps in steps()) {
             check_steps(&instance, steps)?;
         }
+
+        #[test]
+        fn kernel_steps_keep_costs_and_undo_exactly_on_lex(instance in instances::<Lex<3>>(), steps in steps()) {
+            check_steps(&instance, steps)?;
+        }
+    }
+
+    #[test]
+    fn a_move_beyond_the_working_range_changes_nothing_and_leaves_a_sticky_fault() {
+        let instance = build::<Lex<3>>(&[vec![0, 1], vec![0, 1]], &[(0, 1, vec![0, 1, 2, 3])]);
+        let (a, edge) = (NodeId::new(0), GraphEdge(0));
+        let mut graph = WorkingGraph::new(&instance);
+        let mark = graph.mark();
+        // Three quarters of W in component 2, behind a leading 0.
+        let amount = Lex::new([0, 0, 3 << 57]);
+        graph.extend_edge(edge, Side::First, 0, amount);
+        assert_eq!(graph.range_fault(), None);
+
+        let before = graph.clone();
+        graph.extend_edge(edge, Side::First, 0, amount);
+        assert_eq!(graph.range_fault(), Some(RangeFault { component: 2 }));
+        assert_eq!(graph, before);
+        graph.project_unary(a, Lex::new([0, 1 << 60, 0]));
+        assert_eq!(graph, before);
+        assert_eq!(
+            graph.range_fault(),
+            Some(RangeFault { component: 2 }),
+            "the first fault stays"
+        );
+
+        graph.undo_to(mark);
+        assert_eq!(graph.range_fault(), Some(RangeFault { component: 2 }));
+        assert_eq!(
+            graph.fork(WorkerId(1), NoObserver).range_fault(),
+            Some(RangeFault { component: 2 })
+        );
+    }
+
+    #[test]
+    fn a_created_edge_beyond_the_working_range_is_created_with_a_fault() {
+        let instance = build::<Lex<3>>(&[vec![0, 1], vec![0, 1]], &[]);
+        let (a, b) = (NodeId::new(0), NodeId::new(1));
+        let mut graph = WorkingGraph::new(&instance);
+        let costs = vec![Lex::ZERO, Lex::new([1, 0, -(1 << 60)]), Lex::ZERO, Lex::ZERO];
+        let edge = graph.create_edge(a, b, Matrix::new(2, 2, costs), Vec::new(), a);
+        assert!(graph.is_live(edge));
+        assert_eq!(graph.range_fault(), Some(RangeFault { component: 2 }));
     }
 
     #[test]

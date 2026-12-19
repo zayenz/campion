@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-141"
 key = "lex-trailing-range"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -43,16 +43,24 @@ pbqp-128 and pbqp-129 (run-time-width costs, brief D2) wait for this task, so th
 
 ## Done when
 
-- [ ] `narrow_trailing` no longer saturates: in release builds a trailing component outside i64 fails at once with a message naming the component, and the `Lex` docs state this failure semantics.
-- [ ] A PBQP solve on `Lex<K>` that would produce a trailing component outside i64 returns a documented typed error before the value affects pruning, a bound, an incumbent or a proof, or the docs prove a bound on the move sequence that the builder enforces.
-- [ ] A property test applies random sequences of projections, extensions and undo with signed trailing priorities to the working state on `Lex<K>` and compares every reparametrised cost and c₀ with a widened oracle that computes each component in i128; a focused test drives a move sequence past the margin and gets the typed error; both run in debug and in release builds.
-- [ ] The LAP clique slot on `Lex<K>` is refused with a typed error or documented as range-safe per component, with a test.
-- [ ] The table-specific range derivation lives beside the builder's `check_components`, and lex.rs keeps the operation contract and failure semantics.
-- [ ] ADR 0012 records the scalar-only range assumption and how algorithms refuse or check vector costs.
-- [ ] benchmarks/pbqp-gap.toml and the lexicographic pbqp-layout entries give identical node counts for deterministic runs that finish before the limit.
+- [x] `narrow_trailing` no longer saturates: in release builds a trailing component outside i64 fails at once with a message naming the component, and the `Lex` docs state this failure semantics.
+- [x] A PBQP solve on `Lex<K>` that would produce a trailing component outside i64 returns a documented typed error before the value affects pruning, a bound, an incumbent or a proof, or the docs prove a bound on the move sequence that the builder enforces.
+- [x] A property test applies random sequences of projections, extensions and undo with signed trailing priorities to the working state on `Lex<K>` and compares every reparametrised cost and c₀ with a widened oracle that computes each component in i128; a focused test drives a move sequence past the margin and gets the typed error; both run in debug and in release builds.
+- [x] The LAP clique slot on `Lex<K>` is refused with a typed error or documented as range-safe per component, with a test.
+- [x] The table-specific range derivation lives beside the builder's `check_components`, and lex.rs keeps the operation contract and failure semantics.
+- [x] ADR 0012 records the scalar-only range assumption and how algorithms refuse or check vector costs.
+- [x] benchmarks/pbqp-gap.toml and the lexicographic pbqp-layout entries give identical node counts for deterministic runs that finish before the limit.
 
 ## Validation
 
 - Run `just check`.
 - Run the new tests with `cargo test --release -p campion-core -p campion-pbqp`.
 - Compare node counts on benchmarks/pbqp-gap.toml and the lexicographic pbqp-layout entries before and after, one run at a time.
+
+## Result
+
+Lex trailing components no longer clamp: narrow_trailing panics in every build, and PBQP solves on Lex return SolveError::ComponentRange instead of letting an out-of-range value reach pruning, a bound, an incumbent or a proof. The working graph keeps trailing components within W = 2^59 (largest fixed-size sum 11W < 2^63); a move past W records a sticky RangeFault and changes nothing, the engine stops and the search stops every worker. DEE and bucket elimination guard their unbounded sums; substitution declines on a fault. LAP on Lex is refused with CliqueBoundNeedsScalarCosts. Public Lex::COMPONENT_LIMIT removed; the M_k derivation moved to the builder; ADR 0012 states the scalar-only range rule. Node counts unchanged on all finished pbqp-gap and pbqp-layout-lex runs.
+
+Validation:
+
+- Independent verifier PASS after one rework round: cargo test --release -p campion-core -p campion-pbqp (end-to-end ComponentRange tests across exact strategies, solve_shared and LNS repair; kernel Lex<3> property test), debug run of the range tests, workspace clippy -D warnings, fmt, campion-ffi build, git diff --check; node counts rerun at ee32585 match before/after. Implementer just check passed (C++ after reconfiguring CMake to the current SDK). Landed on 6b7a5ed, whose only change since the verified base is the disjoint scheduling-056 crate.

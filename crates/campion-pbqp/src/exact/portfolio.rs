@@ -373,6 +373,8 @@ fn run_one<C: ExactCost, O: SearchObserver<C>>(
 /// Worker 0 runs on the calling thread, which also runs the observer; each
 /// other worker runs on a thread of its own and sends its solutions and
 /// bounds over a channel. A worker that proves its result stops the others.
+/// A worker that meets a range fault stops them too, and the solve returns
+/// [`SolveError::ComponentRange`].
 pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
     instance: &Instance<C>,
     workers: &[Worker],
@@ -456,6 +458,11 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
         reports.extend(others);
         reports
     });
+    if let Some(fault) = control.range_fault() {
+        return Err(SolveError::ComponentRange {
+            component: fault.component,
+        });
+    }
     Ok(combine(instance, reports, &incumbent, &control))
 }
 

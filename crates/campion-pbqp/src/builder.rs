@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use campion_core::{Cost, Lex};
+use campion_core::Cost;
 
 use crate::intern::Interner;
 use crate::metadata::MatrixMetadata;
@@ -12,8 +12,10 @@ use crate::model::{Edge, EdgeId, Instance, Matrix, MatrixId, Node, NodeId, Vecto
 /// every reader and the bench share one scale rule.
 const MAX_DIGITS: u32 = 18;
 
-/// The limit of [`Lex`]'s range rule, which is the same for every width.
-const COMPONENT_LIMIT: i64 = Lex::<1>::COMPONENT_LIMIT;
+/// The largest M_k of a lexicographic instance, 2⁴⁷, for every width: the
+/// per-component range rule that [`InstanceBuilder::check_components`]
+/// states.
+pub(crate) const COMPONENT_LIMIT: i64 = 1 << 47;
 
 impl<C: Cost> Instance<C> {
     /// Starts an empty instance.
@@ -143,9 +145,9 @@ impl<C: Cost> InstanceBuilder<C> {
     /// either scale and in any order, stays clear of infinity and of the
     /// saturation floor. Solvers and checkers can then add costs freely.
     ///
-    /// For [`Lex`] costs it first checks the range rule of each component
-    /// and returns [`BuildError::ComponentRange`] for the first that breaks
-    /// it, as [`Lex`] describes.
+    /// For [`Lex`](campion_core::Lex) costs it first checks the range rule
+    /// of each component and returns [`BuildError::ComponentRange`] for the
+    /// first that breaks it.
     pub fn build(mut self) -> Result<Instance<C>, BuildError> {
         // Before any span: normalising an unsafe table could take a trailing
         // component out of range.
@@ -188,10 +190,27 @@ impl<C: Cost> InstanceBuilder<C> {
     }
 
     /// Returns [`BuildError::ComponentRange`] for the lowest component k of
-    /// lexicographic costs whose M_k, the sum over every table use of the
-    /// table's largest finite |component k|, is above [`COMPONENT_LIMIT`].
-    /// A stored table that no node or edge uses counts once. Scalar costs
-    /// pass.
+    /// lexicographic costs whose M_k is above [`COMPONENT_LIMIT`], 2⁴⁷.
+    /// Scalar costs pass.
+    ///
+    /// M_k is the sum, over every node vector and edge matrix, of the
+    /// table's largest finite |component k|. A shared table counts once per
+    /// use, and a stored table that no node or edge uses counts once,
+    /// because normalisation shifts it too.
+    ///
+    /// The rule bounds, through the instance, what
+    /// [`Lex`](campion_core::Lex) arithmetic leaves to its caller, the
+    /// trailing components:
+    ///
+    /// - every sum of finite costs in the original scale, and the
+    ///   normalisation offset, stays within M_k in component k;
+    /// - each normalised entry stays within 2·M_k, since normalisation
+    ///   subtracts a table's least entry, and each normalised sum within
+    ///   2·M_k ≤ 2⁴⁸.
+    ///
+    /// The working graph of a solve starts from these normalised tables and
+    /// keeps every cost it stores within its own wider working range
+    /// ([`crate::working`]).
     fn check_components(&self) -> Result<(), BuildError> {
         if C::ZERO.components().is_none() {
             return Ok(());
@@ -298,9 +317,9 @@ pub enum BuildError {
     /// The finite costs are so large that a sum could reach infinity or
     /// saturate.
     CostRange,
-    /// Component `component` of [`Lex`] costs breaks the range rule: the sum
-    /// over every table use, and every unused table once, of the table's
-    /// largest finite |component| is above [`Lex::COMPONENT_LIMIT`], 2⁴⁷.
+    /// Component `component` of [`Lex`](campion_core::Lex) costs breaks the
+    /// range rule: the sum over every table use, and every unused table
+    /// once, of the table's largest finite |component| is above 2⁴⁷.
     ComponentRange { component: usize },
     /// A decimal scale is above 18.
     Digits(u32),
@@ -454,6 +473,8 @@ fn shifted<C: Cost>(costs: &[C], shift: C) -> Vec<C> {
 
 #[cfg(test)]
 mod tests {
+    use campion_core::Lex;
+
     use super::*;
 
     const INF: i64 = i64::MAX;

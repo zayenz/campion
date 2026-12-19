@@ -14,17 +14,19 @@
 //! `Clone` copies it. The index follows the graph's restoration mechanism
 //! rather than choosing one, following the graph's trail.
 
-use campion_core::{Cost, Lex};
+use campion_core::Cost;
 
 use crate::bitset::Bitset;
+use crate::builder::COMPONENT_LIMIT;
 use crate::model::{Instance, NodeId};
 
 /// At most this many bucket bounds, which on i64 covers every finite cost.
 const MAX_BOUNDS: usize = 64;
 
 /// The largest magnitude of a component of a lexicographic bound that may
-/// still double: 2⁴⁸, the range rule's bound on a normalised entry.
-const DOUBLING_LIMIT: u64 = 2 * Lex::<1>::COMPONENT_LIMIT as u64;
+/// still double: 2⁴⁸, the builder's range rule's bound on a normalised
+/// entry.
+const DOUBLING_LIMIT: u64 = 2 * COMPONENT_LIMIT as u64;
 
 /// The nodes filed by bucket.
 ///
@@ -33,10 +35,11 @@ const DOUBLING_LIMIT: u64 = 2 * Lex::<1>::COMPONENT_LIMIT as u64;
 /// bound up, ∞ included. The bounds double from the least positive finite
 /// cost of the instance, so they need nothing of a cost but addition.
 ///
-/// A [`Lex`] bound doubles in every component, and its leading component
-/// may never reach infinity, so the bounds stop once a component passes
-/// [`DOUBLING_LIMIT`]; no trailing component can then leave `i64`. Higher
-/// costs share the last bucket, which can cost visits but never a prune.
+/// A [`Lex`](campion_core::Lex) bound doubles in every component, and its
+/// leading component may never reach infinity, so the bounds stop once a
+/// component passes [`DOUBLING_LIMIT`]; no trailing component can then leave
+/// `i64`. Higher costs share the last bucket, which can cost visits but
+/// never a prune.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Buckets<C> {
     bounds: Vec<C>,

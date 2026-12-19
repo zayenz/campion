@@ -234,9 +234,10 @@ pub use portfolio::{ParsePortfolioError, Portfolio, PortfolioError, Worker, Work
 /// A cost type that exact search and [local search](crate::local_search)
 /// support: `i64`, which is exact and certified; `i128`, which is exact and
 /// has proofs but no root certificate, for instances whose summed costs do
-/// not fit `i64`; [`Lex`], which is exact within its range rule, with
-/// proofs through a fold into integers but neither root certificate nor
-/// VAC; and `f64`, which is not exact.
+/// not fit `i64`; [`Lex`], which is exact, or stops with
+/// [`SolveError::ComponentRange`], with proofs through a fold into integers
+/// but no root certificate, VAC or LAP clique bound; and `f64`, which is not
+/// exact.
 ///
 /// The alternating root DAC passes of [`RootDac::Alternating`] repeat while
 /// c₀ rises by more than 0.5% of its new value, toulbar2's relative rule. A
@@ -1110,7 +1111,9 @@ pub struct Config {
     ///   ends stable, after VAC; a Luby restart returns to the root's slot.
     ///   Each evaluation re-solves each clique from its last result.
     /// - **Refusals.** HBFS and its parallel forms refuse it with
-    ///   [`SolveError::UnsupportedCliqueBound`], and proof mode with
+    ///   [`SolveError::UnsupportedCliqueBound`], [`Lex`] solves with
+    ///   [`SolveError::CliqueBoundNeedsScalarCosts`], since a LAP sums
+    ///   unboundedly many costs, and proof mode with
     ///   [`ProofError::CliqueBound`](crate::proof::ProofError::CliqueBound).
     ///   On f64 it runs without a certificate, as the rest of the search does.
     pub lap: bool,
@@ -1695,7 +1698,7 @@ pub(crate) struct Searched<C> {
     pub(crate) certificate: Option<Certificate>,
 }
 
-/// Why [`solve`] refused its inputs.
+/// Why [`solve`] refused its inputs or ended without a result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SolveError {
     /// The assumption names a node or option that the instance lacks.
@@ -1718,6 +1721,9 @@ pub enum SolveError {
     /// The configuration asks for the LAP clique bound ([`Config::lap`])
     /// under this strategy, which does not run it.
     UnsupportedCliqueBound(Strategy),
+    /// The configuration asks for the LAP clique bound ([`Config::lap`]) on
+    /// [`Lex`] costs.
+    CliqueBoundNeedsScalarCosts,
     /// The configuration asks for improving-substitution pruning
     /// ([`Config::subst`]) under this strategy, which does not run it.
     UnsupportedSubstitution(Strategy),
@@ -1725,6 +1731,13 @@ pub enum SolveError {
     /// ([`Config::bucket_elimination`]) under this strategy, which does not
     /// run it.
     UnsupportedBucketElimination(Strategy),
+    /// Trailing component `component` of a [`Lex`] cost that the search
+    /// formed would have left the range that it keeps exact, ±2⁵⁹, so the
+    /// search stopped; component 0 is the leading one. The instance builder
+    /// bounds each component by 2⁴⁷, but soft arc consistency can move a
+    /// lexicographically small cost with a large trailing component back and
+    /// forth until the moved amounts add up that far.
+    ComponentRange { component: usize },
 }
 
 impl Display for SolveError {
@@ -1750,6 +1763,9 @@ impl Display for SolveError {
             Self::UnsupportedCliqueBound(strategy) => {
                 write!(formatter, "the strategy {strategy:?} does not run the LAP clique bound")
             }
+            Self::CliqueBoundNeedsScalarCosts => {
+                write!(formatter, "the LAP clique bound needs i64, i128 or f64 costs")
+            }
             Self::UnsupportedSubstitution(strategy) => {
                 write!(
                     formatter,
@@ -1758,6 +1774,12 @@ impl Display for SolveError {
             }
             Self::UnsupportedBucketElimination(strategy) => {
                 write!(formatter, "the strategy {strategy:?} does not run bucket elimination")
+            }
+            Self::ComponentRange { component } => {
+                write!(
+                    formatter,
+                    "lexicographic component {component} left the range of the search"
+                )
             }
         }
     }
@@ -1972,6 +1994,11 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, P: Observer<C> + 
         kernel,
         None,
     );
+    if let Some(fault) = control.range_fault() {
+        return Err(SolveError::ComponentRange {
+            component: fault.component,
+        });
+    }
     Ok(Solved::new(
         searched.report,
         searched.certificate,
@@ -2176,15 +2203,18 @@ fn search<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K
 /// Returns the instance that the search of `config` runs on in place of
 /// `instance`, scaled for [`Vac`], or `None` if it runs on `instance`.
 /// Refuses VAC under a strategy that does not run it, on f64 and when
-/// the scaled costs leave the range, and the LAP clique bound, improving
-/// substitutions and bucket elimination under a strategy that does not run
-/// them.
+/// the scaled costs leave the range; the LAP clique bound on [`Lex`]; and
+/// the LAP clique bound, improving substitutions and bucket elimination
+/// under a strategy that does not run them.
 pub(crate) fn scaled_instance<C: ExactCost>(
     instance: &Instance<C>,
     config: Config,
 ) -> Result<Option<Instance<C>>, SolveError> {
     if config.lap && config.strategy.is_frontier() {
         return Err(SolveError::UnsupportedCliqueBound(config.strategy));
+    }
+    if config.lap && C::ZERO.components().is_some() {
+        return Err(SolveError::CliqueBoundNeedsScalarCosts);
     }
     if config.subst && config.strategy.is_frontier() {
         return Err(SolveError::UnsupportedSubstitution(config.strategy));

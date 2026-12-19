@@ -286,7 +286,7 @@
 //! under `Fold::covering`, and F orders them as it orders two complete
 //! totals.
 //!
-//! The components follow the [range rule](Lex#range-rule) of every
+//! The components follow the range rule of every
 //! lexicographic instance: for each component k, the sum over the table
 //! uses of the table's largest finite |component k| is at most 2⁴⁷, which
 //! the instance builder enforces with

@@ -33,34 +33,27 @@ use super::Cost;
 /// - The leading component follows the scalar rule: a sum at or above
 ///   `i64::MAX` is infinity, and one below `i64::MIN` gives the lowest
 ///   finite cost.
-/// - A trailing component has no infinity of its own. One that leaves `i64`
-///   fails a debug assertion, and saturates in release builds, which is no
-///   longer exact. The range rule below keeps every trailing sum of a
-///   solve inside `i64`.
+/// - A trailing component has no infinity of its own and never saturates.
+///   One that leaves `i64` panics, in release builds as in debug builds,
+///   with a message that names the component, because a clamped value
+///   would silently change the order of costs.
 ///
 /// `minus_sum` is exact wherever the whole result is in range, as on `i64`.
 ///
-/// # Range rule
+/// Nothing in this type bounds the trailing components of a sum. A caller
+/// that adds `Lex` costs bounds each component itself, or refuses the
+/// inputs before they could reach this failure; `campion-pbqp`'s instance
+/// builder and solver do so.
 ///
-/// For each component k, let M_k be the sum, over every node vector and
-/// every edge matrix of an instance, a shared table counting once per use
-/// and a stored table that nothing uses counting once, of the table's largest |component k| among its finite entries. A
-/// `campion-pbqp` instance builder refuses a lexicographic instance unless
-/// M_k is at most [`COMPONENT_LIMIT`](Lex::COMPONENT_LIMIT), 2⁴⁷, for every
-/// k. Every original-scale sum and the normalisation offset then stay within
-/// M_k, each normalised entry within 2·M_k and each normalised sum within
-/// 2⁴⁸, which leaves a factor of 2¹⁵ below `i64::MAX` for the cost moves of
-/// a solve.
+/// Negative trailing components are legal, also in a cost above
+/// [`ZERO`](Cost::ZERO), such as `[1, -5]`.
 ///
-/// That factor is an engineering margin, not a proof. A cost move keeps the
-/// leading component of every working cost between zero and the instance's
-/// worst total, as on scalar costs, because the leading component of a
-/// lexicographic minimum is the minimum of the leading components. Trailing
-/// components have no such bound: chains of moves could in principle carry
-/// one beyond the margin, and the debug assertion is the guard.
+/// ```should_panic
+/// use campion_core::{Cost, Lex};
 ///
-/// Negative trailing components are legal, also after normalisation: a
-/// normalised cost is only lexicographically non-negative.
+/// // Component 1 leaves i64, so the sum panics instead of clamping.
+/// let _ = Lex::new([0, i64::MAX]).plus(Lex::new([0, 1]));
+/// ```
 ///
 /// # Width
 ///
@@ -75,10 +68,6 @@ use super::Cost;
 pub struct Lex<const K: usize>([i64; K]);
 
 impl<const K: usize> Lex<K> {
-    /// The largest sum of component magnitudes that an instance may have in
-    /// any component, as the [range rule](Lex#range-rule) states.
-    pub const COMPONENT_LIMIT: i64 = 1 << 47;
-
     /// Fails to compile for `K` = 0. Every way to make a value goes through
     /// it, so a `Lex` always has a leading component.
     const NONEMPTY: () = assert!(K >= 1, "a lexicographic cost needs at least one component");
@@ -133,19 +122,20 @@ impl<const K: usize> Lex<K> {
         }
         Self(std::array::from_fn(|k| match k {
             0 => leading as i64,
-            _ => narrow_trailing(exact(k)),
+            _ => narrow_trailing(k, exact(k)),
         }))
     }
 }
 
-/// Narrows a trailing component, which the range rule keeps inside `i64`.
+/// Narrows trailing component `component`, whose exact value is `exact`.
+///
+/// # Panics
+///
+/// Panics if `exact` is outside `i64`, as the [arithmetic](Lex#arithmetic)
+/// describes.
 #[inline]
-fn narrow_trailing(exact: i128) -> i64 {
-    debug_assert!(
-        i64::try_from(exact).is_ok(),
-        "a trailing lexicographic component left i64: {exact}"
-    );
-    i64::try_from(exact).unwrap_or(if exact < 0 { i64::MIN } else { i64::MAX })
+fn narrow_trailing(component: usize, exact: i128) -> i64 {
+    i64::try_from(exact).unwrap_or_else(|_| panic!("lexicographic component {component} left i64: {exact}"))
 }
 
 impl<const K: usize> Cost for Lex<K> {
@@ -190,7 +180,8 @@ impl<const K: usize> Cost for Lex<K> {
     /// # Panics
     ///
     /// In debug builds, panics if `a` or `b` is infinity, as the `i64`
-    /// method does.
+    /// method does. In every build, panics if a trailing component of the
+    /// result leaves `i64`, as the [arithmetic](Lex#arithmetic) describes.
     #[inline]
     fn minus_sum(self, a: Self, b: Self) -> Self {
         debug_assert!(!a.is_infinite() && !b.is_infinite(), "cannot subtract infinity");
@@ -211,7 +202,7 @@ mod tests {
 
     use super::*;
 
-    /// Components within the range rule's normalised bound, 2⁴⁸.
+    /// Components within 2⁴⁸, so that sums of three stay inside `i64`.
     fn component() -> impl Strategy<Value = i64> {
         -(1_i64 << 48)..=(1 << 48)
     }
@@ -275,10 +266,9 @@ mod tests {
     }
 
     #[test]
-    #[cfg(debug_assertions)]
-    #[should_panic(expected = "a trailing lexicographic component left i64")]
-    fn a_trailing_overflow_fails_in_debug_builds() {
-        Lex::new([0, i64::MAX]).plus(Lex::new([0, 1]));
+    #[should_panic(expected = "lexicographic component 2 left i64: -9223372036854775809")]
+    fn a_trailing_overflow_fails() {
+        Lex::new([0, 5, i64::MIN]).minus(Lex::new([0, 2, 1]));
     }
 
     proptest! {

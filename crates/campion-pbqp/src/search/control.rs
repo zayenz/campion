@@ -17,12 +17,18 @@
 //! others because it finished records none, so a solve that no limit or
 //! request stopped has no recorded reason. When one check finds both limits
 //! reached, the node limit is recorded ([`Limits::reached_by`]).
+//!
+//! **Range fault.** A worker whose working graph records a [`RangeFault`]
+//! stops every worker through [`Control::stop_on_range_fault`], and the
+//! control keeps the first fault, which the solve then returns as its error.
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use campion_core::{Limits, Statistics, StopReason};
+
+use crate::working::RangeFault;
 
 /// The shared limits, node count and stop signal of one solve's workers.
 #[derive(Debug)]
@@ -34,6 +40,8 @@ pub(crate) struct Control {
     is_stopped: AtomicBool,
     /// The first limit or request that stopped a worker.
     reason: OnceLock<StopReason>,
+    /// The first range fault that a worker met.
+    range_fault: OnceLock<RangeFault>,
 }
 
 impl Control {
@@ -45,6 +53,7 @@ impl Control {
             nodes: AtomicU64::new(0),
             is_stopped: AtomicBool::new(false),
             reason: OnceLock::new(),
+            range_fault: OnceLock::new(),
         }
     }
 
@@ -83,6 +92,20 @@ impl Control {
     pub(crate) fn interrupt(&self) {
         let _ = self.reason.set(StopReason::External);
         self.stop();
+    }
+
+    /// Records `fault`, unless a fault came first, and asks every worker to
+    /// stop, without a reason: the solve ends with an error rather than a
+    /// result.
+    pub(crate) fn stop_on_range_fault(&self, fault: RangeFault) {
+        let _ = self.range_fault.set(fault);
+        self.stop();
+    }
+
+    /// Returns the first range fault that a worker met, or `None` if none
+    /// did.
+    pub(crate) fn range_fault(&self) -> Option<RangeFault> {
+        self.range_fault.get().copied()
     }
 
     /// Returns the first limit or request that stopped a worker, or `None`

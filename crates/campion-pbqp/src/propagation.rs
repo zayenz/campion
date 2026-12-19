@@ -203,7 +203,12 @@ pub(crate) enum Propagated {
     /// No class had queued work left. A class that ran out of its own budget
     /// gave up its queued work, which leaves the fixpoint of the others.
     Fixpoint,
-    /// The step budget ran out. The state may be weaker than the fixpoint.
+    /// The step budget ran out, or the graph holds a
+    /// [`RangeFault`](crate::working::RangeFault), at the start of the run or
+    /// after the step that recorded it. After a budget the state may be
+    /// weaker than the fixpoint; after a fault it may be unsound, since the
+    /// step went on without the refused write, and the caller ends its
+    /// search.
     Stopped,
 }
 
@@ -340,8 +345,8 @@ impl<C: Cost> Engine<C> {
         engine
     }
 
-    /// Propagates on `graph` until `stop` says to stop or a domain empties,
-    /// pruning against `top`.
+    /// Propagates on `graph` until `stop` says to stop, a domain empties or a
+    /// write leaves the working range, pruning against `top`.
     ///
     /// The run first wakes each class on the graph's pending changes, such as
     /// an RN step or decisions. Then each step runs the next propagator of the
@@ -351,7 +356,9 @@ impl<C: Cost> Engine<C> {
     /// On a [`Wipeout`] the graph is left partly propagated, with the changes
     /// of the failing step still pending, and the caller can undo to a mark
     /// taken before. If propagation eliminated every node, it cannot wipe out,
-    /// and the caller compares c₀ with the upper bound.
+    /// and the caller compares c₀ with the upper bound. A step that records a
+    /// range fault may still wipe out, so a caller reads
+    /// [`WorkingGraph::range_fault`] before the result.
     pub(crate) fn run<Obs: Observer<C>>(
         &mut self,
         graph: &mut WorkingGraph<'_, C, Obs>,
@@ -459,6 +466,9 @@ impl<C: Cost> Engine<C> {
         self.deliver(graph, None);
         let mut steps = 0;
         loop {
+            if graph.range_fault().is_some() {
+                return Ok(Propagated::Stopped);
+            }
             if let Stop::AfterSteps(budget) = stop
                 && steps == budget
             {

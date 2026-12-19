@@ -354,7 +354,7 @@ impl LayoutPriorities {
     /// # Errors
     ///
     /// Returns a [`BuildError`] if the builder refuses the instance, as when
-    /// a priority breaks the [range rule](campion_core::Lex#range-rule).
+    /// a priority breaks the [range rule](crate::BuildError::ComponentRange).
     ///
     /// # Panics
     ///

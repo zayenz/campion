@@ -13,7 +13,7 @@ use crate::propagation::Stop;
 use crate::search::events::{RootOutcome, SearchEvent, SearchObserver};
 use crate::search::{Control, Incumbent};
 use crate::tree_decomposition::TreeDecomposition;
-use crate::working::NoObserver;
+use crate::working::{NoObserver, RangeFault};
 
 /// What one repair solves.
 pub(crate) struct Repair<'s, C> {
@@ -41,7 +41,8 @@ pub(crate) struct Repaired<C> {
     /// The time from the start of the repair to the end of its root's
     /// propagation, or to its end if the root never propagated.
     pub(crate) setup: Duration,
-    /// Whether the observer asked to stop.
+    /// Whether the observer asked to stop, or a range fault stopped the
+    /// repair.
     pub(crate) is_stopped: bool,
 }
 
@@ -49,6 +50,10 @@ pub(crate) struct Repaired<C> {
 /// seed, and reports to `observer` each solution it finds that is cheaper
 /// than `reported`, the cheapest cost reported so far. Its bounds hold only
 /// under the assumptions, so none is reported.
+///
+/// A repair that meets a range fault ([`exact::SolveError::ComponentRange`])
+/// ends stopped and without a solution, and passes the fault to the parent
+/// control, if any, which stops the portfolio with that error.
 pub(crate) fn repair<C: ExactCost, O: Observer<C> + ?Sized>(
     instance: &Instance<C>,
     repair: Repair<'_, C>,
@@ -77,7 +82,7 @@ pub(crate) fn repair<C: ExactCost, O: Observer<C> + ?Sized>(
         best: reported,
         is_stopped: false,
     };
-    let solved = exact::solve_shared(
+    let solved = match exact::solve_shared(
         instance,
         config,
         Stop::AtFixpoint,
@@ -86,8 +91,24 @@ pub(crate) fn repair<C: ExactCost, O: Observer<C> + ?Sized>(
         &mut clock,
         &mut forward,
         NoObserver,
-    )
-    .expect("the assumptions name options of the instance, the warm start is a solution that satisfies them, and DFS takes a discrepancy limit");
+    ) {
+        Ok(solved) => solved,
+        Err(exact::SolveError::ComponentRange { component }) => {
+            if let Some(parent) = repair.parent {
+                parent.stop_on_range_fault(RangeFault { component });
+            }
+            return Repaired {
+                solution: None,
+                exhausted: false,
+                nodes: 0,
+                setup: clock.root.unwrap_or_else(Instant::now) - started,
+                is_stopped: true,
+            };
+        }
+        Err(error) => panic!(
+            "the assumptions name options of the instance, the warm start is a solution that satisfies them, and DFS takes a discrepancy limit: {error}"
+        ),
+    };
     let outcome = solved.report.outcome;
     Repaired {
         exhausted: matches!(outcome, Outcome::Optimal { .. } | Outcome::Infeasible),

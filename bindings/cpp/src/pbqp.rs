@@ -66,6 +66,9 @@ impl From<exact::SolveError> for ffi::SolveError {
             exact::SolveError::UnsupportedBucketElimination(_) => {
                 unreachable!("the C++ bridge offers no configuration with bucket elimination")
             }
+            exact::SolveError::CliqueBoundNeedsScalarCosts | exact::SolveError::ComponentRange { .. } => {
+                unreachable!("the C++ bridge has no lexicographic costs")
+            }
         }
     }
 }

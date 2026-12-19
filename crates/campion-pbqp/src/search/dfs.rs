@@ -667,7 +667,8 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     /// substitutions and then the selection and evaluation of the clique
     /// slot if the setup asks for them, and
     /// checkpoints it. Returns the root, or `None`
-    /// if a limit or the observer stopped the search first.
+    /// if a limit or the observer stopped the search first, or a range
+    /// fault stopped it ([`Control::stop_on_range_fault`]).
     ///
     /// Searches that propagate their roots under the same bound reach the
     /// same root, so each can replay the paths of the others.
@@ -717,7 +718,11 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         let outcome = match outcome {
             Outcome::Stable => RootOutcome::Stable,
             Outcome::Failed { .. } => RootOutcome::Failed,
-            Outcome::Partial => unreachable!("propagation to the fixpoint is never partial"),
+            // Only a range fault ends propagation to the fixpoint early.
+            Outcome::Partial => {
+                self.pass_on_range_fault(outcome);
+                return None;
+            }
         };
         self.observer.observe_root(outcome);
         // A failed root can hold a c₀ beyond the incumbent, whose options it
@@ -798,7 +803,8 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     /// Solves the stable root's residual problem by bucket elimination, and
     /// offers its optimum and ends the root with `Leaf` if it is cheaper than
     /// the incumbent, or ends the root with `Fail` if it is not or there is
-    /// none. If the residual problem is too wide or the elimination stopped,
+    /// none. If the residual problem is too wide, its sums could leave the
+    /// range of a lexicographic component or the elimination stopped,
     /// branches on the root as [`expand`](Self::expand) does.
     fn solve_root_by_buckets(&mut self) {
         let (control, observer) = (&self.control, &self.observer);
@@ -809,7 +815,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             })
             .expect("the root is stable");
         match buckets {
-            Buckets::TooWide | Buckets::Stopped => self.expand(self.publishes()),
+            Buckets::TooWide | Buckets::OutOfRange | Buckets::Stopped => self.expand(self.publishes()),
             Buckets::Infeasible => self.emit_fail(),
             // The root pruned with at most this bound, so an optimum at or
             // above it leaves the incumbent optimal.
@@ -912,7 +918,8 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     /// root again, whose checkpoint is `root`. The regions abandoned before
     /// lie in the new run's tree, so they no longer weaken its result. If the
     /// search adopted restrictions that the root lacks, the root propagates
-    /// again under them first.
+    /// again under them first, and a range fault there abandons the root's
+    /// region.
     pub(super) fn restart(&mut self, root: &Checkpoint) {
         emit(self.observer, self.setup.worker, SearchEventKind::Restart);
         self.stack.clear();
@@ -926,10 +933,12 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         if !self.state.has_pending_restrictions() {
             self.expand(self.publishes());
         } else {
+            let bound = self.state.graph().constant();
             match self.propagate(Stop::AtFixpoint) {
                 Outcome::Stable => self.expand(self.publishes()),
                 Outcome::Failed { .. } => self.emit_fail(),
-                Outcome::Partial => unreachable!("propagation to the fixpoint is never partial"),
+                // Only a range fault ends propagation to the fixpoint early.
+                Outcome::Partial => self.abandon(bound),
             }
         }
         self.report_lower_bound();
@@ -970,6 +979,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             .state
             .replay(path, self.view.upper_bound(), self.setup.stop)
             .expect("an open path starts at the root and decides live nodes, under a cutoff that only tightens");
+        self.pass_on_range_fault(outcome);
         match outcome {
             Outcome::Stable => {
                 self.floor = higher(bound, self.state.graph().constant());
@@ -1157,7 +1167,8 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     /// incumbent's bound adopted just before, together with the board's
     /// news ([`take_in_shared`](Self::take_in_shared)), then enforces VAC if the node
     /// ends stable within the setup's VAC depth, and evaluates the clique
-    /// slot if it is still stable.
+    /// slot if it is still stable. A range fault ends it partial and stops
+    /// every worker ([`Control::stop_on_range_fault`]).
     fn propagate(&mut self, stop: Stop) -> Outcome {
         self.count_node();
         self.take_in_shared();
@@ -1172,7 +1183,18 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         if outcome == Outcome::Stable && self.setup.lap {
             outcome = self.evaluate_slot(upper_bound, stop);
         }
+        self.pass_on_range_fault(outcome);
         outcome
+    }
+
+    /// Passes the range fault of the state's graph, if a partial `outcome`
+    /// comes from one, to the control, which stops every worker.
+    fn pass_on_range_fault(&self, outcome: Outcome) {
+        if outcome == Outcome::Partial
+            && let Some(fault) = self.state.graph().range_fault()
+        {
+            self.control.stop_on_range_fault(fault);
+        }
     }
 
     /// Evaluates the clique slot on the stable state with `upper_bound`,

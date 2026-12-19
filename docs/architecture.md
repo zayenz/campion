@@ -90,8 +90,9 @@ and formats of its own, as `campion-path-search` and `campion-flow` did.
 `campion-core` contains only what every family shares:
 
 - **Costs.** `Cost` defines an ordered, additive cost with an explicit infinity
-  and saturating/checked arithmetic, implemented for `i64`, `i128`, `Lex<K>`
-  (fixed-width lexicographic `i64` priority vectors), and `f64`. Exact integers
+  and saturating arithmetic, implemented for `i64`, `i128`, `Lex<K>`
+  (fixed-width lexicographic `i64` priority vectors, which saturate on the
+  leading component and panic when a trailing one leaves `i64`), and `f64`. Exact integers
   are the primary choice and are required for proofs; PBQP proofs for
   `Lex<K>` fold it into integers
   ([ADR 0012](adr/0012-generic-costs-exact-integers-first.md)). `HalvableCost`

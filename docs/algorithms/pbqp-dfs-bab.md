@@ -42,9 +42,12 @@ rise of the lower bound to an `exact::Observer`, which can stop the solve. An
 `f64` solve is optimal under floating-point arithmetic and is never certified;
 solve with `i64` when the result must be exact, or with `i128` when the
 summed costs exceed `i64`, which is exact and writes proofs but has no root
-certificate. A `Lex<K>` solve compares priority vectors lexicographically. It
-is exact within the range rule of `campion_core::Lex`, and has neither root
-certificate nor VAC. Its proof folds each cost into one integer and logs the
+certificate. A `Lex<K>` solve compares priority vectors lexicographically. The
+instance builder bounds each component by 2⁴⁷, and the search keeps each
+trailing component of the costs it forms within 2⁵⁹: a solve is exact, or
+stops with `SolveError::ComponentRange` once soft arc consistency drifts a
+trailing component past that range. It has no root certificate, VAC or LAP
+clique bound. Its proof folds each cost into one integer and logs the
 search in folded numbers, checking each order fact that a step rests on and
 stopping with `ProofError::FoldReach` where the fold does not keep it; a
 stopped solve's proof concludes the fold of the root's bound. The alternating root

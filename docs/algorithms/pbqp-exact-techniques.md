@@ -522,6 +522,9 @@ and so does proof mode (`ProofError::CliqueBound`). Its proof would need
 clique at-most-one constraints derived from binary clauses that
 tuple-encoded pairs lack, and the duals of each forced-pair removal, which
 the forced-cost routine does not give.
+`Lex<K>` solves refuse the bound too
+(`SolveError::CliqueBoundNeedsScalarCosts`): a clique's LAP sums many costs,
+and the assignment solver's range check bounds scalar costs only.
 
 **Measured.** On the compiler track at 60 s (`pbqp-compiler-lap.toml`, 24
 November 2026, measured under load), the bound proves all 30 instances,

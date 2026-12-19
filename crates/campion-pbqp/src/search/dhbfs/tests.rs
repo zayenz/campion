@@ -85,6 +85,7 @@ fn report(
             })
         }),
         nodes,
+        range_fault: None,
     }
 }
 
@@ -204,6 +205,27 @@ fn a_round_leases_at_most_one_region_per_lane_and_per_node_left() {
         }
     );
     assert_eq!(seen, [Seen::Bound(1), Seen::Bound(4)]);
+}
+
+#[test]
+fn a_range_fault_in_a_task_ends_the_search_after_its_round() {
+    let fault = RangeFault { component: 1 };
+    let (solved, _) = script_rounds(2, Limits::default(), |rounds| {
+        explore_root(rounds, &[1, 2, 3]);
+        let mut round = rounds.next_round().unwrap();
+        let faulted = round.pop().unwrap();
+        let mut reports = vec![closed(round.pop().unwrap(), INF, 1, None)];
+        reports.push(TaskReport {
+            range_fault: Some(fault),
+            ..abandon(faulted)
+        });
+
+        rounds.merge(reports);
+
+        assert_eq!(rounds.control.range_fault(), Some(fault));
+        assert!(rounds.next_round().is_none());
+    });
+    assert_eq!(solved.report.outcome.status(), Status::Unknown);
 }
 
 #[test]

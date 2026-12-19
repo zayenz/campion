@@ -1,4 +1,4 @@
-use campion_core::{Cost, SolutionChecker};
+use campion_core::{Cost, Lex, SolutionChecker};
 use campion_testkit::property_config;
 use proptest::prelude::*;
 use proptest::sample::Index;
@@ -404,6 +404,18 @@ fn a_partial_state_permits_only_undo_to_an_earlier_checkpoint() {
     reference.apply(removal).unwrap();
     reference.propagate(INF, Stop::AtFixpoint).unwrap();
     assert!(state.graph() == reference.graph());
+}
+
+#[test]
+fn a_range_fault_leaves_propagation_partial() {
+    let mut builder = Instance::builder();
+    let node = builder.add_node(vec![Lex::new([0, 0]), Lex::new([1, 0])]).unwrap();
+    let instance = builder.build().unwrap();
+    let mut state = SearchState::new(&instance, Settings::new(NO_REDUCTIONS), &[]);
+    // The projection would take the unary costs' component 1 below -2⁵⁹.
+    state.graph.project_unary(node, Lex::new([0, 1 << 60]));
+
+    assert_eq!(state.propagate(Lex::INFINITY, Stop::AtFixpoint), Ok(Outcome::Partial));
 }
 
 #[test]

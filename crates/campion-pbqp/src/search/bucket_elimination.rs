@@ -57,6 +57,15 @@
 //! stays ∞ and no ∞ − ∞ arises. The order of every sum is fixed, so the
 //! result is deterministic, but, like every f64 result, not certified.
 //!
+//! On [`Lex`](campion_core::Lex) a trailing component can be negative, and a
+//! sum whose trailing component leaves `i64` panics. Every finite value that
+//! the elimination and the recovery form, c₀ included, is c₀ plus one entry
+//! of each of some of R's tables, its unary costs and its edges, since each
+//! table goes into one bucket and each message sums the tables of its
+//! bucket. So before it fills a bucket the elimination adds up, per
+//! trailing component, |c₀| and the largest magnitude of each table's finite
+//! entries, and declines R if a total exceeds `i64::MAX`.
+//!
 //! **Cancellation.** The elimination asks `must_stop` before each bucket and
 //! every 2¹⁶ tuples within one, and gives up once it says yes.
 
@@ -84,6 +93,9 @@ pub(crate) enum Buckets<C> {
     TooWide,
     /// `must_stop` said yes during the elimination.
     Stopped,
+    /// A trailing lexicographic component of a sum could leave `i64`, which
+    /// the elimination found before it summed a cost.
+    OutOfRange,
     /// Every assignment of R costs ∞.
     Infeasible,
     /// `assignment`, of every node, is an optimum within the current
@@ -109,6 +121,9 @@ pub(crate) fn solve<C: ExactCost, Obs: Observer<C>>(
     };
     let residual = Residual::of_graph(graph);
     debug_assert!(residual.options.iter().map(Vec::len).eq(sizes.iter().copied()));
+    if !sums_stay_in_range(&residual, graph.constant()) {
+        return Buckets::OutOfRange;
+    }
     let mut elimination = Elimination::fill(&residual, order);
     if !elimination.eliminate(must_stop) {
         return Buckets::Stopped;
@@ -138,6 +153,41 @@ pub(crate) fn solve<C: ExactCost, Obs: Observer<C>>(
         "the checker prices the recovered assignment at c₀ + v*"
     );
     Buckets::Solved { assignment, value }
+}
+
+/// Returns whether every sum of `constant`, c₀, and one finite entry of each
+/// of some tables of `residual` keeps its trailing components within `i64`,
+/// as the [module documentation](self) describes. Scalar costs have no
+/// trailing components.
+fn sums_stay_in_range<C: Cost>(residual: &Residual<C>, constant: C) -> bool {
+    let Some(components) = constant.components() else {
+        return true;
+    };
+    let mut totals: Vec<u128> = components
+        .iter()
+        .map(|component| u128::from(component.unsigned_abs()))
+        .collect();
+    let tables = residual
+        .unary
+        .iter()
+        .map(Vec::as_slice)
+        .chain(residual.edges.iter().map(|edge| edge.costs.as_slice()));
+    for table in tables {
+        let mut largest = vec![0_u64; totals.len()];
+        for components in table
+            .iter()
+            .filter(|cost| !cost.is_infinite())
+            .filter_map(Cost::components)
+        {
+            for (largest, component) in largest.iter_mut().zip(components) {
+                *largest = (*largest).max(component.unsigned_abs());
+            }
+        }
+        for (total, largest) in totals.iter_mut().zip(largest) {
+            *total += u128::from(largest);
+        }
+    }
+    totals[1..].iter().all(|&total| total <= i64::MAX as u128)
 }
 
 /// Returns the live domain size of each node of R, in id order, and the
@@ -482,7 +532,10 @@ impl<'t, C: Cost> Tuples<'t, C> {
 
 #[cfg(test)]
 mod tests {
+    use campion_core::Lex;
+
     use super::*;
+    use crate::search::residual::ResidualEdge;
 
     const LIMITS: BucketLimits = BucketLimits {
         message: 1 << 20,
@@ -519,5 +572,35 @@ mod tests {
 
         // A node of one live option between them separates nothing.
         assert_eq!(narrow_order(&[4, 1, 4], &path, tight), Some(vec![0, 2]));
+    }
+
+    #[test]
+    fn the_range_check_adds_each_tables_largest_trailing_magnitude() {
+        let half = 1 << 62;
+        let residual = |entry: i64| Residual {
+            nodes: vec![NodeId::new(0), NodeId::new(1)],
+            options: vec![vec![0, 1, 2], vec![0, 1]],
+            unary: vec![
+                vec![Lex::new([0, half - 3]), Lex::new([0, 1]), Lex::INFINITY],
+                vec![Lex::new([0, 0]), Lex::new([0, -1])],
+            ],
+            edges: vec![ResidualEdge {
+                first: 0,
+                second: 1,
+                costs: vec![
+                    Lex::ZERO,
+                    Lex::new([0, entry]),
+                    Lex::ZERO,
+                    Lex::ZERO,
+                    Lex::ZERO,
+                    Lex::ZERO,
+                ],
+            }],
+        };
+        let constant = Lex::new([5, -half]);
+
+        // 2⁶² + (2⁶² − 3) + 1 + 1 is i64::MAX; ∞ adds nothing.
+        assert!(sums_stay_in_range(&residual(1), constant));
+        assert!(!sums_stay_in_range(&residual(-2), constant));
     }
 }

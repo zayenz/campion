@@ -1452,5 +1452,6 @@ mod discrepancies;
 mod parallel_hbfs;
 mod portfolios;
 mod primal_workers;
+mod range_faults;
 mod substitution;
 mod vac;

@@ -32,8 +32,11 @@
 //! **Arithmetic.** The comparisons are exact, with no tolerance, on both
 //! cost types. A tuple with C̃(b, t) = ∞ is never admissible, even when
 //! `top` is ∞, so the subtraction never meets ∞. A sum that saturates makes
-//! Δ or U ∞, which fails its test. On f64 a removal can lose at most the
-//! rounding error of the reparametrised costs.
+//! Δ or U ∞, which fails its test. On a lexicographic cost, a partial sum
+//! whose trailing component passes the
+//! [working range](crate::working#working-range) counts as ∞ in the same
+//! way, before the next edge's term could take it out of `i64`. On f64 a
+//! removal can lose at most the rounding error of the reparametrised costs.
 //!
 //! **The pairs.** A check of node i looks at its restricted pairs (DEEr,
 //! Algorithm 2 of the paper): a is the lowest option of least c̃ᵢ and b the
@@ -63,7 +66,7 @@ use super::{PropagatorClass, Wipeout, Worklist};
 use crate::bitset::Bitset;
 use crate::model::NodeId;
 use crate::working::{
-    Adjacent, AtFirst, AtSecond, GraphChange, GraphEdge, Observer, Orientation, Reason, Side, WorkingGraph,
+    Adjacent, AtFirst, AtSecond, GraphChange, GraphEdge, Observer, Orientation, RangeFault, Reason, Side, WorkingGraph,
 };
 
 /// The dead-end elimination class.
@@ -291,13 +294,23 @@ fn dominating_worst_cost<C: Cost, Obs: Observer<C>>(
             Side::First => pair.across::<AtFirst, _>(graph, entry),
             Side::Second => pair.across::<AtSecond, _>(graph, entry),
         };
-        delta = delta.plus(across.excess);
-        worst = worst.plus(across.worst);
+        delta = infinite_beyond_range(delta.plus(across.excess));
+        worst = infinite_beyond_range(worst.plus(across.worst));
         if delta.is_infinite() || delta > candidate_cost {
             return None;
         }
     }
     Some(worst)
+}
+
+/// Returns `sum`, or ∞ if a trailing component of it passes the working
+/// range, as the [module documentation](self) describes.
+fn infinite_beyond_range<C: Cost>(sum: C) -> C {
+    if RangeFault::of(sum).is_some() {
+        C::INFINITY
+    } else {
+        sum
+    }
 }
 
 /// The two options of a dominance check at one node, and what admissibility

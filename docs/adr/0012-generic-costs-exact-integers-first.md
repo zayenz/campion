@@ -21,10 +21,18 @@ instantiations, such as `i64` and `f64`. A fixed-width lexicographic cost,
 PBQP objectives whose priorities no weight may trade off. Its proofs fold it
 into exact integers.
 
+`Lex<K>` saturates only its leading component. A trailing component that leaves
+`i64` panics rather than clamps, since a clamped component would make the sum
+wrong without a trace. An algorithm whose correctness rests on a bound on the
+magnitudes of scalar costs therefore accepts only costs whose `components()` is
+`None`, or bounds each component itself and reports a trailing component that
+would leave its range as a typed failure of the solve.
+
 ## Consequences
 
 Both exact and floating-point users are served, but family code is generic, and
-proofs are available only with exact costs.
+proofs are available only with exact costs. Each family that accepts `Lex<K>`
+owns the range of its trailing components.
 
 ## Alternatives considered
 

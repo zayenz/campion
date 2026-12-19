@@ -24,6 +24,10 @@
 //! - After a partial result, the state permits only [`undo_to`] a valid
 //!   earlier checkpoint. A state that propagated partially before any
 //!   checkpoint can only be dropped.
+//! - A write that leaves the [working range](crate::working#working-range)
+//!   of a lexicographic cost also ends propagation partial. The graph keeps
+//!   its [`RangeFault`](crate::working::RangeFault) through undo, and the
+//!   search that owns the state stops every worker of its solve ([`dfs`]).
 //!
 //! **Checkpoints** belong to one state and name a point of its current
 //! history. Undoing to a checkpoint drops every later one, and replay drops
@@ -210,7 +214,10 @@ pub(crate) enum Outcome {
     /// ([`Engine::blamed_edge`]), or `None` if the run took none or a
     /// decision emptied a domain before any run.
     Failed { blamed: Option<GraphEdge> },
-    /// A limit stopped propagation, which left sound but unfinished work.
+    /// A limit stopped propagation, which left sound but unfinished work,
+    /// or a write left the working range of a lexicographic cost, which may
+    /// leave the state unsound: the graph then holds a
+    /// [`RangeFault`](crate::working::RangeFault), and the search ends.
     Partial,
 }
 
@@ -960,6 +967,11 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
         }
         let top = C::pruning_top(upper_bound, self.settings.epsilon);
         let result = self.engine.run(&mut self.graph, stop, top);
+        // A run that faulted may also have wiped out or pushed c₀ past the
+        // top, which an unsound state does not show.
+        if self.graph.range_fault().is_some() {
+            return Outcome::Partial;
+        }
         let failed = Outcome::Failed {
             blamed: self.engine.blamed_edge(),
         };

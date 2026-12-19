@@ -23,16 +23,15 @@ const BUDGET: Limits = Limits {
 };
 
 /// The sequential exact configurations: plain search, each consistency, RII,
-/// dead-end elimination, HBFS, the LAP bound, bucket elimination and
-/// improving substitutions.
-const SEQUENTIAL: [Config; 9] = [
+/// dead-end elimination, HBFS, bucket elimination and improving
+/// substitutions.
+const SEQUENTIAL: [Config; 8] = [
     Config::DFS_BAB,
     Config::DFS_BAB_WDEG_EDAC,
     Config::DFS_BAB_FDAC,
     Config::DFS_BAB_RII,
     Config::DFS_BAB_WDEG_EDAC_DEE,
     Config::HBFS_WDEG_EDAC,
-    Config::DFS_BAB_WDEG_EDAC_LAP,
     Config::DFS_BAB_WDEG_EDAC_BE,
     Config::DFS_BAB_WDEG_EDAC_SUBST,
 ];
@@ -258,6 +257,12 @@ fn vac_refuses_lexicographic_costs() {
         let error = exact::solve(&instance, config, &Inputs::default()).unwrap_err();
         assert_eq!(error, SolveError::VacNeedsIntegerCosts);
     }
+}
+
+#[test]
+fn the_lap_clique_bound_refuses_lexicographic_costs() {
+    let error = exact::solve(&lex_instance(), Config::DFS_BAB_WDEG_EDAC_LAP, &Inputs::default()).unwrap_err();
+    assert_eq!(error, SolveError::CliqueBoundNeedsScalarCosts);
 }
 
 /// Each component spreads by 2⁴⁶, so the proof's first weight would be
