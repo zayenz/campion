@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_machine_scheduling::list`, and its id in run
 records and `algorithms.toml` is `machine.list`. The facade reaches it as
 `campion::machine_scheduling::list` with the default `machine-scheduling` feature. Its α|β|γ
-class is P‖Cmax. It has no Python or C++ interface yet.
+class is P‖Cmax. Python reaches it as
+`campion.machine_scheduling.list_scheduling`. It has no C++ interface yet.
 
 ## What it does
 
@@ -98,6 +99,32 @@ assert_eq!((approximation.value, approximation.lower_bound), (3, 2));
 let solution = Solution::new(approximation.schedule, approximation.value).unwrap();
 assert_eq!(instance.check(&solution), Ok(()));
 ```
+
+## Python
+
+`campion.machine_scheduling.list_scheduling` takes an `Instance`. This is the command line's
+fixture:
+
+```python
+from campion import machine_scheduling
+
+instance = machine_scheduling.read_machine("crates/campion-machine-scheduling/tests/fixtures/identical-makespan.machine")
+
+approximation = machine_scheduling.list_scheduling(instance)
+print(approximation.schedule.starts, approximation.value, approximation.lower_bound)
+```
+
+```text
+[0 0 2 2 5] 7 6
+```
+
+`machine_scheduling.read_machine` reads uncompressed files only, unlike the command line,
+and `machine_scheduling.InstanceBuilder` builds the same instance in Python. The result is
+an `Approximation`: `schedule` is a `Schedule` with one piece per job in job order, as
+read-only NumPy `int64` arrays `jobs`, `machines`, `starts` and `ends`, `value` is the
+makespan, and `lower_bound` is max(p_max, ⌈Σp / m⌉); all match Rust's exactly. Everything
+that Rust refuses raises `ValueError` with Rust's message. Python has no checker, so to
+check a result, use Rust's. The solve releases the GIL and runs to completion.
 
 ## Benchmarks
 

@@ -19,6 +19,7 @@ Rust.
 - `campion.clique`
 - `campion.clustering`
 - `campion.project_scheduling`
+- `campion.machine_scheduling`
 - `campion.stable_matching`
 
 See the [algorithm index](../../docs/algorithms/README.md) for per-algorithm

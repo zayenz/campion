@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_machine_scheduling::lawler`, and its id in run
 records and `algorithms.toml` is `machine.lawler`. The facade reaches it as
 `campion::machine_scheduling::lawler` with the default `machine-scheduling` feature. Its
-α|β|γ class is 1|prec|fmax. It has no Python or C++ interface yet.
+α|β|γ class is 1|prec|fmax. Python reaches it as
+`campion.machine_scheduling.lawler`. It has no C++ interface yet.
 
 ## What it does
 
@@ -113,6 +114,32 @@ assert_eq!(sequence.value, 3);
 let solution = Solution::new(sequence.schedule, sequence.value).unwrap();
 assert_eq!(instance.check(&solution), Ok(()));
 ```
+
+## Python
+
+`campion.machine_scheduling.lawler` takes an `Instance`. This is the command line's fixture:
+
+```python
+from campion import machine_scheduling
+
+instance = machine_scheduling.read_machine("crates/campion-machine-scheduling/tests/fixtures/max-cost.machine")
+
+sequence = machine_scheduling.lawler(instance)
+print(sequence.order, sequence.schedule.starts, sequence.value)
+```
+
+```text
+[1 2 0] [4 0 3] 3
+```
+
+`machine_scheduling.read_machine` reads uncompressed files only, unlike the command line,
+and `machine_scheduling.InstanceBuilder` builds the same instance in Python. The result is a
+`Sequence`: `order` lists the jobs in the order the machine runs them, `schedule` is a
+`Schedule` with one piece per job in job order, as read-only NumPy `int64` arrays `jobs`,
+`machines`, `starts` and `ends`, and `value` is the objective value; all match Rust's
+exactly. Everything that Rust refuses raises `ValueError` with Rust's message. Python has no
+checker, so to check a result, use Rust's. The solve releases the GIL and runs to
+completion.
 
 ## Benchmarks
 

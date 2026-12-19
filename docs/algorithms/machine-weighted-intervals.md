@@ -4,8 +4,8 @@ Maturity: preview. The module is `campion_machine_scheduling::weighted_intervals
 id in run records and `algorithms.toml` is `machine.weighted_intervals`. The facade reaches
 it as `campion::machine_scheduling::weighted_intervals` with the default
 `machine-scheduling` feature. Its entry in `algorithms.toml` has no α|β|γ class, since the
-intervals are fixed in time; the next section states the problem. It has no Python or C++
-interface yet.
+intervals are fixed in time; the next section states the problem. Python reaches it as
+`campion.machine_scheduling.weighted_intervals`. It has no C++ interface yet.
 
 ## What it does
 
@@ -117,6 +117,32 @@ assert_eq!(instance.check_weighted_points(&selection.intervals, &selection.point
 let solution = Solution::new(selection.intervals, selection.value).unwrap();
 assert_eq!(instance.check(&solution), Ok(()));
 ```
+
+## Python
+
+`campion.machine_scheduling.weighted_intervals` takes an `IntervalInstance`. This is the
+command line's fixture:
+
+```python
+from campion import machine_scheduling
+
+instance = machine_scheduling.read_intervals("crates/campion-machine-scheduling/tests/fixtures/weighted.intervals")
+
+selection = machine_scheduling.weighted_intervals(instance)
+print(selection.intervals, selection.value, selection.point_times, selection.point_weights)
+```
+
+```text
+[1 3 7] 14 [ 3  4  6 10] [2 2 7 3]
+```
+
+`machine_scheduling.read_intervals` reads uncompressed files only, unlike the command line,
+and `machine_scheduling.IntervalInstanceBuilder` builds the same instance in Python. The
+result is a `WeightedSelection`: `intervals` holds the selected ids in increasing order of
+end, `value` their total weight, and `point_times` and `point_weights` the weighted points,
+as read-only NumPy `int64` arrays that match Rust's exactly. Everything that Rust refuses
+raises `ValueError` with Rust's message. Python has no checker, so to check a result, use
+Rust's. The solve releases the GIL and runs to completion.
 
 ## Benchmarks
 

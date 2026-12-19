@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_machine_scheduling::smith`, and its id in run
 records and `algorithms.toml` is `machine.smith`. The facade reaches it as
 `campion::machine_scheduling::smith` with the default `machine-scheduling` feature. Its
-α|β|γ class is 1‖ΣwjCj. It has no Python or C++ interface yet.
+α|β|γ class is 1‖ΣwjCj. Python reaches it as
+`campion.machine_scheduling.smith`. It has no C++ interface yet.
 
 ## What it does
 
@@ -101,6 +102,32 @@ assert_eq!(sequence.value, 3 * 1 + 2 * 5 + 1 * 7);
 let solution = Solution::new(sequence.schedule, sequence.value).unwrap();
 assert_eq!(instance.check(&solution), Ok(()));
 ```
+
+## Python
+
+`campion.machine_scheduling.smith` takes an `Instance`. This is the command line's fixture:
+
+```python
+from campion import machine_scheduling
+
+instance = machine_scheduling.read_machine("crates/campion-machine-scheduling/tests/fixtures/weighted-completion.machine")
+
+sequence = machine_scheduling.smith(instance)
+print(sequence.order, sequence.schedule.starts, sequence.value)
+```
+
+```text
+[2 0 1 3] [1 5 0 7] 59
+```
+
+`machine_scheduling.read_machine` reads uncompressed files only, unlike the command line,
+and `machine_scheduling.InstanceBuilder` builds the same instance in Python. The result is a
+`Sequence`: `order` lists the jobs in the order the machine runs them, `schedule` is a
+`Schedule` with one piece per job in job order, as read-only NumPy `int64` arrays `jobs`,
+`machines`, `starts` and `ends`, and `value` is the objective value; all match Rust's
+exactly. Everything that Rust refuses raises `ValueError` with Rust's message. Python has no
+checker, so to check a result, use Rust's. The solve releases the GIL and runs to
+completion.
 
 ## Benchmarks
 

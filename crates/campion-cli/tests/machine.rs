@@ -141,6 +141,15 @@ fn jps_prints_the_largest_lateness_and_the_pieces_in_time_order() {
 }
 
 #[test]
+fn jps_records_its_witness_as_job_ids() {
+    let output = solve(&fixture("preemptive-lateness.machine"), "jps", &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["witness"], json!([2]));
+}
+
+#[test]
 fn carlier_prints_the_largest_lateness_and_the_placements() {
     let output = solve(&fixture("release-lateness.machine"), "carlier", &[]);
 
@@ -167,10 +176,9 @@ fn a_node_limit_stops_carlier_with_a_lower_bound_below_its_schedule() {
     let record = carlier_on_the_hard_fixture(&["--node-limit", "5"]);
 
     assert_eq!(record["status"], "feasible");
-    let cost = record["solution"]["cost"].as_i64().unwrap();
-    let bound = record["bound"].as_i64().unwrap();
-    assert!(bound < cost, "bound {bound}, cost {cost}");
-    assert!(record["statistics"]["nodes"].as_u64().unwrap() <= 5);
+    assert_eq!(record["solution"]["cost"], 108);
+    assert_eq!(record["bound"], 106);
+    assert_eq!(record["statistics"]["nodes"], 5);
 }
 
 #[test]
@@ -180,9 +188,10 @@ fn carlier_without_a_limit_proves_an_optimum_between_the_stopped_bound_and_sched
 
     assert_eq!(record["status"], "optimal");
     let optimum = record["solution"]["cost"].as_i64().unwrap();
+    assert_eq!(optimum, 107);
     assert!(optimum >= capped["bound"].as_i64().unwrap());
     assert!(optimum <= capped["solution"]["cost"].as_i64().unwrap());
-    assert!(record["statistics"]["nodes"].as_u64().unwrap() > 5);
+    assert_eq!(record["statistics"]["nodes"], 244);
 }
 
 #[test]

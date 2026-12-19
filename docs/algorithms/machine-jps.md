@@ -4,7 +4,8 @@ Maturity: preview. The modules are `campion_machine_scheduling::jps` for the mod
 `campion_machine_scheduling::unary` for the embeddable workspace, and its id in run records
 and `algorithms.toml` is `machine.jps`. The facade reaches it as
 `campion::machine_scheduling::jps` with the default `machine-scheduling` feature. Its α|β|γ
-class is 1|rj,pmtn|Lmax. It has no Python or C++ interface yet.
+class is 1|rj,pmtn|Lmax. Python reaches it as
+`campion.machine_scheduling.jps`. It has no C++ interface yet.
 
 ## What it does
 
@@ -131,6 +132,37 @@ assert_eq!(workspace.witness(), [JobId::new(2)]);
 workspace.solve(&[0, 0], &[3, 1], &[2, 2])?;
 assert_eq!(workspace.max_lateness(), Some(2));
 ```
+
+## Python
+
+`campion.machine_scheduling.jps` takes an `Instance`, and `jps_times` takes the release
+dates, processing times and due dates as sequences, as `JpsWorkspace::solve` does. This is
+the command line's fixture:
+
+```python
+from campion import machine_scheduling
+
+instance = machine_scheduling.read_machine("crates/campion-machine-scheduling/tests/fixtures/preemptive-lateness.machine")
+
+result = machine_scheduling.jps(instance)
+print(result.schedule.jobs, result.schedule.starts, result.schedule.ends)
+print(result.value, result.witness)
+assert machine_scheduling.jps_times([0, 1, 6], [5, 2, 2], [9, 3, 7]).value == result.value
+```
+
+```text
+[0 1 0 2 0] [0 1 3 6 8] [1 3 6 8 9]
+1 [2]
+```
+
+`machine_scheduling.read_machine` reads uncompressed files only, unlike the command line,
+and `machine_scheduling.InstanceBuilder` builds the same instance in Python. The result is a
+`PreemptiveSchedule`: `schedule` is a `Schedule` whose pieces, in time order on machine 0,
+are read-only NumPy `int64` arrays `jobs`, `machines`, `starts` and `ends`, `value` is the
+maximum lateness, and `witness` holds the jobs of Ω in increasing order of id; all match
+Rust's exactly. Everything that Rust refuses raises `ValueError` with Rust's message. Python
+has no checker, so to check a result, use Rust's. The solve releases the GIL and runs to
+completion.
 
 ## Benchmarks
 

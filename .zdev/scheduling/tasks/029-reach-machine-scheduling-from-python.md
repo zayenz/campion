@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-029"
 key = "machine-python"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -23,11 +23,19 @@ The Rust data is already there: `JpsWorkspace::schedule` and `JpsWorkspace::witn
 
 ## Done when
 
-- [ ] Each exposed solver has a pytest on a committed fixture, and a CLI test asserts the same expected result.
-- [ ] An instance built in Python and the same instance read from a file give the same results.
-- [ ] JPS returns its pieces and its Ω witness, and interval partitioning (if promoted) its depth witness.
-- [ ] On the hard head/tail fixture with a small node limit, Carlier from Python reports a feasible, not optimal, schedule with a lower bound below its makespan and the node count the CLI reports.
+- [x] Each exposed solver has a pytest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] An instance built in Python and the same instance read from a file give the same results.
+- [x] JPS returns its pieces and its Ω witness, and interval partitioning (if promoted) its depth witness.
+- [x] On the hard head/tail fixture with a small node limit, Carlier from Python reports a feasible, not optimal, schedule with a lower bound below its makespan and the node count the CLI reports.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+Added campion.machine_scheduling exposing the 15 preview machine.* solvers (list scheduling as list_scheduling), with frozen Instance and IntervalInstance built by builders or read from files, typed result objects, JPS with its witness, Carlier with status, lower bound, nodes and limits, and jps_times/carlier_times on plain sequences. Each solver has a pytest on the CLI test's fixture; CLI tests now pin the JPS witness and Carlier's exact node-limit values. Each preview machine page gained a Python section.
+
+Validation:
+
+- Independent verifier PASS (after a stub fix): just python (ruff, ty, 894 pytest), cargo test -p campion-cli --test machine (25), clippy campion-python -D warnings, fmt, git diff --check, all 15 page examples executed; implementer just check passed.

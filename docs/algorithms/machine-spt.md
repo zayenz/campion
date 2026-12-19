@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_machine_scheduling::spt`, and its id in run
 records and `algorithms.toml` is `machine.spt`. The facade reaches it as
 `campion::machine_scheduling::spt` with the default `machine-scheduling` feature. Its α|β|γ
-class is P‖ΣCj. It has no Python or C++ interface yet.
+class is P‖ΣCj. Python reaches it as
+`campion.machine_scheduling.spt`. It has no C++ interface yet.
 
 ## What it does
 
@@ -97,6 +98,31 @@ assert_eq!(result.value, 7);
 let solution = Solution::new(result.schedule, result.value).unwrap();
 assert_eq!(instance.check(&solution), Ok(()));
 ```
+
+## Python
+
+`campion.machine_scheduling.spt` takes an `Instance`. This is the command line's fixture:
+
+```python
+from campion import machine_scheduling
+
+instance = machine_scheduling.read_machine("crates/campion-machine-scheduling/tests/fixtures/identical-completion.machine")
+
+result = machine_scheduling.spt(instance)
+print(result.schedule.starts, result.schedule.machines, result.value)
+```
+
+```text
+[1 0 0] [0 0 1] 7
+```
+
+`machine_scheduling.read_machine` reads uncompressed files only, unlike the command line,
+and `machine_scheduling.InstanceBuilder` builds the same instance in Python. The result is a
+`ParallelSchedule`: `schedule` is a `Schedule`, whose pieces are read-only NumPy `int64`
+arrays `jobs`, `machines`, `starts` and `ends`, and `value` is the objective value; all
+match Rust's exactly. Everything that Rust refuses raises `ValueError` with Rust's message.
+Python has no checker, so to check a result, use Rust's. The solve releases the GIL and runs
+to completion.
 
 ## Benchmarks
 

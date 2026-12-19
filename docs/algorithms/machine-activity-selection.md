@@ -4,8 +4,8 @@ Maturity: preview. The module is `campion_machine_scheduling::activity_selection
 id in run records and `algorithms.toml` is `machine.activity_selection`. The facade reaches
 it as `campion::machine_scheduling::activity_selection` with the default
 `machine-scheduling` feature. Its entry in `algorithms.toml` has no α|β|γ class, since the
-intervals are fixed in time; the next section states the problem. It has no Python or C++
-interface yet.
+intervals are fixed in time; the next section states the problem. Python reaches it as
+`campion.machine_scheduling.activity_selection`. It has no C++ interface yet.
 
 ## What it does
 
@@ -101,6 +101,32 @@ assert_eq!(selection.intervals, [IntervalId::new(0), IntervalId::new(2)]);
 assert_eq!(selection.points, [2, 5]);
 assert_eq!(instance.check_maximum_selection(&selection.intervals, &selection.points), Ok(()));
 ```
+
+## Python
+
+`campion.machine_scheduling.activity_selection` takes an `IntervalInstance`. This is the
+command line's fixture:
+
+```python
+from campion import machine_scheduling
+
+instance = machine_scheduling.read_intervals("crates/campion-machine-scheduling/tests/fixtures/activities.intervals")
+
+selection = machine_scheduling.activity_selection(instance)
+print(selection.intervals, selection.points)
+```
+
+```text
+[0 3 7] [ 3  6 10]
+```
+
+`machine_scheduling.read_intervals` reads uncompressed files only, unlike the command line,
+and `machine_scheduling.IntervalInstanceBuilder` builds the same instance in Python. The
+result is an `ActivitySelection`: `intervals` holds the selected ids in increasing order of
+end and `points` one stabbing point per selected interval, both read-only NumPy `int64`
+arrays that match Rust's exactly. Everything that Rust refuses raises `ValueError` with
+Rust's message. Python has no checker, so to check a result, use Rust's. The solve releases
+the GIL and runs to completion.
 
 ## Benchmarks
 

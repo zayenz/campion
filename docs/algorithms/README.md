@@ -11,7 +11,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 | [Clique, independent set and vertex cover](#clique-independent-set-and-vertex-cover) | `campion-clique` | 3 | `campion clique` | yes |
 | [Minimum-cost flow](#minimum-cost-flow) | `campion-flow` | 3 | `campion flow` | yes |
 | [Project scheduling](#project-scheduling) | `campion-project-scheduling` | 6 | `campion project` | yes |
-| [Machine scheduling](#machine-scheduling) | `campion-machine-scheduling` | 15 | `campion machine` | — |
+| [Machine scheduling](#machine-scheduling) | `campion-machine-scheduling` | 15 | `campion machine` | Python |
 | [Stable matching](#stable-matching) | `campion-stable-matching` | 3 | `campion stable-matching` | yes |
 | [Clustering](#clustering) | `campion-clustering` | 10 | `campion clustering` | yes |
 | [Network analysis](#network-analysis) | `campion-network` | 10 | `campion network` | yes |

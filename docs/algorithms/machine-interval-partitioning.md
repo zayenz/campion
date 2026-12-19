@@ -4,8 +4,8 @@ Maturity: preview. The module is `campion_machine_scheduling::interval_partition
 its id in run records and `algorithms.toml` is `machine.interval_partitioning`. The facade
 reaches it as `campion::machine_scheduling::interval_partitioning` with the default
 `machine-scheduling` feature. Its entry in `algorithms.toml` has no α|β|γ class, since the
-intervals are fixed in time; the next section states the problem. It has no Python or C++
-interface yet.
+intervals are fixed in time; the next section states the problem. Python reaches it as
+`campion.machine_scheduling.interval_partitioning`. It has no C++ interface yet.
 
 ## What it does
 
@@ -102,6 +102,32 @@ assert_eq!(partition.machine_count, 2);
 assert_eq!(partition.point, Some(2));
 assert_eq!(instance.check_minimum_partition(&partition.machines, partition.point), Ok(2));
 ```
+
+## Python
+
+`campion.machine_scheduling.interval_partitioning` takes an `IntervalInstance`. This is the
+command line's fixture:
+
+```python
+from campion import machine_scheduling
+
+instance = machine_scheduling.read_intervals("crates/campion-machine-scheduling/tests/fixtures/activities.intervals")
+
+partition = machine_scheduling.interval_partitioning(instance)
+print(partition.machines, partition.machine_count, partition.point)
+```
+
+```text
+[1 2 0 1 3 2 0 1] 4 3
+```
+
+`machine_scheduling.read_intervals` reads uncompressed files only, unlike the command line,
+and `machine_scheduling.IntervalInstanceBuilder` builds the same instance in Python. The
+result is an `IntervalPartition`: `machines` holds each interval's machine as a read-only
+NumPy `int64` array, `machine_count` the number of machines, and `point` a time that lies in
+that many intervals, or `None` without intervals; all match Rust's exactly. Everything that
+Rust refuses raises `ValueError` with Rust's message. Python has no checker, so to check a
+result, use Rust's. The solve releases the GIL and runs to completion.
 
 ## Benchmarks
 

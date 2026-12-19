@@ -4,7 +4,8 @@ Maturity: preview. The modules are `campion_machine_scheduling::carlier` for the
 `campion_machine_scheduling::unary` for the embeddable workspace, and its id in run records
 and `algorithms.toml` is `machine.carlier`. The facade reaches it as
 `campion::machine_scheduling::carlier` with the default `machine-scheduling` feature. Its
-α|β|γ class is 1|rj|Lmax. It has no Python or C++ interface yet.
+α|β|γ class is 1|rj|Lmax. Python reaches it as
+`campion.machine_scheduling.carlier`. It has no C++ interface yet.
 
 ## What it does
 
@@ -175,6 +176,37 @@ assert_eq!(workspace.makespan(), Some(11));
 assert_eq!(workspace.lower_bound(), Some(2));
 assert!(!workspace.is_optimal());
 ```
+
+## Python
+
+`campion.machine_scheduling.carlier` takes an `Instance`, and `carlier_times` takes the
+heads, processing times and tails as sequences, as `CarlierWorkspace::solve` does. Both take
+an optional `time_limit` in seconds and `node_limit`. This is the command line's hard
+fixture, stopped after 5 nodes:
+
+```python
+from campion import machine_scheduling
+
+instance = machine_scheduling.read_machine("crates/campion-machine-scheduling/tests/fixtures/hard-release-lateness.machine")
+
+result = machine_scheduling.carlier(instance, node_limit=5)
+print(result.status, result.value, result.lower_bound, result.statistics.nodes)
+```
+
+```text
+Status.Feasible 108 106 5
+```
+
+`machine_scheduling.read_machine` reads uncompressed files only, unlike the command line,
+and `machine_scheduling.InstanceBuilder` builds the same instance in Python. The result is a
+`CarlierSchedule`: `status` is `Status.Optimal` when the search closed every node and
+`Status.Feasible` when a limit stopped it, `schedule` is a `Schedule` with one piece per job
+in job order, `value` is its maximum lateness, or for `carlier_times` its makespan,
+`lower_bound` is the least bound of the pending nodes, equal to `value` when optimal, and
+`statistics` has the nodes evaluated and the seconds elapsed; all but the seconds match
+Rust's exactly. Everything that Rust refuses raises `ValueError` with Rust's message. Python
+has no checker, so to check a result, use Rust's. The solve releases the GIL and stops at
+the first limit reached.
 
 ## Benchmarks
 

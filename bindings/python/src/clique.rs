@@ -87,7 +87,7 @@ impl SolveResult {
 
 /// Returns the limits of a solve with at most `time_limit` seconds and `node_limit` search
 /// nodes.
-fn limits(time_limit: Option<f64>, node_limit: Option<u64>) -> PyResult<Limits> {
+pub(crate) fn limits(time_limit: Option<f64>, node_limit: Option<u64>) -> PyResult<Limits> {
     let time = time_limit
         .map(Duration::try_from_secs_f64)
         .transpose()

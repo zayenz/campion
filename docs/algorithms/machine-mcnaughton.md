@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_machine_scheduling::mcnaughton`, and its id in run
 records and `algorithms.toml` is `machine.mcnaughton`. The facade reaches it as
 `campion::machine_scheduling::mcnaughton` with the default `machine-scheduling` feature. Its
-α|β|γ class is P|pmtn|Cmax. It has no Python or C++ interface yet.
+α|β|γ class is P|pmtn|Cmax. Python reaches it as
+`campion.machine_scheduling.mcnaughton`. It has no C++ interface yet.
 
 ## What it does
 
@@ -93,6 +94,33 @@ assert_eq!(result.value, 4);
 let solution = Solution::new(result.schedule, result.value).unwrap();
 assert_eq!(instance.check(&solution), Ok(()));
 ```
+
+## Python
+
+`campion.machine_scheduling.mcnaughton` takes an `Instance`. This is the command line's
+fixture:
+
+```python
+from campion import machine_scheduling
+
+instance = machine_scheduling.read_machine("crates/campion-machine-scheduling/tests/fixtures/identical-preemptive.machine")
+
+result = machine_scheduling.mcnaughton(instance)
+print(result.schedule.starts, result.schedule.machines, result.value)
+```
+
+```text
+[0 0 3 1] [0 1 0 1] 4
+```
+
+`machine_scheduling.read_machine` reads uncompressed files only, unlike the command line,
+and `machine_scheduling.InstanceBuilder` builds the same instance in Python. The result is a
+`ParallelSchedule`: `schedule` is a `Schedule`, whose pieces are read-only NumPy `int64`
+arrays `jobs`, `machines`, `starts` and `ends`, and `value` is the objective value; all
+match Rust's exactly. The pieces are ordered by job, then start, so a split job has two
+entries. Everything that Rust refuses raises `ValueError` with Rust's message. Python has no
+checker, so to check a result, use Rust's. The solve releases the GIL and runs to
+completion.
 
 ## Benchmarks
 

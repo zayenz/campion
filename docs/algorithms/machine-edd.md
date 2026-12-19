@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_machine_scheduling::edd`, and its id in run
 records and `algorithms.toml` is `machine.edd`. The facade reaches it as
 `campion::machine_scheduling::edd` with the default `machine-scheduling` feature. Its α|β|γ
-class is 1‖Lmax. It has no Python or C++ interface yet.
+class is 1‖Lmax. Python reaches it as
+`campion.machine_scheduling.edd`. It has no C++ interface yet.
 
 ## What it does
 
@@ -99,6 +100,32 @@ assert_eq!(sequence.value, 1);
 let solution = Solution::new(sequence.schedule, sequence.value).unwrap();
 assert_eq!(instance.check(&solution), Ok(()));
 ```
+
+## Python
+
+`campion.machine_scheduling.edd` takes an `Instance`. This is the command line's fixture:
+
+```python
+from campion import machine_scheduling
+
+instance = machine_scheduling.read_machine("crates/campion-machine-scheduling/tests/fixtures/lateness.machine")
+
+sequence = machine_scheduling.edd(instance)
+print(sequence.order, sequence.schedule.starts, sequence.value)
+```
+
+```text
+[1 0 2] [2 0 5] 1
+```
+
+`machine_scheduling.read_machine` reads uncompressed files only, unlike the command line,
+and `machine_scheduling.InstanceBuilder` builds the same instance in Python. The result is a
+`Sequence`: `order` lists the jobs in the order the machine runs them, `schedule` is a
+`Schedule` with one piece per job in job order, as read-only NumPy `int64` arrays `jobs`,
+`machines`, `starts` and `ends`, and `value` is the objective value; all match Rust's
+exactly. Everything that Rust refuses raises `ValueError` with Rust's message. Python has no
+checker, so to check a result, use Rust's. The solve releases the GIL and runs to
+completion.
 
 ## Benchmarks
 
