@@ -6,6 +6,9 @@ renewable resources that the activities demand, with an optional deadline.
 Build one with `ProjectBuilder`, or read one with `read_project` from Campion's
 native project format, with `read_psplib` from a PSPLIB single-mode `.sm` file
 or with `read_rcpsp_max` from an RCPSP/max file in the ProGen/max layout.
+RCPSP/max projects get temporal analysis only: `stn` analyses their lag
+networks, including the cycles that maximum lags create, while `cpm` refuses a
+cyclic network and the schedule-generation schemes handle classical RCPSP.
 Activities, precedences and resources have dense ids from zero in the order the
 builder added them, or in file order, which is one less than PSPLIB's job
 numbers. A precedence (i, j, l) means that activity j starts at least l after

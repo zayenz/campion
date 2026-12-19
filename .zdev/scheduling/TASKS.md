@@ -3,9 +3,9 @@
 # Tasks: scheduling
 
 - Total: 59
-- Ready: 5
+- Ready: 4
 - Blocked: 20
-- Done: 34
+- Done: 35
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -62,7 +62,7 @@
 | [scheduling-051](tasks/051-draw-deadline-and-optimality-conclusions-in-the-rcpsp-heuris.md) | Draw deadline and optimality conclusions in the RCPSP heuristic reports | done | — |
 | [scheduling-052](tasks/052-compare-the-rcpsp-heuristics-on-common-sets-and-add-seeded-s.md) | Compare the RCPSP heuristics on common sets and add seeded sampling | blocked | scheduling-051, structure-027 (structure: open) |
 | [scheduling-053](tasks/053-try-an-interval-energy-lower-bound-for-rcpsp-at-a-candidate.md) | Try an interval-energy lower bound for RCPSP at a candidate horizon | ready | scheduling-051 |
-| [scheduling-054](tasks/054-state-that-rcpsp-max-gets-temporal-analysis-only.md) | State that RCPSP/max gets temporal analysis only | ready | — |
+| [scheduling-054](tasks/054-state-that-rcpsp-max-gets-temporal-analysis-only.md) | State that RCPSP/max gets temporal analysis only | done | — |
 | [scheduling-055](tasks/055-certify-weighted-interval-scheduling-with-a-dual-of-stabbing.md) | Certify weighted interval scheduling with a dual of stabbing points | done | — |
 | [scheduling-056](tasks/056-log-a-veripb-proof-of-the-weighted-interval-scheduling-optim.md) | Log a VeriPB proof of the weighted interval scheduling optimum | ready | scheduling-055 |
 | [scheduling-057](tasks/057-promote-the-job-shop-solvers-to-preview.md) | Promote the job-shop solvers to preview | blocked | scheduling-038, scheduling-039, scheduling-040, scheduling-041, scheduling-042, scheduling-043 |

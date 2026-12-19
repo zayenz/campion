@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-054"
 key = "rcpsp-max-scope"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "low"
@@ -25,8 +25,16 @@ The brief limits generalised lags to temporal analysis ("Model semantics"), and 
 
 ## Done when
 
-- [ ] No crate, module, binding or architecture summary claims RCPSP/max scheduling with resources, and the crate summary names temporal analysis as the RCPSP/max support.
+- [x] No crate, module, binding or architecture summary claims RCPSP/max scheduling with resources, and the crate summary names temporal analysis as the RCPSP/max support.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+The campion-project-scheduling crate summary and the Python module docstring now say RCPSP/max projects get temporal analysis only: stn analyses their lag networks including cycles, cpm refuses cyclic networks, and the schedule-generation schemes, bounds and oracle handle classical RCPSP.
+
+Validation:
+
+- cargo test -p campion-project-scheduling --locked (incl. doc tests); git diff --check; independent verifier PASS after one wording correction.

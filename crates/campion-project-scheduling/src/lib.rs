@@ -1,6 +1,10 @@
 //! Project scheduling for Campion: the critical path method, simple temporal
-//! networks and the resource-constrained project scheduling problem (RCPSP),
-//! including RCPSP/max.
+//! networks and the resource-constrained project scheduling problem (RCPSP).
+//! RCPSP/max projects get temporal analysis only: the simple temporal network
+//! solver, `stn`, analyses their lag networks, including the cycles that
+//! maximum lags create. The critical path method takes lags of either sign but
+//! refuses a cyclic network, and the schedule-generation schemes, bounds and
+//! oracle handle classical RCPSP.
 //!
 //! A [`Project`] has activities with durations, generalised precedences, and
 //! renewable resources that the activities demand. [`ProjectBuilder`] checks a
