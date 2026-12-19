@@ -1,7 +1,9 @@
 //! The single-source path problems that [`dijkstra`](crate::dijkstra),
 //! [`bellman_ford`](crate::bellman_ford) and [`dag_paths`](crate::dag_paths) solve: their
 //! instance, their results, the range rule and the checks that confirm a result without
-//! trusting the algorithm.
+//! trusting the algorithm. The same instance checks an answer between two nodes, which
+//! [`astar`](crate::astar) and [`bidirectional`](crate::bidirectional) give with its
+//! evidence, as [Point-to-point answers](self#point-to-point-answers) describes.
 //!
 //! [`Instance::directed`] and [`Instance::undirected`] take a graph, a weight per
 //! [`EdgeId`] and a source. Any [`Cost`] type serves:
@@ -173,6 +175,48 @@
 //! The [`SolutionChecker`](campion_core::SolutionChecker) implementation runs the check of
 //! shortest paths and recomputes [`distance_sum`] as the cost.
 //!
+//! # Point-to-point answers
+//!
+//! [`Instance::check_point_to_point`] confirms an answer between the source s and a target
+//! t on `i64`: a distance D, or `None` if t is unreachable, a path of edge ids, and a
+//! [`PointToPointEvidence`]. It requires, in this order:
+//!
+//! 1. A target that is a node of the graph.
+//! 2. Evidence of the kind the answer needs: a potential p for a distance, an unreachable
+//!    set S for `None`.
+//!
+//! For a distance D it then requires:
+//!
+//! 3. Edges of the graph with finite weights, each usable from the node where the one
+//!    before it ends, the first from s. No node may repeat, s included, the path must end
+//!    at t, and its weights must add up to D.
+//! 4. One value per node, with p(t) − p(s) = D.
+//! 5. p(v) − p(u) ≤ w for every arc u → v of finite weight w, and for an edge of a
+//!    [`Graph`] in both orientations.
+//!
+//! For `None` it then requires:
+//!
+//! 3. An empty path.
+//! 4. One flag per node, and a set S that holds s but not t.
+//! 5. No arc of finite weight from a node in S to a node outside it, and for an edge of a
+//!    [`Graph`] in neither orientation.
+//!
+//! Adding the inequalities of step 5 along any walk s = u₀ → u₁ → … → u_k = t of finite
+//! arcs, the potentials telescope: the walk weighs at least p(t) − p(s) = D. So no walk
+//! from s to t weighs less than D, and step 3 gives a path that weighs D. D is therefore
+//! the distance and the path a shortest one. The argument uses no sign of a weight, so it
+//! holds for negative weights too. For `None`, a walk from s starts in S, and step 5 keeps
+//! each next node of a walk along arcs of finite weight in S, so no such walk reaches t.
+//!
+//! The check computes every difference of potentials and the sum of the path in `i128`. A
+//! difference of two `i64` values is below 2⁶⁴ in magnitude, and step 3 adds at most
+//! n − 1 weights, as many as a simple path has, which sum to below 2⁹⁵ in magnitude. So
+//! nothing overflows, any `i64` serves as a value of a potential, and the check needs no
+//! range bound. It takes O(n + m) time and one flag per node for the nodes the path
+//! visits. It runs no search, so unlike
+//! [`check_query`](crate::contraction_hierarchy::check_query) it does not repeat the work
+//! of Dijkstra's algorithm.
+//!
 //! # Longest paths
 //!
 //! [`dag_paths::longest_paths`](crate::dag_paths::longest_paths) returns [`LongestPaths`]:
@@ -213,8 +257,10 @@ use campion_core::Cost;
 use campion_graph::{ArcId, Digraph, EdgeId, Graph, NodeId};
 
 mod check;
+mod point_to_point;
 
 pub use check::{CycleViolation, Violation};
+pub use point_to_point::{PointToPointEvidence, PointToPointViolation};
 
 /// A graph with validated weights and a source, which is what a solve takes and what a
 /// claimed result is checked against.

@@ -37,6 +37,11 @@ impl Labels {
         self.distances[node.index()]
     }
 
+    /// Returns whether the search has reached `node`.
+    pub(crate) fn has_reached(&self, node: NodeId) -> bool {
+        self.distances[node.index()] != i64::MAX
+    }
+
     /// Returns the edge by which `node` was last improved, or `None` for the start and for
     /// a node the search has not reached.
     pub(crate) fn parent(&self, node: NodeId) -> Option<EdgeId> {

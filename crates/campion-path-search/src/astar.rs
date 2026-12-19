@@ -5,14 +5,14 @@
 //! An [`AStarWorkspace`] answers a query for an [`Instance`] of
 //! [`single_source`](crate::single_source), which holds the graph, the weights and the
 //! source, a target, and a heuristic value per node. The answer is the distance that
-//! Dijkstra's algorithm gives and a shortest path of edge ids, which
-//! [`check_query`](crate::contraction_hierarchy::check_query) confirms:
+//! Dijkstra's algorithm gives and a shortest path of edge ids. On request the workspace
+//! writes [evidence](self#evidence) for it, which
+//! [`Instance::check_point_to_point`] confirms:
 //!
 //! ```
 //! use campion_graph::{Digraph, EdgeId, NodeId};
 //! use campion_path_search::astar::AStarWorkspace;
-//! use campion_path_search::contraction_hierarchy::check_query;
-//! use campion_path_search::single_source::Instance;
+//! use campion_path_search::single_source::{Instance, PointToPointEvidence};
 //!
 //! // The direct arc 0 → 2 is heavier than the way through node 1.
 //! let graph = Digraph::from_edges(3, &[0, 0, 1], &[2, 1, 2])?;
@@ -24,7 +24,13 @@
 //! workspace.query(&instance, NodeId::new(2), &heuristic)?;
 //! assert_eq!(workspace.distance(), Some(2));
 //! assert_eq!(workspace.path(), [EdgeId::new(1), EdgeId::new(2)]);
-//! assert_eq!(check_query(&instance, NodeId::new(2), workspace.distance(), workspace.path()), Ok(()));
+//!
+//! let mut evidence = PointToPointEvidence::default();
+//! workspace.write_evidence(&heuristic, &mut evidence);
+//! assert_eq!(
+//!     instance.check_point_to_point(NodeId::new(2), workspace.distance(), workspace.path(), &evidence),
+//!     Ok(())
+//! );
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -69,6 +75,52 @@
 //! not depend on the weights, so a heuristic far above every distance is checked for
 //! consistency rather than refused for its size.
 //!
+//! # Evidence
+//!
+//! [`AStarWorkspace::write_evidence`] writes the evidence for the last answer that
+//! [`Instance::check_point_to_point`] confirms: a potential for a distance and an
+//! unreachable set for `None`. A query does not compute it. The method takes the query's
+//! heuristic again, because the workspace keeps none, and writes one value per node in
+//! O(n) time.
+//!
+//! Let l(v) be a node's label when the search stops, infinite for a node it never reached,
+//! and call a node expanded if the search took it from the heap and relaxed its arcs. The
+//! target leaves the heap but is not expanded.
+//!
+//! 1. Consistency makes the reduced weights non-negative, so the heap gives out keys in
+//!    non-decreasing order and an expanded node u has its exact distance, at most
+//!    (n − 1)W. So for each arc u → v of finite weight w, l(u) + w is at most nW ≤ L, the
+//!    search does not drop it, and l(v) ≤ l(u) + w holds from then on, since labels only
+//!    fall.
+//!
+//! For a distance D, let K = D + h(t), the key with which the target t left the heap. The
+//! potential is
+//!
+//! p(v) = min(l(v), K − h(v)).
+//!
+//! This is Dijkstra's potential on the reduced weights, the reduced distance from the
+//! source s capped at the target's, shifted back by h(v) − h(s). It passes the check:
+//!
+//! 2. The target leaves the heap with the least key, K, so l(t) = K − h(t). Every other
+//!    reached node that is not expanded still has a heap entry with key l(v) + h(v), so
+//!    l(v) ≥ K − h(v). So p(v) = K − h(v) for every node that is not expanded, reached or
+//!    not.
+//! 3. p(t) = K − h(t) = D. Consistency added along a shortest path gives
+//!    h(s) ≤ D + h(t), so K − h(s) ≥ 0 = l(s) and p(s) = 0. Then p(t) − p(s) = D, whatever
+//!    h(t) is: the argument nowhere needs h(t) to be zero.
+//! 4. Take an arc u → v of finite weight w. Consistency, h(u) ≤ w + h(v), gives
+//!    K − h(v) ≤ K − h(u) + w. If u is expanded, then also p(v) ≤ l(v) ≤ l(u) + w by
+//!    step 1, so p(v) ≤ min(l(u), K − h(u)) + w = p(u) + w. If it is not, p(u) = K − h(u)
+//!    by step 2, and p(v) ≤ K − h(v) ≤ p(u) + w.
+//!
+//! Each value is at least −h(v) > −2⁶² and at most K < L + 2⁶² < 2⁶³, so it fits in
+//! `i64` without saturation.
+//!
+//! For `None` the set is the nodes the search reached. The heap ran empty, so the search
+//! expanded each of them. The set holds s, and not t, which would have left the heap with
+//! a distance. By step 1 every arc of finite weight from a node of the set reached its
+//! head, so no such arc leaves the set.
+//!
 //! - P. E. Hart, N. J. Nilsson and B. Raphael, A formal basis for the heuristic
 //!   determination of minimum cost paths, IEEE Transactions on Systems Science and
 //!   Cybernetics 4(2), 1968.
@@ -80,7 +132,7 @@ use campion_graph::{EdgeId, FourAryHeap, NodeId};
 
 use crate::dijkstra::NegativeWeight;
 use crate::labels::Labels;
-use crate::single_source::Instance;
+use crate::single_source::{Instance, PointToPointEvidence};
 
 /// The largest heuristic value, half of `i64::MAX`, so that a distance of at most L plus a
 /// heuristic value stays below infinity.
@@ -98,6 +150,16 @@ pub struct AStarWorkspace {
     heap: FourAryHeap<(i64, NodeId)>,
     distance: Option<i64>,
     path: Vec<EdgeId>,
+    /// The last answered query, or `None` before the first.
+    answered: Option<AnsweredQuery>,
+}
+
+/// What [`AStarWorkspace::write_evidence`] needs of the last answered query besides its
+/// labels and distance.
+#[derive(Debug, Clone, Copy)]
+struct AnsweredQuery {
+    target: NodeId,
+    nodes: usize,
 }
 
 impl AStarWorkspace {
@@ -127,7 +189,47 @@ impl AStarWorkspace {
         if self.distance.is_some() {
             self.labels.trace_forward(network, target, &mut self.path);
         }
+        self.answered = Some(AnsweredQuery {
+            target,
+            nodes: network.node_count() as usize,
+        });
         Ok(())
+    }
+
+    /// Replaces `evidence` with the evidence for the last answer, a potential for a
+    /// distance and an unreachable set for `None`, which
+    /// [`Instance::check_point_to_point`] confirms, as the
+    /// [module documentation](self#evidence) proves. `heuristic` must be the one the query
+    /// took. With another, the evidence may fail the check. Once `evidence` has held
+    /// evidence of the same kind for as many nodes, this allocates nothing.
+    ///
+    /// # Panics
+    ///
+    /// If the workspace has answered no query, or `heuristic` does not have one value per
+    /// node of the last query's graph.
+    pub fn write_evidence(&self, heuristic: &[i64], evidence: &mut PointToPointEvidence) {
+        let answered = self
+            .answered
+            .expect("the workspace has answered a query before it writes evidence");
+        assert_eq!(
+            heuristic.len(),
+            answered.nodes,
+            "the heuristic has one value per node of the last query's graph"
+        );
+        let nodes = (0..answered.nodes as u32).map(NodeId::new);
+        match self.distance {
+            Some(distance) => {
+                // With the query's heuristic these values fit in i64, as the module
+                // documentation shows. Saturation only guards another heuristic.
+                let target_key = distance.saturating_add(heuristic[answered.target.index()]);
+                let value = |node: NodeId| {
+                    let cap = target_key.saturating_sub(heuristic[node.index()]);
+                    self.labels.distance(node).min(cap)
+                };
+                evidence.write_potential(nodes.map(value));
+            }
+            None => evidence.write_unreachable_set(nodes.map(|node| self.labels.has_reached(node))),
+        }
     }
 
     /// Returns the distance of the last answer, or `None` if its target is unreachable or

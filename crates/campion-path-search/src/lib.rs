@@ -34,8 +34,11 @@
 //!
 //! For a single query between two nodes, [`astar`] searches towards the target with a
 //! consistent heuristic, and [`bidirectional`] searches from both ends at once. Both stop
-//! early and give the distance of Dijkstra's algorithm with a path. [`yen`] finds the k
-//! shortest simple paths between two nodes by Yen's algorithm.
+//! early and give the distance of Dijkstra's algorithm with a path, and on request a
+//! potential or an unreachable set that
+//! [`Instance::check_point_to_point`](single_source::Instance::check_point_to_point)
+//! confirms in linear time. [`yen`] finds the k shortest simple paths between two nodes by
+//! Yen's algorithm.
 //!
 //! [`min_mean_cycle`] finds a cycle of least mean weight in a
 //! [`Digraph`](campion_graph::Digraph) by Howard's policy iteration, with potentials

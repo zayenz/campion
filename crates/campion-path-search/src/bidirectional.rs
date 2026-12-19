@@ -5,14 +5,13 @@
 //! A [`BidirectionalWorkspace`] answers a query for an [`Instance`] of
 //! [`single_source`](crate::single_source), which holds the graph, the weights and the
 //! source, and a target. The answer is the distance that Dijkstra's algorithm gives and a
-//! shortest path of edge ids, which
-//! [`check_query`](crate::contraction_hierarchy::check_query) confirms:
+//! shortest path of edge ids. On request the workspace writes [evidence](self#evidence) for
+//! it, which [`Instance::check_point_to_point`] confirms:
 //!
 //! ```
 //! use campion_graph::{Digraph, EdgeId, NodeId};
 //! use campion_path_search::bidirectional::BidirectionalWorkspace;
-//! use campion_path_search::contraction_hierarchy::check_query;
-//! use campion_path_search::single_source::Instance;
+//! use campion_path_search::single_source::{Instance, PointToPointEvidence};
 //!
 //! // The direct arc 0 → 2 is heavier than the way through node 1.
 //! let graph = Digraph::from_edges(3, &[0, 0, 1], &[2, 1, 2])?;
@@ -22,7 +21,13 @@
 //! workspace.query(&instance, NodeId::new(2))?;
 //! assert_eq!(workspace.distance(), Some(2));
 //! assert_eq!(workspace.path(), [EdgeId::new(1), EdgeId::new(2)]);
-//! assert_eq!(check_query(&instance, NodeId::new(2), workspace.distance(), workspace.path()), Ok(()));
+//!
+//! let mut evidence = PointToPointEvidence::default();
+//! workspace.write_evidence(&mut evidence);
+//! assert_eq!(
+//!     instance.check_point_to_point(NodeId::new(2), workspace.distance(), workspace.path(), &evidence),
+//!     Ok(())
+//! );
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -63,6 +68,72 @@
 //! [range rule](crate::single_source#range), which no shortest distance exceeds, so two
 //! distances sum to at most 2L, which that rule keeps finite.
 //!
+//! # Evidence
+//!
+//! [`BidirectionalWorkspace::write_evidence`] writes the evidence for the last answer that
+//! [`Instance::check_point_to_point`] confirms: a potential for a distance and an
+//! unreachable set for `None`. A query does not compute it. The method writes one value
+//! per node in O(n) time.
+//!
+//! Let l_f(v) and l_b(v) be the labels of the forward and the backward side when the query
+//! stops, infinite where a side never reached v, and m_f and m_b the least keys left in
+//! their heaps, infinite for an empty heap. Call a node expanded by a side if that side
+//! took it from its heap and relaxed its arcs. Every reached node that a side has not
+//! expanded has an entry in its heap keyed by its label, and no key is below the least.
+//! So a node with l_f(v) < m_f has been expanded forward, and its label is d_f(v), its
+//! distance from the source s. Likewise a node with l_b(v) < m_b has been expanded
+//! backward, and its label is d_b(v), its distance to the target t.
+//!
+//! 1. An expanded node's distance is at most (n − 1)W, so the sum with one more weight is
+//!    at most nW ≤ L and the search does not drop it. So for each arc u → v of finite
+//!    weight w, l_f(v) ≤ d_f(u) + w if the forward side expanded u, and
+//!    l_b(u) ≤ w + d_b(v) if the backward side expanded v.
+//!
+//! For a distance D the query stops with m_f + m_b ≥ D, which an empty heap meets too.
+//! Choose a = min(m_f, D) and b = D − a. Then 0 ≤ a ≤ m_f, 0 ≤ b ≤ m_b and a + b = D.
+//! Let F be the nodes with l_f(v) < a and B those with l_b(v) < b, all expanded by their
+//! side. The potential is
+//!
+//! p(v) = d_f(v) on F, p(v) = D − d_b(v) on B, and p(v) = a elsewhere.
+//!
+//! It passes the check:
+//!
+//! 2. F and B share no node: a node in both would have d_f(v) + d_b(v) < a + b = D, the
+//!    weight of a walk from s to t below the distance. The bounds are strict because with
+//!    zero weights a node can lie at exactly a from s and exactly b from t, and it then
+//!    belongs to neither. So p is well defined, below a on F, above a on B, and a
+//!    elsewhere, and every value lies between 0 and D.
+//! 3. p(s) = 0 and p(t) = D. The source is not in B, since l_b(s) ≥ d_b(s) = D ≥ b. If
+//!    it is in F, p(s) = d_f(s) = 0; if not, a ≤ l_f(s) = 0 and p(s) = a = 0. Likewise t
+//!    is not in F, since l_f(t) ≥ d_f(t) = D ≥ a. If it is in B, p(t) = D − 0; if not,
+//!    b ≤ l_b(t) = 0, so a = D and p(t) = a = D.
+//! 4. Take an arc u → v of finite weight w ≥ 0.
+//!    - u in F: if v is in F, d_f(v) ≤ d_f(u) + w. If v is in B, d_f(u) + w + d_b(v) is
+//!      the weight of a walk from s to t, at least D, so D − d_b(v) ≤ d_f(u) + w. If v is
+//!      in neither, p(v) = a ≤ l_f(v) ≤ d_f(u) + w by step 1.
+//!    - u in B: if v is in B, d_b(u) ≤ w + d_b(v), so D − d_b(v) ≤ D − d_b(u) + w.
+//!      Otherwise p(v) ≤ a < p(u).
+//!    - u in neither, so p(u) = a: if v is in B, step 1 gives l_b(u) ≤ w + d_b(v), and
+//!      l_b(u) ≥ b since u is not in B, so p(v) = D − d_b(v) ≤ D − b + w = a + w.
+//!      Otherwise p(v) ≤ a.
+//!
+//!    In every case p(v) ≤ p(u) + w.
+//!
+//! With a distance, neither heap is in fact empty at the stop. The forward side labels t
+//! with a candidate of at most l_f(t), as the backward side holds t at zero, so the
+//! stopping rule holds before t could leave the forward heap, and the forward side cannot
+//! run out while t is reachable. The same holds for s on the backward side. An exhausted
+//! side therefore arises only for an unreachable target.
+//!
+//! For `None` one heap ran empty. If the forward heap did, the set is the nodes the
+//! forward side reached. It holds s, and not t, since labelling t would have given a
+//! candidate. The forward side expanded every node it reached, so by step 1 every arc of
+//! finite weight from the set reached its head inside it. Otherwise the backward heap ran
+//! empty, and the set is the nodes the backward side did not reach. It holds s, which
+//! would have given a candidate, and not t, where the backward side starts. An arc of
+//! finite weight from u in the set to v outside it would have v expanded backward, so
+//! step 1 would give u a finite backward label, which it does not have.
+//!
 //! - I. Pohl, Bi-directional search, Machine Intelligence 6, 1971.
 //! - A. V. Goldberg and C. Harrelson, Computing the shortest path: A* search meets graph
 //!   theory, SODA 2005, which states the stopping rule used here.
@@ -74,7 +145,7 @@ use campion_graph::{ArcId, EdgeId, FourAryHeap, NodeId};
 
 use crate::dijkstra::NegativeWeight;
 use crate::labels::Labels;
-use crate::single_source::{Instance, Network};
+use crate::single_source::{Instance, Network, PointToPointEvidence};
 
 /// The buffers of a bidirectional query and its last answer, reused between queries.
 ///
@@ -89,6 +160,8 @@ pub struct BidirectionalWorkspace {
     backward: SearchSide,
     distance: Option<i64>,
     path: Vec<EdgeId>,
+    /// The node count of the last answered query's graph, or `None` before the first.
+    answered_nodes: Option<usize>,
 }
 
 impl BidirectionalWorkspace {
@@ -114,7 +187,51 @@ impl BidirectionalWorkspace {
         if let Some(meeting) = meeting {
             self.join_halves(instance.network(), meeting.node);
         }
+        self.answered_nodes = Some(nodes as usize);
         Ok(())
+    }
+
+    /// Replaces `evidence` with the evidence for the last answer, a potential for a
+    /// distance and an unreachable set for `None`, which
+    /// [`Instance::check_point_to_point`] confirms, as the
+    /// [module documentation](self#evidence) proves. Once `evidence` has held evidence of
+    /// the same kind for as many nodes, this allocates nothing.
+    ///
+    /// # Panics
+    ///
+    /// If the workspace has answered no query.
+    pub fn write_evidence(&self, evidence: &mut PointToPointEvidence) {
+        let nodes = self
+            .answered_nodes
+            .expect("the workspace has answered a query before it writes evidence");
+        let nodes = (0..nodes as u32).map(NodeId::new);
+        match self.distance {
+            Some(distance) => evidence.write_potential(nodes.map(|node| self.potential(distance, node))),
+            // Without a distance the query stopped because a heap ran empty.
+            None if self.forward.least().is_none() => {
+                evidence.write_unreachable_set(nodes.map(|node| self.forward.labels.has_reached(node)));
+            }
+            None => evidence.write_unreachable_set(nodes.map(|node| !self.backward.labels.has_reached(node))),
+        }
+    }
+
+    /// Returns the value of `node` in the potential for the last answer, whose distance is
+    /// `distance`, as the [module documentation](self#evidence) defines it.
+    fn potential(&self, distance: i64, node: NodeId) -> i64 {
+        // a and b of the module documentation: the distance split into a share at most the
+        // forward side's least key and the rest, at most the backward side's. An empty heap
+        // has an infinite least key.
+        let forward_share = self.forward.least().map_or(distance, |least| least.min(distance));
+        let backward_share = distance - forward_share;
+        let from_source = self.forward.labels.distance(node);
+        let to_target = self.backward.labels.distance(node);
+        if from_source < forward_share {
+            from_source
+        } else if to_target < backward_share {
+            distance - to_target
+        } else {
+            forward_share
+        }
     }
 
     /// Returns the distance of the last answer, or `None` if its target is unreachable or

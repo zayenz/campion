@@ -12,8 +12,9 @@ Bidirectional Dijkstra finds a shortest path between two nodes of a `Digraph` or
 with `i64` weights that are not negative, by searching from both ends at once. A
 `BidirectionalWorkspace` takes a `single_source::Instance`, which holds the graph, the
 weights and the source, and a target. It answers with the distance that Dijkstra's algorithm
-gives, or `None` if the target is unreachable, and a shortest path of edge ids.
-`contraction_hierarchy::check_query` confirms an answer against a checked Dijkstra solve.
+gives, or `None` if the target is unreachable, and a shortest path of edge ids. On request,
+`write_evidence` writes a potential or an unreachable set for the answer, which
+`Instance::check_point_to_point` confirms in linear time.
 
 An infinite weight makes its edge absent. A query from a node to itself has distance zero and
 an empty path. Self-loops never shorten a path, and of parallel edges the lightest serves. A
@@ -65,19 +66,50 @@ above L = kW / 2, which no shortest distance exceeds, so two distances sum to at
 
 ## Checking
 
-A distance between two nodes has no compact certificate, so `check_query` is a cross-check.
-It runs Dijkstra's algorithm from the source, checks that result, and compares the claimed
-distance. It then confirms that the path is a simple path of finite-weight edges from the
-source to the target whose weights, added in path order, give the distance. On `i64` a passed
-check proves the answer.
+After a query, `BidirectionalWorkspace::write_evidence` writes the evidence for the answer
+into a caller's `PointToPointEvidence`, in O(n) time. A query does not compute it, and once
+the evidence has held the same kind for as many nodes, a write allocates nothing.
+
+- For a distance D the evidence is a potential. The query stopped when the least keys m_f and
+  m_b of the two heaps added up to at least D, an empty heap counting as infinite. The
+  workspace splits D into a = min(m_f, D) and b = D − a, so a ≤ m_f and b ≤ m_b. A node whose
+  forward distance d_f(v) is below a gets d_f(v), a node whose backward distance d_b(v) is
+  below b gets D − d_b(v), and every other node gets a. No node is in both groups, since its
+  two distances would add up to less than D. The bounds are strict because with zero weights
+  a node can lie exactly a from the source and b from the target. The source gets 0 and the
+  target D, and a case analysis of every arc, using that both groups were expanded with exact
+  distances and that no path from the source to the target is shorter than D, gives
+  p(v) ≤ p(u) + w.
+- For an unreachable target one heap ran empty. If the forward one did, the evidence is the
+  set of nodes the forward side reached. Otherwise it is the set of nodes the backward side
+  did not reach. Either set holds the source, not the target, and no arc of finite weight
+  leaves it. With a distance, neither heap is empty at the stop, so an exhausted side arises
+  only for an unreachable target.
+
+`single_source::Instance::check_point_to_point` confirms the answer from the input alone, in
+O(n + m) time, without a search. With a distance, it requires a simple path of finite-weight
+edges from the source to the target whose weights sum to the distance, a potential whose
+target value minus source value is the distance, and p(v) − p(u) ≤ w on every arc of finite
+weight, both ways for an edge of a `Graph`. Summed along any path from the source to the
+target, those inequalities show that no path is shorter. With `None`, it requires an empty
+path and a set that holds the source, not the target, and that no arc of finite weight
+leaves. It computes in `i128`, so no value of a potential can overflow it. The module
+documentation of `bidirectional` and `single_source` gives the full proofs.
+
+`contraction_hierarchy::check_query` remains the hierarchy's cross-check against a Dijkstra
+solve.
 
 ## Testing
 
 Tests compare every distance with Dijkstra's on generated grid digraphs, random digraphs and
 undirected graphs, every pair on small graphs and sampled pairs on larger ones, and pass each
-answer through `check_query`. A property test covers small digraphs with zero, parallel and
-infinite edges and self-loops, and another shows that permuting the edges leaves every
-distance unchanged. A counting allocator shows that a warm workspace does not allocate.
+answer and its evidence through `check_point_to_point`. Property tests cover small digraphs
+and undirected graphs with zero, parallel and infinite edges and self-loops, and another shows
+that permuting the edges leaves every distance unchanged. Hand-made graphs cover zero weights,
+a query from a node to itself, an unreachable target found by an exhausted forward side and
+by an exhausted backward side, and the check's refusal of a tampered distance, path,
+potential and unreachable set. A counting allocator shows that a warm workspace answers and
+writes its evidence without allocating.
 
 ## Command line
 
@@ -104,8 +136,7 @@ weights out of range are errors.
 ```rust
 use campion_graph::{Digraph, EdgeId, NodeId};
 use campion_path_search::bidirectional::BidirectionalWorkspace;
-use campion_path_search::contraction_hierarchy::check_query;
-use campion_path_search::single_source::Instance;
+use campion_path_search::single_source::{Instance, PointToPointEvidence};
 
 // The direct arc 0 → 2 is heavier than the way through node 1.
 let graph = Digraph::from_edges(3, &[0, 0, 1], &[2, 1, 2])?;
@@ -115,7 +146,13 @@ let mut workspace = BidirectionalWorkspace::new();
 workspace.query(&instance, NodeId::new(2))?;
 assert_eq!(workspace.distance(), Some(2));
 assert_eq!(workspace.path(), [EdgeId::new(1), EdgeId::new(2)]);
-assert_eq!(check_query(&instance, NodeId::new(2), workspace.distance(), workspace.path()), Ok(()));
+
+let mut evidence = PointToPointEvidence::default();
+workspace.write_evidence(&mut evidence);
+assert_eq!(
+    instance.check_point_to_point(NodeId::new(2), workspace.distance(), workspace.path(), &evidence),
+    Ok(())
+);
 ```
 
 ## Python
@@ -179,8 +216,8 @@ of a shortest path, as `uint32_t` ids from the source to the target. After `Unre
 `distance()` is `graph::INF` and `path()` is empty. The span stays valid until the next
 query. The workspace is Rust's `BidirectionalWorkspace`: once it has answered a query, a query with no
 more nodes and no more arcs to search allocates nothing, and a refusal keeps the previous
-answer. The results match Rust's exactly. C++ has no `check_query`, so to check a path, use
-the Rust one.
+answer. The results match Rust's exactly. C++ has no `write_evidence` and no
+`check_point_to_point`, so to check a path, use the Rust ones.
 
 Each refusal is an error result rather than an exception, a `path_search::PathError`:
 

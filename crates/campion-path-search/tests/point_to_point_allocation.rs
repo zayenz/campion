@@ -1,12 +1,12 @@
 //! Shows that a warm [`AStarWorkspace`] and a warm [`BidirectionalWorkspace`] answer
-//! queries without allocating. This binary installs the counting allocator, so it holds
-//! only what needs it.
+//! queries, and write their evidence into warm evidence, without allocating. This binary
+//! installs the counting allocator, so it holds only what needs it.
 
 use campion_graph::generators::{fill_weights, grid_digraph};
 use campion_graph::{Digraph, NodeId};
 use campion_path_search::astar::AStarWorkspace;
 use campion_path_search::bidirectional::BidirectionalWorkspace;
-use campion_path_search::single_source::Instance;
+use campion_path_search::single_source::{Instance, PointToPointEvidence};
 use campion_testkit::{CountingAllocator, allocations_in};
 
 #[global_allocator]
@@ -79,4 +79,34 @@ fn a_warm_workspace_answers_on_a_smaller_graph_without_allocating() {
     assert_eq!(allocations, 0);
     assert!(!astar.path().is_empty());
     assert!(!bidirectional.path().is_empty());
+}
+
+#[test]
+fn evidence_written_into_warm_evidence_allocates_nothing() {
+    let (graph, weights) = grid(20, 20);
+    let pairs = pairs(&graph, 10, 3);
+    let instances: Vec<_> = pairs
+        .iter()
+        .map(|&(source, _)| Instance::directed(&graph, &weights, source).unwrap())
+        .collect();
+    let heuristic = vec![0; graph.node_count() as usize];
+    let first = Instance::directed(&graph, &weights, NodeId::new(0)).unwrap();
+    let mut astar = AStarWorkspace::new();
+    let mut bidirectional = BidirectionalWorkspace::new();
+    let mut evidence = PointToPointEvidence::default();
+    astar.query(&first, NodeId::new(399), &heuristic).unwrap();
+    bidirectional.query(&first, NodeId::new(399)).unwrap();
+    astar.write_evidence(&heuristic, &mut evidence);
+
+    let allocations = allocations_in(|| {
+        for (instance, &(_, target)) in instances.iter().zip(&pairs) {
+            astar.query(instance, target, &heuristic).unwrap();
+            astar.write_evidence(&heuristic, &mut evidence);
+            bidirectional.query(instance, target).unwrap();
+            bidirectional.write_evidence(&mut evidence);
+        }
+    });
+
+    assert_eq!(allocations, 0);
+    assert!(matches!(evidence, PointToPointEvidence::Potential(_)));
 }

@@ -98,7 +98,7 @@ or independent checker.
 | `EliminationWorkspace` | `campion-linear` | Integer row multipliers for a rational inconsistency (`explain`, `System::check_multipliers`); gap for no integer solution | Not applicable |
 | `DijkstraWorkspace` | `campion-path-search` | Negative edge, returned as an error | Distances and parents (`check_shortest_paths`) |
 | `QueryWorkspace` (contraction hierarchy) | `campion-path-search` | Gap for an unreachable target | Gap: `check_query` reruns Dijkstra |
-| `AStarWorkspace`, `BidirectionalWorkspace` | `campion-path-search` | Gap for an unreachable target | Gap: `check_query` reruns Dijkstra |
+| `AStarWorkspace`, `BidirectionalWorkspace` | `campion-path-search` | Unreachable set (`write_evidence`, `Instance::check_point_to_point`) | Potential (`write_evidence`, `Instance::check_point_to_point`) |
 | `DifferenceConstraints` | `campion-path-search` | Negative cycle through the rejected constraint (`Addition::Rejected`) | Feasible potentials (`potentials`); a path of older constraints that bounds a difference (`bounded_path`, `check_bounded_path`) |
 | `SspWorkspace` | `campion-flow` | Infeasible cut (`check_infeasible`); negative cycle when unbounded (`check_unbounded`) | Potentials (`check_optimal`) |
 | `PageRankWorkspace` | `campion-network` | Not applicable | Residual error bound (`Links::check_pagerank`) |

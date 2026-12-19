@@ -3,7 +3,7 @@ schema_version = 1
 id = "path-search-022"
 key = "path-search-witnesses-and-ch-check"
 area = "path-search"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -39,13 +39,21 @@ The workspaces' existing allocation tests (`tests/point_to_point_allocation.rs`)
 
 ## Done when
 
-- [ ] `Instance<'_, i64>` has a documented check method for a point-to-point answer that accepts a potential for a finite distance and a node set for an unreachable target, as the Context defines, in O(n + m) time with `i128` differences, covering directed and undirected graphs and s = t.
-- [ ] `AStarWorkspace` and `BidirectionalWorkspace` each have an opt-in method that writes the evidence for their last query, and their module docs prove why it satisfies the checker, including the A* shift with a non-zero h(t) and the bidirectional choice of a and b.
-- [ ] Tests pass the evidence from both workspaces through the checker on generated graphs, including zero weights, a non-zero h(t), an exhausted backward side and an exhausted forward side, undirected graphs and s = t; and the checker refuses a tampered distance, path, potential and unreachable set.
-- [ ] The allocation tests still show warm queries allocate nothing.
-- [ ] `docs/conventions.md` lists the potential and the unreachable set for `AStarWorkspace` and `BidirectionalWorkspace`, and keeps the contraction hierarchy row as a Dijkstra cross-check.
+- [x] `Instance<'_, i64>` has a documented check method for a point-to-point answer that accepts a potential for a finite distance and a node set for an unreachable target, as the Context defines, in O(n + m) time with `i128` differences, covering directed and undirected graphs and s = t.
+- [x] `AStarWorkspace` and `BidirectionalWorkspace` each have an opt-in method that writes the evidence for their last query, and their module docs prove why it satisfies the checker, including the A* shift with a non-zero h(t) and the bidirectional choice of a and b.
+- [x] Tests pass the evidence from both workspaces through the checker on generated graphs, including zero weights, a non-zero h(t), an exhausted backward side and an exhausted forward side, undirected graphs and s = t; and the checker refuses a tampered distance, path, potential and unreachable set.
+- [x] The allocation tests still show warm queries allocate nothing.
+- [x] `docs/conventions.md` lists the potential and the unreachable set for `AStarWorkspace` and `BidirectionalWorkspace`, and keeps the contraction hierarchy row as a Dijkstra cross-check.
 
 ## Validation
 
 - Run `cargo test -p campion-path-search --locked`.
 - Run `just check`.
+
+## Result
+
+single_source::Instance<'_, i64>::check_point_to_point confirms a point-to-point answer in one O(n + m) i128 pass against a potential (finite distance) or an unreachable set (None), for directed and undirected graphs and s = t. AStarWorkspace::write_evidence and BidirectionalWorkspace::write_evidence write that evidence on request from the state the query leaves, with proofs in their module docs (A* cap D + h(t) - h(v) for non-zero h(t); bidirectional a = min(m_f, D), b = D - a). Warm evidence writes allocate nothing; conventions.md lists the potential and the unreachable set; contraction_hierarchy::check_query is unchanged.
+
+Validation:
+
+- cargo test/clippy/doc -p campion-path-search; fmt; just rust (implementer); git diff --check; verifier stress run of 1,539,155 queries through the checker; independent verifier PASS.

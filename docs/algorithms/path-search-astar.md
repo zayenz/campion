@@ -12,8 +12,8 @@ weights that are not negative, guided by a heuristic that estimates each node's 
 the target. An `AStarWorkspace` takes a `single_source::Instance`, which holds the graph, the
 weights and the source, a target, and one heuristic value per node. It answers with the
 distance that Dijkstra's algorithm gives, or `None` if the target is unreachable, and a
-shortest path of edge ids. `contraction_hierarchy::check_query` confirms an answer against a
-checked Dijkstra solve.
+shortest path of edge ids. On request, `write_evidence` writes a potential or an unreachable
+set for the answer, which `Instance::check_point_to_point` confirms in linear time.
 
 An infinite weight makes its edge absent. A query from a node to itself has distance zero and
 an empty path. Self-loops never shorten a path, and of parallel edges the lightest serves.
@@ -69,22 +69,48 @@ depend on the weights.
 
 ## Checking
 
-A distance between two nodes has no compact certificate, so `check_query` is a cross-check.
-It runs Dijkstra's algorithm from the source, checks that result, and compares the claimed
-distance. It then confirms that the path is a simple path of finite-weight edges from the
-source to the target whose weights, added in path order, give the distance. On `i64` a passed
-check proves the answer.
+After a query, `AStarWorkspace::write_evidence` takes the query's heuristic again and writes
+the evidence for the answer into a caller's `PointToPointEvidence`, in O(n) time. A query does
+not compute it, and once the evidence has held the same kind for as many nodes, a write
+allocates nothing.
+
+- For a distance D the evidence is a potential. With l(v) a node's label when the search
+  stops, infinite where it never reached, and K = D + h(t) the key with which the target t
+  left the heap, each node's value is min(l(v), K − h(v)). This is Dijkstra's potential on the
+  reduced weights, capped at the target's reduced distance and shifted back by the heuristic.
+  The source's value is 0 and the target's is D for any consistent heuristic, h(t) = 0 or not.
+  A node the search expanded has its exact distance and relaxed every arc, and every other
+  node holds the cap K − h(v), because the target left the heap with the least key.
+  Consistency then gives p(v) ≤ p(u) + w on every arc u → v.
+- For an unreachable target the evidence is the set of nodes the search reached. Its heap ran
+  empty, so it expanded all of them, and every arc of finite weight from the set ends in it.
+
+`single_source::Instance::check_point_to_point` confirms the answer from the input alone, in
+O(n + m) time, without a search. With a distance, it requires a simple path of finite-weight
+edges from the source to the target whose weights sum to the distance, a potential whose
+target value minus source value is the distance, and p(v) − p(u) ≤ w on every arc of finite
+weight, both ways for an edge of a `Graph`. Summed along any path from the source to the
+target, those inequalities show that no path is shorter. With `None`, it requires an empty
+path and a set that holds the source, not the target, and that no arc of finite weight
+leaves. It computes in `i128`, so no value of a potential can overflow it. The module
+documentation of `astar` and `single_source` gives the full proofs.
+
+`contraction_hierarchy::check_query` remains the hierarchy's cross-check against a Dijkstra
+solve.
 
 ## Testing
 
 Tests compare every distance with Dijkstra's on generated grid digraphs, random digraphs and
 undirected graphs, every pair on small graphs and sampled pairs on larger ones, with the zero
-heuristic, with halved distances to the target, and with the number of grid steps to the
-target, and pass each answer through `check_query`. A property test covers small digraphs
-with zero, parallel and infinite edges and self-loops, and another shows that permuting the
-edges leaves every distance unchanged. Hand-made graphs check each refusal, including a
-violation on an arc the search would never relax, and a counting allocator shows that a warm
-workspace does not allocate.
+heuristic, with halved distances to the target, with those shifted up by a constant so that
+the target's value is not zero, and with the number of grid steps to the target. Each answer
+and its evidence pass `check_point_to_point`. Property tests cover small digraphs and
+undirected graphs with zero, parallel and infinite edges and self-loops, and another shows
+that permuting the edges leaves every distance unchanged. Hand-made graphs cover zero weights,
+a query from a node to itself, a heuristic of 2⁶² − 1 on the target, each refusal of a query,
+including a violation on an arc the search would never relax, and the check's refusal of a
+tampered distance, path, potential and unreachable set. A counting allocator shows that a warm
+workspace answers and writes its evidence without allocating.
 
 ## Command line
 
@@ -112,8 +138,7 @@ file does not have, a negative weight and weights out of range are errors.
 ```rust
 use campion_graph::{Digraph, EdgeId, NodeId};
 use campion_path_search::astar::AStarWorkspace;
-use campion_path_search::contraction_hierarchy::check_query;
-use campion_path_search::single_source::Instance;
+use campion_path_search::single_source::{Instance, PointToPointEvidence};
 
 // The direct arc 0 → 2 is heavier than the way through node 1.
 let graph = Digraph::from_edges(3, &[0, 0, 1], &[2, 1, 2])?;
@@ -125,7 +150,13 @@ let mut workspace = AStarWorkspace::new();
 workspace.query(&instance, NodeId::new(2), &heuristic)?;
 assert_eq!(workspace.distance(), Some(2));
 assert_eq!(workspace.path(), [EdgeId::new(1), EdgeId::new(2)]);
-assert_eq!(check_query(&instance, NodeId::new(2), workspace.distance(), workspace.path()), Ok(()));
+
+let mut evidence = PointToPointEvidence::default();
+workspace.write_evidence(&heuristic, &mut evidence);
+assert_eq!(
+    instance.check_point_to_point(NodeId::new(2), workspace.distance(), workspace.path(), &evidence),
+    Ok(())
+);
 ```
 
 ## Python
@@ -194,8 +225,8 @@ of a shortest path, as `uint32_t` ids from the source to the target. After `Unre
 `distance()` is `graph::INF` and `path()` is empty. The span stays valid until the next
 query. The workspace is Rust's `AStarWorkspace`: once it has answered a query, a query with no
 more nodes and no more arcs to search allocates nothing, and a refusal keeps the previous
-answer. The results match Rust's exactly. C++ has no `check_query`, so to check a path, use
-the Rust one.
+answer. The results match Rust's exactly. C++ has no `write_evidence` and no
+`check_point_to_point`, so to check a path, use the Rust ones.
 
 Each refusal is an error result rather than an exception, a `path_search::PathError`:
 
