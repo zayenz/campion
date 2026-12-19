@@ -738,7 +738,15 @@ offer each solution they find, and they adopt the incumbent's solution when
 it is new: descent at each restart, LNS before each repair, and fusion into
 its pool before each fusion. They never prove anything, so a list that would
 select a primal worker first is refused, and the solve ends when its last
-exact worker finishes. The repairs of LNS and fusion count towards the
+exact worker finishes. Every stage of a primal worker asks the portfolio's
+control whether to go on, so a primal worker ends soon after an exact worker
+proves, the last exact worker finishes, a limit is reached or the observer
+stops the solve. RN asks before each RN step, beam RN before each entry's
+reductions, local search before each move, the min-fill decomposition
+before each elimination, and repairs and fusions at each search node. A primal
+worker starts no new stage once the control has stopped. A local search cut
+short still offers its best complete assignment, which the checker prices.
+The repairs of LNS and fusion count towards the
 summed node limit; local-search moves do not. `exact::Portfolio::primal`,
 the benchmark id `pbqp.portfolio_primal`, is `pbqp.dfs_bab_wdeg_edac` with
 `pbqp.lns`, `pbqp.ls_descent` and `pbqp.fusion`. It is registered at
@@ -757,8 +765,9 @@ just bench benchmarks/pbqp-compiler-portfolio-primal-4.toml > target/pbqp-compil
 In the initial measurements, taken under heavy load, the seed cut the gap
 set's nodes from 173,107 to 130,210 and found a cheaper solution on one
 unproved compiler entry. It also added a descent of about 0.6 s to a compiler
-entry that RN already solves. The primal portfolio could finish later than
-its exact worker because primal-worker setup is not yet interruptible.
+entry that RN already solves. The primal portfolio then finished later than
+its exact worker, because primal-worker setup did not yet ask the control
+whether to go on.
 
 ## Shared closed regions
 

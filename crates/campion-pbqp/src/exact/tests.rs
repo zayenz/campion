@@ -1451,5 +1451,6 @@ mod deterministic_hbfs;
 mod discrepancies;
 mod parallel_hbfs;
 mod portfolios;
+mod primal_workers;
 mod substitution;
 mod vac;

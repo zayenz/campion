@@ -4,10 +4,15 @@
 //! A primal worker offers each solution it reports to the shared incumbent,
 //! which prices it with the checker, and reads the incumbent back at its own
 //! points: a descent at each restart, LNS before each repair and fusion once
-//! a round. It stops when the control does, and its repair nodes count
-//! towards the summed node limit; local-search moves do not, since they are
-//! no search nodes. It never proves: it reports `Feasible` or `Unknown`
-//! without a bound, so that only complete search ends a solve as optimal.
+//! a round. It stops when the control does: each of its stages asks the
+//! control whether to go on before it starts and at bounded points inside,
+//! as [`local_search::solve_shared`](crate::local_search::solve_shared),
+//! [`lns::solve_shared`](crate::lns::solve_shared) and
+//! [`fusion::solve_shared`](crate::fusion::solve_shared) list. Its repair
+//! nodes count towards the summed node limit; local-search moves do not,
+//! since they are no search nodes. It never proves: it reports `Feasible` or
+//! `Unknown` without a bound, so that only complete search ends a solve as
+//! optimal.
 
 use std::cell::Cell;
 use std::ops::ControlFlow;

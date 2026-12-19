@@ -239,17 +239,11 @@ mod tests {
         builder.add_edge(first, second, matrix).unwrap();
         let instance = builder.build().unwrap();
         let graph = WorkingGraph::new(&instance);
-        let budget = Budget {
-            limits: Limits {
-                nodes: Some(10),
-                ..Limits::default()
-            },
-            stop: None,
-            stopped_by: None,
-            start: Instant::now(),
-            moves: 0,
-            pops: 0,
+        let limits = Limits {
+            nodes: Some(10),
+            ..Limits::default()
         };
+        let budget = Budget::new(limits, None, Instant::now());
 
         let ended = Tabu::new(&graph, vec![0, 0], SplitMix64::new(0), budget, &mut Unobserved).run();
         assert_eq!(ended.outcome.status(), Status::Optimal);

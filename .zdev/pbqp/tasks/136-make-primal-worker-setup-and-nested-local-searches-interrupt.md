@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-136"
 key = "interrupt-primal-setup"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -29,12 +29,20 @@ Do this now, independently of any public cancellation-token design (structure-02
 
 ## Done when
 
-- [ ] No new setup stage starts after the shared control requests stopping.
-- [ ] RN, beam RN, descent inside LNS, the min-fill decomposition, fusion refills and nested local searches poll the parent control at documented, bounded work intervals.
-- [ ] Focused tests cause a stop at a known event (proof completion, observer cancellation, a node or time limit, and exhaustion of the last exact worker) and check that no later phase starts and that every published incumbent is complete and checked; the tests assert phase order, not millisecond deadlines.
-- [ ] The task result reports a retained sqlite3VdbeExec.1 comparison of completion time for the primal and exact portfolios, with load readings.
+- [x] No new setup stage starts after the shared control requests stopping.
+- [x] RN, beam RN, descent inside LNS, the min-fill decomposition, fusion refills and nested local searches poll the parent control at documented, bounded work intervals.
+- [x] Focused tests cause a stop at a known event (proof completion, observer cancellation, a node or time limit, and exhaustion of the last exact worker) and check that no later phase starts and that every published incumbent is complete and checked; the tests assert phase order, not millisecond deadlines.
+- [x] The task result reports a retained sqlite3VdbeExec.1 comparison of completion time for the primal and exact portfolios, with load readings.
 
 ## Validation
 
 - Run `just check`.
 - Run the focused large-instance comparison from a clean checkout, one run at a time, recording the one-minute load.
+
+## Result
+
+Primal workers now poll the portfolio's shared control before and during setup: RN and beam RN, min-fill (new campion-graph min_fill_until), LNS's start descent and decomposition, fusion's local searches, beam and decomposition, and nested refills. Poll points are documented; standalone results are unchanged. Median primal tail after a proof on sqlite3VdbeExec.1 fell from 2.62 s to 0.10 s (note in background/primal-and-proofs.md).
+
+Validation:
+
+- Independent verifier PASS: cargo test -p campion-pbqp --all-features (740), cargo test -p campion-graph, clippy -D warnings, fmt check, git diff --check; implementer just rust passed; retained comparison in campion-evidence/campion/pbqp-136.

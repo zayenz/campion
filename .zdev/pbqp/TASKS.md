@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 142
-- Ready: 13
+- Ready: 12
 - Blocked: 11
-- Done: 118
+- Done: 119
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -144,7 +144,7 @@
 | [pbqp-133](tasks/133-re-evaluate-rii-for-the-default-on-chain-heavy-layout-instan.md) | Re-evaluate RII for the default on chain-heavy layout instances | search | ready | pbqp-123 |
 | [pbqp-134](tasks/134-break-interchangeable-register-symmetry-during-dfs.md) | Break interchangeable-register symmetry during DFS | search | ready | — |
 | [pbqp-135](tasks/135-align-register-labels-before-fusing.md) | Align register labels before fusing | primal | blocked | pbqp-134 |
-| [pbqp-136](tasks/136-make-primal-worker-setup-and-nested-local-searches-interrupt.md) | Make primal-worker setup and nested local searches interruptible | primal | ready | — |
+| [pbqp-136](tasks/136-make-primal-worker-setup-and-nested-local-searches-interrupt.md) | Make primal-worker setup and nested local searches interruptible | primal | done | — |
 | [pbqp-137](tasks/137-log-proofs-for-the-lap-clique-bound.md) | Log proofs for the LAP clique bound | search | ready | — |
 | [pbqp-138](tasks/138-cut-per-node-proof-work-so-dfs-bab-checks-within-ten-times-i.md) | Cut per-node proof work so dfs-bab checks within ten times its solve | proofs | ready | — |
 | [pbqp-139](tasks/139-align-pbqp-heuristic-config-and-exact-config-naming-with-fam.md) | Document `Config` as PBQP's name for preset configurations | — | ready | — |

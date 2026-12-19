@@ -197,6 +197,14 @@ pub fn solve_observed<C: ExactCost, O: Observer<C> + ?Sized>(
 /// without reporting it, if that is new and precedes the pool's best. Its
 /// fusion nodes count towards the shared node limit; the moves of its local
 /// searches do not.
+///
+/// It asks the shared control whether to go on before each source, before
+/// the min-fill decomposition, before each fusion and refill, and inside
+/// them: RN before each of its steps, beam RN before each entry's
+/// reductions, the decomposition before each elimination, local search
+/// before each move and fusions at each node. Once the control stops, it
+/// starts nothing new; a local search that a stop cut short still offers the
+/// complete, checked solution it had found.
 pub(crate) fn solve_shared<C: ExactCost, O: Observer<C> + ?Sized>(
     instance: &Instance<C>,
     config: Config,
@@ -247,17 +255,19 @@ struct Structure {
 }
 
 impl Structure {
-    fn new<C: ExactCost>(instance: &Instance<C>) -> Self {
-        Self {
+    /// Returns the structure of `instance`, or `None` if `stop`, which the
+    /// decomposition asks before each elimination, says to stop.
+    fn new<C: ExactCost>(instance: &Instance<C>, stop: Option<&Control>) -> Option<Self> {
+        Some(Self {
             is_movable: (0..instance.node_count())
                 .map(|node| is_movable(instance, NodeId::new(node)))
                 .collect(),
-            decomposition: tree_decomposition::min_fill(instance),
-        }
+            decomposition: tree_decomposition::min_fill_until(instance, stop)?,
+        })
     }
 }
 
-impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
+impl<'a, C: ExactCost, O: Observer<C> + ?Sized> Search<'a, '_, C, O> {
     /// Fills the pool from the start sources, then fuses pairs and refills
     /// the pool until the search stops, and returns why it stopped.
     fn run(&mut self, seed: u64) -> StopReason {
@@ -267,7 +277,11 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
         if let Err(reason) = self.remaining() {
             return reason;
         }
-        let structure = Structure::new(self.instance);
+        let Some(structure) = Structure::new(self.instance, self.control()) else {
+            return self
+                .remaining()
+                .expect_err("the decomposition stops only once the control must stop");
+        };
         let mut random = SplitMix64::new(seed);
         let mut stalled = 0;
         let mut cost_at_refill = None;
@@ -300,7 +314,7 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
                 method,
                 seed: seed.wrapping_add(self.refills),
             };
-            let report = local_search::solve_from_random(self.instance, config, capped(limits, MOVES));
+            let report = local_search::solve_from_random(self.instance, config, capped(limits, MOVES), self.control());
             if self.offer_local_search(report).is_break() {
                 return StopReason::Completed;
             }
@@ -311,18 +325,21 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
     /// [module documentation](self), while the search may go on. Breaks if a
     /// source settles the instance.
     fn fill_start(&mut self, seed: u64) -> ControlFlow<()> {
-        let rn = heuristic::solve(self.instance, heuristic::Config::RN_LLVM);
-        self.offer_source(rn.outcome)?;
+        if let Some(rn) = heuristic::run_until(self.instance, heuristic::Config::RN_LLVM, self.control()) {
+            self.offer_source(rn.outcome(self.instance))?;
+        }
         for method in [local_search::Method::Descent, local_search::Method::Tabu] {
             let Ok(limits) = self.remaining() else {
                 return ControlFlow::Continue(());
             };
             let config = local_search::Config { method, seed };
-            self.offer_local_search(local_search::solve(self.instance, config, capped(limits, MOVES)))?;
+            let report = local_search::solve_until(self.instance, config, capped(limits, MOVES), self.control());
+            self.offer_local_search(report)?;
         }
-        if self.remaining().is_ok() {
-            let beamed = beam::solve(self.instance, beam::Config { width: BEAM_WIDTH });
-            self.offer_source(beamed.outcome)?;
+        if self.remaining().is_ok()
+            && let Some(beamed) = beam::run_until(self.instance, BEAM_WIDTH, self.control())
+        {
+            self.offer_source(beamed.outcome(self.instance))?;
         }
         ControlFlow::Continue(())
     }
@@ -386,7 +403,7 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
             structure,
             [&first.solution, &second.solution],
             limits,
-            self.shared.map(Shared::control),
+            self.control(),
             self.pool.best().map(Solution::cost),
             &mut *self.observer,
         );
@@ -403,6 +420,12 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
             exhausted: fused.exhausted,
         };
         self.pool.offer(fused.solution, entry);
+    }
+
+    /// Returns the shared control of a primal worker, which every stage
+    /// asks whether to go on.
+    fn control(&self) -> Option<&'a Control> {
+        self.shared.map(Shared::control)
     }
 
     /// Returns the nodes and time left, or why the search must stop: the

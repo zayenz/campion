@@ -36,6 +36,7 @@ use campion_core::Cost;
 use campion_graph::Graph;
 
 use crate::model::{Instance, NodeId};
+use crate::search::Control;
 
 /// A tree of bags of PBQP nodes, from eliminating every node in `order`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -61,9 +62,18 @@ impl TreeDecomposition {
 /// Returns campion-graph's min-fill elimination order of the interaction
 /// graph of `instance`, with its tree decomposition.
 pub fn min_fill<C: Cost>(instance: &Instance<C>) -> TreeDecomposition {
+    min_fill_until(instance, None).expect("a decomposition without a stop reaches its end")
+}
+
+/// [`min_fill`] that asks `stop`, if any, whether to go on before it scores
+/// the nodes and before each elimination, through campion-graph's
+/// [`min_fill_until`](campion_graph::tree_decomposition::min_fill_until), and
+/// returns `None` once it must stop. Between two looks it eliminates one node
+/// and rescores the nodes whose fill count that elimination changed.
+pub(crate) fn min_fill_until<C: Cost>(instance: &Instance<C>, stop: Option<&Control>) -> Option<TreeDecomposition> {
     let nodes: Vec<NodeId> = (0..instance.node_count()).map(NodeId::new).collect();
     let joined = instance.edges().iter().map(|edge| [edge.first(), edge.second()]);
-    min_fill_of(&nodes, joined)
+    min_fill_of_until(&nodes, joined, || stop.is_some_and(Control::must_stop))
 }
 
 /// Returns the min-fill decomposition of the graph on `nodes`, which must be
@@ -75,6 +85,17 @@ pub fn min_fill<C: Cost>(instance: &Instance<C>) -> TreeDecomposition {
 /// reduced graph passes its remaining nodes and the pairs its live edges
 /// join, rather than [`min_fill`]'s view of the whole instance.
 pub(crate) fn min_fill_of(nodes: &[NodeId], joined: impl IntoIterator<Item = [NodeId; 2]>) -> TreeDecomposition {
+    min_fill_of_until(nodes, joined, || false).expect("a decomposition without a stop reaches its end")
+}
+
+/// [`min_fill_of`] that calls `should_stop` as campion-graph's
+/// [`min_fill_until`](campion_graph::tree_decomposition::min_fill_until)
+/// does, and returns `None` once it returns `true`.
+fn min_fill_of_until(
+    nodes: &[NodeId],
+    joined: impl IntoIterator<Item = [NodeId; 2]>,
+    should_stop: impl FnMut() -> bool,
+) -> Option<TreeDecomposition> {
     debug_assert!(nodes.is_sorted(), "the nodes are in ascending order");
     let graph_node = |node: NodeId| {
         let index = nodes.binary_search(&node).expect("both nodes of a pair are listed");
@@ -88,9 +109,9 @@ pub(crate) fn min_fill_of(nodes: &[NodeId], joined: impl IntoIterator<Item = [No
     let graph = Graph::from_edges(node_count, &firsts, &seconds)
         .expect("the endpoints are graph nodes and an instance in memory has fewer than 2³¹ edges");
 
-    let elimination = campion_graph::tree_decomposition::min_fill(&graph);
+    let elimination = campion_graph::tree_decomposition::min_fill_until(&graph, should_stop)?;
     let pbqp_node = |node: &campion_graph::NodeId| nodes[node.index()];
-    TreeDecomposition {
+    Some(TreeDecomposition {
         order: elimination.order.iter().map(pbqp_node).collect(),
         bags: elimination
             .decomposition
@@ -99,7 +120,7 @@ pub(crate) fn min_fill_of(nodes: &[NodeId], joined: impl IntoIterator<Item = [No
             .map(|bag| bag.iter().map(pbqp_node).collect())
             .collect(),
         edges: elimination.decomposition.edges,
-    }
+    })
 }
 
 #[cfg(test)]

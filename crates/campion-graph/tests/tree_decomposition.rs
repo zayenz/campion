@@ -6,7 +6,7 @@
 use campion_graph::generators::{grid, k_tree, partial_k_tree, random_chordal, series_parallel};
 use campion_graph::tree_decomposition::{
     Contraction, Elimination, Instance, MinorMinWidth, MinorViolation, TreeDecomposition, Violation, mcs_m, min_degree,
-    min_fill, minor_min_width,
+    min_fill, min_fill_until, minor_min_width,
 };
 use campion_graph::{EliminationGraph, Graph, NodeId, brute_force, chordal};
 use campion_testkit::{property_config, shuffled};
@@ -203,6 +203,24 @@ fn ties_go_to_the_lowest_id() {
     );
     assert_eq!(elimination.decomposition.edges, [[0, 1], [1, 2], [2, 3]]);
     assert_eq!(min_degree(&square).order, nodes(&[0, 1, 2, 3]));
+}
+
+/// A stop asked for after two of the three eliminations of a path gives no elimination;
+/// one never asked for gives min-fill's.
+#[test]
+fn min_fill_until_stops_partway_and_otherwise_matches_min_fill() {
+    let path = path();
+    let mut calls = 0;
+    let stopped = min_fill_until(&path, || {
+        calls += 1;
+        calls > 3
+    });
+    assert_eq!(stopped, None);
+    // One call before scoring, one before each of the two eliminations, and the
+    // fourth stops before the third.
+    assert_eq!(calls, 4);
+
+    assert_eq!(min_fill_until(&path, || false), Some(min_fill(&path)));
 }
 
 /// Each bag with no later member joins the last bag, so separate components still form

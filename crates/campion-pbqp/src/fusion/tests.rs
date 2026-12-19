@@ -155,7 +155,7 @@ fn check_fusion(instance: &Instance<i64>, seeds: [u64; 2], nodes: u64) -> Result
     let [Some(first), Some(second)] = seeds.map(|seed| drawn_solution(instance, seed)) else {
         return Ok(());
     };
-    let structure = Structure::new(instance);
+    let structure = Structure::new(instance, None).unwrap();
     let mut observed = Observed::default();
     let fused = fuse(
         instance,

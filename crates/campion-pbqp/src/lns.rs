@@ -203,6 +203,13 @@ pub fn solve_observed<C: ExactCost, O: Observer<C> + ?Sized>(
 /// new and precedes its own incumbent, and then restarts from the first
 /// neighbourhood size and discrepancy limit. Its repair nodes count towards
 /// the shared node limit.
+///
+/// It asks the shared control whether to go on before each RN step and each
+/// move of its start, before the min-fill decomposition and each of its
+/// eliminations, before each repair and at each node of a repair. Once the
+/// control stops, it starts nothing new; a start that a stop cut short still
+/// becomes the incumbent and is reported, since local search reports only
+/// complete assignments that the checker prices.
 pub(crate) fn solve_shared<C: ExactCost, O: Observer<C> + ?Sized>(
     instance: &Instance<C>,
     config: Config,
@@ -263,7 +270,8 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
             method: local_search::Method::Descent,
             seed,
         };
-        let start = local_search::solve(self.instance, descent, Limits::default());
+        let stop = self.shared.map(Shared::control);
+        let start = local_search::solve_until(self.instance, descent, Limits::default(), stop);
         match start.outcome {
             // A proof of the start says nothing about what LNS claims.
             Outcome::Infeasible => return,
@@ -274,7 +282,9 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
             Outcome::Feasible { solution, .. } => self.adopt(solution),
             Outcome::Unknown { .. } => {}
         }
-        if !self.is_stopped {
+        // The decomposition is the last setup stage, so it starts only if a
+        // repair could follow.
+        if !self.is_stopped && self.remaining_limits().is_some() {
             self.repair_neighbourhoods(SplitMix64::new(seed));
         }
     }
@@ -290,7 +300,10 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
             .filter(|&node| is_movable[node])
             .map(NodeId::new)
             .collect();
-        let decomposition = tree_decomposition::min_fill(self.instance);
+        let stop = self.shared.map(Shared::control);
+        let Some(decomposition) = tree_decomposition::min_fill_until(self.instance, stop) else {
+            return;
+        };
         let mut clusters = Clusters::new(&decomposition, &is_movable);
         let largest_size = movable.len();
         let largest_limit = movable

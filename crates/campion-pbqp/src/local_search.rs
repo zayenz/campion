@@ -203,8 +203,36 @@ pub(crate) fn solve_observed_with_stop<C: ExactCost, O: Observer<C> + ?Sized>(
     limits: Limits,
     observer: &mut O,
 ) -> (Report<C, Assignment>, StopReason) {
+    solve_from_rn(instance, config, limits, None, observer)
+}
+
+/// [`solve`] that `stop`, if any, can also end: RN asks it before each of its
+/// steps ([`heuristic::run_until`]) and the search before each move, as it
+/// does its limits. A stop does not let the search go on past RN and one
+/// descent, or tabu search past its first turn, without a limit. If RN
+/// stops, the outcome is [`Outcome::Unknown`] without a bound.
+pub(crate) fn solve_until<C: ExactCost>(
+    instance: &Instance<C>,
+    config: Config,
+    limits: Limits,
+    stop: Option<&Control>,
+) -> Report<C, Assignment> {
+    solve_from_rn(instance, config, limits, stop, &mut Unobserved).0
+}
+
+/// [`solve_observed_with_stop`] that `stop`, if any, can also end, as
+/// [`solve_until`] describes.
+fn solve_from_rn<C: ExactCost, O: Observer<C> + ?Sized>(
+    instance: &Instance<C>,
+    config: Config,
+    limits: Limits,
+    stop: Option<&Control>,
+    observer: &mut O,
+) -> (Report<C, Assignment>, StopReason) {
     let start = Instant::now();
-    let rn = heuristic::run(instance, heuristic::Config::RN_LLVM);
+    let Some(rn) = heuristic::run_until(instance, heuristic::Config::RN_LLVM, stop) else {
+        return (stopped_in_rn(start), StopReason::External);
+    };
     let outcome = match rn.outcome(instance) {
         // RN's own cost is not reported: the checker recomputes it, and an
         // assignment it rejects goes to the search like any other start.
@@ -231,24 +259,17 @@ pub(crate) fn solve_observed_with_stop<C: ExactCost, O: Observer<C> + ?Sized>(
     let graph = WorkingGraph::new(instance);
     let mut random = SplitMix64::new(config.seed);
     let initial = rn.assignment.unwrap_or_else(|_| random_assignment(&graph, &mut random));
-    search_from(
-        &graph,
-        initial,
-        random,
-        config.method,
-        limits,
-        None,
-        None,
-        start,
-        observer,
-    )
+    let budget = Budget::new(limits, stop, start);
+    search_from(&graph, initial, random, config.method, budget, None, observer)
 }
 
 /// [`solve_observed`] as a primal worker of a portfolio, which runs until
-/// `shared` stops it, without limits of its own. At each restart, a descent
-/// first adopts the shared incumbent's solution if it is new and cheaper than
-/// its own incumbent, makes it the best assignment and descends from it in
-/// place of the restart; tabu search has no restarts and adopts nothing.
+/// `shared` stops it, without limits of its own. RN asks the shared control
+/// before each of its steps and the search before each move whether to go
+/// on. At each restart, a descent first adopts the shared incumbent's
+/// solution if it is new and cheaper than its own incumbent, makes it the
+/// best assignment and descends from it in place of the restart; tabu search
+/// has no restarts and adopts nothing.
 pub(crate) fn solve_shared<C: ExactCost, O: Observer<C> + ?Sized>(
     instance: &Instance<C>,
     config: Config,
@@ -256,22 +277,27 @@ pub(crate) fn solve_shared<C: ExactCost, O: Observer<C> + ?Sized>(
     observer: &mut O,
 ) -> Report<C, Assignment> {
     let start = Instant::now();
-    let rn = heuristic::run(instance, heuristic::Config::RN_LLVM);
+    let Some(rn) = heuristic::run_until(instance, heuristic::Config::RN_LLVM, Some(shared.control())) else {
+        return stopped_in_rn(start);
+    };
     let graph = WorkingGraph::new(instance);
     let mut random = SplitMix64::new(config.seed);
     let initial = rn.assignment.unwrap_or_else(|_| random_assignment(&graph, &mut random));
-    search_from(
-        &graph,
-        initial,
-        random,
-        config.method,
-        Limits::default(),
-        Some(shared.control()),
-        Some(shared),
-        start,
-        observer,
-    )
-    .0
+    let budget = Budget::until_stopped(shared.control(), start);
+    search_from(&graph, initial, random, config.method, budget, Some(shared), observer).0
+}
+
+/// Returns the report of a solve that started at `start` and stopped in RN:
+/// no solution, no bound and no moves.
+fn stopped_in_rn<C>(start: Instant) -> Report<C, Assignment> {
+    let statistics = Statistics {
+        nodes: 0,
+        elapsed: start.elapsed(),
+    };
+    Report {
+        outcome: Outcome::Unknown { bound: None },
+        statistics,
+    }
 }
 
 /// Improves on `start`, or on a random start as [`solve_from_random`] draws
@@ -295,72 +321,42 @@ pub(crate) fn improve<C: ExactCost, O: Observer<C> + ?Sized>(
         nodes: Some(moves.get()),
         ..Limits::default()
     };
-    search_from(
-        &graph,
-        initial,
-        random,
-        method,
-        limits,
-        Some(stop),
-        None,
-        started,
-        observer,
-    );
+    let budget = Budget::new(limits, Some(stop), started);
+    search_from(&graph, initial, random, method, budget, None, observer);
 }
 
-/// [`solve`] from a random start in place of RN's assignment: at every node
-/// an option drawn uniformly among those of finite unary cost, or option 0
-/// if there is none, from the generator that [`Config::seed`] seeds. Its
-/// outcome is never RN's proof, and is otherwise the one [`solve`] reports.
+/// [`solve_until`] from a random start in place of RN's assignment: at every
+/// node an option drawn uniformly among those of finite unary cost, or
+/// option 0 if there is none, from the generator that [`Config::seed`] seeds.
+/// Its outcome is never RN's proof, and is otherwise the one [`solve`]
+/// reports.
 pub(crate) fn solve_from_random<C: ExactCost>(
     instance: &Instance<C>,
     config: Config,
     limits: Limits,
+    stop: Option<&Control>,
 ) -> Report<C, Assignment> {
     let start = Instant::now();
     let graph = WorkingGraph::new(instance);
     let mut random = SplitMix64::new(config.seed);
     let initial = random_assignment(&graph, &mut random);
-    search_from(
-        &graph,
-        initial,
-        random,
-        config.method,
-        limits,
-        None,
-        None,
-        start,
-        &mut Unobserved,
-    )
-    .0
+    let budget = Budget::new(limits, stop, start);
+    search_from(&graph, initial, random, config.method, budget, None, &mut Unobserved).0
 }
 
-/// Runs `method` from `initial` on `graph` within `limits`, counted from
-/// `start`, until `stop` stops it, adopting the incumbent of `shared` at
-/// descent's restarts, and reports as [`solve_observed_with_stop`] does.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "each argument is a separate input of the search; a struct would only regroup them"
-)]
+/// Runs `method` from `initial` on `graph` within `budget`, adopting the
+/// incumbent of `shared` at descent's restarts, and reports as
+/// [`solve_observed_with_stop`] does.
 fn search_from<C: ExactCost, O: Observer<C> + ?Sized>(
     graph: &WorkingGraph<'_, C>,
     initial: Assignment,
     random: SplitMix64,
     method: Method,
-    limits: Limits,
-    stop: Option<&Control>,
+    budget: Budget<'_>,
     shared: Option<&Shared<'_, C>>,
-    start: Instant,
     observer: &mut O,
 ) -> (Report<C, Assignment>, StopReason) {
-    let budget = Budget {
-        limits,
-        stop,
-        stopped_by: None,
-        start,
-        moves: 0,
-        pops: 0,
-    };
+    let start = budget.start;
     let ended = match method {
         Method::Descent => Descent::new(graph, initial, random, budget, shared, observer).run(),
         Method::Tabu => tabu::Tabu::new(graph, initial, random, budget, observer).run(),
@@ -712,20 +708,50 @@ struct Budget<'c> {
     /// The limit that stopped the search, or [`StopReason::External`] if the
     /// control did.
     stopped_by: Option<StopReason>,
+    /// Whether the search runs until `stop` stops it, as a primal worker of
+    /// a portfolio does.
+    runs_until_stopped: bool,
     start: Instant,
     moves: u64,
     /// The nodes taken from worklists so far.
     pops: u64,
 }
 
-impl Budget<'_> {
-    /// How many worklist nodes may pass between two looks at the clock.
+impl<'c> Budget<'c> {
+    /// How many worklist nodes may pass between two looks at the clock and
+    /// the control.
     const TIME_CHECK_INTERVAL: u64 = 1024;
 
-    /// Returns whether a limit or a control is set, which restarts and tabu
-    /// search need to end.
+    /// The budget of `limits` from `start`, which `stop`, if any, can also
+    /// end.
+    fn new(limits: Limits, stop: Option<&'c Control>, start: Instant) -> Self {
+        Self {
+            limits,
+            stop,
+            stopped_by: None,
+            runs_until_stopped: false,
+            start,
+            moves: 0,
+            pops: 0,
+        }
+    }
+
+    /// The budget of a primal worker from `start`, without limits of its own,
+    /// which runs until `stop` stops it.
+    fn until_stopped(stop: &'c Control, start: Instant) -> Self {
+        Self {
+            runs_until_stopped: true,
+            ..Self::new(Limits::default(), Some(stop), start)
+        }
+    }
+
+    /// Returns whether a limit, or for a primal worker the control, will end
+    /// the search, which restarts and tabu search need in order to go on
+    /// past their first local minimum. A control alone does not: a search
+    /// that it may interrupt still ends after one descent, or at tabu
+    /// search's first turn.
     fn is_bounded(&self) -> bool {
-        self.limits.time.is_some() || self.limits.nodes.is_some() || self.stop.is_some()
+        self.limits.time.is_some() || self.limits.nodes.is_some() || self.runs_until_stopped
     }
 
     /// Counts one move, or breaks if a limit is reached.

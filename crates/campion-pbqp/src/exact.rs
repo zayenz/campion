@@ -149,8 +149,10 @@
 //!   integer, 0 if left out, and `threads`.
 //! - **Primal workers** ([`WorkerKind`]) run local search, LNS or fusion
 //!   from their own start until the solve stops, without limits of their
-//!   own. They offer each solution they report to the incumbent, and adopt
-//!   the incumbent's solution when it is new: a descent at each restart, LNS
+//!   own. Each stage, from RN on, asks the shared stop whether to go on, so
+//!   they end soon after the solve stops and start nothing new after it.
+//!   They offer each solution they report to the incumbent, and adopt the
+//!   incumbent's solution when it is new: a descent at each restart, LNS
 //!   before each repair and fusion into its pool before each fusion. They
 //!   ignore assumptions, so their solutions that break one are dropped. They
 //!   never prove, so [`Portfolio::new`] refuses a list from which some

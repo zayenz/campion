@@ -1842,6 +1842,21 @@ attempt does not cover reparametrised costs inside the root's D/S/C scheme,
 later buckets. The scripts and results stayed outside git, under the
 task's scratch directory.
 
+## Primal tail after a proof (pbqp-136)
+
+pbqp-136 made the primal workers' setup stages and nested local searches
+poll the portfolio's shared stop. The tail is the time from the proving
+bound to the end of the solve. On sqlite3VdbeExec.1 (aarch64, 4118 nodes),
+4 threads and a 60 s limit on an Apple M1 Max, the median tail of
+`pbqp.portfolio_primal` fell from 2.62 s (5 runs at 16957c7) and 2.38 s
+(3 repeat runs) to 0.10 s (5 runs at 149391c); the largest tail fell from
+3.45 s and 10.04 s to 0.21 s. `pbqp.portfolio`, which has no primal
+workers, kept tails between 0 and 0.7 s throughout (one base repeat run
+reached 2.39 s). Every run was optimal at cost 321. The one-minute load
+was 280 to 492, so elapsed times only show the tail's order of magnitude.
+The script, the table and the per-run outputs are in the task's evidence
+archive, outside git.
+
 ## Unverified or open items
 
 The parallel merge scheme; the two absences above; the "from memory"

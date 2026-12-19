@@ -69,6 +69,7 @@ use super::selection::LlvmRule;
 use super::{Run, backpropagated, decide_early_as, early_scores, reduce_and_select};
 use crate::model::{Assignment, Instance, NodeId};
 use crate::propagation::{Classes, Engine, Wipeout};
+use crate::search::Control;
 use crate::working::{DecisionId, NoObserver, WorkerId, WorkingGraph};
 
 /// The registry id of beam RN.
@@ -98,7 +99,7 @@ impl Default for Config {
 /// 1 counts what early RN counts.
 pub fn solve<C: Cost>(instance: &Instance<C>, config: Config) -> Report<C, Assignment> {
     let start = Instant::now();
-    let run = run(instance, config.width);
+    let run = run_until(instance, config.width, None).expect("beam RN without a stop runs to its end");
     let outcome = run.outcome(instance);
     let statistics = Statistics {
         nodes: run.rn_steps,
@@ -108,8 +109,15 @@ pub fn solve<C: Cost>(instance: &Instance<C>, config: Config) -> Report<C, Assig
 }
 
 /// Runs beam RN on `instance` with `width`, layer by layer, until no entry
-/// is left.
-fn run<C: Cost>(instance: &Instance<C>, width: NonZeroUsize) -> Run<C> {
+/// is left. Asks `stop`, if any, before each entry's reductions whether to go
+/// on, and returns `None` once it must stop. Between two looks the run
+/// reduces one entry, or decides one layer's children, at most `width` of
+/// them.
+pub(crate) fn run_until<C: Cost>(
+    instance: &Instance<C>,
+    width: NonZeroUsize,
+    stop: Option<&Control>,
+) -> Option<Run<C>> {
     let mut graph = WorkingGraph::new(instance);
     let engine = Engine::new(&mut graph, Classes::HEURISTIC);
     let mut beam = vec![Entry {
@@ -124,6 +132,9 @@ fn run<C: Cost>(instance: &Instance<C>, width: NonZeroUsize) -> Run<C> {
     while !beam.is_empty() {
         let mut open = Vec::new();
         for mut entry in beam {
+            if stop.is_some_and(Control::must_stop) {
+                return None;
+            }
             let selected = reduce_and_select(&mut entry.graph, &mut entry.engine, &LlvmRule);
             if entry.depth == 0 && matches!(selected, Ok(Some(_))) {
                 root_bound = Some(entry.graph.constant());
@@ -143,11 +154,11 @@ fn run<C: Cost>(instance: &Instance<C>, width: NonZeroUsize) -> Run<C> {
         rn_steps += children.len() as u64;
         beam = decide_children(open, &children, &mut reached);
     }
-    Run {
+    Some(Run {
         assignment: reached.into_assignment(),
         root_bound,
         rn_steps,
-    }
+    })
 }
 
 /// One early-decision RN run of the beam.

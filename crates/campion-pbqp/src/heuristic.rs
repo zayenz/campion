@@ -52,6 +52,7 @@ use campion_core::{Bound, Cost, Outcome, Report, Solution, Statistics};
 use crate::model::{Assignment, Instance, NodeId};
 use crate::propagation::{Classes, Engine, Stop, Wipeout};
 use crate::reduction::{fold_into_neighbour, lowest, remove_infinite_unary};
+use crate::search::Control;
 use crate::working::{Adjacent, DecisionId, Elimination, EliminationRule, Reason, WorkingGraph};
 
 pub mod beam;
@@ -202,26 +203,38 @@ impl<C: Cost> Run<C> {
 
 /// Runs the RN heuristic on `instance` under `config`, as [`solve`] does.
 pub(crate) fn run<C: Cost>(instance: &Instance<C>, config: Config) -> Run<C> {
+    run_until(instance, config, None).expect("RN without a stop runs to its end")
+}
+
+/// [`run`] that asks `stop`, if any, before each reduction to a fixpoint, and
+/// so before each RN step, whether to go on, and returns `None` once it must
+/// stop. Between two looks the run does one fixpoint and one RN step.
+pub(crate) fn run_until<C: Cost>(instance: &Instance<C>, config: Config, stop: Option<&Control>) -> Option<Run<C>> {
     match config.selection {
-        Selection::Llvm => run_with(instance, config.timing, &LlvmRule),
-        Selection::Ratio => run_with(instance, config.timing, &RatioRule),
-        Selection::MaxDegree => run_with(instance, config.timing, &MaxDegreeRule),
+        Selection::Llvm => run_with(instance, config.timing, &LlvmRule, stop),
+        Selection::Ratio => run_with(instance, config.timing, &RatioRule, stop),
+        Selection::MaxDegree => run_with(instance, config.timing, &MaxDegreeRule, stop),
     }
 }
 
-/// [`run`] with the selection rule `rule`.
-fn run_with<C: Cost>(instance: &Instance<C>, timing: Timing, rule: &impl NodeSelection) -> Run<C> {
+/// [`run_until`] with the selection rule `rule`.
+fn run_with<C: Cost>(
+    instance: &Instance<C>,
+    timing: Timing,
+    rule: &impl NodeSelection,
+    stop: Option<&Control>,
+) -> Option<Run<C>> {
     let mut graph = WorkingGraph::new(instance);
     let mut steps = RnSteps {
         count: 0,
         root_bound: None,
     };
-    let assignment = eliminate_every_node(&mut graph, timing, rule, &mut steps).map(|()| backpropagated(&graph));
-    Run {
-        assignment,
+    let eliminated = eliminate_every_node(&mut graph, timing, rule, stop, &mut steps)?;
+    Some(Run {
+        assignment: eliminated.map(|()| backpropagated(&graph)),
         root_bound: steps.root_bound,
         rn_steps: steps.count,
-    }
+    })
 }
 
 /// The RN steps that a run has taken so far.
@@ -235,25 +248,37 @@ struct RnSteps<C> {
 /// the remaining nodes whenever no reduction applies, until every node is
 /// eliminated. Each run of the engine starts from the changes of the RN step
 /// before it, which the graph's change feed holds. Records the RN steps in
-/// `steps`.
+/// `steps`. Asks `stop`, if any, before each run of the engine whether to go
+/// on.
 ///
-/// Returns a [`Wipeout`] if a reduction or an RN step empties a domain.
+/// Returns a [`Wipeout`] if a reduction or an RN step empties a domain, and
+/// `None` if `stop` ends the run first.
 fn eliminate_every_node<C: Cost>(
     graph: &mut WorkingGraph<'_, C>,
     timing: Timing,
     rule: &impl NodeSelection,
+    stop: Option<&Control>,
     steps: &mut RnSteps<C>,
-) -> Result<(), Wipeout> {
+) -> Option<Result<(), Wipeout>> {
     let mut engine = Engine::new(graph, Classes::HEURISTIC);
-    while let Some(node) = reduce_and_select(graph, &mut engine, rule)? {
+    while !stop.is_some_and(Control::must_stop) {
+        let node = match reduce_and_select(graph, &mut engine, rule) {
+            Ok(Some(node)) => node,
+            Ok(None) => return Some(Ok(())),
+            Err(wipeout) => return Some(Err(wipeout)),
+        };
         steps.root_bound.get_or_insert(graph.constant());
         steps.count += 1;
         match timing {
             Timing::Late => decide_late(graph, node),
-            Timing::Early => decide_early(graph, node, DecisionId::new(steps.count))?,
+            Timing::Early => {
+                if let Err(wipeout) = decide_early(graph, node, DecisionId::new(steps.count)) {
+                    return Some(Err(wipeout));
+                }
+            }
         }
     }
-    Ok(())
+    None
 }
 
 /// Runs `engine` on `graph` to its fixpoint and returns the node that `rule`

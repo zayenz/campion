@@ -157,13 +157,22 @@ pub struct Elimination {
 /// Eliminates next the node that adds the fewest fill edges, the one with the lowest id
 /// of those, and returns the order and its tree decomposition.
 pub fn min_fill(graph: &Graph) -> Elimination {
-    eliminate_greedily(graph, EliminationGraph::fill_count)
+    min_fill_until(graph, || false).expect("an elimination that never stops reaches its end")
+}
+
+/// [`min_fill`] that calls `should_stop` before it scores the nodes and before each
+/// elimination, and returns `None` as soon as that returns `true`. Between two calls it
+/// eliminates one node and rescores the nodes whose fill count that elimination changed. When
+/// `should_stop` never returns `true`, the result is [`min_fill`]'s.
+pub fn min_fill_until(graph: &Graph, should_stop: impl FnMut() -> bool) -> Option<Elimination> {
+    eliminate_greedily(graph, EliminationGraph::fill_count, should_stop)
 }
 
 /// Eliminates next the node with the fewest remaining neighbours, the one with the lowest
 /// id of those, and returns the order and its tree decomposition.
 pub fn min_degree(graph: &Graph) -> Elimination {
-    eliminate_greedily(graph, |remaining, node| u64::from(remaining.degree(node)))
+    eliminate_greedily(graph, |remaining, node| u64::from(remaining.degree(node)), || false)
+        .expect("an elimination that never stops reaches its end")
 }
 
 /// Eliminates the nodes in the order that maximum cardinality search with minimal fill
@@ -181,14 +190,25 @@ pub fn mcs_m(graph: &Graph) -> Elimination {
 }
 
 /// Eliminates every node, each time the remaining node with the lowest `score`, ties
-/// going to the lowest id.
-fn eliminate_greedily(graph: &Graph, score: impl Fn(&EliminationGraph, NodeId) -> u64) -> Elimination {
+/// going to the lowest id. Calls `should_stop` before scoring and before each
+/// elimination, and returns `None` once it returns `true`.
+fn eliminate_greedily(
+    graph: &Graph,
+    score: impl Fn(&EliminationGraph, NodeId) -> u64,
+    mut should_stop: impl FnMut() -> bool,
+) -> Option<Elimination> {
+    if should_stop() {
+        return None;
+    }
     let mut remaining = EliminationGraph::new(graph);
     let nodes = (0..graph.node_count()).map(NodeId::new);
     let mut scores: Vec<u64> = nodes.clone().map(|node| score(&remaining, node)).collect();
     let mut queue: BTreeSet<(u64, NodeId)> = nodes.map(|node| (scores[node.index()], node)).collect();
     let mut record = EliminationRecord::with_capacity(scores.len());
     while let Some((_, node)) = queue.pop_first() {
+        if should_stop() {
+            return None;
+        }
         let step = remaining.eliminate(node);
         for &updated in &step.updated {
             let entry = &mut scores[updated.index()];
@@ -198,7 +218,7 @@ fn eliminate_greedily(graph: &Graph, score: impl Fn(&EliminationGraph, NodeId) -
         }
         record.push(node, step);
     }
-    record.finish()
+    Some(record.finish())
 }
 
 /// The order, fill edges and bags of the nodes eliminated so far.
