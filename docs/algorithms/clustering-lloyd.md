@@ -251,6 +251,172 @@ ground truth's SSE on Unbalance, DIM032 and DIM064, goes slightly below it on S1
 and stops in a worse local optimum on the other seven sets, by 7% on S4 up to 20% on
 S2.
 
+## Restarts
+
+Best-of-r runs Lloyd from r seeds and keeps the lowest partition SSE. It was measured on
+the Fränti sets against single runs in two ways. In the matched-work comparison, the r
+restarts of a group together may make no more assignment passes than the cap of the
+single run they are compared with. In the cost-of-quality comparison, each restart may make as many
+passes as a single run, so a group may make r times as many. An assignment pass assigns
+every point to its nearest centroid, n·k distances. A run that stops because no point
+moved has made one pass more than its iteration count, the pass that found nothing to
+move; a run stopped by its cap has made as many passes as iterations, so a cap of c
+iterations allows at most c passes. The comparison counts passes, not time, because the
+machine was shared and heavily loaded.
+
+The runs used commit `32725e0b`, the release build and the default greedy k-means++
+seeding, seeds 1 to 160 on each set:
+
+- Single runs: each seed with the default cap of 300 iterations, which no run reached.
+  For each set, c is the nearest-rank 90th percentile of their pass counts, the 144th
+  of the 160 sorted counts.
+- Matched work: each seed capped at c iterations as the single run, and each seed again
+  capped at ⌊c/r⌋ iterations as a restart, for r = 2 and 4, in groups of r consecutive
+  seeds (1–2, 3–4, and so on). A group makes at most c passes in total. Unbalance,
+  DIM032 and DIM064 are left out, because their c of 3, 2 and 2 leaves at most one pass
+  per restart.
+- Cost of quality: each seed capped at c iterations, in groups of r consecutive seeds
+  for r = 4 (40 groups) and r = 16 (10 groups), so a group may make r·c passes. A single
+  run given r·c passes reaches the same SSE as with the cap of 300, except on Unbalance,
+  where 7 runs of 160 need more than 4·3 passes and 1 more than 16·3. The single runs
+  there were repeated with caps of 12 and 48, which leaves the median and best SSE
+  unchanged.
+
+To reproduce them, run this from a clean checkout of that commit, with the k and the
+cached file name of each set from the manifest:
+
+```sh
+cargo build --release --locked -p campion-cli -p campion-bench
+target/release/campion-bench benchmarks/clustering-fraenti-lloyd.toml > target/clustering-fraenti-lloyd.jsonl
+target/release/campion clustering kmeans target/bench-cache/<sha256>-<set>.txt -k <k> --seed <seed> --max-iterations <cap> --json
+```
+
+The first command builds the binaries, the second fetches and checks the files, and the
+third runs once for each set, seed and cap; the SSE is the record's `solution.cost` and
+the iteration count its `statistics.nodes`.
+
+Single runs with the cap of 300:
+
+| Set | k | Ground truth's SSE | Median SSE | Best SSE | Median passes | c |
+|---|---:|---:|---:|---:|---:|---:|
+| S1 | 15 | 8,918,310,266,474.28 | 8,917,659,579,893.58 | 8,917,615,616,867.26 | 4 | 13 |
+| S2 | 15 | 13,287,991,342,288.96 | 13,279,415,654,075.47 | 13,279,109,490,729.70 | 10 | 25 |
+| S3 | 15 | 16,954,419,374,687.42 | 18,612,131,788,875.62 | 16,889,604,935,764.30 | 17 | 32 |
+| S4 | 15 | 15,806,656,525,763.92 | 16,133,460,513,773.90 | 15,703,206,515,863.22 | 23 | 46 |
+| A1 | 20 | 12,148,245,815.68 | 14,123,288,657.72 | 12,146,257,522.26 | 10 | 20 |
+| A2 | 35 | 20,291,290,989.98 | 22,559,714,121.29 | 20,286,736,641.65 | 12 | 21 |
+| A3 | 50 | 28,941,256,565.21 | 33,107,800,622.57 | 28,937,415,099.69 | 13 | 19 |
+| Unbalance | 8 | 214,492,062,847.68 | 214,492,062,847.68 | 214,492,062,847.68 | 3 | 3 |
+| Birch1 | 100 | 92,806,788,020,624.03 | 100,121,331,645,031.22 | 92,772,902,822,119.38 | 58 | 99 |
+| Birch2 | 100 | 456,725,116,283.72 | 506,411,585,931.23 | 456,724,496,349.74 | 24 | 43 |
+| DIM032 | 16 | 232,535.11 | 232,535.11 | 232,535.11 | 2 | 2 |
+| DIM064 | 16 | 216,993.53 | 216,993.53 | 216,993.53 | 2 | 2 |
+
+### Matched work
+
+Median and best SSE of single runs capped at c passes and of best-of-r groups whose
+restarts are capped at ⌊c/r⌋ passes each:
+
+| Set | c | Single: median | Single: best | r = 2: median | r = 2: best | r = 4: median | r = 4: best |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| S1 | 13 | 8,917,659,579,893.58 | 8,917,615,616,867.26 | 8,917,650,006,651.12 | 8,917,615,616,867.26 | 8,917,650,006,651.12 | 8,917,615,616,867.26 |
+| S2 | 25 | 13,279,445,128,160.21 | 13,279,109,490,729.70 | 13,279,318,158,087.45 | 13,279,109,490,729.70 | 13,279,250,671,164.16 | 13,279,109,490,729.70 |
+| S3 | 32 | 18,623,932,533,168.51 | 16,889,604,935,764.30 | 16,890,385,632,775.10 | 16,889,604,935,764.30 | 16,891,018,336,542.32 | 16,889,815,750,866.06 |
+| S4 | 46 | 16,556,382,938,539.65 | 15,703,206,515,863.22 | 15,707,170,432,364.38 | 15,703,206,515,863.22 | 15,710,547,864,412.26 | 15,703,641,834,113.54 |
+| A1 | 20 | 14,133,022,363.46 | 12,146,257,522.26 | 12,146,338,010.55 | 12,146,257,522.26 | 12,146,338,010.55 | 12,146,257,522.26 |
+| A2 | 21 | 22,567,285,373.80 | 20,286,736,641.65 | 22,353,058,202.37 | 20,286,736,641.65 | 22,164,250,649.41 | 20,286,736,641.65 |
+| A3 | 19 | 33,116,355,875.99 | 28,937,415,099.69 | 31,312,113,548.78 | 28,937,415,099.69 | 31,158,291,797.24 | 28,939,294,885.82 |
+| Birch1 | 99 | 100,136,779,103,807.12 | 92,772,902,822,119.38 | 97,865,135,477,267.89 | 92,772,902,822,119.38 | 97,716,773,556,722.22 | 95,041,361,065,835.33 |
+| Birch2 | 43 | 506,411,585,931.23 | 456,724,496,349.74 | 499,467,077,148.41 | 456,724,496,349.74 | 498,356,088,109.99 | 456,724,496,349.74 |
+
+Passes really used, as the mean over single runs and over groups:
+
+| Set | Single | r = 2 (cap per restart) | r = 4 (cap per restart) |
+|---|---:|---:|---:|
+| S1 | 5.7 | 9.0 (6) | 12.0 (3) |
+| S2 | 12.7 | 19.1 (12) | 23.7 (6) |
+| S3 | 18.2 | 28.7 (16) | 32.0 (8) |
+| S4 | 25.9 | 40.7 (23) | 44.0 (11) |
+| A1 | 11.0 | 16.9 (10) | 20.0 (5) |
+| A2 | 12.5 | 18.5 (10) | 20.0 (5) |
+| A3 | 13.1 | 17.5 (9) | 16.0 (4) |
+| Birch1 | 62.8 | 93.1 (49) | 95.9 (24) |
+| Birch2 | 25.2 | 37.0 (21) | 39.0 (10) |
+
+### Cost of quality
+
+Median and best SSE of best-of-r groups whose restarts are each capped at c passes, with
+the mean passes that a group used beside the mean of a single run with the cap of 300:
+
+| Set | Median, r = 4 | Median, r = 16 | Best, r = 4 and 16 | Mean passes: single, r = 4, r = 16 |
+|---|---:|---:|---:|---:|
+| S1 | 8,917,615,616,867.26 | 8,917,615,616,867.26 | 8,917,615,616,867.26 | 6.6, 22.6, 90.4 |
+| S2 | 13,279,233,523,688.97 | 13,279,109,490,729.70 | 13,279,109,490,729.70 | 13.3, 51.0, 203.8 |
+| S3 | 16,890,025,985,236.13 | 16,889,677,870,355.05 | 16,889,604,935,764.30 | 19.0, 72.6, 290.5 |
+| S4 | 15,704,332,882,488.24 | 15,703,626,084,897.47 | 15,703,206,515,863.22 | 27.2, 103.7, 414.7 |
+| A1 | 12,146,297,766.40 | 12,146,257,522.26 | 12,146,257,522.26 | 11.9, 44.0, 176.2 |
+| A2 | 20,287,175,880.24 | 20,286,736,641.65 | 20,286,736,641.65 | 13.4, 50.0, 200.0 |
+| A3 | 30,990,831,567.51 | 28,938,526,936.78 | 28,937,415,099.69 | 13.7, 52.2, 209.0 |
+| Unbalance | 214,492,062,847.68 | 214,492,062,847.68 | 214,492,062,847.68 | 3.6, 10.4, 41.7 |
+| Birch1 | 97,565,149,668,056.47 | 96,355,984,802,537.47 | 92,772,902,822,119.38 | 65.6, 251.3, 1,005.0 |
+| Birch2 | 498,259,390,810.93 | 456,724,496,349.74 | 456,724,496,349.74 | 26.5, 100.7, 402.7 |
+| DIM032 | 232,535.11 | 232,535.11 | 232,535.11 | 2.0, 8.0, 32.0 |
+| DIM064 | 216,993.53 | 216,993.53 | 216,993.53 | 2.0, 8.0, 32.0 |
+
+### What the figures show
+
+- Seed 1, which the manifest uses, is unlucky on S2: its run there is 20% above the
+  ground truth's SSE, while the median single run is 0.1% below it.
+- At matched work, the median of best-of-2 and of best-of-4 is at or below the median
+  single run on all nine measured sets. On S3, S4 and A1 the median single run capped
+  at c is 9.8%, 4.7% and 16.3% above the ground truth's SSE, and the median best-of-2
+  and best-of-4 are no more than 0.6% below it. On A2, A3, Birch1 and Birch2 the
+  restarts lower the median excess by 1 to 7 percentage points: from 11.2% to 9.2%, from
+  14.4% to 7.7%, from 7.9% to 5.3% and from 10.9% to 9.1% with r = 4. On S1 and S2 every
+  median is within 0.1% of the ground truth's SSE.
+- The cap on the group's total does not make the work equal in practice. A single run
+  usually stops before c, and capped restarts rarely do, so the groups used 1.3 to 1.6
+  times the passes of a single run for r = 2 and 1.2 to 2.1 times for r = 4. A single
+  run cannot spend those passes, because it stops once no point moves. Each restart also
+  reseeds: greedy k-means++ with 2 + ⌊ln k⌋ candidates per step computes about as many
+  distances as 5 assignment passes for k up to 20, 6 for k = 35 and 50, and 7 for
+  k = 100, which the pass counts leave out. With seeding counted, a best-of-4 group on
+  S3 costs about 32 + 4·5 = 52 passes against 18 + 5 = 23 for a single run.
+- Truncation costs little: with r = 4 the best SSE stays the single runs' best on every
+  matched set except S3, S4, A3 and Birch1, where it is up to 2.4% higher (Birch1, with
+  24 passes per restart against a median of 58 for a converged run).
+- For more work, the cost-of-quality runs show the further gain. The median best-of-4
+  with c passes per restart is no more than 0.7% below the ground truth's SSE on S3,
+  S4, A1 and A2, and 7.1%, 5.1% and 9.1% above it on A3, Birch1 and Birch2. The median
+  best-of-16 is at or below it on all seven except Birch1, which stays 3.8% above. Those
+  groups used 3.7 to 3.8 times the passes of a single run for r = 4, and 14.8 to 15.3
+  times for r = 16.
+- The best SSE over the 160 seeds is the same for single runs and for both restart
+  counts in the cost-of-quality runs on every set: the cap of c passes did not cut off
+  the run that found it.
+- Unbalance, DIM032 and DIM064 gain nothing: 153 of 160 single runs on Unbalance and
+  every run on DIM032 and DIM064 are within 0.1% of the best SSE.
+
+The run records and their summaries are kept outside the repository.
+
+### Recommendation
+
+Add a restart count to the options of the k-means solvers that run to convergence,
+Lloyd and Hamerly, with a default of 1 so that results and work stay as they are. Under
+a shared cap of c passes, splitting the passes over 2 or 4 restarts never raised the
+median SSE on the nine sets measured, brought it from 5–16% above the ground truth's
+SSE to within 0.6% of it on S3, S4 and A1, and lowered it by 1 to 7 points on A2, A3,
+Birch1 and Birch2, though the groups used up to 2.1 times the passes that a single run
+really makes, plus a seeding per restart. Paying more, 4 restarts of c passes each,
+about four times the passes of a single run, brings the median within 0.7% of the
+ground truth's SSE on S3, S4, A1 and A2, and 16 restarts on all of these sets but
+Birch1. The option should derive each restart's seed from the caller's seed, keep the
+lowest partition SSE with the lowest restart index on ties, and apply the iteration
+cap, node budget and time limit to all restarts together, so that a capped or
+interrupted run still returns the best clustering found so far. A Rust caller can
+already loop over seeds; the option makes restarts available from the command line,
+the manifests and the bindings under one limit.
+
 ## References
 
 - S. P. Lloyd, Least squares quantization in PCM, IEEE Transactions on Information

@@ -3,7 +3,7 @@ schema_version = 1
 id = "clustering-027"
 key = "lloyd-restarts-measurement"
 area = "clustering"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -26,9 +26,17 @@ blocked_by = []
 
 ## Done when
 
-- [ ] The page gives, per Fränti set, median and best SSE over seeds for single runs and for best-of-r restarts at matched assignment passes, with the commit and commands.
-- [ ] It ends with a recommendation on adding a restart option to the k-means solvers.
+- [x] The page gives, per Fränti set, median and best SSE over seeds for single runs and for best-of-r restarts at matched assignment passes, with the commit and commands.
+- [x] It ends with a recommendation on adding a restart option to the k-means solvers.
 
 ## Validation
 
 - `git diff --check`
+
+## Result
+
+docs/algorithms/clustering-lloyd.md gains a Restarts section measured on the Fränti sets (seeds 1-160, greedy k-means++, release build of 32725e0): a matched-work comparison (single runs capped at c, the nearest-rank 90th percentile of pass counts, against best-of-2 and best-of-4 with restarts capped at floor(c/r)), where restart medians are at or below single-run medians on all nine measured sets; a cost-of-quality view at r·c; actual pass use and reseeding cost reported; Unbalance, DIM032 and DIM064 excluded with the reason; recommendation to add a restart count, default 1, to the Lloyd and Hamerly options. Evidence in ~/projects/campion-evidence/campion/clustering-027/.
+
+Validation:
+
+- git diff --check; independent verifier recomputed all tables from the JSONL evidence; pass after one correction
