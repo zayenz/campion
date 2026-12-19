@@ -3,7 +3,7 @@
 
 mod common;
 
-use campion_linear::{Elimination, EliminationWorkspace, System, eliminate};
+use campion_linear::{Elimination, EliminationWorkspace, System, eliminate, explain};
 use campion_testkit::shuffled;
 use common::{assert_reduced_shape, satisfies};
 use num_bigint::BigInt;
@@ -21,6 +21,28 @@ type DenseRows = Vec<(Vec<i64>, i64)>;
 
 fn dense_rows() -> impl Strategy<Value = DenseRows> {
     (1usize..=4).prop_flat_map(|columns| vec((vec(-3i64..=3, columns), -6i64..=6), 0..=5))
+}
+
+/// Returns dense rows that have no rational solution: random rows followed by
+/// a combination of them with small integer weights, whose right-hand side is
+/// shifted away from the combination's.
+fn inconsistent_rows() -> impl Strategy<Value = DenseRows> {
+    dense_rows().prop_flat_map(|rows| {
+        let weights = vec(-3i64..=3, rows.len());
+        let shift = prop_oneof![-5i64..=-1, 1i64..=5];
+        (Just(rows), weights, shift).prop_map(|(mut rows, weights, shift)| {
+            let columns = rows.first().map_or(0, |(coefficients, _)| coefficients.len());
+            let mut combined = (vec![0; columns], shift);
+            for ((coefficients, rhs), weight) in rows.iter().zip(&weights) {
+                for (sum, coefficient) in combined.0.iter_mut().zip(coefficients) {
+                    *sum += weight * coefficient;
+                }
+                combined.1 += weight * rhs;
+            }
+            rows.push(combined);
+            rows
+        })
+    })
 }
 
 fn system(rows: &[(Vec<i64>, i64)]) -> System {
@@ -82,6 +104,17 @@ fn box_points(columns: usize) -> Vec<Vec<i64>> {
     })
 }
 
+/// Asserts that the explanation of `input`, which has no rational solution,
+/// passes the check and has strictly increasing rows and nonzero multipliers.
+fn assert_explained(input: &System) {
+    let multipliers = explain(input)
+        .expect("small systems do not overflow")
+        .expect("the system has no rational solution");
+    assert!(multipliers.windows(2).all(|pair| pair[0].0 < pair[1].0));
+    assert!(multipliers.iter().all(|&(_, multiplier)| multiplier != 0));
+    assert_eq!(input.check_multipliers(&multipliers), Ok(()));
+}
+
 /// Returns `outcome` with its reduced rows owned, as `eliminate` returns them.
 fn owned(outcome: Elimination<&System>) -> Elimination {
     match outcome {
@@ -112,13 +145,25 @@ proptest! {
                 for point in box_points(columns) {
                     prop_assert_eq!(satisfies(&input, &point), satisfies(&reduced, &point), "at {:?}", point);
                 }
+                prop_assert_eq!(explain(&input), Ok(None));
             }
-            Elimination::NoRationalSolution => prop_assert!(coefficient_rank < augmented_rank),
+            Elimination::NoRationalSolution => {
+                prop_assert!(coefficient_rank < augmented_rank);
+                assert_explained(&input);
+            }
             Elimination::NoIntegerSolution => {
                 prop_assert_eq!(coefficient_rank, augmented_rank);
                 prop_assert!(box_points(columns).iter().all(|point| !satisfies(&input, point)));
+                prop_assert_eq!(explain(&input), Ok(None));
             }
         }
+    }
+
+    #[test]
+    fn multipliers_of_an_inconsistent_system_pass_the_check(rows in inconsistent_rows()) {
+        let input = system(&rows);
+        prop_assert_eq!(eliminate(&input), Ok(Elimination::NoRationalSolution));
+        assert_explained(&input);
     }
 
     #[test]

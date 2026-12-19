@@ -3,7 +3,7 @@ schema_version = 1
 id = "linear-002"
 key = "elimination-farkas-multipliers"
 area = "linear"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -36,13 +36,21 @@ Design, decided 2026-12-12 after the external review:
 
 ## Done when
 
-- [ ] A caller can request integer multipliers after `NoRationalSolution`; the public check accepts them when λᵀA = 0 and λᵀb ≠ 0 over the original rows and rejects tampered multipliers.
-- [ ] A certificate overflow is reported as its own error, distinct from `Overflow` of the elimination, and leaves the `NoRationalSolution` outcome intact.
-- [ ] Tests cover the single row `0 = 2`, duplicate and contradictory rows, a contradiction reached after gcd divisions, a certificate overflow on a system whose elimination fits, and seeded random inconsistent systems whose multipliers pass the check.
-- [ ] The allocation test shows that ordinary elimination is unchanged and that a warmed explanation request allocates nothing on a system no larger than before.
-- [ ] The crate docs in `lib.rs` describe the explanation instead of saying that no inconsistency carries a certificate, and the `EliminationWorkspace` row in `docs/conventions.md` names the multipliers and their check.
+- [x] A caller can request integer multipliers after `NoRationalSolution`; the public check accepts them when λᵀA = 0 and λᵀb ≠ 0 over the original rows and rejects tampered multipliers.
+- [x] A certificate overflow is reported as its own error, distinct from `Overflow` of the elimination, and leaves the `NoRationalSolution` outcome intact.
+- [x] Tests cover the single row `0 = 2`, duplicate and contradictory rows, a contradiction reached after gcd divisions, a certificate overflow on a system whose elimination fits, and seeded random inconsistent systems whose multipliers pass the check.
+- [x] The allocation test shows that ordinary elimination is unchanged and that a warmed explanation request allocates nothing on a system no larger than before.
+- [x] The crate docs in `lib.rs` describe the explanation instead of saying that no inconsistency carries a certificate, and the `EliminationWorkspace` row in `docs/conventions.md` names the multipliers and their check.
 
 ## Validation
 
 - `cargo test -p campion-linear --locked`
 - `just rust`
+
+## Result
+
+EliminationWorkspace::explain tracks row multipliers alongside the same exact elimination and returns integer multipliers whose combination of the rows reads 0 = nonzero for a rationally inconsistent system; System::check_multipliers confirms them in i128 with checked sums; tracking overflow is a distinct CertificateOverflow that leaves eliminate's outcome intact; warm explanations allocate nothing.
+
+Validation:
+
+- cargo test -p campion-linear --locked; clippy -D warnings; cargo doc -D warnings; just rust; PROPTEST_CASES=20000 release property run; git diff --check; independent verifier PASS.

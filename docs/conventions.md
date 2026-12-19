@@ -95,7 +95,7 @@ or independent checker.
 | `TriangleWorkspace` | `campion-graph` | Not applicable | Gap |
 | `TrussWorkspace` | `campion-graph` | Not applicable | Peeling order (`order`, `check_decomposition`) |
 | `BfsWorkspace` | `campion-graph` | Not applicable | Gap |
-| `EliminationWorkspace` | `campion-linear` | Gap: no multipliers for a rational inconsistency | Not applicable |
+| `EliminationWorkspace` | `campion-linear` | Integer row multipliers for a rational inconsistency (`explain`, `System::check_multipliers`); gap for no integer solution | Not applicable |
 | `DijkstraWorkspace` | `campion-path-search` | Negative edge, returned as an error | Distances and parents (`check_shortest_paths`) |
 | `QueryWorkspace` (contraction hierarchy) | `campion-path-search` | Gap for an unreachable target | Gap: `check_query` reruns Dijkstra |
 | `AStarWorkspace`, `BidirectionalWorkspace` | `campion-path-search` | Gap for an unreachable target | Gap: `check_query` reruns Dijkstra |

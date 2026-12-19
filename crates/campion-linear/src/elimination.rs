@@ -14,6 +14,13 @@ pub fn eliminate(system: &System) -> Result<Elimination, Overflow> {
     })
 }
 
+/// Explains why `system` has no rational solution, as
+/// [`EliminationWorkspace::explain`] does, with the multipliers owned.
+pub fn explain(system: &System) -> Result<Option<Vec<(usize, i64)>>, CertificateOverflow> {
+    let mut workspace = EliminationWorkspace::new();
+    Ok(workspace.explain(system)?.map(<[_]>::to_vec))
+}
+
 /// The outcome of an elimination: the reduced rows, owned from [`eliminate`]
 /// and borrowed from [`EliminationWorkspace::eliminate`], or why there are
 /// none.
@@ -23,7 +30,8 @@ pub enum Elimination<R = System> {
     /// describes. They have the same rational solutions as the input.
     Reduced(R),
     /// A combination of the rows reads `0 = c` with `c ≠ 0`, so the system has
-    /// no rational solution.
+    /// no rational solution. [`EliminationWorkspace::explain`] returns the
+    /// multipliers of such a combination.
     NoRationalSolution,
     /// The system has rational solutions, but a reduced row's coefficients
     /// have a common divisor that does not divide its right-hand side, so it
@@ -44,12 +52,29 @@ impl fmt::Display for Overflow {
 
 impl Error for Overflow {}
 
-/// The buffers of [`eliminate`] and its last reduced rows, reused between
-/// calls.
+/// An entry of the multipliers, or of the rows eliminated beside them, would
+/// leave `i128`, or a multiplier would not fit in `i64`. A
+/// [`NoRationalSolution`](Elimination::NoRationalSolution) from
+/// [`eliminate`] still stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CertificateOverflow;
+
+impl fmt::Display for CertificateOverflow {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("the multipliers explaining the inconsistency overflow")
+    }
+}
+
+impl Error for CertificateOverflow {}
+
+/// The buffers of [`eliminate`] and [`explain`] and their last result, reused
+/// between calls.
 ///
 /// Once it has eliminated a system, eliminating one with no more rows, no more
-/// terms and no more distinct columns allocates nothing. Its result borrows the
-/// workspace until the next call.
+/// terms and no more distinct columns allocates nothing. Once it has explained
+/// a system, explaining one with no more rows, terms or distinct columns
+/// allocates nothing either. Its result, reduced rows or multipliers, borrows
+/// the workspace until the next call.
 ///
 /// ```
 /// use campion_linear::{Elimination, EliminationWorkspace, System};
@@ -73,14 +98,29 @@ pub struct EliminationWorkspace {
     /// The distinct columns of the system, increasing. A column's index here is
     /// its position in a working row.
     columns: Vec<usize>,
+    /// The number of entries after the right-hand side in every working row:
+    /// one multiplier per input row while explaining, none while eliminating.
+    multiplier_count: usize,
     /// One working row per input row: its coefficient at each of `columns`,
-    /// then its right-hand side.
+    /// then its right-hand side, then its multiplier of each input row. With
+    /// multipliers `λ`, a working row `[a | b]` equals `λᵀ[A | b]` exactly:
+    /// every operation acts on the whole row, and dividing a row by the gcd of
+    /// all its entries keeps its multipliers integers.
     matrix: Vec<i128>,
     /// The nonzero entries of the current pivot row, from its pivot on, as
     /// `(position, value)`.
     pivot: Vec<(usize, i128)>,
-    /// The reduced rows of the last call.
+    /// The reduced rows of the last elimination.
     reduced: System,
+    /// The multipliers of the last explanation, as `(input row, multiplier)`.
+    multipliers: Vec<(usize, i64)>,
+}
+
+/// Whether the working rows track their multipliers of the input rows.
+#[derive(Debug, Clone, Copy)]
+enum Multipliers {
+    Untracked,
+    Tracked,
 }
 
 impl EliminationWorkspace {
@@ -91,9 +131,9 @@ impl EliminationWorkspace {
 
     /// Eliminates `system`, as [`eliminate`] does.
     pub fn eliminate(&mut self, system: &System) -> Result<Elimination<&System>, Overflow> {
-        self.load(system)?;
+        self.load(system, Multipliers::Untracked)?;
         let pivots = self.reduce()?;
-        if self.contradicts(pivots) {
+        if self.contradicting_row(pivots).is_some() {
             return Ok(Elimination::NoRationalSolution);
         }
         if !self.divide_by_coefficient_gcds(pivots) {
@@ -103,17 +143,67 @@ impl EliminationWorkspace {
         Ok(Elimination::Reduced(&self.reduced))
     }
 
-    /// The length of a working row: one entry per column and the right-hand
-    /// side.
-    fn width(&self) -> usize {
-        self.columns.len() + 1
+    /// Explains why `system` has no rational solution: returns integer
+    /// multipliers `λ` of the input rows with `λᵀA = 0` and `λᵀb ≠ 0`, or
+    /// `None` if the system has a rational solution.
+    ///
+    /// The multipliers are `(input row, multiplier)` pairs with strictly
+    /// increasing rows and nonzero multipliers. They combine the rows into
+    /// `0 = c` for some `c ≠ 0`, not necessarily one: the single row `0 = 2`
+    /// has no integer multiplier that gives `0 = 1`. The rows they use need not
+    /// be a minimal contradictory set. [`System::check_multipliers`] confirms
+    /// them against the original rows.
+    ///
+    /// Elimination itself tracks no multipliers, so a consistent system never
+    /// pays for them. This eliminates `system` again with one multiplier per
+    /// input row beside every working row, so call it after [`eliminate`]
+    /// reported [`NoRationalSolution`](Elimination::NoRationalSolution). The
+    /// multipliers grow with the rows and can overflow where elimination did
+    /// not; that gives [`CertificateOverflow`] and leaves the answer standing.
+    ///
+    /// ```
+    /// use campion_linear::{Elimination, EliminationWorkspace, System};
+    ///
+    /// // x + y = 1 and x + y = 2 contradict each other.
+    /// let mut system = System::new();
+    /// system.add_row(&[(0, 1), (1, 1)], 1)?;
+    /// system.add_row(&[(0, 1), (1, 1)], 2)?;
+    ///
+    /// let mut workspace = EliminationWorkspace::new();
+    /// assert_eq!(workspace.eliminate(&system)?, Elimination::NoRationalSolution);
+    /// let multipliers = workspace.explain(&system)?.expect("the rows contradict");
+    /// assert_eq!(system.check_multipliers(multipliers), Ok(()));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn explain(&mut self, system: &System) -> Result<Option<&[(usize, i64)]>, CertificateOverflow> {
+        self.load(system, Multipliers::Tracked)
+            .map_err(|Overflow| CertificateOverflow)?;
+        let pivots = self.reduce().map_err(|Overflow| CertificateOverflow)?;
+        let Some(row) = self.contradicting_row(pivots) else {
+            return Ok(None);
+        };
+        self.write_multipliers(row).map_err(|Overflow| CertificateOverflow)?;
+        Ok(Some(&self.multipliers))
     }
 
-    /// Fills `columns` and `matrix` from `system`, and reserves room for the
-    /// pivot and the reduced rows before any outcome can return early, so that
-    /// a workspace warmed on a larger system allocates nothing. Fails if the
-    /// matrix size does not fit in `usize`.
-    fn load(&mut self, system: &System) -> Result<(), Overflow> {
+    /// The length of a working row: one entry per column, the right-hand side
+    /// and the multipliers.
+    fn width(&self) -> usize {
+        self.columns.len() + 1 + self.multiplier_count
+    }
+
+    /// The position of the right-hand side in a working row, after the
+    /// coefficients.
+    fn rhs_position(&self) -> usize {
+        self.columns.len()
+    }
+
+    /// Fills `columns` and `matrix` from `system`, with an identity block of
+    /// multipliers when they are tracked. Reserves room for the pivot, and for
+    /// the reduced rows or the multipliers that the call writes, before any
+    /// outcome can return early, so that a workspace warmed on a larger system
+    /// allocates nothing. Fails if the matrix size does not fit in `usize`.
+    fn load(&mut self, system: &System, tracking: Multipliers) -> Result<(), Overflow> {
         self.columns.clear();
         self.columns.extend(
             system
@@ -122,25 +212,42 @@ impl EliminationWorkspace {
         );
         self.columns.sort_unstable();
         self.columns.dedup();
+        self.multiplier_count = match tracking {
+            Multipliers::Untracked => 0,
+            Multipliers::Tracked => system.len(),
+        };
 
         let width = self.width();
+        let rhs_position = self.rhs_position();
         let size = system.len().checked_mul(width).ok_or(Overflow)?;
         self.matrix.clear();
         self.matrix.resize(size, 0);
         self.pivot.clear();
         self.pivot.reserve(width);
-        // There are at most as many reduced rows as input rows or columns, each
-        // with at most every column, so the terms fit in `size`. The bound never
-        // shrinks as the system grows, so a warm workspace already has room.
-        let bound = system.len().min(width - 1);
-        self.reduced.clear();
-        self.reduced.reserve(bound, bound * (width - 1));
-        for (row, entries) in system.rows().zip(self.matrix.chunks_exact_mut(width)) {
+        match tracking {
+            Multipliers::Untracked => {
+                // There are at most as many reduced rows as input rows or
+                // columns, each with at most every column, so the terms fit in
+                // `size`. The bound never shrinks as the system grows, so a
+                // warm workspace already has room.
+                let bound = system.len().min(self.columns.len());
+                self.reduced.clear();
+                self.reduced.reserve(bound, bound * self.columns.len());
+            }
+            Multipliers::Tracked => {
+                self.multipliers.clear();
+                self.multipliers.reserve(system.len());
+            }
+        }
+        for (index, (row, entries)) in system.rows().zip(self.matrix.chunks_exact_mut(width)).enumerate() {
             for &(column, coefficient) in row.terms {
                 let position = self.columns.binary_search(&column).expect("every column was collected");
                 entries[position] = i128::from(coefficient);
             }
-            entries[width - 1] = i128::from(row.rhs);
+            entries[rhs_position] = i128::from(row.rhs);
+            if let Multipliers::Tracked = tracking {
+                entries[rhs_position + 1 + index] = 1;
+            }
         }
         Ok(())
     }
@@ -153,7 +260,7 @@ impl EliminationWorkspace {
         let width = self.width();
         let rows = self.matrix.len() / width;
         let mut pivots = 0;
-        for column in 0..width - 1 {
+        for column in 0..self.columns.len() {
             let Some(found) = (pivots..rows).find(|&row| self.matrix[row * width + column] != 0) else {
                 continue;
             };
@@ -181,22 +288,25 @@ impl EliminationWorkspace {
         Ok(pivots)
     }
 
-    /// Returns whether a row after the pivot rows, all of whose coefficients
-    /// are zero, has a nonzero right-hand side.
-    fn contradicts(&self, pivots: usize) -> bool {
-        let width = self.width();
+    /// Returns the first working row after the pivot rows, all of whose
+    /// coefficients are zero, that has a nonzero right-hand side.
+    fn contradicting_row(&self, pivots: usize) -> Option<usize> {
+        let rhs_position = self.rhs_position();
         self.matrix
-            .chunks_exact(width)
+            .chunks_exact(self.width())
+            .enumerate()
             .skip(pivots)
-            .any(|entries| entries[width - 1] != 0)
+            .find(|(_, entries)| entries[rhs_position] != 0)
+            .map(|(row, _)| row)
     }
 
     /// Divides each pivot row by the gcd of its coefficients, or returns false
     /// if that gcd does not divide some row's right-hand side.
     fn divide_by_coefficient_gcds(&mut self, pivots: usize) -> bool {
         let width = self.width();
+        let rhs_position = self.rhs_position();
         for entries in self.matrix.chunks_exact_mut(width).take(pivots) {
-            let (coefficients, rhs) = entries.split_at(width - 1);
+            let (coefficients, rhs) = entries.split_at(rhs_position);
             let divisor = i128::try_from(gcd_of(coefficients)).expect("the gcd is at most the positive pivot");
             if rhs[0] % divisor != 0 {
                 return false;
@@ -210,13 +320,28 @@ impl EliminationWorkspace {
     /// in the input's columns.
     fn write_reduced(&mut self, pivots: usize) -> Result<(), Overflow> {
         let width = self.width();
+        let rhs_position = self.rhs_position();
         for entries in self.matrix.chunks_exact(width).take(pivots) {
             for (&column, &value) in self.columns.iter().zip(entries) {
                 if value != 0 {
                     self.reduced.push_term((column, to_i64(value)?));
                 }
             }
-            self.reduced.finish_row(to_i64(entries[width - 1])?);
+            self.reduced.finish_row(to_i64(entries[rhs_position])?);
+        }
+        Ok(())
+    }
+
+    /// Writes the nonzero multipliers of the working row `row` into
+    /// `multipliers`, which `load` emptied and reserved, by increasing input
+    /// row.
+    fn write_multipliers(&mut self, row: usize) -> Result<(), Overflow> {
+        let width = self.width();
+        let entries = &self.matrix[row * width..(row + 1) * width];
+        for (input_row, &value) in entries[self.rhs_position() + 1..].iter().enumerate() {
+            if value != 0 {
+                self.multipliers.push((input_row, to_i64(value)?));
+            }
         }
         Ok(())
     }

@@ -1,6 +1,8 @@
 mod common;
 
-use campion_linear::{Elimination, EliminationWorkspace, Overflow, RowError, System, eliminate};
+use campion_linear::{
+    CertificateOverflow, Elimination, EliminationWorkspace, Overflow, RowError, System, Violation, eliminate, explain,
+};
 use common::{assert_reduced_shape, satisfies};
 
 type Rows<'a> = &'a [(&'a [(usize, i64)], i64)];
@@ -167,6 +169,105 @@ fn a_reused_workspace_agrees_with_the_free_function() {
     let mut workspace = EliminationWorkspace::new();
     for system in [&large, &small, &large] {
         assert_eq!(workspace.eliminate(system).map(owned), eliminate(system));
+    }
+}
+
+/// Asserts that `rows` have no rational solution and returns the multipliers
+/// that explain it, after checking them and their shape.
+fn explained(rows: Rows) -> Vec<(usize, i64)> {
+    let system = system(rows);
+    assert_eq!(eliminate(&system), Ok(Elimination::NoRationalSolution));
+    let multipliers = explain(&system)
+        .expect("small systems do not overflow")
+        .expect("the rows contradict");
+    assert!(multipliers.windows(2).all(|pair| pair[0].0 < pair[1].0));
+    assert!(multipliers.iter().all(|&(_, multiplier)| multiplier != 0));
+    assert_eq!(system.check_multipliers(&multipliers), Ok(()));
+    multipliers
+}
+
+#[test]
+fn a_row_of_no_terms_is_its_own_explanation() {
+    assert_eq!(explained(&[(&[], 2)]), [(0, 1)]);
+}
+
+#[test]
+fn repeated_and_contradictory_rows_are_explained() {
+    explained(&[(&[(0, 1), (1, 1)], 1), (&[(0, 1), (1, 1)], 1), (&[(0, 1), (1, 1)], 2)]);
+    explained(&[(&[(0, 1), (1, 1)], 1), (&[(0, 2), (1, 2)], 3)]);
+}
+
+#[test]
+fn a_contradiction_after_gcd_divisions_is_explained() {
+    // The pivot row 2x + 4y = 6 is divided by two.
+    explained(&[(&[(0, 2), (1, 4)], 6), (&[(0, 1), (1, 2)], 4)]);
+    // Clearing x from 3x + 3y = 3 scales it by two, then divides 3y = 6 by
+    // three; x + y = 7 contradicts the solution x = −1, y = 2.
+    explained(&[(&[(0, 2), (1, 1)], 0), (&[(0, 3), (1, 3)], 3), (&[(0, 1), (1, 1)], 7)]);
+}
+
+#[test]
+fn multipliers_beyond_i64_overflow_but_the_answer_stands() {
+    // x = 2^40 y, y = 2^40 z and z = 0 force x = 0, so x = 1 contradicts them,
+    // but only with the multiplier 2^80 on z = 0. The rows stay within i128.
+    let shift = 1 << 40;
+    let system = system(&[
+        (&[(0, 1), (1, -shift)], 0),
+        (&[(1, 1), (2, -shift)], 0),
+        (&[(2, 1)], 0),
+        (&[(0, 1)], 1),
+    ]);
+    let mut workspace = EliminationWorkspace::new();
+    assert_eq!(workspace.eliminate(&system), Ok(Elimination::NoRationalSolution));
+    assert_eq!(workspace.explain(&system), Err(CertificateOverflow));
+    assert_eq!(workspace.eliminate(&system), Ok(Elimination::NoRationalSolution));
+}
+
+#[test]
+fn a_consistent_system_has_no_explanation() {
+    assert_eq!(explain(&system(&[(&[(0, 1), (1, 1)], 1)])), Ok(None));
+    assert_eq!(explain(&system(&[(&[(0, 2), (1, 4)], 3)])), Ok(None));
+}
+
+#[test]
+fn tampered_multipliers_are_refused() {
+    let contradiction = system(&[(&[(0, 1), (1, 1)], 1), (&[(0, 1), (1, 1)], 2)]);
+    assert_eq!(contradiction.check_multipliers(&[(0, -1), (1, 1)]), Ok(()));
+    assert_eq!(
+        contradiction.check_multipliers(&[(0, -2), (1, 1)]),
+        Err(Violation::NonzeroCoefficient { column: 0 })
+    );
+    assert_eq!(
+        contradiction.check_multipliers(&[(0, -1), (2, 1)]),
+        Err(Violation::UnknownRow { row: 2 })
+    );
+    let repeated = system(&[(&[(0, 1), (1, 1)], 1), (&[(0, 1), (1, 1)], 1)]);
+    assert_eq!(repeated.check_multipliers(&[(0, 1), (1, -1)]), Err(Violation::ZeroRhs));
+    let large = system(&[(&[(0, i64::MAX)], 0), (&[(0, i64::MAX)], 0), (&[(0, i64::MAX)], 0)]);
+    assert_eq!(
+        large.check_multipliers(&[(0, i64::MAX), (1, i64::MAX), (2, i64::MAX)]),
+        Err(Violation::Range)
+    );
+}
+
+#[test]
+fn a_reused_workspace_explains_as_the_free_function_does() {
+    let large = system(&[
+        (&[(0, -1), (1, 1)], 4),
+        (&[(0, -1), (1, -1), (2, 2)], 0),
+        (&[(2, 1), (3, 3)], 7),
+        (&[(3, 2), (4, -1)], 1),
+        (&[(0, 1), (4, 1)], 1),
+        (&[(0, 1), (4, 1)], 2),
+    ]);
+    let small = system(&[(&[(0, 2), (1, 4)], 6), (&[(0, 1), (1, 2)], 4)]);
+    let consistent = system(&[(&[(0, 2), (1, 4)], 6)]);
+    let mut workspace = EliminationWorkspace::new();
+    for system in [&large, &small, &consistent, &large] {
+        assert_eq!(
+            workspace.explain(system).map(|found| found.map(<[_]>::to_vec)),
+            explain(system)
+        );
     }
 }
 

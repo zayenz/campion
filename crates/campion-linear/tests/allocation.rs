@@ -23,6 +23,15 @@ fn chain(columns: usize) -> System {
     system
 }
 
+/// Returns `chain(columns)` followed by the contradictory rows `x[0] = 0` and
+/// `x[0] = 1`.
+fn contradictory_chain(columns: usize) -> System {
+    let mut system = chain(columns);
+    system.add_row(&[(0, 1)], 0).unwrap();
+    system.add_row(&[(0, 1)], 1).unwrap();
+    system
+}
+
 #[test]
 fn a_warm_workspace_does_not_allocate() {
     let large = chain(40);
@@ -67,6 +76,24 @@ fn a_workspace_warmed_on_a_larger_system_does_not_allocate_whatever_the_outcome(
         });
         assert_eq!(allocations, 0);
     }
+}
+
+#[test]
+fn a_warm_explanation_does_not_allocate() {
+    let large = contradictory_chain(40);
+    let small = contradictory_chain(20);
+    let mut workspace = EliminationWorkspace::new();
+    assert_eq!(workspace.eliminate(&large), Ok(Elimination::NoRationalSolution));
+    assert!(matches!(workspace.explain(&large), Ok(Some(_))));
+
+    let allocations = allocations_in(|| {
+        for system in [&large, &small] {
+            assert!(matches!(workspace.explain(system), Ok(Some(_))));
+            assert_eq!(workspace.eliminate(system), Ok(Elimination::NoRationalSolution));
+        }
+    });
+
+    assert_eq!(allocations, 0);
 }
 
 /// Unit coefficients over columns 0 to 7.

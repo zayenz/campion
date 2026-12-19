@@ -68,11 +68,22 @@
 //! themselves, yet the first needs `z` even and the second `z` odd. Only a
 //! Hermite or Smith normal form finds such congruences.
 //!
-//! Neither inconsistency carries a certificate. The multipliers of the input
-//! rows that give `0 = c` would widen every working row by one entry per input
-//! row, and they grow like the rows themselves, so they would make overflow
-//! more likely. The first consumer, a presolve that treats either
-//! inconsistency as infeasibility, needs no certificate.
+//! # Explaining a rational inconsistency
+//!
+//! Ordinary elimination tracks nothing beyond its rows. After it reports
+//! [`Elimination::NoRationalSolution`], a caller that needs to explain or
+//! verify the contradiction asks [`EliminationWorkspace::explain`] (or
+//! [`explain`]), which eliminates the system again and keeps each working
+//! row's integer multipliers of the input rows. It returns sparse multipliers
+//! `λ` with `λᵀA = 0` and `λᵀb ≠ 0`. They need not give `λᵀb = 1`, since the
+//! single row `0 = 2` has no integer multiplier that does, and the rows they
+//! use need not be a minimal contradictory set. [`System::check_multipliers`]
+//! confirms them against the original rows, independently of the elimination.
+//!
+//! Multipliers that overflow give [`CertificateOverflow`], not [`Overflow`]:
+//! the system still has no rational solution. A
+//! [`Elimination::NoIntegerSolution`] carries no certificate, because the
+//! divisibility test behind it is incomplete over the integers.
 //!
 //! # Arithmetic and size
 //!
@@ -85,9 +96,17 @@
 //! Elimination keeps one dense working row of every column per input row and
 //! takes time cubic in the system's size, so the caller bounds the size. It
 //! compacts the columns first: their values do not affect the cost.
+//!
+//! Explaining widens every working row by one entry per input row: the square
+//! of the row count in more `i128` entries, about 6.65 MiB for 660 rows. Each
+//! working row is then a positive multiple of elimination's, often a larger
+//! one because it also clears the denominators of its multipliers, so
+//! explaining can overflow where elimination did not.
 
+mod check;
 mod elimination;
 mod system;
 
-pub use elimination::{Elimination, EliminationWorkspace, Overflow, eliminate};
+pub use check::Violation;
+pub use elimination::{CertificateOverflow, Elimination, EliminationWorkspace, Overflow, eliminate, explain};
 pub use system::{Row, RowError, System};
