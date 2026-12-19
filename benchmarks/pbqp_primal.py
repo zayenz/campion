@@ -56,6 +56,22 @@ def time_to_reference(solutions: Iterable[Point], reference: Decimal, limit: flo
     return next((elapsed for elapsed, cost in solutions if cost <= reference and elapsed <= limit), None)
 
 
+# The run record schema versions that the readers know. Version 3 adds the `stop` reason, which
+# they do not read, so its records read as those of version 2.
+RUN_SCHEMA_VERSIONS = (2, 3)
+
+
+def run_record(record: dict[str, Any]) -> dict[str, Any]:
+    """Returns the run record of a campion-bench record, or raises ValueError when its schema
+    version is not one of RUN_SCHEMA_VERSIONS. Read the record with `json.loads`, whose integers
+    are exact, so a cost above 2**53 keeps every digit."""
+    run = record["run"]
+    version = run.get("schema_version")
+    if version not in RUN_SCHEMA_VERSIONS:
+        raise ValueError(f"{record['name']}: run record schema version {version} is not one of {RUN_SCHEMA_VERSIONS}")
+    return run
+
+
 def reference(record: dict[str, Any]) -> Decimal | None:
     """Returns the entry's `optimum` or `best_bound` from a campion-bench record, or None."""
     known = record["known"]

@@ -205,7 +205,7 @@ use std::fmt::{self, Display, Formatter};
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::ops::ControlFlow;
 
-use campion_core::{Bound, Cost, Lex, Limits, Outcome, Report, SolutionChecker};
+use campion_core::{Bound, Cost, Lex, Limits, Outcome, Report, SolutionChecker, StopReason};
 
 pub use crate::certificate::{Certificate, Rejection};
 use crate::check::Violation;
@@ -1634,8 +1634,8 @@ impl Default for Inputs {
 }
 
 /// The result of [`solve`]: the core report, whose dual witness is the root
-/// bound with its certificate, for i64 and a root that has one; see
-/// [Certificates](self#certificates).
+/// bound with its certificate, for i64 and a root that has one (see
+/// [Certificates](self#certificates)), and why the solve stopped.
 ///
 /// It is a struct, as the results of [`lns`](crate::lns::Solved) and
 /// [`fusion`](crate::fusion::Solved) are, so that every solve's report is
@@ -1643,20 +1643,38 @@ impl Default for Inputs {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Solved<C> {
     pub report: Report<C, Assignment, Option<Bound<C, Certificate>>>,
+    /// [`StopReason::Completed`] if the search proved its result, which takes
+    /// precedence over any limit or request that came at the same time.
+    /// Otherwise the first limit or request to stop that a worker observed,
+    /// the node limit when one check found both limits reached, or
+    /// `Completed` when none stopped it, as when a
+    /// [discrepancy limit](Inputs::discrepancy_limit) ended the search.
+    pub stop: StopReason,
 }
 
 impl<C: ExactCost> Solved<C> {
     /// Returns the result of a solve of `instance` that ended with `report`,
     /// whose witness is the root bound that `certificate` proves, if the
-    /// solve has one.
-    pub(crate) fn new(report: Report<C, Assignment>, certificate: Option<Certificate>, instance: &Instance<C>) -> Self {
+    /// solve has one, after `stopped_by` stopped it, if anything did.
+    pub(crate) fn new(
+        report: Report<C, Assignment>,
+        certificate: Option<Certificate>,
+        instance: &Instance<C>,
+        stopped_by: Option<StopReason>,
+    ) -> Self {
         let root = certificate.map(|certificate| C::certified_bound(certificate, instance.offset()));
         let Report { outcome, statistics } = report;
+        let is_proof = matches!(outcome, Outcome::Optimal { .. } | Outcome::Infeasible);
+        let stop = match stopped_by {
+            Some(reason) if !is_proof => reason,
+            _ => StopReason::Completed,
+        };
         Self {
             report: Report {
                 outcome: outcome.map_witness(|()| root),
                 statistics,
             },
+            stop,
         }
     }
 
@@ -1952,7 +1970,12 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, P: Observer<C> + 
         kernel,
         None,
     );
-    Ok(Solved::new(searched.report, searched.certificate, instance))
+    Ok(Solved::new(
+        searched.report,
+        searched.certificate,
+        instance,
+        control.reason(),
+    ))
 }
 
 /// Runs one worker of a solve whose inputs passed validation and whose

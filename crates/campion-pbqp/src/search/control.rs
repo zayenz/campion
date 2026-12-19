@@ -10,11 +10,19 @@
 //!
 //! **Stop.** Any worker may stop the others: one whose search proves its
 //! result, or the one that runs the caller's observer when it asks to stop.
+//!
+//! **Reason.** The control keeps the first reason to stop that a worker
+//! observed: a limit that [`Control::must_stop`] found reached, or the
+//! caller's request through [`Control::interrupt`]. A worker that stops the
+//! others because it finished records none, so a solve that no limit or
+//! request stopped has no recorded reason. When one check finds both limits
+//! reached, the node limit is recorded ([`Limits::reached_by`]).
 
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use campion_core::{Limits, Statistics};
+use campion_core::{Limits, Statistics, StopReason};
 
 /// The shared limits, node count and stop signal of one solve's workers.
 #[derive(Debug)]
@@ -24,6 +32,8 @@ pub(crate) struct Control {
     /// The search nodes of every worker.
     nodes: AtomicU64,
     is_stopped: AtomicBool,
+    /// The first limit or request that stopped a worker.
+    reason: OnceLock<StopReason>,
 }
 
 impl Control {
@@ -34,6 +44,7 @@ impl Control {
             start: Instant::now(),
             nodes: AtomicU64::new(0),
             is_stopped: AtomicBool::new(false),
+            reason: OnceLock::new(),
         }
     }
 
@@ -61,9 +72,23 @@ impl Control {
         self.nodes.load(Ordering::Relaxed)
     }
 
-    /// Asks every worker to stop before its next search node.
+    /// Asks every worker to stop before its next search node, without a
+    /// reason: the caller finished its part of the solve, or panicked.
     pub(crate) fn stop(&self) {
         self.is_stopped.store(true, Ordering::Relaxed);
+    }
+
+    /// Asks every worker to stop on the caller's request, and records
+    /// [`StopReason::External`] unless a reason came first.
+    pub(crate) fn interrupt(&self) {
+        let _ = self.reason.set(StopReason::External);
+        self.stop();
+    }
+
+    /// Returns the first limit or request that stopped a worker, or `None`
+    /// if none did.
+    pub(crate) fn reason(&self) -> Option<StopReason> {
+        self.reason.get().copied()
     }
 
     /// Returns whether a worker asked the others to stop.
@@ -72,13 +97,21 @@ impl Control {
     }
 
     /// Returns whether a worker must stop before its next search node: a
-    /// worker asked to stop, or the time or summed nodes reached a limit.
+    /// worker asked to stop, or the time or summed nodes reached a limit,
+    /// which it then records as the reason unless one came first.
     pub(crate) fn must_stop(&self) -> bool {
+        if self.is_stopped() {
+            return true;
+        }
         let statistics = Statistics {
             nodes: self.nodes(),
             elapsed: self.elapsed(),
         };
-        self.is_stopped() || self.limits.is_reached_by(&statistics)
+        let Some(limit) = self.limits.reached_by(&statistics) else {
+            return false;
+        };
+        let _ = self.reason.set(limit);
+        true
     }
 
     /// Returns the time since the solve started.

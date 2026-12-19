@@ -60,8 +60,9 @@ cost: 1.750000
 assignment: 1 1
 ```
 
-`--seed` is 0 when left out, and only fusion takes it. `--time-limit` stops
-the search early. Fusion writes no proof from the command line.
+`--seed` is 0 when left out. Fusion and `ls-descent` take it; every other
+algorithm refuses it as an invalid command line, with exit code 2.
+`--time-limit` stops the search early. Fusion writes no proof from the command line.
 
 ## Bindings
 

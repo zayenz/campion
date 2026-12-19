@@ -74,7 +74,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from pbqp_primal import primal_result
+from pbqp_primal import primal_result, run_record
 
 TRACKS = {
     "pairwise": ["benchmarks/pbqp-gap.toml", "benchmarks/pbqp-dfs-bab.toml", "benchmarks/pbqp-mid.toml"],
@@ -482,7 +482,10 @@ def load_records(out: Path, solver: str, manifest: Path) -> list[dict[str, Any]]
     config = configuration(solver)
     expected = expected_run_configuration(solver)
     for record in records:
-        run = record["run"]
+        try:
+            run = run_record(record)
+        except ValueError as error:
+            raise SystemExit(f"{path}: {error}") from error
         if (
             run["solver"]["id"] != solver_id(solver)
             or run["solver"]["configuration"] != expected

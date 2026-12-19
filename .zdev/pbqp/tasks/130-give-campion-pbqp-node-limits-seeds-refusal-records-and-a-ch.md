@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-130"
 key = "cli-bounded-runs"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -44,12 +44,20 @@ The existing command has `--algorithm`, `--time-limit`, `--json`, `--opb` and `-
 
 ## Done when
 
-- [ ] The help documents `--node-limit` and `--seed`. Fusion and `ls-descent` accept `--seed` and record it; every deterministic algorithm refuses it with a documented error. `ls-descent` has a documented move limit, and the docs state how it relates to the node limit. Each algorithm either enforces a requested node limit or refuses it with a documented unsupported-option refusal; no accepted limit is silently ignored (the RN adapters ignore `Limits` today).
-- [ ] The record gives a machine-readable reason: completed, time limit, node limit, external stop, or a refusal with its kind and message. The reason is carried from the solver through the runner, not inferred from final statistics, with completion taking precedence once coverage is established and a documented tie rule otherwise. The docs state which metadata a refusal record carries when the instance was never parsed and that command-line syntax errors are not runner refusals.
-- [ ] `campion pbqp check INSTANCE ASSIGNMENT` takes a documented assignment form, a file or inline zero-based option positions in node order, accepting the solver's own output unchanged. It prints the exact original cost (decimal with its digits, i128 or lexicographic vector), or reports wrong length, out-of-domain options, forbidden unary choices and forbidden pairs, with documented exit codes.
-- [ ] CLI round-trip tests cover a checked assignment, a node-limit stop with an incumbent and one without, a proof completed exactly at the node budget, explicit time-limit and node-limit reasons, RN's refusal of a node limit, a refusal record followed by a solvable run, fusion and `ls-descent` seeds, the seed refusal of a deterministic algorithm, `check` accepting the solver's output, and each `check` failure kind.
-- [ ] The `benchmarks/*.py` readers parse the new record version, and a test reads a cost above 2⁵³ exactly.
+- [x] The help documents `--node-limit` and `--seed`. Fusion and `ls-descent` accept `--seed` and record it; every deterministic algorithm refuses it with a documented error. `ls-descent` has a documented move limit, and the docs state how it relates to the node limit. Each algorithm either enforces a requested node limit or refuses it with a documented unsupported-option refusal; no accepted limit is silently ignored (the RN adapters ignore `Limits` today).
+- [x] The record gives a machine-readable reason: completed, time limit, node limit, external stop, or a refusal with its kind and message. The reason is carried from the solver through the runner, not inferred from final statistics, with completion taking precedence once coverage is established and a documented tie rule otherwise. The docs state which metadata a refusal record carries when the instance was never parsed and that command-line syntax errors are not runner refusals.
+- [x] `campion pbqp check INSTANCE ASSIGNMENT` takes a documented assignment form, a file or inline zero-based option positions in node order, accepting the solver's own output unchanged. It prints the exact original cost (decimal with its digits, i128 or lexicographic vector), or reports wrong length, out-of-domain options, forbidden unary choices and forbidden pairs, with documented exit codes.
+- [x] CLI round-trip tests cover a checked assignment, a node-limit stop with an incumbent and one without, a proof completed exactly at the node budget, explicit time-limit and node-limit reasons, RN's refusal of a node limit, a refusal record followed by a solvable run, fusion and `ls-descent` seeds, the seed refusal of a deterministic algorithm, `check` accepting the solver's output, and each `check` failure kind.
+- [x] The `benchmarks/*.py` readers parse the new record version, and a test reads a cost above 2⁵³ exactly.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+campion pbqp solve gains --node-limit and ls-descent; --seed for fusion and ls-descent (others refuse, exit 2); run records move to schema 3 with a stop reason (completed, time_limit, node_limit, external_stop; proof on the last allowed node is completed; node limit wins a tie); pbqp --json refusals print a refusal record; campion pbqp check verifies an assignment and prints the exact cost; StopReason and Limits::reached_by in core, Adapter::check_limits and solve_recorded in the runner; Python benchmark readers accept schema 2 and 3.
+
+Validation:
+
+- Worktree verifier: just check exit 0 (289 cargo results ok, pytest 865), ruff clean on changed benchmarks; fusion seed doc fix rechecked; identical staged diff on main.

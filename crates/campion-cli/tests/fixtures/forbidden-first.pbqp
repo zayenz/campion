@@ -1,0 +1,10 @@
+# Brute force tries (0, 0) and (0, 1), which node 0 forbids, then (1, 0),
+# the optimum at cost 1, and (1, 1), which the edge forbids.
+pbqp 1
+cost int
+nodes 2
+matrices 0
+edges 1
+node 0 inf 1
+node 1 0 0
+edge 0 1 inline 0 0 0 inf

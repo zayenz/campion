@@ -6,13 +6,20 @@ use std::marker::PhantomData;
 use std::path::Path;
 use std::time::Instant;
 
-use campion_core::{Cost, Direction, Lex, Limits, Report, Statistics, Status};
+use campion_core::{Cost, Direction, Lex, Limits, Report, Statistics, Status, StopReason};
 use serde::{Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
-/// The schema version that every [`RunRecord`] carries. It changes whenever the
+use crate::Solved;
+
+/// The schema version that every [`RunRecord`] and
+/// [`RefusalRecord`](crate::RefusalRecord) carries. It changes whenever the
 /// JSON changes in a way that a reader of the old schema would misunderstand.
-pub const SCHEMA_VERSION: u32 = 2;
+///
+/// Version 3 added `stop` and the refusal record, whose `status` is `null`,
+/// which a reader of version 2 would misread. Version 2 added `bound`,
+/// `direction` and `witness`.
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// How a run went, and the schema of its JSON form.
 ///
@@ -21,7 +28,7 @@ pub const SCHEMA_VERSION: u32 = 2;
 ///
 /// ```json
 /// {
-///   "schema_version": 2,
+///   "schema_version": 3,
 ///   "instance": {
 ///     "path": "tests/fixtures/tiny.pbqp.gz",
 ///     "format": "pbqp",
@@ -36,7 +43,8 @@ pub const SCHEMA_VERSION: u32 = 2;
 ///   "bound": 1750000,
 ///   "witness": null,
 ///   "statistics": { "nodes": 4, "elapsed_seconds": 0.00001 },
-///   "trace": null
+///   "trace": null,
+///   "stop": { "reason": "completed" }
 /// }
 /// ```
 ///
@@ -92,11 +100,24 @@ pub const SCHEMA_VERSION: u32 = 2;
 ///   end with a point that is less than final, for example when the solver
 ///   proves its bound without reporting it. Records written before the trace
 ///   existed have no `trace` key, which reads as `null`.
+/// - `stop` says why the solve ended, as `{ "reason": "node_limit" }`, or is
+///   `null` when the adapter does not know it from its solver. The `reason`
+///   is `completed` when the solver reached its own end, `time_limit` or
+///   `node_limit` when that limit stopped it, and `external_stop` when a
+///   request from outside the solver did. The solver passes the reason on
+///   from the point where it stopped; it is not inferred from the
+///   statistics, so a search that proves its result on its last allowed node
+///   is `completed`. A solve that proved its result is `completed` even if a
+///   limit was reached at the same time; otherwise the first limit or request
+///   that the solver observed wins, and the node limit when one check finds
+///   both limits reached. A [`RefusalRecord`](crate::RefusalRecord) has the
+///   reason `refused`.
 ///
 /// # Missing and infinite values
 ///
 /// A missing value is always JSON `null`, and no key is ever left out. That
-/// covers `seed`, each limit, `solution`, `bound`, `witness` and `trace`.
+/// covers `seed`, each limit, `solution`, `bound`, `witness`, `trace` and
+/// `stop`.
 /// A solver that gives no evidence has the witness `null` even with a bound.
 ///
 /// An infinite cost is the string `"inf"`, as in the `.pbqp` format, because
@@ -136,6 +157,9 @@ pub struct RunRecord<A, W = ()> {
     pub statistics: Statistics,
     /// The progress of the solve, if the adapter observed it.
     pub trace: Option<Trace>,
+    /// Why the solve ended, if the adapter knows it from the solver.
+    #[serde(serialize_with = "serialize_stop")]
+    pub stop: Option<StopReason>,
 }
 
 impl<A, W> RunRecord<A, W> {
@@ -144,10 +168,10 @@ impl<A, W> RunRecord<A, W> {
         solver: SolverInfo,
         direction: Direction,
         limits: Limits,
-        digits: u32,
-        report: Report<C, A, W>,
-        trace: Option<Trace>,
+        costs: CostScale,
+        solved: Solved<C, A, W>,
     ) -> Self {
+        let Solved { report, trace, stop } = solved;
         let Report { outcome, statistics } = report;
         let status = outcome.status();
         let bound = outcome.bound().map(RecordedCost::to_value);
@@ -157,10 +181,7 @@ impl<A, W> RunRecord<A, W> {
             instance,
             solver,
             limits,
-            costs: CostScale {
-                cost_type: C::TYPE,
-                digits,
-            },
+            costs,
             direction,
             status,
             solution: solution.map(|solution| RecordedSolution {
@@ -171,6 +192,7 @@ impl<A, W> RunRecord<A, W> {
             witness,
             statistics,
             trace,
+            stop,
         }
     }
 }
@@ -432,7 +454,23 @@ impl<const K: usize> RecordedCost for Lex<K> {
 // `campion-core` carries no serialisation, so the record serializes its core
 // types here.
 
-fn serialize_limits<S: Serializer>(limits: &Limits, serializer: S) -> Result<S::Ok, S::Error> {
+fn serialize_stop<S: Serializer>(stop: &Option<StopReason>, serializer: S) -> Result<S::Ok, S::Error> {
+    #[derive(Serialize)]
+    struct RecordedStop {
+        reason: &'static str,
+    }
+    stop.map(|stop| RecordedStop {
+        reason: match stop {
+            StopReason::Completed => "completed",
+            StopReason::TimeLimit => "time_limit",
+            StopReason::NodeLimit => "node_limit",
+            StopReason::External => "external_stop",
+        },
+    })
+    .serialize(serializer)
+}
+
+pub(crate) fn serialize_limits<S: Serializer>(limits: &Limits, serializer: S) -> Result<S::Ok, S::Error> {
     #[derive(Serialize)]
     struct RecordedLimits {
         time_seconds: Option<f64>,
@@ -454,7 +492,7 @@ fn serialize_status<S: Serializer>(status: &Status, serializer: S) -> Result<S::
     })
 }
 
-fn serialize_direction<S: Serializer>(direction: &Direction, serializer: S) -> Result<S::Ok, S::Error> {
+pub(crate) fn serialize_direction<S: Serializer>(direction: &Direction, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.serialize_str(match direction {
         Direction::Minimise => "minimise",
         Direction::Maximise => "maximise",

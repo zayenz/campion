@@ -46,7 +46,7 @@ fn json_option_prints_the_run_record() {
 
     assert_eq!(output.status.code(), Some(0));
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(record["schema_version"], 2);
+    assert_eq!(record["schema_version"], 3);
     assert_eq!(record["solver"]["id"], "pbqp.dfs_bab_wdeg_edac");
     assert_eq!(record["status"], "optimal");
     assert_eq!(record["costs"], json!({ "type": "i64", "digits": 6 }));
@@ -96,14 +96,7 @@ fn algorithm_option_runs_fusion_with_a_seed() {
     assert_eq!(record["solver"]["seed"], 7);
     assert_eq!(record["status"], "feasible");
     assert_eq!(record["solution"], json!({ "cost": 1_750_000, "certificate": [1, 1] }));
-}
-
-#[test]
-fn seed_applies_only_to_fusion() {
-    let output = solve(&tiny(), &["--seed", "7"]);
-
-    assert_eq!(output.status.code(), Some(USAGE_EXIT));
-    assert!(text(&output.stderr).contains("--seed applies only to fusion"));
+    assert_eq!(record["stop"], json!({ "reason": "completed" }));
 }
 
 #[test]
@@ -570,4 +563,219 @@ fn time_limit_must_be_positive() {
     let output = solve(&tiny(), &["--time-limit", "0"]);
 
     assert_eq!(output.status.code(), Some(USAGE_EXIT));
+}
+
+/// The fixture whose first two assignments are forbidden, so that brute force
+/// stops without a solution after one or two nodes, with its optimum after
+/// three, and finishes on its fourth and last.
+fn forbidden_first() -> PathBuf {
+    fixture("tests/fixtures/forbidden-first.pbqp")
+}
+
+fn record_of(output: &Output) -> Value {
+    serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{error}: {}", text(&output.stderr)))
+}
+
+const UNKNOWN_EXIT: i32 = 4;
+
+#[test]
+fn node_limit_stop_without_an_incumbent_records_its_reason() {
+    let output = solve(
+        &forbidden_first(),
+        &["--algorithm", "brute-force", "--node-limit", "2", "--json"],
+    );
+
+    assert_eq!(output.status.code(), Some(UNKNOWN_EXIT));
+    let record = record_of(&output);
+    assert_eq!(record["limits"]["nodes"], 2);
+    assert_eq!(record["status"], "unknown");
+    assert_eq!(record["solution"], Value::Null);
+    assert_eq!(record["statistics"]["nodes"], 2);
+    assert_eq!(record["stop"], json!({ "reason": "node_limit" }));
+}
+
+#[test]
+fn node_limit_stop_with_an_incumbent_keeps_a_solution_that_checks() {
+    let output = solve(
+        &forbidden_first(),
+        &["--algorithm", "brute-force", "--node-limit", "3", "--json"],
+    );
+
+    assert_eq!(output.status.code(), Some(0));
+    let record = record_of(&output);
+    assert_eq!(record["status"], "feasible");
+    assert_eq!(record["solution"], json!({ "cost": 1, "certificate": [1, 0] }));
+    assert_eq!(record["stop"], json!({ "reason": "node_limit" }));
+    let recorded = output_file("node-limit-incumbent.json", &output.stdout);
+    let checked = check(&forbidden_first(), recorded.to_str().unwrap());
+    assert_eq!(text(&checked.stdout), "status: valid\ncost: 1\n");
+}
+
+#[test]
+fn search_that_finishes_on_its_last_allowed_node_completes() {
+    let output = solve(
+        &forbidden_first(),
+        &["--algorithm", "brute-force", "--node-limit", "4", "--json"],
+    );
+
+    assert_eq!(output.status.code(), Some(0));
+    let record = record_of(&output);
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["statistics"]["nodes"], 4);
+    assert_eq!(record["stop"], json!({ "reason": "completed" }));
+}
+
+#[test]
+fn branch_and_bound_proof_at_the_node_budget_completes_and_one_node_less_stops() {
+    let k4 = fixture("tests/fixtures/k4-negative-unary.pbqp");
+    let unlimited = record_of(&solve(&k4, &["--algorithm", "dfs-bab", "--json"]));
+    assert_eq!(unlimited["status"], "optimal");
+    let nodes = unlimited["statistics"]["nodes"].as_u64().unwrap();
+    assert!(nodes > 1, "the search needs more than its root");
+
+    let at_budget = record_of(&solve(
+        &k4,
+        &["--algorithm", "dfs-bab", "--node-limit", &nodes.to_string(), "--json"],
+    ));
+    assert_eq!(at_budget["status"], "optimal");
+    assert_eq!(at_budget["statistics"]["nodes"], nodes);
+    assert_eq!(at_budget["stop"], json!({ "reason": "completed" }));
+
+    let short = record_of(&solve(
+        &k4,
+        &[
+            "--algorithm",
+            "dfs-bab",
+            "--node-limit",
+            &(nodes - 1).to_string(),
+            "--json",
+        ],
+    ));
+    assert_eq!(short["status"], "feasible");
+    assert_eq!(short["stop"], json!({ "reason": "node_limit" }));
+}
+
+#[test]
+fn time_limit_stop_records_its_reason() {
+    // 2^28 assignments, far more than brute force tries in a tenth of a second.
+    let nodes = 28;
+    let lines: Vec<String> = (0..nodes).map(|node| format!("node {node} 0 1")).collect();
+    let instance = output_file(
+        "time-limit.pbqp",
+        format!(
+            "pbqp 1\ncost int\nnodes {nodes}\nmatrices 0\nedges 0\n{}\n",
+            lines.join("\n")
+        )
+        .as_bytes(),
+    );
+
+    let output = solve(
+        &instance,
+        &["--algorithm", "brute-force", "--time-limit", "0.1", "--json"],
+    );
+
+    assert_eq!(output.status.code(), Some(0));
+    let record = record_of(&output);
+    assert_eq!(record["status"], "feasible");
+    assert_eq!(record["stop"], json!({ "reason": "time_limit" }));
+}
+
+#[test]
+fn rn_refuses_a_node_limit_with_a_refusal_record() {
+    let output = solve(&tiny(), &["--algorithm", "rn-llvm", "--node-limit", "5", "--json"]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let record = record_of(&output);
+    assert_eq!(record["schema_version"], 3);
+    assert_eq!(record["solver"]["id"], "pbqp.rn_llvm");
+    assert_eq!(record["limits"]["nodes"], 5);
+    assert_eq!(record["status"], Value::Null);
+    assert_eq!(record["stop"]["reason"], "refused");
+    assert_eq!(record["stop"]["kind"], "unsupported_option");
+    let message = record["stop"]["message"].as_str().unwrap();
+    assert!(message.contains("takes no node limit"), "{message}");
+    assert!(text(&output.stderr).starts_with("error: cannot solve"));
+}
+
+#[test]
+fn refusal_record_is_followed_by_a_usable_record_of_a_solvable_run() {
+    let refused = solve(&fixture("tests/fixtures/malformed.pbqp"), &["--json"]);
+    let solved = solve(&tiny(), &["--json"]);
+
+    assert_eq!(refused.status.code(), Some(ERROR_EXIT));
+    let refusal = record_of(&refused);
+    assert_eq!(refusal["stop"]["reason"], "refused");
+    assert_eq!(refusal["stop"]["kind"], "read");
+    // The instance was never parsed, so its checksum and cost scale are unknown.
+    assert_eq!(refusal["instance"]["format"], "pbqp");
+    assert_eq!(refusal["instance"]["sha256"], Value::Null);
+    assert_eq!(refusal["costs"], Value::Null);
+
+    assert_eq!(solved.status.code(), Some(0));
+    let record = record_of(&solved);
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"], json!({ "cost": 1_750_000, "certificate": [1, 1] }));
+    assert_eq!(record["stop"], json!({ "reason": "completed" }));
+}
+
+#[test]
+fn ls_descent_records_its_seed() {
+    let k4 = fixture("tests/fixtures/k4-negative-unary.pbqp");
+    for (options, seed) in [(&["--seed", "7"][..], 7), (&[][..], 0)] {
+        let mut arguments = vec!["--algorithm", "ls-descent", "--json"];
+        arguments.extend_from_slice(options);
+
+        let output = solve(&k4, &arguments);
+
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        let record = record_of(&output);
+        assert_eq!(record["solver"]["id"], "pbqp.ls_descent");
+        assert_eq!(record["solver"]["seed"], seed);
+        assert_eq!(record["status"], "feasible");
+        assert_eq!(record["solution"]["cost"], 4);
+    }
+}
+
+#[test]
+fn ls_descent_takes_the_node_limit_as_its_move_limit() {
+    let k4 = fixture("tests/fixtures/k4-negative-unary.pbqp");
+
+    let record = record_of(&solve(
+        &k4,
+        &["--algorithm", "ls-descent", "--node-limit", "2", "--json"],
+    ));
+
+    assert_eq!(record["statistics"]["nodes"], 2);
+    assert_eq!(record["stop"], json!({ "reason": "node_limit" }));
+}
+
+#[test]
+fn deterministic_algorithms_refuse_a_seed() {
+    for algorithm in ["dfs-bab", "brute-force", "rn-llvm"] {
+        let output = solve(&tiny(), &["--algorithm", algorithm, "--seed", "7", "--json"]);
+
+        assert_eq!(output.status.code(), Some(USAGE_EXIT), "{algorithm}");
+        assert!(output.stdout.is_empty(), "an invalid command line has no record");
+        let error = text(&output.stderr);
+        assert!(
+            error.contains("--seed applies only to fusion and ls-descent"),
+            "{error}"
+        );
+    }
+}
+
+/// Writes `bytes` to a file of the test target's temporary directory.
+fn output_file(name: &str, bytes: &[u8]) -> PathBuf {
+    let path = output(name);
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+fn check(instance: &Path, assignment: &str) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["pbqp", "check"])
+        .arg(instance)
+        .arg(assignment)
+        .output()
+        .unwrap()
 }

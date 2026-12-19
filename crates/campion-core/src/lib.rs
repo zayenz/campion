@@ -15,7 +15,7 @@ mod solve;
 
 pub use check::{CheckError, SolutionChecker};
 pub use cost::{Cost, HalvableCost, Lex};
-pub use solve::{Bound, Direction, Limits, Outcome, Report, Solution, Statistics, Status};
+pub use solve::{Bound, Direction, Limits, Outcome, Report, Solution, Statistics, Status, StopReason};
 
 /// Returns the Campion version.
 ///

@@ -254,6 +254,23 @@ pub struct Statistics {
     pub elapsed: Duration,
 }
 
+/// Why a solve ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopReason {
+    /// The solver reached its own end: it proved its result, or its rules
+    /// ended it, as when a heuristic has nothing left to try. A solve that
+    /// proved its result completed, even if a limit or a request to stop
+    /// came at the same time.
+    Completed,
+    /// The time limit stopped it.
+    TimeLimit,
+    /// The node limit stopped it.
+    NodeLimit,
+    /// A request from outside the solver stopped it, such as an observer
+    /// that asked to stop.
+    External,
+}
+
 /// The budget a caller gives a solve. The default is unlimited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Limits {
@@ -268,8 +285,22 @@ impl Limits {
     /// Returns whether a solve with these statistics must stop, because it has
     /// reached either limit or gone beyond it.
     pub fn is_reached_by(&self, statistics: &Statistics) -> bool {
-        self.time.is_some_and(|time| statistics.elapsed >= time)
-            || self.nodes.is_some_and(|nodes| statistics.nodes >= nodes)
+        self.reached_by(statistics).is_some()
+    }
+
+    /// Returns the limit that a solve with these statistics has reached or
+    /// gone beyond, as [`StopReason::NodeLimit`] or
+    /// [`StopReason::TimeLimit`], or `None` if it may go on. When both are
+    /// reached, it returns the node limit, the one at which a deterministic
+    /// solve stops on every run.
+    pub fn reached_by(&self, statistics: &Statistics) -> Option<StopReason> {
+        if self.nodes.is_some_and(|nodes| statistics.nodes >= nodes) {
+            Some(StopReason::NodeLimit)
+        } else if self.time.is_some_and(|time| statistics.elapsed >= time) {
+            Some(StopReason::TimeLimit)
+        } else {
+            None
+        }
     }
 }
 
@@ -431,6 +462,21 @@ mod tests {
         assert!(!limits.is_reached_by(&after_nodes(9)));
         assert!(limits.is_reached_by(&after_nodes(10)));
         assert!(limits.is_reached_by(&after_nodes(11)));
+    }
+
+    #[test]
+    fn node_limit_wins_when_both_limits_are_reached() {
+        let limits = Limits {
+            time: Some(Duration::from_secs(10)),
+            nodes: Some(10),
+        };
+        let spent = Statistics {
+            nodes: 10,
+            elapsed: Duration::from_secs(10),
+        };
+        assert_eq!(limits.reached_by(&spent), Some(StopReason::NodeLimit));
+        assert_eq!(limits.reached_by(&after_seconds(10)), Some(StopReason::TimeLimit));
+        assert_eq!(limits.reached_by(&after_nodes(9)), None);
     }
 
     #[test]

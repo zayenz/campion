@@ -23,7 +23,7 @@ use std::fmt::{self, Display, Formatter};
 use std::iter::zip;
 use std::time::Instant;
 
-use campion_core::{Cost, Limits, Outcome, Report, Solution, Statistics};
+use campion_core::{Cost, Limits, Outcome, Report, Solution, Statistics, StopReason};
 
 use crate::model::{Assignment, Instance};
 
@@ -45,6 +45,15 @@ pub const MAX_ASSIGNMENTS: u64 = 1 << 30;
 /// Returns [`TooManyAssignments`] without searching if the instance has more
 /// than [`MAX_ASSIGNMENTS`] assignments.
 pub fn solve<C: Cost>(instance: &Instance<C>, limits: Limits) -> Result<Report<C, Assignment>, TooManyAssignments> {
+    solve_with_stop(instance, limits).map(|(report, _)| report)
+}
+
+/// [`solve`] that also returns why it stopped: [`StopReason::Completed`]
+/// after the last assignment, and otherwise the limit that stopped it.
+pub(crate) fn solve_with_stop<C: Cost>(
+    instance: &Instance<C>,
+    limits: Limits,
+) -> Result<(Report<C, Assignment>, StopReason), TooManyAssignments> {
     let domain_sizes: Vec<usize> = instance
         .nodes()
         .iter()
@@ -57,10 +66,10 @@ pub fn solve<C: Cost>(instance: &Instance<C>, limits: Limits) -> Result<Report<C
     let mut options = vec![0; domain_sizes.len()];
     let mut best_options = options.clone();
     let mut best_cost = C::INFINITY;
-    let tried_all = loop {
+    let stop = loop {
         statistics.elapsed = start.elapsed();
-        if limits.is_reached_by(&statistics) {
-            break false;
+        if let Some(limit) = limits.reached_by(&statistics) {
+            break limit;
         }
         let cost = instance.total_cost(&options);
         statistics.nodes += 1;
@@ -69,18 +78,19 @@ pub fn solve<C: Cost>(instance: &Instance<C>, limits: Limits) -> Result<Report<C
             best_options.clone_from(&options);
         }
         if !advance(&mut options, &domain_sizes) {
-            break true;
+            break StopReason::Completed;
         }
     };
     statistics.elapsed = start.elapsed();
 
+    let tried_all = stop == StopReason::Completed;
     let outcome = match (Solution::new(best_options, best_cost), tried_all) {
         (Some(solution), true) => Outcome::Optimal { solution, witness: () },
         (None, true) => Outcome::Infeasible,
         (Some(solution), false) => Outcome::Feasible { solution, bound: None },
         (None, false) => Outcome::Unknown { bound: None },
     };
-    Ok(Report { outcome, statistics })
+    Ok((Report { outcome, statistics }, stop))
 }
 
 /// The instance has more than [`MAX_ASSIGNMENTS`] assignments, so [`solve`]

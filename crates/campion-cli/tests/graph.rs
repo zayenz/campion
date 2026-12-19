@@ -176,7 +176,7 @@ fn json_option_prints_the_run_record() {
 
     assert_eq!(output.status.code(), Some(0));
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(record["schema_version"], 2);
+    assert_eq!(record["schema_version"], 3);
     assert_eq!(record["solver"]["id"], "graph.kruskal");
     assert_eq!(record["status"], "optimal");
     assert_eq!(record["instance"]["format"], "dimacs");

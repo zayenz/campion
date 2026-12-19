@@ -50,6 +50,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from pbqp_primal import run_record
+
 CACHE = Path("target/bench-cache")
 CONVERTED = Path("target/toulbar2-crosscheck")
 # The quoted label of a `.pbqp` node line, which may hold escaped quotes.
@@ -134,7 +136,7 @@ def convert(binary: str, instance: Path, name: str) -> Path:
 def campion_result(record: dict[str, Any]) -> dict[str, Any]:
     """Returns the cost, at the instance's scale, whether the run proved it, and the
     seconds of a campion-bench record."""
-    run = record["run"]
+    run = run_record(record)
     solution = run["solution"]
     return {
         "cost": None if solution is None else Decimal(solution["cost"]).scaleb(-run["costs"]["digits"]),

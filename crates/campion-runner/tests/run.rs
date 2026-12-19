@@ -6,24 +6,27 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use campion_core::{Bound, Direction, Lex, Limits, Outcome, Report, Solution, Statistics};
+use campion_core::{Bound, Direction, Lex, Limits, Outcome, Report, Solution, Statistics, StopReason};
 use campion_runner::{
-    Adapter, CostValue, FamilyError, RecordedCost, RunError, RunRecord, SolverInfo, Trace, TracePoint, TracedReport,
-    open, run,
+    Adapter, CostValue, FamilyError, RecordedCost, RefusalRecord, RunError, RunRecord, Solved, SolverInfo, Trace,
+    TracePoint, open, run,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
 
 const NOTE_SHA256: &str = "a3bbdff3261ca1df96d2bb91a0a7e3d62a6973a3190e51d85e5545d7bae8a0f5";
 
-/// An adapter that takes any file and answers with a fixed direction, report
-/// and trace.
+/// An adapter that takes any file and answers with a fixed direction, report,
+/// trace and stop reason, or refuses every node limit or every solve.
 struct Stub<C, W = ()> {
     solver: SolverInfo,
     direction: Direction,
     digits: u32,
     report: Report<C, Vec<usize>, W>,
     trace: Option<Trace>,
+    stop: Option<StopReason>,
+    refuses_node_limits: bool,
+    refuses_to_solve: bool,
 }
 
 impl<C: RecordedCost, W: Serialize + Clone> Adapter for Stub<C, W> {
@@ -48,12 +51,26 @@ impl<C: RecordedCost, W: Serialize + Clone> Adapter for Stub<C, W> {
         self.digits
     }
 
+    fn check_limits(&self, limits: Limits) -> Result<(), String> {
+        if self.refuses_node_limits && limits.nodes.is_some() {
+            return Err("the stub takes no node limit".to_owned());
+        }
+        Ok(())
+    }
+
     fn solve(&self, _instance: &(), _limits: Limits) -> Result<Report<C, Vec<usize>, W>, FamilyError> {
+        if self.refuses_to_solve {
+            return Err("the stub refuses every instance".into());
+        }
         Ok(self.report.clone())
     }
 
-    fn solve_traced(&self, _instance: &(), _limits: Limits) -> Result<TracedReport<C, Vec<usize>, W>, FamilyError> {
-        Ok((self.report.clone(), self.trace.clone()))
+    fn solve_recorded(&self, instance: &(), limits: Limits) -> Result<Solved<C, Vec<usize>, W>, FamilyError> {
+        Ok(Solved {
+            report: self.solve(instance, limits)?,
+            trace: self.trace.clone(),
+            stop: self.stop,
+        })
     }
 }
 
@@ -74,6 +91,9 @@ fn stub<C, W>(outcome: Outcome<C, Vec<usize>, W>) -> Stub<C, W> {
             },
         },
         trace: None,
+        stop: None,
+        refuses_node_limits: false,
+        refuses_to_solve: false,
     }
 }
 
@@ -114,6 +134,7 @@ fn record_has_the_documented_schema() {
             seed: Some(42),
         },
         digits: 6,
+        stop: Some(StopReason::NodeLimit),
         ..stub(Outcome::Feasible {
             solution: Solution::new(vec![1, 0], 1_750_000_i64).unwrap(),
             bound: Some(Bound::from(1_250_000)),
@@ -130,7 +151,7 @@ fn record_has_the_documented_schema() {
     assert_eq!(
         serde_json::to_value(record).unwrap(),
         json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "instance": {
                 "path": path.to_str().unwrap(),
                 "format": "txt",
@@ -150,6 +171,7 @@ fn record_has_the_documented_schema() {
             "witness": null,
             "statistics": { "nodes": 12, "elapsed_seconds": 1.5 },
             "trace": null,
+            "stop": { "reason": "node_limit" },
         })
     );
 }
@@ -162,7 +184,7 @@ fn missing_values_are_null_and_keep_their_keys() {
     assert_eq!(
         serde_json::to_value(record).unwrap(),
         json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "instance": {
                 "path": path.to_str().unwrap(),
                 "format": "txt",
@@ -178,8 +200,82 @@ fn missing_values_are_null_and_keep_their_keys() {
             "witness": null,
             "statistics": { "nodes": 12, "elapsed_seconds": 1.5 },
             "trace": null,
+            "stop": null,
         })
     );
+}
+
+#[test]
+fn every_stop_reason_has_its_name() {
+    for (stop, reason) in [
+        (StopReason::Completed, "completed"),
+        (StopReason::TimeLimit, "time_limit"),
+        (StopReason::NodeLimit, "node_limit"),
+        (StopReason::External, "external_stop"),
+    ] {
+        let adapter = Stub {
+            stop: Some(stop),
+            ..infeasible()
+        };
+        assert_eq!(json_of(&adapter)["stop"], json!({ "reason": reason }));
+    }
+}
+
+#[test]
+fn refusal_before_reading_has_the_documented_schema() {
+    let adapter = Stub {
+        refuses_node_limits: true,
+        ..infeasible()
+    };
+    let limits = Limits {
+        time: None,
+        nodes: Some(10),
+    };
+    // The limit is refused before the file is opened, so it need not exist.
+    let path = fixture("missing.txt");
+
+    let error = run(&adapter, &path, limits).unwrap_err();
+
+    assert_eq!(error.kind(), "unsupported_option");
+    assert_eq!(
+        serde_json::to_value(RefusalRecord::new(&adapter, &path, limits, &error)).unwrap(),
+        json!({
+            "schema_version": 3,
+            "instance": { "path": path.to_str().unwrap(), "format": "txt", "sha256": null },
+            "solver": { "id": "stub", "configuration": {}, "seed": null },
+            "limits": { "time_seconds": null, "nodes": 10 },
+            "costs": null,
+            "direction": "minimise",
+            "status": null,
+            "solution": null,
+            "bound": null,
+            "witness": null,
+            "statistics": null,
+            "trace": null,
+            "stop": {
+                "reason": "refused",
+                "kind": "unsupported_option",
+                "message": format!("cannot solve {}: the stub takes no node limit", path.display()),
+            },
+        })
+    );
+}
+
+#[test]
+fn refusal_to_solve_keeps_the_identity_and_cost_scale_of_the_read_instance() {
+    let adapter = Stub {
+        refuses_to_solve: true,
+        digits: 6,
+        ..infeasible()
+    };
+    let path = fixture("note.txt");
+
+    let error = run(&adapter, &path, Limits::default()).unwrap_err();
+    let record = serde_json::to_value(RefusalRecord::new(&adapter, &path, Limits::default(), &error)).unwrap();
+
+    assert_eq!(record["instance"]["sha256"], NOTE_SHA256);
+    assert_eq!(record["costs"], json!({ "type": "i64", "digits": 6 }));
+    assert_eq!(record["stop"]["kind"], "solve");
 }
 
 #[test]
@@ -244,7 +340,7 @@ fn record_keeps_the_direction_and_the_witness_of_its_bound() {
         })
     };
     let record = json_of(&feasible);
-    assert_eq!(record["schema_version"], 2);
+    assert_eq!(record["schema_version"], 3);
     assert_eq!(record["direction"], "maximise");
     assert_eq!(record["bound"], 3);
     assert_eq!(record["witness"], json!({ "colours": [0, 1, 0] }));
@@ -366,6 +462,15 @@ fn every_part_of_a_multi_part_file_is_read() {
 fn missing_file_cannot_be_opened() {
     let error = run(&infeasible(), &fixture("missing.txt"), Limits::default()).unwrap_err();
     assert!(matches!(error, RunError::Open { .. }), "{error:?}");
+    let record = serde_json::to_value(RefusalRecord::new(
+        &infeasible(),
+        &fixture("missing.txt"),
+        Limits::default(),
+        &error,
+    ))
+    .unwrap();
+    assert_eq!(record["stop"]["kind"], "open");
+    assert_eq!(record["instance"]["sha256"], Value::Null);
 }
 
 #[test]

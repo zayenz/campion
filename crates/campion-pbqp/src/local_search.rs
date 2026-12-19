@@ -129,7 +129,7 @@ use std::num::NonZeroU64;
 use std::ops::ControlFlow;
 use std::time::Instant;
 
-use campion_core::{Cost, Limits, Outcome, Report, Solution, SolutionChecker, Statistics};
+use campion_core::{Cost, Limits, Outcome, Report, Solution, SolutionChecker, Statistics, StopReason};
 use campion_random::SplitMix64;
 
 use crate::exact::{ExactCost, Observer, Shared, Unobserved};
@@ -190,6 +190,19 @@ pub fn solve_observed<C: ExactCost, O: Observer<C> + ?Sized>(
     limits: Limits,
     observer: &mut O,
 ) -> Report<C, Assignment> {
+    solve_observed_with_stop(instance, config, limits, observer).0
+}
+
+/// [`solve_observed`] that also returns why the search stopped:
+/// [`StopReason::Completed`] when it proved its solution optimal or its rules
+/// ended it, [`StopReason::External`] when the observer stopped it, and
+/// otherwise the limit that stopped it.
+pub(crate) fn solve_observed_with_stop<C: ExactCost, O: Observer<C> + ?Sized>(
+    instance: &Instance<C>,
+    config: Config,
+    limits: Limits,
+    observer: &mut O,
+) -> (Report<C, Assignment>, StopReason) {
     let start = Instant::now();
     let rn = heuristic::run(instance, heuristic::Config::RN_LLVM);
     let outcome = match rn.outcome(instance) {
@@ -212,7 +225,7 @@ pub fn solve_observed<C: ExactCost, O: Observer<C> + ?Sized>(
             nodes: 0,
             elapsed: start.elapsed(),
         };
-        return Report { outcome, statistics };
+        return (Report { outcome, statistics }, StopReason::Completed);
     }
 
     let graph = WorkingGraph::new(instance);
@@ -258,6 +271,7 @@ pub(crate) fn solve_shared<C: ExactCost, O: Observer<C> + ?Sized>(
         start,
         observer,
     )
+    .0
 }
 
 /// Improves on `start`, or on a random start as [`solve_from_random`] draws
@@ -318,11 +332,12 @@ pub(crate) fn solve_from_random<C: ExactCost>(
         start,
         &mut Unobserved,
     )
+    .0
 }
 
 /// Runs `method` from `initial` on `graph` within `limits`, counted from
 /// `start`, until `stop` stops it, adopting the incumbent of `shared` at
-/// descent's restarts, and reports as [`solve_observed`] does.
+/// descent's restarts, and reports as [`solve_observed_with_stop`] does.
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is a separate input of the search; a struct would only regroup them"
@@ -337,32 +352,63 @@ fn search_from<C: ExactCost, O: Observer<C> + ?Sized>(
     shared: Option<&Shared<'_, C>>,
     start: Instant,
     observer: &mut O,
-) -> Report<C, Assignment> {
+) -> (Report<C, Assignment>, StopReason) {
     let budget = Budget {
         limits,
         stop,
+        stopped_by: None,
         start,
         moves: 0,
         pops: 0,
     };
-    let (outcome, moves) = match method {
+    let ended = match method {
         Method::Descent => Descent::new(graph, initial, random, budget, shared, observer).run(),
         Method::Tabu => tabu::Tabu::new(graph, initial, random, budget, observer).run(),
     };
     let statistics = Statistics {
-        nodes: moves,
+        nodes: ended.moves,
         elapsed: start.elapsed(),
     };
-    Report { outcome, statistics }
+    let report = Report {
+        outcome: ended.outcome,
+        statistics,
+    };
+    (report, ended.stop)
 }
 
 /// Why a search ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Ending {
-    /// A limit or the observer stopped it, or it had nothing left to try.
+    /// A limit or the control stopped it, or it had nothing left to try.
     Stopped,
+    /// The observer stopped it.
+    Interrupted,
     /// It reported an assignment that no assignment beats.
     Optimal,
+}
+
+/// What a search returns: its outcome, its moves and why it stopped.
+struct Ended<C> {
+    outcome: Outcome<C, Assignment>,
+    moves: u64,
+    stop: StopReason,
+}
+
+impl<C: ExactCost> Ended<C> {
+    /// Returns the result of a search whose `incumbent` is final, which
+    /// ended with `ending` after spending `budget`.
+    fn new(incumbent: Incumbent<C>, ending: Ending, budget: &Budget<'_>) -> Self {
+        let stop = match ending {
+            Ending::Optimal => StopReason::Completed,
+            Ending::Interrupted => StopReason::External,
+            Ending::Stopped => budget.stopped_by.unwrap_or(StopReason::Completed),
+        };
+        Self {
+            outcome: incumbent.into_outcome(ending),
+            moves: budget.moves,
+            stop,
+        }
+    }
 }
 
 /// The solution a search reports: the last one it told the observer of, or
@@ -381,7 +427,7 @@ impl<C: ExactCost> Incumbent<C> {
     /// checker gives it a cost below the incumbent's; at an equal cost it
     /// only keeps the smaller assignment. Breaks with [`Ending::Optimal`] if
     /// a reported assignment chooses only entries of normalised cost zero,
-    /// and with [`Ending::Stopped`] if the observer stops the solve.
+    /// and with [`Ending::Interrupted`] if the observer stops the solve.
     fn offer<O: Observer<C> + ?Sized>(
         &mut self,
         graph: &WorkingGraph<'_, C>,
@@ -412,7 +458,7 @@ impl<C: ExactCost> Incumbent<C> {
                 ControlFlow::Break(Ending::Optimal)
             }
             (true, ControlFlow::Break(())) => ControlFlow::Break(Ending::Optimal),
-            (false, ControlFlow::Break(())) => ControlFlow::Break(Ending::Stopped),
+            (false, ControlFlow::Break(())) => ControlFlow::Break(Ending::Interrupted),
             (false, ControlFlow::Continue(())) => ControlFlow::Continue(()),
         }
     }
@@ -509,10 +555,11 @@ impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Descent<'g, 'o, C, O> {
         }
     }
 
-    /// Runs the search and returns its outcome and its moves.
-    fn run(mut self) -> (Outcome<C, Assignment>, u64) {
+    /// Runs the search and returns its outcome, its moves and why it
+    /// stopped.
+    fn run(mut self) -> Ended<C> {
         let ending = self.search();
-        (self.incumbent.into_outcome(ending), self.budget.moves)
+        Ended::new(self.incumbent, ending, &self.budget)
     }
 
     /// Offers the start, then alternates descents and restarts until the
@@ -662,6 +709,9 @@ struct Budget<'c> {
     /// The portfolio's or the exact solve's control, which can stop the
     /// search too.
     stop: Option<&'c Control>,
+    /// The limit that stopped the search, or [`StopReason::External`] if the
+    /// control did.
+    stopped_by: Option<StopReason>,
     start: Instant,
     moves: u64,
     /// The nodes taken from worklists so far.
@@ -695,15 +745,24 @@ impl Budget<'_> {
         ControlFlow::Continue(())
     }
 
-    fn check(&self) -> ControlFlow<()> {
+    /// Breaks if a limit is reached or the control stops the search, and
+    /// records which.
+    fn check(&mut self) -> ControlFlow<()> {
         let statistics = Statistics {
             nodes: self.moves,
             elapsed: self.start.elapsed(),
         };
-        if self.limits.is_reached_by(&statistics) || self.stop.is_some_and(Control::must_stop) {
-            ControlFlow::Break(())
-        } else {
-            ControlFlow::Continue(())
+        let stopped_by = self.limits.reached_by(&statistics).or_else(|| {
+            self.stop
+                .is_some_and(Control::must_stop)
+                .then_some(StopReason::External)
+        });
+        match stopped_by {
+            Some(reason) => {
+                self.stopped_by = Some(reason);
+                ControlFlow::Break(())
+            }
+            None => ControlFlow::Continue(()),
         }
     }
 }

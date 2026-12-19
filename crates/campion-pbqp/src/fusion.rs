@@ -107,7 +107,7 @@ use std::num::NonZeroUsize;
 use std::ops::ControlFlow;
 use std::time::Instant;
 
-use campion_core::{Cost, Limits, Outcome, Report, Solution, Statistics};
+use campion_core::{Cost, Limits, Outcome, Report, Solution, Statistics, StopReason};
 use campion_random::SplitMix64;
 
 use crate::exact::{Decision, ExactCost, Observer, Shared, Unobserved};
@@ -145,13 +145,18 @@ const BEAM_WIDTH: NonZeroUsize = NonZeroUsize::new(4).expect("4 is not zero");
 /// search stops.
 const STALLED_REFILLS: u32 = 32;
 
-/// The result of [`solve`]: the core report, and how many fusions and
-/// refills ran.
+/// The result of [`solve`]: the core report, how many fusions and refills
+/// ran, and why the search stopped.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Solved<C> {
     pub report: Report<C, Assignment>,
     pub fusions: u64,
     pub refills: u64,
+    /// [`StopReason::Completed`] when a source settled the instance or the
+    /// refills stalled, [`StopReason::External`] when the observer stopped
+    /// the search, and otherwise the limit that stopped it, the node limit
+    /// when both are reached.
+    pub stop: StopReason,
 }
 
 /// Improves on the solutions of RN, local search and beam RN by fusing pairs
@@ -182,8 +187,8 @@ pub fn solve_observed<C: ExactCost, O: Observer<C> + ?Sized>(
         is_stopped: false,
         observer,
     };
-    search.run(config.seed);
-    search.into_solved()
+    let stop = search.run(config.seed);
+    search.into_solved(stop)
 }
 
 /// [`solve_observed`] as a primal worker of a portfolio, which runs until
@@ -211,8 +216,8 @@ pub(crate) fn solve_shared<C: ExactCost, O: Observer<C> + ?Sized>(
         is_stopped: false,
         observer,
     };
-    search.run(config.seed);
-    search.into_solved()
+    let stop = search.run(config.seed);
+    search.into_solved(stop)
 }
 
 /// The state of one fusion solve.
@@ -254,16 +259,23 @@ impl Structure {
 
 impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
     /// Fills the pool from the start sources, then fuses pairs and refills
-    /// the pool until the search stops.
-    fn run(&mut self, seed: u64) {
-        if self.fill_start(seed).is_break() || self.remaining().is_none() {
-            return;
+    /// the pool until the search stops, and returns why it stopped.
+    fn run(&mut self, seed: u64) -> StopReason {
+        if self.fill_start(seed).is_break() {
+            return StopReason::Completed;
+        }
+        if let Err(reason) = self.remaining() {
+            return reason;
         }
         let structure = Structure::new(self.instance);
         let mut random = SplitMix64::new(seed);
         let mut stalled = 0;
         let mut cost_at_refill = None;
-        while let Some(limits) = self.remaining() {
+        loop {
+            let limits = match self.remaining() {
+                Ok(limits) => limits,
+                Err(reason) => return reason,
+            };
             self.adopt_shared_best();
             if let Some(pair) = self.pool.draw_pair(&mut random) {
                 self.fuse(&structure, pair, limits);
@@ -275,7 +287,7 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
                 stalled = if improved { 0 } else { stalled + 1 };
             }
             if stalled == STALLED_REFILLS {
-                return;
+                return StopReason::Completed;
             }
             cost_at_refill = cost;
             self.refills += 1;
@@ -290,7 +302,7 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
             };
             let report = local_search::solve_from_random(self.instance, config, capped(limits, MOVES));
             if self.offer_local_search(report).is_break() {
-                return;
+                return StopReason::Completed;
             }
         }
     }
@@ -302,13 +314,13 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
         let rn = heuristic::solve(self.instance, heuristic::Config::RN_LLVM);
         self.offer_source(rn.outcome)?;
         for method in [local_search::Method::Descent, local_search::Method::Tabu] {
-            let Some(limits) = self.remaining() else {
+            let Ok(limits) = self.remaining() else {
                 return ControlFlow::Continue(());
             };
             let config = local_search::Config { method, seed };
             self.offer_local_search(local_search::solve(self.instance, config, capped(limits, MOVES)))?;
         }
-        if self.remaining().is_some() {
+        if self.remaining().is_ok() {
             let beamed = beam::solve(self.instance, beam::Config { width: BEAM_WIDTH });
             self.offer_source(beamed.outcome)?;
         }
@@ -393,31 +405,37 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
         self.pool.offer(fused.solution, entry);
     }
 
-    /// Returns the nodes and time left, or `None` if a limit is reached, the
-    /// observer asked to stop or the shared control stops the search.
-    fn remaining(&self) -> Option<Limits> {
+    /// Returns the nodes and time left, or why the search must stop: the
+    /// observer asked to stop, a limit is reached, or the shared control
+    /// stops the search, for the reason it recorded or because another
+    /// worker finished.
+    fn remaining(&self) -> Result<Limits, StopReason> {
         if self.is_stopped {
-            return None;
+            return Err(StopReason::External);
         }
         if let Some(shared) = self.shared {
-            return shared.remaining();
+            let control = shared.control();
+            return shared
+                .remaining()
+                .ok_or_else(|| control.reason().unwrap_or(StopReason::Completed));
         }
         let elapsed = self.start.elapsed();
         let statistics = Statistics {
             nodes: self.nodes,
             elapsed,
         };
-        if self.limits.is_reached_by(&statistics) {
-            return None;
+        if let Some(limit) = self.limits.reached_by(&statistics) {
+            return Err(limit);
         }
-        Some(Limits {
+        Ok(Limits {
             time: self.limits.time.map(|time| time - elapsed),
             nodes: self.limits.nodes.map(|nodes| nodes - self.nodes),
         })
     }
 
-    /// Returns the result: the incumbent, if any, without a bound.
-    fn into_solved(self) -> Solved<C> {
+    /// Returns the result of a search that `stop` ended: the incumbent, if
+    /// any, without a bound.
+    fn into_solved(self, stop: StopReason) -> Solved<C> {
         let outcome = match self.pool.into_best() {
             Some(solution) => Outcome::Feasible { solution, bound: None },
             None => Outcome::Unknown { bound: None },
@@ -430,6 +448,7 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
             report: Report { outcome, statistics },
             fusions: self.fusions,
             refills: self.refills,
+            stop,
         }
     }
 }

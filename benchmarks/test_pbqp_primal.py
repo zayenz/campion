@@ -1,9 +1,17 @@
 """Tests the anytime metrics of benchmarks/pbqp_primal.py on hand-built traces."""
 
+import json
 from decimal import Decimal
 
 import pytest
-from pbqp_primal import primal_gap, primal_integral, primal_result, time_to_reference
+from pbqp_primal import (
+    primal_gap,
+    primal_integral,
+    primal_result,
+    run_record,
+    time_to_reference,
+    trace_solutions,
+)
 
 LIMIT = 60.0
 
@@ -99,3 +107,25 @@ def test_a_track_with_an_untraced_run_has_no_means():
 
     assert (result.instances, result.untraced, result.excluded) == (1, ["old"], ["unknown"])
     assert (result.primal_integral, result.time_to_reference) == (None, None)
+
+
+def test_a_version_3_record_reads_a_cost_above_2_to_the_53_exactly():
+    cost = 2**53 + 1
+    line = (
+        '{"name": "big", "known": null, "run": {"schema_version": 3, "costs": {"type": "i128", "digits": 2}, '
+        f'"trace": {{"solutions": [{{"elapsed_seconds": 0.5, "cost": {cost}}}], "bounds": []}}, '
+        '"stop": {"reason": "time_limit"}}}'
+    )
+    record = json.loads(line)
+
+    assert run_record(record)["stop"] == {"reason": "time_limit"}
+    assert trace_solutions(record) == [(0.5, Decimal("90071992547409.93"))]
+
+
+@pytest.mark.parametrize("version", [1, 4, None])
+def test_an_unknown_run_record_version_is_refused(version):
+    run = {"costs": {"type": "i64", "digits": 0}}
+    if version is not None:
+        run["schema_version"] = version
+    with pytest.raises(ValueError, match="schema version"):
+        run_record({"name": "old", "known": None, "run": run})

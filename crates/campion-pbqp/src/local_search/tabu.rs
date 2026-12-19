@@ -3,11 +3,10 @@
 
 use std::ops::ControlFlow;
 
-use campion_core::Outcome;
 use campion_random::SplitMix64;
 
 use super::state::{GainCost, Score, State};
-use super::{Budget, Ending, Incumbent};
+use super::{Budget, Ended, Ending, Incumbent};
 use crate::exact::{ExactCost, Observer};
 use crate::model::{Assignment, NodeId};
 use crate::working::WorkingGraph;
@@ -72,10 +71,11 @@ impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Tabu<'g, 'o, C, O> {
         }
     }
 
-    /// Runs the search and returns its outcome and its moves.
-    pub(super) fn run(mut self) -> (Outcome<C, Assignment>, u64) {
+    /// Runs the search and returns its outcome, its moves and why it
+    /// stopped.
+    pub(super) fn run(mut self) -> Ended<C> {
         let ending = self.search();
-        (self.incumbent.into_outcome(ending), self.budget.moves)
+        Ended::new(self.incumbent, ending, &self.budget)
     }
 
     /// Offers the start, then makes one move per iteration until the search
@@ -222,7 +222,7 @@ fn least_move<C: GainCost>(
 mod tests {
     use std::time::Instant;
 
-    use campion_core::{Limits, Status};
+    use campion_core::{Limits, Status, StopReason};
 
     use super::*;
     use crate::Instance;
@@ -245,14 +245,16 @@ mod tests {
                 ..Limits::default()
             },
             stop: None,
+            stopped_by: None,
             start: Instant::now(),
             moves: 0,
             pops: 0,
         };
 
-        let (outcome, moves) = Tabu::new(&graph, vec![0, 0], SplitMix64::new(0), budget, &mut Unobserved).run();
-        assert_eq!(outcome.status(), Status::Optimal);
-        assert_eq!(outcome.solution().unwrap().assignment(), &vec![1, 1]);
-        assert_eq!(moves, 2);
+        let ended = Tabu::new(&graph, vec![0, 0], SplitMix64::new(0), budget, &mut Unobserved).run();
+        assert_eq!(ended.outcome.status(), Status::Optimal);
+        assert_eq!(ended.outcome.solution().unwrap().assignment(), &vec![1, 1]);
+        assert_eq!(ended.moves, 2);
+        assert_eq!(ended.stop, StopReason::Completed);
     }
 }

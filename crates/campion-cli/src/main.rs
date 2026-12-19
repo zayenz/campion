@@ -11,8 +11,9 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use campion_core::{Direction, Limits, Status};
-use campion_runner::{Adapter, CostValue, RunRecord, run};
+use campion_runner::{Adapter, CostValue, RefusalRecord, RunError, RunRecord, run};
 use clap::{Args, Parser, Subcommand};
+use serde::Serialize;
 
 mod clique;
 mod clustering;
@@ -160,7 +161,33 @@ where
     A: Adapter,
     A::Assignment: Certificate,
 {
-    let record = match run(adapter, instance, limits) {
+    print_run(run(adapter, instance, limits), json)
+}
+
+/// Solves as [`solve_with_limits`] does, but under `--json` a run that the
+/// runner refuses prints its [`RefusalRecord`].
+fn solve_or_record_refusal<A>(adapter: &A, instance: &Path, limits: Limits, json: bool) -> ExitCode
+where
+    A: Adapter,
+    A::Assignment: Certificate,
+{
+    let result = run(adapter, instance, limits);
+    if json
+        && let Err(refusal) = &result
+        && let Err(error) = print_json(&RefusalRecord::new(adapter, instance, limits, refusal))
+    {
+        eprintln!("error: cannot write the refusal record: {error}");
+    }
+    print_run(result, json)
+}
+
+/// Prints the record of a run as JSON or as a summary, or the error that
+/// refused it, and returns the run's exit code.
+fn print_run<A: Certificate + Serialize, W: Serialize>(
+    result: Result<RunRecord<A, W>, RunError>,
+    json: bool,
+) -> ExitCode {
+    let record = match result {
         Ok(record) => record,
         Err(error) => {
             eprintln!("error: {error}");
@@ -168,12 +195,7 @@ where
         }
     };
     if json {
-        let mut output = io::BufWriter::new(io::stdout().lock());
-        let written = serde_json::to_writer(&mut output, &record)
-            .map_err(io::Error::from)
-            .and_then(|()| writeln!(output))
-            .and_then(|()| output.flush());
-        if let Err(error) = written {
+        if let Err(error) = print_json(&record) {
             eprintln!("error: cannot write the run record: {error}");
             return ExitCode::from(ERROR_EXIT);
         }
@@ -181,6 +203,14 @@ where
         print_summary(&record);
     }
     exit_code(record.status)
+}
+
+/// Prints `record` as one line of JSON.
+fn print_json(record: &impl Serialize) -> io::Result<()> {
+    let mut output = io::BufWriter::new(io::stdout().lock());
+    serde_json::to_writer(&mut output, record)?;
+    writeln!(output)?;
+    output.flush()
 }
 
 /// A certificate that the summary of a run can show.

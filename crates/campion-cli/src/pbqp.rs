@@ -1,5 +1,7 @@
 //! The `campion pbqp` subcommands.
 
+mod check;
+
 use std::fs;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
@@ -10,27 +12,40 @@ use campion_core::{Lex, Limits};
 use campion_pbqp::exact::ExactCost;
 use campion_pbqp::formats::{FileCost, cfn, pbqp, wcsp};
 use campion_pbqp::proof::{ProofCost, write_opb};
-use campion_pbqp::runner::{BruteForce, Exact, Fusion, Heuristic, ParallelExact, ProvedExact};
+use campion_pbqp::runner::{BruteForce, Exact, Fusion, Heuristic, LocalSearch, ParallelExact, ProvedExact};
 use campion_pbqp::{Instance, lex};
 use campion_runner::{RecordedCost, read};
 use clap::error::ErrorKind;
 use clap::{Args, CommandFactory, Subcommand, ValueEnum};
 
-use crate::{Cli, ERROR_EXIT, EXIT_CODES, parse_seconds, solve_with_limits};
+use crate::{Cli, ERROR_EXIT, parse_seconds, solve_or_record_refusal};
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
     /// Solve an instance with the chosen algorithm
-    #[command(after_help = EXIT_CODES)]
+    #[command(after_help = SOLVE_EXIT_CODES)]
     Solve(SolveArgs),
     /// Write an instance in another format, so that other solvers can read it
     Convert(ConvertArgs),
+    /// Check an assignment against an instance and print its exact cost
+    #[command(after_help = check::EXIT_CODES)]
+    Check(check::CheckArgs),
 }
+
+const SOLVE_EXIT_CODES: &str = "\
+Exit codes:
+  0  A solution was found
+  1  The instance could not be read or solved. Under --json, a run that the
+     runner refused prints a refusal record
+  2  The command line is invalid, and nothing ran, so there is no record
+  3  The instance is infeasible
+  4  The solver stopped without a solution or a proof";
 
 /// Runs `command` and returns the exit code of its result.
 pub(crate) fn run(command: Command) -> ExitCode {
     match command {
         Command::Solve(args) => solve_pbqp(&args),
+        Command::Check(args) => check::check(&args),
         Command::Convert(args) => match convert_with(&args) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
@@ -68,12 +83,15 @@ pub(crate) struct SolveArgs {
     /// by bucket elimination, which writes no proof either, and
     /// brute force
     /// prove optimality, and the RN heuristics find a solution fast without
-    /// proving it optimal, as does `fusion`, which improves on them by fusing
-    /// pairs of solutions from a pool
+    /// proving it optimal, as do `ls-descent`, which improves RN's solution
+    /// by descent with seeded restarts, and `fusion`, which improves on them
+    /// by fusing pairs of solutions from a pool
     #[arg(long, value_enum, default_value_t = PbqpAlgorithm::DfsBabWdegEdac)]
     algorithm: PbqpAlgorithm,
 
-    /// The seed of fusion's random draws, by default 0
+    /// The seed of the random draws of `fusion` and `ls-descent`, by default
+    /// 0. The record names it. The other algorithms are deterministic and
+    /// refuse it as an invalid command line
     #[arg(long)]
     seed: Option<u64>,
 
@@ -81,9 +99,23 @@ pub(crate) struct SolveArgs {
     #[arg(long, value_name = "COUNT")]
     threads: Option<NonZeroUsize>,
 
-    /// Stop the solve after this many seconds, with the best solution found
+    /// Stop the solve after this many seconds, with the best solution found.
+    /// The RN heuristics make one pass and never reach it
     #[arg(long, value_name = "SECONDS", value_parser = parse_seconds)]
     time_limit: Option<Duration>,
+
+    /// Stop the solve after this many search nodes, with the best solution
+    /// found; a solve that proves its result on its last node completes.
+    /// Brute force counts the assignments it tries, the branch-and-bound
+    /// algorithms their search nodes, `phbfs-wdeg-edac` those of all its
+    /// threads, which can pass the limit by fewer nodes than threads, and
+    /// `fusion` its fusions' search nodes and its local searches' moves.
+    /// Under `ls-descent` each move counts as one node, so this is its move
+    /// limit; without this or a time limit, it stops after one descent. The
+    /// RN heuristics count no nodes, so the runner refuses a node limit for
+    /// them, with a refusal record under `--json`
+    #[arg(long, value_name = "COUNT")]
+    node_limit: Option<u64>,
 
     /// Write the OPB model that the proof refers to, with `--proof`
     #[arg(long, value_name = "PATH", requires = "proof")]
@@ -117,7 +149,11 @@ pub(crate) struct SolveArgs {
     #[arg(long, value_enum, default_value_t = CostType::I64)]
     cost_type: CostType,
 
-    /// Print the JSON run record instead of a summary
+    /// Print the JSON run record instead of a summary. Its `stop` says why
+    /// the solve ended: `completed`, `time_limit`, `node_limit`,
+    /// `external_stop`, or `refused` with the kind and message of a refusal
+    /// by the runner. A refusal before the instance was read has no checksum
+    /// or cost scale
     #[arg(long)]
     json: bool,
 }
@@ -182,13 +218,18 @@ enum PbqpAlgorithm {
     DfsBabWdegEdacLap,
     DfsBabWdegEdacSubst,
     DfsBabWdegEdacBe,
+    LsDescent,
     Fusion,
 }
 
 fn solve_pbqp(args: &SolveArgs) -> ExitCode {
-    if args.seed.is_some() && !matches!(args.algorithm, PbqpAlgorithm::Fusion) {
+    let is_seeded = matches!(args.algorithm, PbqpAlgorithm::Fusion | PbqpAlgorithm::LsDescent);
+    if args.seed.is_some() && !is_seeded {
         Cli::command()
-            .error(ErrorKind::ArgumentConflict, "--seed applies only to fusion")
+            .error(
+                ErrorKind::ArgumentConflict,
+                "--seed applies only to fusion and ls-descent",
+            )
             .exit();
     }
     let is_parallel = matches!(args.algorithm, PbqpAlgorithm::PhbfsWdegEdac);
@@ -280,13 +321,13 @@ fn error_exit(error: &str) -> ExitCode {
 fn solve_proved<C: FileCost + RecordedCost + ProofCost>(args: &SolveArgs, opb: &Path, proof: &Path) -> ExitCode {
     let exact = sequential_exact::<C>(args.algorithm).expect("solve_pbqp checked that the algorithm writes proofs");
     let adapter = ProvedExact::new(exact.record_certificate(args.record_certificate), opb, proof);
-    solve_with_limits(&adapter, &args.instance, limits(args), args.json)
+    solve_or_record_refusal(&adapter, &args.instance, limits(args), args.json)
 }
 
 fn limits(args: &SolveArgs) -> Limits {
     Limits {
         time: args.time_limit,
-        ..Limits::default()
+        nodes: args.node_limit,
     }
 }
 
@@ -297,23 +338,27 @@ fn solve_typed<C: FileCost + RecordedCost + ExactCost>(args: &SolveArgs) -> Exit
     let sequential =
         sequential_exact::<C>(args.algorithm).map(|exact| exact.record_certificate(args.record_certificate));
     if let Some(exact) = sequential {
-        return solve_with_limits(&exact, instance, limits, json);
+        return solve_or_record_refusal(&exact, instance, limits, json);
     }
     match args.algorithm {
-        PbqpAlgorithm::BruteForce => solve_with_limits(&BruteForce::<C>::default(), instance, limits, json),
-        PbqpAlgorithm::RnLlvm => solve_with_limits(&Heuristic::<C>::RN_LLVM, instance, limits, json),
-        PbqpAlgorithm::RnEarlyLlvm => solve_with_limits(&Heuristic::<C>::RN_EARLY_LLVM, instance, limits, json),
-        PbqpAlgorithm::RnEarlyRatio => solve_with_limits(&Heuristic::<C>::RN_EARLY_RATIO, instance, limits, json),
+        PbqpAlgorithm::BruteForce => solve_or_record_refusal(&BruteForce::<C>::default(), instance, limits, json),
+        PbqpAlgorithm::RnLlvm => solve_or_record_refusal(&Heuristic::<C>::RN_LLVM, instance, limits, json),
+        PbqpAlgorithm::RnEarlyLlvm => solve_or_record_refusal(&Heuristic::<C>::RN_EARLY_LLVM, instance, limits, json),
+        PbqpAlgorithm::RnEarlyRatio => solve_or_record_refusal(&Heuristic::<C>::RN_EARLY_RATIO, instance, limits, json),
         PbqpAlgorithm::PhbfsWdegEdac => {
             let threads = args
                 .threads
                 .expect("solve_pbqp checked that phbfs-wdeg-edac has --threads");
             let adapter = ParallelExact::<C>::phbfs_wdeg_edac(threads).record_certificate(args.record_certificate);
-            solve_with_limits(&adapter, instance, limits, json)
+            solve_or_record_refusal(&adapter, instance, limits, json)
+        }
+        PbqpAlgorithm::LsDescent => {
+            let descent = LocalSearch::<C>::descent(args.seed.unwrap_or_default());
+            solve_or_record_refusal(&descent, instance, limits, json)
         }
         PbqpAlgorithm::Fusion => {
             let fusion = Fusion::<C>::new(args.seed.unwrap_or_default());
-            solve_with_limits(&fusion, instance, limits, json)
+            solve_or_record_refusal(&fusion, instance, limits, json)
         }
         _ => unreachable!("every sequential branch-and-bound algorithm has an adapter"),
     }
@@ -343,6 +388,7 @@ fn sequential_exact<C>(algorithm: PbqpAlgorithm) -> Option<Exact<C>> {
         | PbqpAlgorithm::RnEarlyLlvm
         | PbqpAlgorithm::RnEarlyRatio
         | PbqpAlgorithm::PhbfsWdegEdac
+        | PbqpAlgorithm::LsDescent
         | PbqpAlgorithm::Fusion => return None,
     })
 }

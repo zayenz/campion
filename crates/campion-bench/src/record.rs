@@ -34,7 +34,7 @@ const SCHEMA_VERSION: u32 = 1;
 ///   "known": { "optimum": "-267" },
 ///   "options": {},
 ///   "contradiction": null,
-///   "run": { "schema_version": 2, "instance": { "...": "..." } }
+///   "run": { "schema_version": 3, "instance": { "...": "..." } }
 /// }
 /// ```
 ///

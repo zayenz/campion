@@ -561,7 +561,7 @@ impl<'o, C: ExactCost, O: Observer<C> + ?Sized> Coordinator<'o, C, O> {
     fn stop_on_break(&mut self, is_break: bool) {
         if is_break {
             self.is_stopped = true;
-            self.control.stop();
+            self.control.interrupt();
         }
     }
 }
@@ -713,5 +713,5 @@ fn combine<C: ExactCost>(
             elapsed: control.elapsed(),
         },
     };
-    Solved::new(report, certificate, instance)
+    Solved::new(report, certificate, instance, control.reason())
 }

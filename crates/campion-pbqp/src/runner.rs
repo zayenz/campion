@@ -21,6 +21,14 @@
 //! and fusion report each improving solution as it happens, through the same
 //! observer.
 //!
+//! **Stop reasons.** Every adapter but LNS's records why its solver stopped,
+//! as the solver reports it: brute force, the exact solvers, local search and
+//! fusion through their own stop reasons, and RN and beam RN, which run to
+//! their end, as completed. RN and beam RN count no search nodes, so their
+//! adapters refuse a node limit ([`Adapter::check_limits`]); they accept a
+//! time limit, which they never reach before they end, since they make one
+//! pass over the instance.
+//!
 //! **Witnesses.** An exact run on i64 costs records its root bound as the
 //! witness, a [`RootWitness`]: the lower bound that the root's Δ-certificate
 //! proves, the outcome's dual witness, in the record's costs. It is the bound
@@ -48,8 +56,8 @@ use std::ops::ControlFlow;
 #[cfg(feature = "proof")]
 use std::path::PathBuf;
 
-use campion_core::{Bound, Direction, Limits, Report};
-use campion_runner::{Adapter, CostValue, FamilyError, RecordedCost, SolverInfo, TracedReport, Tracer};
+use campion_core::{Bound, Direction, Limits, Report, StopReason};
+use campion_runner::{Adapter, CostValue, FamilyError, RecordedCost, Solved, SolverInfo, Tracer};
 use serde::Serialize;
 
 use crate::exact::{self, Certificate, ExactCost, Inputs};
@@ -149,11 +157,21 @@ impl<C: FileCost + RecordedCost> Adapter for BruteForce<C> {
     fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
         Ok(brute_force::solve(instance, limits)?)
     }
+
+    fn solve_recorded(&self, instance: &Instance<C>, limits: Limits) -> Result<Solved<C, Assignment>, FamilyError> {
+        let (report, stop) = brute_force::solve_with_stop(instance, limits)?;
+        Ok(Solved {
+            report,
+            trace: None,
+            stop: Some(stop),
+        })
+    }
 }
 
 /// Runs [`heuristic::solve`] with cost type `C` under one of the named
 /// configurations, on the formats that [`BruteForce`] reads. The heuristic
-/// takes no limits, so a run ignores them.
+/// makes one pass and counts no search nodes, so a run refuses a node limit
+/// and never reaches a time limit.
 #[derive(Debug, Clone, Copy)]
 pub struct Heuristic<C> {
     config: Config,
@@ -206,22 +224,23 @@ impl<C: FileCost + RecordedCost> Adapter for Heuristic<C> {
         instance.digits()
     }
 
+    fn check_limits(&self, limits: Limits) -> Result<(), String> {
+        refuse_node_limit(&self.solver().id, limits)
+    }
+
     fn solve(&self, instance: &Instance<C>, _limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
         Ok(heuristic::solve(instance, self.config))
     }
 
-    fn solve_traced(
-        &self,
-        instance: &Instance<C>,
-        _limits: Limits,
-    ) -> Result<TracedReport<C, Assignment>, FamilyError> {
+    fn solve_recorded(&self, instance: &Instance<C>, _limits: Limits) -> Result<Solved<C, Assignment>, FamilyError> {
         Ok(traced_at_end(|| heuristic::solve(instance, self.config)))
     }
 }
 
 /// Runs [`beam::solve`] with cost type `C` and one width, as `pbqp.rn_beam`,
-/// on the formats that [`BruteForce`] reads. Like [`Heuristic`], it takes no
-/// limits, so a run ignores them. Its configuration records the width.
+/// on the formats that [`BruteForce`] reads. Like [`Heuristic`], it refuses a
+/// node limit and never reaches a time limit. Its configuration records the
+/// width.
 #[derive(Debug, Clone, Copy)]
 pub struct Beam<C> {
     config: beam::Config,
@@ -264,22 +283,31 @@ impl<C: FileCost + RecordedCost> Adapter for Beam<C> {
         instance.digits()
     }
 
+    fn check_limits(&self, limits: Limits) -> Result<(), String> {
+        refuse_node_limit(beam::ID, limits)
+    }
+
     fn solve(&self, instance: &Instance<C>, _limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
         Ok(beam::solve(instance, self.config))
     }
 
-    fn solve_traced(
-        &self,
-        instance: &Instance<C>,
-        _limits: Limits,
-    ) -> Result<TracedReport<C, Assignment>, FamilyError> {
+    fn solve_recorded(&self, instance: &Instance<C>, _limits: Limits) -> Result<Solved<C, Assignment>, FamilyError> {
         Ok(traced_at_end(|| beam::solve(instance, self.config)))
     }
 }
 
-/// Runs a solve that finds at most one solution and returns its report with
-/// a trace that records the solution and any bound at the end.
-fn traced_at_end<C: RecordedCost>(solve: impl FnOnce() -> Report<C, Assignment>) -> TracedReport<C, Assignment> {
+/// Refuses a node limit for the solver `id`, which counts no search nodes.
+fn refuse_node_limit(id: &str, limits: Limits) -> Result<(), String> {
+    match limits.nodes {
+        Some(_) => Err(format!("{id} counts no search nodes, so it takes no node limit")),
+        None => Ok(()),
+    }
+}
+
+/// Runs a solve that finds at most one solution and ends on its own, and
+/// returns its report with a trace that records the solution and any bound at
+/// the end.
+fn traced_at_end<C: RecordedCost>(solve: impl FnOnce() -> Report<C, Assignment>) -> Solved<C, Assignment> {
     let mut tracer = Tracer::start();
     let report = solve();
     if let Some(solution) = report.outcome.solution() {
@@ -288,7 +316,11 @@ fn traced_at_end<C: RecordedCost>(solve: impl FnOnce() -> Report<C, Assignment>)
     if let Some(bound) = report.outcome.bound() {
         tracer.bound(bound);
     }
-    (report, Some(tracer.finish()))
+    Solved {
+        report,
+        trace: Some(tracer.finish()),
+        stop: Some(StopReason::Completed),
+    }
 }
 
 /// Runs [`exact::solve`] with cost type `C` under a named configuration, on
@@ -413,10 +445,10 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Exact<C> {
     }
 
     fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<ExactReport<C>, FamilyError> {
-        Ok(self.solve_traced(instance, limits)?.0)
+        Ok(self.solve_recorded(instance, limits)?.report)
     }
 
-    fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedExactReport<C>, FamilyError> {
+    fn solve_recorded(&self, instance: &Instance<C>, limits: Limits) -> Result<ExactSolved<C>, FamilyError> {
         let inputs = Inputs {
             limits,
             ..Inputs::default()
@@ -429,8 +461,8 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Exact<C> {
 
 /// Runs [`local_search::solve`] with cost type `C`, one method and one seed,
 /// as `pbqp.ls_descent` or `pbqp.ls_tabu`, on the formats that [`BruteForce`]
-/// reads. A run passes its limits to the search, and the record names the
-/// seed.
+/// reads. A run passes its limits to the search, whose node limit caps its
+/// moves, and the record names the seed.
 #[derive(Debug, Clone, Copy)]
 pub struct LocalSearch<C> {
     config: local_search::Config,
@@ -483,13 +515,17 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for LocalSearch<C> {
     }
 
     fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
-        Ok(self.solve_traced(instance, limits)?.0)
+        Ok(self.solve_recorded(instance, limits)?.report)
     }
 
-    fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedReport<C, Assignment>, FamilyError> {
+    fn solve_recorded(&self, instance: &Instance<C>, limits: Limits) -> Result<Solved<C, Assignment>, FamilyError> {
         let mut tracer = Tracer::start();
-        let report = local_search::solve_observed(instance, self.config, limits, &mut tracer);
-        Ok((report, Some(tracer.finish())))
+        let (report, stop) = local_search::solve_observed_with_stop(instance, self.config, limits, &mut tracer);
+        Ok(Solved {
+            report,
+            trace: Some(tracer.finish()),
+            stop: Some(stop),
+        })
     }
 }
 
@@ -539,13 +575,17 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Lns<C> {
     }
 
     fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
-        Ok(self.solve_traced(instance, limits)?.0)
+        Ok(self.solve_recorded(instance, limits)?.report)
     }
 
-    fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedReport<C, Assignment>, FamilyError> {
+    fn solve_recorded(&self, instance: &Instance<C>, limits: Limits) -> Result<Solved<C, Assignment>, FamilyError> {
         let mut tracer = Tracer::start();
         let solved = lns::solve_observed(instance, self.config, limits, &mut tracer);
-        Ok((solved.report, Some(tracer.finish())))
+        Ok(Solved {
+            report: solved.report,
+            trace: Some(tracer.finish()),
+            stop: None,
+        })
     }
 }
 
@@ -595,13 +635,17 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Fusion<C> {
     }
 
     fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
-        Ok(self.solve_traced(instance, limits)?.0)
+        Ok(self.solve_recorded(instance, limits)?.report)
     }
 
-    fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedReport<C, Assignment>, FamilyError> {
+    fn solve_recorded(&self, instance: &Instance<C>, limits: Limits) -> Result<Solved<C, Assignment>, FamilyError> {
         let mut tracer = Tracer::start();
         let solved = fusion::solve_observed(instance, self.config, limits, &mut tracer);
-        Ok((solved.report, Some(tracer.finish())))
+        Ok(Solved {
+            report: solved.report,
+            trace: Some(tracer.finish()),
+            stop: Some(solved.stop),
+        })
     }
 }
 
@@ -687,10 +731,10 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for ParallelExact<C> {
     }
 
     fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<ExactReport<C>, FamilyError> {
-        Ok(self.solve_traced(instance, limits)?.0)
+        Ok(self.solve_recorded(instance, limits)?.report)
     }
 
-    fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedExactReport<C>, FamilyError> {
+    fn solve_recorded(&self, instance: &Instance<C>, limits: Limits) -> Result<ExactSolved<C>, FamilyError> {
         let inputs = Inputs {
             limits,
             threads: self.threads,
@@ -785,10 +829,10 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Portfolio<C> {
     }
 
     fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<ExactReport<C>, FamilyError> {
-        Ok(self.solve_traced(instance, limits)?.0)
+        Ok(self.solve_recorded(instance, limits)?.report)
     }
 
-    fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedExactReport<C>, FamilyError> {
+    fn solve_recorded(&self, instance: &Instance<C>, limits: Limits) -> Result<ExactSolved<C>, FamilyError> {
         let inputs = Inputs {
             limits,
             threads: self.threads,
@@ -854,10 +898,10 @@ impl<C: crate::proof::ProofCost + FileCost + RecordedCost> Adapter for ProvedExa
     }
 
     fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<ExactReport<C>, FamilyError> {
-        Ok(self.solve_traced(instance, limits)?.0)
+        Ok(self.solve_recorded(instance, limits)?.report)
     }
 
-    fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedExactReport<C>, FamilyError> {
+    fn solve_recorded(&self, instance: &Instance<C>, limits: Limits) -> Result<ExactSolved<C>, FamilyError> {
         let inputs = Inputs {
             limits,
             ..Inputs::default()
@@ -913,20 +957,26 @@ fn with_recording(mut configuration: BTreeMap<String, String>, records_certifica
 /// The report of an exact adapter.
 type ExactReport<C> = Report<C, Assignment, Option<RootWitness>>;
 
-/// The report and trace of an exact adapter.
-type TracedExactReport<C> = TracedReport<C, Assignment, Option<RootWitness>>;
+/// The report, trace and stop reason of an exact adapter.
+type ExactSolved<C> = Solved<C, Assignment, Option<RootWitness>>;
 
 /// Runs an exact solve that reports its progress to a fresh tracer, and
 /// returns its report, with the root bound as the witness, with its
-/// certificate if `records_certificate` says so, and the trace.
+/// certificate if `records_certificate` says so, the trace and why it
+/// stopped.
 fn traced<C: RecordedCost, E: Into<FamilyError>>(
     records_certificate: bool,
     solve: impl FnOnce(&mut Tracer<C>) -> Result<exact::Solved<C>, E>,
-) -> Result<TracedExactReport<C>, FamilyError> {
+) -> Result<ExactSolved<C>, FamilyError> {
     let mut tracer = Tracer::start();
-    let Report { outcome, statistics } = solve(&mut tracer).map_err(Into::into)?.report;
+    let exact::Solved { report, stop } = solve(&mut tracer).map_err(Into::into)?;
+    let Report { outcome, statistics } = report;
     let outcome = outcome.map_witness(|root| root.map(|root| RootWitness::new(root, records_certificate)));
-    Ok((Report { outcome, statistics }, Some(tracer.finish())))
+    Ok(Solved {
+        report: Report { outcome, statistics },
+        trace: Some(tracer.finish()),
+        stop: Some(stop),
+    })
 }
 
 /// Records the progress of an exact, local search or LNS solve in the run

@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 142
-- Ready: 14
+- Ready: 13
 - Blocked: 11
-- Done: 117
+- Done: 118
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -138,7 +138,7 @@
 | [pbqp-127](tasks/127-log-veripb-proofs-for-lexicographic-pbqp-solves.md) | Log VeriPB proofs for lexicographic PBQP solves | proofs | done | pbqp-126, pbqp-125 |
 | [pbqp-128](tasks/128-relax-cost-from-copy-to-clone.md) | Specify run-time-width costs and relax `Cost` from `Copy` to `Clone` | — | blocked | pbqp-126, pbqp-141 |
 | [pbqp-129](tasks/129-add-a-heap-allocated-lexicographic-cost.md) | Prototype and add a heap-allocated lexicographic cost | — | blocked | pbqp-128 |
-| [pbqp-130](tasks/130-give-campion-pbqp-node-limits-seeds-refusal-records-and-a-ch.md) | Give `campion pbqp` node limits, a descent seed, stop and refusal records and a check command | — | ready | pbqp-071, structure-023 (structure: done) |
+| [pbqp-130](tasks/130-give-campion-pbqp-node-limits-seeds-refusal-records-and-a-ch.md) | Give `campion pbqp` node limits, a descent seed, stop and refusal records and a check command | — | done | pbqp-071, structure-023 (structure: done) |
 | [pbqp-131](tasks/131-solve-independent-root-components-under-one-budget.md) | Solve independent root components under one budget | search | ready | — |
 | [pbqp-132](tasks/132-decompose-into-independent-components-during-search.md) | Decompose into independent components during search | search | blocked | pbqp-131, pbqp-088 |
 | [pbqp-133](tasks/133-re-evaluate-rii-for-the-default-on-chain-heavy-layout-instan.md) | Re-evaluate RII for the default on chain-heavy layout instances | search | ready | pbqp-123 |
