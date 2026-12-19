@@ -11,7 +11,12 @@
 //!   [`SolutionChecker`](campion_core::SolutionChecker).
 //! - [`labelling`] solves by forward labelling with dominance between paths that end at
 //!   the same node.
+//! - [`bidirectional`] solves by labelling from both ends and joining the labels where
+//!   they meet.
 //! - [`brute_force`] holds the oracle that tests compare the solvers with.
+//!
+//! Both solvers have a workspace that reuses its storage between solves and reports the
+//! [`LabelCounts`] of its last solve.
 //!
 //! This example solves, reprices and solves again, and checks each path:
 //!
@@ -62,8 +67,11 @@
 //! [`Feasible`](campion_core::Outcome::Feasible), or
 //! [`Unknown`](campion_core::Outcome::Unknown), with no bound in either case.
 
+pub mod bidirectional;
 pub mod brute_force;
 mod instance;
 pub mod labelling;
+mod search;
 
 pub use instance::{CostError, Instance, InstanceError, MAX_NODES, PathReport, Violation};
+pub use search::LabelCounts;

@@ -2,7 +2,12 @@
 
 use campion_core::{CheckError, Limits, Outcome, Solution, SolutionChecker};
 use campion_graph::{Digraph, EdgeId, NodeId};
-use campion_resource_constrained_path::{CostError, Instance, InstanceError, MAX_NODES, Violation, labelling};
+use campion_resource_constrained_path::{
+    CostError, Instance, InstanceError, MAX_NODES, PathReport, Violation, bidirectional, labelling,
+};
+
+/// Every solver of the crate.
+const SOLVERS: [fn(&Instance, Limits) -> PathReport; 2] = [labelling::solve, bidirectional::solve];
 
 /// Node 0 reaches the sink, node 2, through node 1 at cost 5 and the whole budget, or
 /// directly at cost 10 and over budget. Edge 3 leads from node 2 back to node 1.
@@ -63,20 +68,24 @@ fn costs_must_keep_every_path_sum_exact() {
     );
     assert_eq!(instance.costs(), &[2, 3, 10, 0]);
 
-    // Sums at the ends of the range are exact, and so are the solver's comparisons.
+    // Sums at the ends of the range are exact, and so are the solvers' comparisons.
     assert_eq!(instance.set_costs(&[i64::MIN, 0, i64::MAX - 1, 0]), Ok(()));
-    let report = labelling::solve(&instance, Limits::default());
-    let solution = report.outcome.solution().unwrap();
-    assert_eq!(solution.cost(), i64::MIN);
-    assert_eq!(instance.check(solution), Ok(()));
+    for solve in SOLVERS {
+        let report = solve(&instance, Limits::default());
+        let solution = report.outcome.solution().unwrap();
+        assert_eq!(solution.cost(), i64::MIN);
+        assert_eq!(instance.check(solution), Ok(()));
+    }
 }
 
 #[test]
 fn refused_costs_leave_the_solve_unchanged() {
-    let mut instance = diamond();
-    let before = labelling::solve(&instance, Limits::default()).outcome;
-    assert!(instance.set_costs(&[0, 0, i64::MAX, 0]).is_err());
-    assert_eq!(labelling::solve(&instance, Limits::default()).outcome, before);
+    for solve in SOLVERS {
+        let mut instance = diamond();
+        let before = solve(&instance, Limits::default()).outcome;
+        assert!(instance.set_costs(&[0, 0, i64::MAX, 0]).is_err());
+        assert_eq!(solve(&instance, Limits::default()).outcome, before);
+    }
 }
 
 #[test]
@@ -126,8 +135,7 @@ fn a_resource_sum_that_overflows_exceeds_the_budget() {
         instance.recompute_cost(&path(&[0, 1])),
         Err(Violation::OverBudget { resource: 0 })
     );
-    assert_eq!(
-        labelling::solve(&instance, Limits::default()).outcome,
-        Outcome::Infeasible
-    );
+    for solve in SOLVERS {
+        assert_eq!(solve(&instance, Limits::default()).outcome, Outcome::Infeasible);
+    }
 }

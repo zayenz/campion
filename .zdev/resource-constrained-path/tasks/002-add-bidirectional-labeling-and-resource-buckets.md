@@ -3,7 +3,7 @@ schema_version = 1
 id = "resource-constrained-path-002"
 key = "smarter"
 area = "resource-constrained-path"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -32,12 +32,20 @@ Read ESPPRC's and cspy's join code and the papers named in the brief for ideas, 
 
 ## Done when
 
-- [ ] A bidirectional solver joins labels only under the join rule above, with the arc-count split, and its module docs explain why every feasible elementary path is found despite dominance.
-- [ ] The simple and bidirectional solvers are separately callable and report label, dominance and join counts.
-- [ ] Completed results agree with the simple solver and the oracle on the brief's testing cases, returned paths pass the checker, and an interrupted solve reports so.
-- [ ] A short note in the module docs or the task result compares label, dominance and join counts with resource-constrained-path-001 on the shared seeded cases.
+- [x] A bidirectional solver joins labels only under the join rule above, with the arc-count split, and its module docs explain why every feasible elementary path is found despite dominance.
+- [x] The simple and bidirectional solvers are separately callable and report label, dominance and join counts.
+- [x] Completed results agree with the simple solver and the oracle on the brief's testing cases, returned paths pass the checker, and an interrupted solve reports so.
+- [x] A short note in the module docs or the task result compares label, dominance and join counts with resource-constrained-path-001 on the shared seeded cases.
 
 ## Validation
 
 - Run `just check`.
 - Run the shared oracle comparisons for the simple and bidirectional solvers.
+
+## Result
+
+Added exact bidirectional labelling (bidirectional::solve, BidirectionalWorkspace) beside forward labelling, both on a shared private label search with direction and edge cap; forward caps at ceil((n-1)/2), backward at floor((n-1)/2), joins every listed pair whose visited sets meet exactly at the join node within budget; docs prove dominance loses no path. Both workspaces report LabelCounts. Forward results are byte-identical before and after on 1000 seeded solves. Count comparison (seeds 0..500 x 2 pricings): forward 1868 labels / 294 dominance / 0 joins / 688 nodes; bidirectional 3084 / 421 / 268 / 945, i.e. more work on these small instances (n <= 8); informational, not a speed claim. Resource buckets were descoped to a separate task.
+
+Validation:
+
+- Independent verifier PASS: cargo test -p campion-resource-constrained-path, clippy -D warnings, cargo doc -D warnings, facade doctests (11), fmt, git diff --check; counts reproduced from c2419c5. Implementer just check passed all stages except the final clang-tidy, which failed on a missing macOS SDK header (environment fault; no C++ changes).

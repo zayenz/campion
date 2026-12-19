@@ -3,6 +3,7 @@
 use campion_core::{Limits, Outcome, Status};
 use campion_graph::{Digraph, EdgeId, NodeId};
 use campion_random::SplitMix64;
+use campion_resource_constrained_path::bidirectional::{self, BidirectionalWorkspace};
 use campion_resource_constrained_path::brute_force::elementary_paths;
 use campion_resource_constrained_path::labelling::{self, LabellingWorkspace};
 use campion_resource_constrained_path::{Instance, PathReport};
@@ -10,8 +11,8 @@ use campion_testkit::{assert_claims_hold, best_accepted_cost, proven_optimum};
 
 type Solve = fn(&Instance, Limits) -> PathReport;
 
-fn solvers() -> [(&'static str, Solve); 1] {
-    [("labelling", labelling::solve)]
+fn solvers() -> [(&'static str, Solve); 2] {
+    [("labelling", labelling::solve), ("bidirectional", bidirectional::solve)]
 }
 
 /// Builds an instance from node 0 to `sink` with one `(tail, head)` pair and cost per edge,
@@ -190,6 +191,42 @@ fn the_source_as_sink_gives_the_empty_path() {
     }
 }
 
+/// A line through all `nodes` nodes, at cost 1 per edge, and a direct edge of cost
+/// `nodes`. The cheapest path has n - 1 edges, the most that the forward and the
+/// backward search reach together.
+fn line_through_every_node(nodes: u32) -> Instance {
+    let mut arcs: Vec<(u32, u32)> = (0..nodes - 1).map(|tail| (tail, tail + 1)).collect();
+    arcs.push((0, nodes - 1));
+    let mut costs = vec![1; nodes as usize - 1];
+    costs.push(i64::from(nodes));
+    instance(nodes, &arcs, &costs, &[], &[], nodes - 1)
+}
+
+#[test]
+fn a_path_through_every_node_is_joined_at_the_edge_caps() {
+    for nodes in [5, 6] {
+        let optimum = i64::from(nodes) - 1;
+        assert_eq!(assert_solvers_agree(&line_through_every_node(nodes)), Some(optimum));
+    }
+}
+
+#[test]
+fn workspaces_count_labels_dominance_and_joins() {
+    let instance = competing_visited_sets();
+    let mut forward = LabellingWorkspace::default();
+    forward.solve(&instance, Limits::default());
+    let counts = forward.counts();
+    assert!(counts.labels > 0 && counts.dominance_checks > 0);
+    assert_eq!(counts.join_checks, 0);
+
+    let mut bidirectional = BidirectionalWorkspace::default();
+    bidirectional.solve(&instance, Limits::default());
+    let counts = bidirectional.counts();
+    assert!(counts.labels > 0 && counts.join_checks > 0);
+    bidirectional.solve(&instance, Limits::default());
+    assert_eq!(bidirectional.counts(), counts);
+}
+
 #[test]
 fn a_node_limit_interrupts_with_the_best_path_and_no_bound() {
     let instance = negative_last_arc();
@@ -259,7 +296,8 @@ fn random_instances(seed: u64) -> [Instance; 2] {
 
 #[test]
 fn seeded_instances_agree_with_the_oracle_before_and_after_repricing() {
-    let mut workspace = LabellingWorkspace::default();
+    let mut labelling = LabellingWorkspace::default();
+    let mut bidirectional = BidirectionalWorkspace::default();
     for seed in 0..500 {
         let [mut instance, repriced] = random_instances(seed);
         for round in 0..2 {
@@ -268,7 +306,9 @@ fn seeded_instances_agree_with_the_oracle_before_and_after_repricing() {
                 assert_eq!(instance, repriced, "seed {seed}");
             }
             let optimum = assert_solvers_agree(&instance);
-            let report = workspace.solve(&instance, Limits::default());
+            let report = labelling.solve(&instance, Limits::default());
+            assert_eq!(proven_optimum(&instance, &report.outcome), optimum, "seed {seed}");
+            let report = bidirectional.solve(&instance, Limits::default());
             assert_eq!(proven_optimum(&instance, &report.outcome), optimum, "seed {seed}");
         }
     }

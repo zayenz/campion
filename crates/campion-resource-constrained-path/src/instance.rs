@@ -4,7 +4,9 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use campion_core::{Direction, Report, SolutionChecker};
-use campion_graph::{Digraph, EdgeId, NodeId};
+use campion_graph::{ArcId, Digraph, EdgeId, NodeId};
+
+use crate::search::Side;
 
 /// The most nodes an [`Instance`] accepts, so that a set of visited nodes fits in one
 /// `u64`.
@@ -24,9 +26,9 @@ pub type PathReport = Report<i64, Vec<EdgeId>>;
 /// reprices and solves again without rebuilding the instance.
 ///
 /// The instance caches, per node and resource, the least consumption of that resource on
-/// any path from the node to the sink. It depends on the resources alone, so repricing
-/// keeps it. Solvers use it to drop a partial path that cannot reach the sink within
-/// every budget.
+/// any path from the node to the sink, and on any path from the source to the node.
+/// Both depend on the resources alone, so repricing keeps them. Solvers use them to drop
+/// a partial path that cannot be completed within every budget.
 ///
 /// Edges keep their ids, so parallel edges with different costs or consumptions stay
 /// distinct. A self-loop never lies on an elementary path.
@@ -56,6 +58,9 @@ pub struct Instance {
     /// value per resource, in node order. `None` means that every path from the node
     /// exceeds that resource's budget, or that there is no path.
     minimum_to_sink: Vec<Option<u64>>,
+    /// The least consumption of each resource on a path from the source to each node, in
+    /// the layout of `minimum_to_sink`.
+    minimum_from_source: Vec<Option<u64>>,
     costs: Vec<i64>,
     /// N of the range rule: the sum of every negative cost.
     negative_cost_sum: i64,
@@ -98,7 +103,8 @@ impl Instance {
             });
         }
         let negative_cost_sum = negative_cost_sum(&costs, edges).map_err(InstanceError::Costs)?;
-        let minimum_to_sink = minimum_consumption_to(&graph, sink, &consumption, &budgets);
+        let minimum_to_sink = minimum_consumption(&graph, sink, Digraph::in_arcs, &consumption, &budgets);
+        let minimum_from_source = minimum_consumption(&graph, source, Digraph::out_arcs, &consumption, &budgets);
         Ok(Self {
             graph,
             source,
@@ -106,6 +112,7 @@ impl Instance {
             budgets,
             consumption,
             minimum_to_sink,
+            minimum_from_source,
             costs,
             negative_cost_sum,
         })
@@ -161,13 +168,18 @@ impl Instance {
         self.negative_cost_sum
     }
 
-    /// Returns whether a path that reaches `node` having consumed `uses` of each resource
-    /// can still reach the sink within every budget, judged by the cached minima. A
-    /// `false` is a proof; a `true` is not, since the minima of different resources may
-    /// come from different paths.
-    pub(crate) fn can_reach_sink(&self, node: NodeId, uses: &[u64]) -> bool {
+    /// Returns whether a partial path of `side` at `node` that consumes `uses` of each
+    /// resource can still be completed within every budget, judged by the cached minima:
+    /// a path from the source can still reach the sink, and a path to the sink can still
+    /// be reached from the source. A `false` is a proof; a `true` is not, since the
+    /// minima of different resources may come from different paths.
+    pub(crate) fn can_complete(&self, side: Side, node: NodeId, uses: &[u64]) -> bool {
         let resources = self.resource_count();
-        let minima = &self.minimum_to_sink[node.index() * resources..][..resources];
+        let all_minima = match side {
+            Side::Forward => &self.minimum_to_sink,
+            Side::Backward => &self.minimum_from_source,
+        };
+        let minima = &all_minima[node.index() * resources..][..resources];
         minima
             .iter()
             .zip(uses)
@@ -201,30 +213,37 @@ fn negative_cost_sum(costs: &[i64], edges: u32) -> Result<i64, CostError> {
 }
 
 /// Returns, for each node and resource, the least consumption of that resource on a path
-/// from the node to `sink`, or `None` where every such path exceeds the resource's
-/// budget. Each resource has its own reverse Dijkstra search over the edges entering
-/// each node, which keeps only sums within the budget.
-fn minimum_consumption_to(graph: &Digraph, sink: NodeId, consumption: &[u64], budgets: &[u64]) -> Vec<Option<u64>> {
+/// between `end` and the node, or `None` where every such path exceeds the resource's
+/// budget. Each resource has its own Dijkstra search from `end` along `arcs`, which
+/// keeps only sums within the budget. Along [`Digraph::in_arcs`] it finds paths from
+/// each node to `end`; along [`Digraph::out_arcs`], paths from `end` to each node.
+fn minimum_consumption(
+    graph: &Digraph,
+    end: NodeId,
+    arcs: fn(&Digraph, NodeId) -> &[ArcId],
+    consumption: &[u64],
+    budgets: &[u64],
+) -> Vec<Option<u64>> {
     let resources = budgets.len();
     let mut minima = vec![None; graph.node_count() as usize * resources];
     let mut heap = BinaryHeap::new();
     for (resource, &budget) in budgets.iter().enumerate() {
         let slot = |node: NodeId| node.index() * resources + resource;
-        minima[slot(sink)] = Some(0);
-        heap.push(Reverse((0_u64, sink)));
+        minima[slot(end)] = Some(0);
+        heap.push(Reverse((0_u64, end)));
         while let Some(Reverse((used, node))) = heap.pop() {
             if minima[slot(node)].is_some_and(|minimum| minimum < used) {
                 continue;
             }
-            for &arc in graph.in_arcs(node) {
-                let tail = graph.head(arc);
+            for &arc in arcs(graph, node) {
+                let next = graph.head(arc);
                 let step = consumption[arc.edge().index() * resources + resource];
                 let Some(total) = used.checked_add(step).filter(|&total| total <= budget) else {
                     continue;
                 };
-                if minima[slot(tail)].is_none_or(|minimum| total < minimum) {
-                    minima[slot(tail)] = Some(total);
-                    heap.push(Reverse((total, tail)));
+                if minima[slot(next)].is_none_or(|minimum| total < minimum) {
+                    minima[slot(next)] = Some(total);
+                    heap.push(Reverse((total, next)));
                 }
             }
         }
