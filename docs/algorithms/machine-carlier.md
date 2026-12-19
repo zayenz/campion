@@ -111,6 +111,9 @@ After an error the workspace holds the result of no jobs.
 - On an instance where Schrage's schedule is 11 late and the optimum 2, and on generated
   instances, the search branches; a node limit of one keeps Schrage's schedule as `Feasible`
   with a bound at most the oracle's optimum.
+- Through the command line, a node limit of 5 on `hard-release-lateness.machine` gives a
+  `Feasible` record with a lower bound below its maximum lateness and at most 5 nodes, and
+  the run without limits proves an optimum that lies between the two.
 - A warm workspace gives the same result as a fresh one, and a counting-allocator test
   shows that it repeats a solve that branches without allocating.
 - An instance on identical or uniform machines, with a precedence, with another objective
@@ -134,12 +137,24 @@ assignment: 5@0 1@0 3@0
 `crates/campion-machine-scheduling/formats/machine.md` specifies, and which may be
 compressed as `.gz`, `.xz` or `.zst`. The `cost` line gives the maximum lateness and the
 `assignment` line each job's start as `start@machine`, in job order. `--algorithm` is
-required; `--help` lists the other algorithms. The command runs without limits.
+required; `--help` lists the other algorithms.
 
 `--json` prints the run record instead of the summary, with each placement as an object of
 `machine` and `start`, and `statistics.nodes` the nodes the search evaluated, here 3.
 `--help` lists the exit codes. A file that cannot be read and an instance outside the class
 print an error and exit with code 1.
+
+`--node-limit N` stops the search after N evaluated nodes and `--time-limit SECONDS` after
+that many seconds. A stopped search prints status `Feasible`, its best schedule and a
+`lower bound` line. On `hard-release-lateness.machine`, in the same fixtures directory,
+the search needs 244 nodes to prove the optimum 107; with `--node-limit 5` it prints
+
+```text
+status: Feasible
+cost: 108
+assignment: 164@0 57@0 125@0 117@0 96@0 135@0 72@0 39@0 83@0 24@0 150@0 31@0 141@0 103@0 158@0 173@0 192@0 75@0 99@0 2@0
+lower bound: 106
+```
 
 ## Rust
 

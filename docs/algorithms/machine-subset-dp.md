@@ -99,9 +99,10 @@ assignment: 4@0 1@0 0@0
 `crates/campion-machine-scheduling/formats/machine.md` specifies, and which may be
 compressed as `.gz`, `.xz` or `.zst`. The `cost` line gives the weighted tardiness and the
 `assignment` line each job's placement in file order as `start@machine`. `--json` prints
-the run record instead of the summary, and `--help` lists the exit codes. A file that
-cannot be read, an instance outside the program's class and one whose table is too large
-print an error and exit with code 1:
+the run record instead of the summary, and `--help` lists the exit codes. `--node-limit N`
+and `--time-limit SECONDS` stop the program, which then prints status `Unknown` and exits
+with code 4. A file that cannot be read, an instance outside the program's class and one
+whose table is too large print an error and exit with code 1:
 
 ```text
 error: cannot solve twenty-four-jobs-tardiness.machine: the dynamic program needs 8·2^24 table bytes for 24 jobs, more than its limit of 67108864 bytes

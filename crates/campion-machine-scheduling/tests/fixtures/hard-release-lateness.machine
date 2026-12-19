@@ -1,0 +1,49 @@
+# Twenty jobs with release dates on one machine without preemption, minimising
+# the maximum lateness: seed 2251 of the generator with at most 20 time units
+# per job, release dates up to 200 and due dates up to 240. Carlier's branch
+# and bound evaluates 244 nodes to prove the optimum 107. Stopped after 5
+# nodes it reports a schedule of maximum lateness 108 with the lower bound 106.
+machine-scheduling 20 20 0 0
+machines single
+objective lmax
+preemption no
+job 0 162 1 9
+job 1 40 1 15
+job 2 117 1 10
+job 3 117 1 8
+job 4 92 1 3
+job 5 126 1 6
+job 6 41 1 3
+job 7 35 1 18
+job 8 78 1 13
+job 9 24 1 5
+job 10 76 1 8
+job 11 31 1 8
+job 12 100 1 9
+job 13 51 1 11
+job 14 96 1 6
+job 15 161 1 14
+job 16 192 1 6
+job 17 46 1 8
+job 18 49 1 4
+job 19 2 1 10
+due 0 173
+due 1 101
+due 2 35
+due 3 26
+due 4 25
+due 5 33
+due 6 103
+due 7 219
+due 8 13
+due 9 196
+due 10 198
+due 11 146
+due 12 195
+due 13 184
+due 14 228
+due 15 226
+due 16 122
+due 17 131
+due 18 146
+due 19 5

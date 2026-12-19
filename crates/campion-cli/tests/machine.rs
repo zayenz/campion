@@ -151,6 +151,62 @@ fn carlier_prints_the_largest_lateness_and_the_placements() {
     );
 }
 
+/// Runs Carlier on the hard head/tail fixture and returns its run record.
+fn carlier_on_the_hard_fixture(options: &[&str]) -> Value {
+    let output = solve(
+        &fixture("hard-release-lateness.machine"),
+        "carlier",
+        &[&["--json"], options].concat(),
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn a_node_limit_stops_carlier_with_a_lower_bound_below_its_schedule() {
+    let record = carlier_on_the_hard_fixture(&["--node-limit", "5"]);
+
+    assert_eq!(record["status"], "feasible");
+    let cost = record["solution"]["cost"].as_i64().unwrap();
+    let bound = record["bound"].as_i64().unwrap();
+    assert!(bound < cost, "bound {bound}, cost {cost}");
+    assert!(record["statistics"]["nodes"].as_u64().unwrap() <= 5);
+}
+
+#[test]
+fn carlier_without_a_limit_proves_an_optimum_between_the_stopped_bound_and_schedule() {
+    let capped = carlier_on_the_hard_fixture(&["--node-limit", "5"]);
+    let record = carlier_on_the_hard_fixture(&[]);
+
+    assert_eq!(record["status"], "optimal");
+    let optimum = record["solution"]["cost"].as_i64().unwrap();
+    assert!(optimum >= capped["bound"].as_i64().unwrap());
+    assert!(optimum <= capped["solution"]["cost"].as_i64().unwrap());
+    assert!(record["statistics"]["nodes"].as_u64().unwrap() > 5);
+}
+
+#[test]
+fn a_node_limit_stops_brute_force_without_proving_its_schedule_optimal() {
+    let output = solve(
+        &fixture("lateness.machine"),
+        "brute-force",
+        &["--node-limit", "2", "--json"],
+    );
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["status"], "feasible");
+    assert_eq!(record["statistics"]["nodes"], 2);
+}
+
+#[test]
+fn a_time_limit_must_be_a_positive_number_of_seconds() {
+    let output = solve(&fixture("lateness.machine"), "carlier", &["--time-limit", "0"]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).contains("not a positive number of seconds"));
+}
+
 #[test]
 fn subset_dp_prints_the_weighted_tardiness_and_the_placements() {
     let output = solve(&fixture("tardiness.machine"), "subset-dp", &[]);

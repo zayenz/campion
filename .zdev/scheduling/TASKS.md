@@ -4,8 +4,8 @@
 
 - Total: 59
 - Ready: 5
-- Blocked: 22
-- Done: 32
+- Blocked: 21
+- Done: 33
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -36,7 +36,7 @@
 | [scheduling-025](tasks/025-add-jackson-s-preemptive-schedule-as-an-embeddable-workspace.md) | Add Jackson's preemptive schedule as an embeddable workspace | done | scheduling-018 |
 | [scheduling-026](tasks/026-add-carlier-s-branch-and-bound-for-1-rj-lmax.md) | Add Carlier's branch and bound for 1\|rj\|Lmax | done | scheduling-025 |
 | [scheduling-027](tasks/027-add-the-subset-dynamic-program-for-1-wjtj.md) | Add the subset dynamic program for 1‖ΣwjTj | done | scheduling-018 |
-| [scheduling-028](tasks/028-promote-machine-scheduling-to-preview.md) | Promote machine scheduling to preview by completed group | blocked | scheduling-018, scheduling-019, scheduling-020, scheduling-021, scheduling-022, scheduling-023, scheduling-024, scheduling-025, scheduling-026, scheduling-050 |
+| [scheduling-028](tasks/028-promote-machine-scheduling-to-preview.md) | Promote machine scheduling to preview by completed group | ready | scheduling-018, scheduling-019, scheduling-020, scheduling-021, scheduling-022, scheduling-023, scheduling-024, scheduling-025, scheduling-026, scheduling-050 |
 | [scheduling-029](tasks/029-reach-machine-scheduling-from-python.md) | Reach machine scheduling from Python | blocked | scheduling-028 |
 | [scheduling-030](tasks/030-reach-machine-scheduling-from-c.md) | Reach machine scheduling from C++ | blocked | scheduling-028 |
 | [scheduling-031](tasks/031-add-campion-shop-scheduling-with-its-model-checker-and-gener.md) | Add campion-shop-scheduling with its model, checker and generator | ready | scheduling-047 |
@@ -58,7 +58,7 @@
 | [scheduling-047](tasks/047-record-the-scheduling-crate-split-in-an-adr.md) | Record the scheduling crate split in an ADR | done | — |
 | [scheduling-048](tasks/048-add-trees-and-trees-over-task-slices.md) | Add Θ-trees and Θ-Λ trees over task slices | done | scheduling-025 |
 | [scheduling-049](tasks/049-move-cpm-check-and-stn-check-onto-project-and-network.md) | Move cpm::check and stn::check onto Project | done | — |
-| [scheduling-050](tasks/050-give-campion-machine-solve-a-time-limit-and-a-node-limit.md) | Give campion machine solve a time limit and a node limit | ready | — |
+| [scheduling-050](tasks/050-give-campion-machine-solve-a-time-limit-and-a-node-limit.md) | Give campion machine solve a time limit and a node limit | done | — |
 | [scheduling-051](tasks/051-draw-deadline-and-optimality-conclusions-in-the-rcpsp-heuris.md) | Draw deadline and optimality conclusions in the RCPSP heuristic reports | done | — |
 | [scheduling-052](tasks/052-compare-the-rcpsp-heuristics-on-common-sets-and-add-seeded-s.md) | Compare the RCPSP heuristics on common sets and add seeded sampling | blocked | scheduling-051, structure-027 (structure: open) |
 | [scheduling-053](tasks/053-try-an-interval-energy-lower-bound-for-rcpsp-at-a-candidate.md) | Try an interval-energy lower bound for RCPSP at a candidate horizon | ready | scheduling-051 |

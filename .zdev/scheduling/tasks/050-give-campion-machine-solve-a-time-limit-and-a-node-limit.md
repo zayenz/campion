@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-050"
 key = "machine-limits"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -26,11 +26,19 @@ blocked_by = []
 
 ## Done when
 
-- [ ] `campion machine solve` accepts `--time-limit` and `--node-limit`, and the help text names the algorithms that honour them.
-- [ ] A CLI test runs Carlier on the committed hard head/tail fixture with a small node limit and gets a feasible, not optimal, result whose lower bound is below its makespan and whose node count is at most the limit.
-- [ ] A test runs the same fixture without a limit and gets an optimal result whose makespan is at least the capped run's lower bound.
-- [ ] A CLI test shows a node limit stops the brute-force oracle without reporting optimal.
+- [x] `campion machine solve` accepts `--time-limit` and `--node-limit`, and the help text names the algorithms that honour them.
+- [x] A CLI test runs Carlier on the committed hard head/tail fixture with a small node limit and gets a feasible, not optimal, result whose lower bound is below its makespan and whose node count is at most the limit.
+- [x] A test runs the same fixture without a limit and gets an optimal result whose makespan is at least the capped run's lower bound.
+- [x] A CLI test shows a node limit stops the brute-force oracle without reporting optimal.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+campion machine solve takes --time-limit (shared parse_seconds) and --node-limit; Carlier, brute force and the subset DP run through solve_with_limits, the rules unchanged. New hard-release-lateness.machine fixture (Carlier proves 107 in 244 nodes; node limit 5 gives Feasible 108 with bound 106). Four CLI tests; Carlier and subset-DP docs describe the limits.
+
+Validation:
+
+- Worktree verifier: just rust exit 0; fixture behaviour confirmed with the release binary; doc ordering fix rechecked (git diff --check clean); identical staged diff on main.

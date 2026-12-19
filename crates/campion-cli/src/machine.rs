@@ -2,14 +2,16 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::Duration;
 
+use campion_core::Limits;
 use campion_machine_scheduling::runner::{
     ActivitySelection, Assignment, BruteForce, Carlier, Edd, IntervalPartitioning, Jps, Lawler, LawlerMoore, List, Lpt,
     McNaughton, MooreHodgson, Smith, Spt, SubsetDp, WeightedIntervals,
 };
 use clap::{Args, Subcommand, ValueEnum};
 
-use crate::{EXIT_CODES, solve};
+use crate::{EXIT_CODES, parse_seconds, solve, solve_with_limits};
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
@@ -26,22 +28,7 @@ pub(crate) enum Command {
 /// Runs `command` and returns the exit code of its result.
 pub(crate) fn run(command: Command) -> ExitCode {
     match command {
-        Command::Solve(args) => match args.algorithm {
-            MachineAlgorithm::Smith => solve(&Smith, &args.instance, args.json),
-            MachineAlgorithm::Edd => solve(&Edd, &args.instance, args.json),
-            MachineAlgorithm::MooreHodgson => solve(&MooreHodgson, &args.instance, args.json),
-            MachineAlgorithm::LawlerMoore => solve(&LawlerMoore, &args.instance, args.json),
-            MachineAlgorithm::Lawler => solve(&Lawler, &args.instance, args.json),
-            MachineAlgorithm::Mcnaughton => solve(&McNaughton, &args.instance, args.json),
-            MachineAlgorithm::Jps => solve(&Jps, &args.instance, args.json),
-            MachineAlgorithm::Carlier => solve(&Carlier, &args.instance, args.json),
-            MachineAlgorithm::SubsetDp => solve(&SubsetDp, &args.instance, args.json),
-            MachineAlgorithm::List => solve(&List, &args.instance, args.json),
-            MachineAlgorithm::Lpt => solve(&Lpt, &args.instance, args.json),
-            MachineAlgorithm::Spt => solve(&Spt, &args.instance, args.json),
-            MachineAlgorithm::Assignment => solve(&Assignment, &args.instance, args.json),
-            MachineAlgorithm::BruteForce => solve(&BruteForce, &args.instance, args.json),
-        },
+        Command::Solve(args) => solve_machine(&args),
         Command::Intervals(args) => match args.algorithm {
             IntervalAlgorithm::ActivitySelection => solve(&ActivitySelection, &args.instance, args.json),
             IntervalAlgorithm::WeightedIntervals => solve(&WeightedIntervals, &args.instance, args.json),
@@ -73,9 +60,48 @@ pub(crate) struct MachineSolveArgs {
     #[arg(long, value_enum)]
     algorithm: MachineAlgorithm,
 
+    /// Stop the solve after this many seconds. Only Carlier, the subset dynamic program
+    /// and brute force honour the limits. Carlier and brute force then report the best
+    /// schedule found, Carlier with a lower bound, and the subset dynamic program reports
+    /// no schedule
+    #[arg(long, value_name = "SECONDS", value_parser = parse_seconds)]
+    time_limit: Option<Duration>,
+
+    /// Stop the solve after this many search nodes, which Carlier counts as evaluated
+    /// nodes of its branch and bound, the subset dynamic program as subsets of jobs and
+    /// brute force as complete schedules. Unlike a time limit, it stops at the same point
+    /// on every run
+    #[arg(long, value_name = "N")]
+    node_limit: Option<u64>,
+
     /// Print the JSON run record instead of a summary
     #[arg(long)]
     json: bool,
+}
+
+fn solve_machine(args: &MachineSolveArgs) -> ExitCode {
+    let instance = &args.instance;
+    let json = args.json;
+    let limits = Limits {
+        time: args.time_limit,
+        nodes: args.node_limit,
+    };
+    match args.algorithm {
+        MachineAlgorithm::Smith => solve(&Smith, instance, json),
+        MachineAlgorithm::Edd => solve(&Edd, instance, json),
+        MachineAlgorithm::MooreHodgson => solve(&MooreHodgson, instance, json),
+        MachineAlgorithm::LawlerMoore => solve(&LawlerMoore, instance, json),
+        MachineAlgorithm::Lawler => solve(&Lawler, instance, json),
+        MachineAlgorithm::Mcnaughton => solve(&McNaughton, instance, json),
+        MachineAlgorithm::Jps => solve(&Jps, instance, json),
+        MachineAlgorithm::Carlier => solve_with_limits(&Carlier, instance, limits, json),
+        MachineAlgorithm::SubsetDp => solve_with_limits(&SubsetDp, instance, limits, json),
+        MachineAlgorithm::List => solve(&List, instance, json),
+        MachineAlgorithm::Lpt => solve(&Lpt, instance, json),
+        MachineAlgorithm::Spt => solve(&Spt, instance, json),
+        MachineAlgorithm::Assignment => solve(&Assignment, instance, json),
+        MachineAlgorithm::BruteForce => solve_with_limits(&BruteForce, instance, limits, json),
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
