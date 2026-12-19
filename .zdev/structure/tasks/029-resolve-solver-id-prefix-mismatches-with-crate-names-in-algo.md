@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-029"
 key = "solver-id-prefixes"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "low"
@@ -29,9 +29,17 @@ Decision, 2026-12-12 after the external review: keep the three prefixes. Renamin
 
 ## Done when
 
-- [ ] The solver id rule in `docs/conventions.md` names the family slugs `stable`, `project` and `machine` as the documented exceptions to the crate-name rule, and the "Known deviations" entry for prefixes is gone.
-- [ ] `docs/conventions.md` records that `campion-path-search` has no default features on purpose, and what a consumer must change before that default can change.
+- [x] The solver id rule in `docs/conventions.md` names the family slugs `stable`, `project` and `machine` as the documented exceptions to the crate-name rule, and the "Known deviations" entry for prefixes is gone.
+- [x] `docs/conventions.md` records that `campion-path-search` has no default features on purpose, and what a consumer must change before that default can change.
 
 ## Validation
 
 - `git diff --check`
+
+## Result
+
+Recorded the short solver id slugs stable, project and machine as deliberate exceptions to the crate-name rule, with the rule that a solver gets a new id only when its algorithm or result contract changes, and moved path-search's lean default features from known deviations to deliberate exceptions with the consumer change required before formats can become a default.
+
+Validation:
+
+- git diff --check clean; independent verifier PASS (facts checked against algorithms.toml and Cargo manifests).

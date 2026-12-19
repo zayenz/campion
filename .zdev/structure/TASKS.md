@@ -3,9 +3,9 @@
 # Tasks: structure
 
 - Total: 33
-- Ready: 3
+- Ready: 2
 - Blocked: 1
-- Done: 29
+- Done: 30
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -37,7 +37,7 @@
 | [structure-026](tasks/026-add-cooperative-cancellation-to-campion-core-limits.md) | Add a cooperative cancellation handle beside campion_core::Limits | blocked | structure-027, pbqp-130 (pbqp: done), pbqp-136 (pbqp: open) |
 | [structure-027](tasks/027-unify-limits-nodes-and-heuristic-iteration-accounting-across.md) | Define the work unit behind Limits::nodes for each algorithm that takes Limits | ready | — |
 | [structure-028](tasks/028-settle-the-cross-family-parallelism-policy-adr-0015.md) | Settle ADR 0015 by accepting both current parallel designs | done | — |
-| [structure-029](tasks/029-resolve-solver-id-prefix-mismatches-with-crate-names-in-algo.md) | Document the short solver id prefixes and path-search's lean default as decisions | ready | — |
+| [structure-029](tasks/029-resolve-solver-id-prefix-mismatches-with-crate-names-in-algo.md) | Document the short solver id prefixes and path-search's lean default as decisions | done | — |
 | [structure-030](tasks/030-bring-the-architecture-principle-and-adr-0010-in-line-with-c.md) | Bring the architecture principle and ADR 0010 in line with current practice | done | — |
 | [structure-031](tasks/031-let-pbqp-s-runner-tell-its-algorithms-from-its-configuration.md) | Let PBQP's runner tell its algorithms from its configurations | done | — |
 | [structure-032](tasks/032-label-known-benchmark-values-by-what-they-establish.md) | Label known benchmark values by what they establish | done | — |

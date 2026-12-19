@@ -54,7 +54,13 @@ New family crates and solvers follow these rules:
   `pagerank::Links` that the workspace table below names.
 - **Settings** live in a struct named `Options`.
 - **Solver ids** follow `<family>.<algorithm>` (for example `flow.ssp`), where
-  `<family>` is the crate name without `campion-`.
+  `<family>` is the crate name without `campion-`. Three families use a shorter
+  slug, and these slugs are stable: `stable` for `campion-stable-matching`,
+  `project` for `campion-project-scheduling` and `machine` for
+  `campion-machine-scheduling`. Renaming them would change every manifest, run
+  record and comparison script without changing a result. A solver gets a new
+  id when its algorithm or its result contract changes, not when its family
+  slug would.
 
 ## Embedding in other solvers
 
@@ -116,9 +122,6 @@ deviations remain in the codebase:
 - **Free check functions:** `contraction_hierarchy::check_query` in
   `campion-path-search` is a free function rather than a method on the instance
   or model.
-- **Solver id prefixes:** in `algorithms.toml`, `campion-stable-matching` uses
-  `stable.*`, `campion-project-scheduling` uses `project.*`, and
-  `campion-machine-scheduling` uses `machine.*`.
 - **Shadowed `Outcome`:** `campion-flow::bipartite::Outcome` shadows
   `campion_core::Outcome`.
 - **Heuristics without `Limits`:** `campion-network::louvain` and
@@ -126,13 +129,6 @@ deviations remain in the codebase:
   `Communities` with an exact `i128` quality; their runner adapters report
   `Feasible`. Leiden's refinement draws with `f64` `exp`, so a seed repeats on
   one platform but not necessarily across platforms.
-- **Opt-in `formats`:** `campion-path-search` has no default features, so its
-  `formats` feature is off by default. `campion-flow`,
-  `campion-project-scheduling`, `campion-network`, the `campion` facade and the
-  Python and C++ bindings depend on it with default features, and a default
-  `formats` would pull Iris and `campion-graph/formats` into each of them.
-  Those crates must disable default features before `formats` can become a
-  default.
 
 ## Deliberate exceptions
 
@@ -144,6 +140,13 @@ deviations remain in the codebase:
   a generic signature would not carry these arguments, and floating-point
   weights would break the exact comparison. Revisit this when a second caller
   needs another numeric type.
+- **No default features in `campion-path-search`:** its `formats` feature is
+  off by default on purpose. `campion-flow`, `campion-project-scheduling`,
+  `campion-network`, the `campion` facade and the Python and C++ bindings
+  depend on it with default features, and a default `formats` would pull Iris
+  and `campion-graph/formats` into each of them. Before `formats` can become a
+  default, each of those consumers must set `default-features = false` on its
+  `campion-path-search` dependency and enable the features it needs.
 
 ## Parallel code
 
