@@ -1,10 +1,12 @@
 //! The adapter through `campion-runner`, on `p min` files with known outcomes.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
+use campion_flow::OptimalFlow;
 use campion_flow::runner::{BruteForce, ChinesePostman, NetworkSimplex, Ssp, Unbounded};
-use campion_runner::{CostValue, RecordedSolution, RunError, run};
+use campion_runner::{Adapter, CostValue, RecordedSolution, RunError, run};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
@@ -46,7 +48,7 @@ fn brute_force_reports_an_unbounded_network_as_an_error() {
 
 #[test]
 fn ssp_finds_the_optimal_flow() {
-    let record = run(&Ssp, &fixture("tiny.dimacs"), Limits::default()).unwrap();
+    let record = run(&Ssp::default(), &fixture("tiny.dimacs"), Limits::default()).unwrap();
 
     assert_eq!(record.solver.id, "flow.ssp");
     assert_eq!(record.status, Status::Optimal);
@@ -61,7 +63,7 @@ fn ssp_finds_the_optimal_flow() {
 
 #[test]
 fn ssp_reports_an_infeasible_network() {
-    let record = run(&Ssp, &fixture("infeasible.dimacs"), Limits::default()).unwrap();
+    let record = run(&Ssp::default(), &fixture("infeasible.dimacs"), Limits::default()).unwrap();
 
     assert_eq!(record.status, Status::Infeasible);
     assert_eq!(record.solution, None);
@@ -69,7 +71,7 @@ fn ssp_reports_an_infeasible_network() {
 
 #[test]
 fn ssp_reports_an_unbounded_network_as_an_error() {
-    let error = run(&Ssp, &fixture("unbounded.dimacs"), Limits::default()).unwrap_err();
+    let error = run(&Ssp::default(), &fixture("unbounded.dimacs"), Limits::default()).unwrap_err();
 
     let RunError::Solve { source, .. } = error else {
         panic!("an unbounded network is a failed solve, not {error}")
@@ -79,7 +81,7 @@ fn ssp_reports_an_unbounded_network_as_an_error() {
 
 #[test]
 fn network_simplex_finds_the_optimal_flow() {
-    let record = run(&NetworkSimplex, &fixture("tiny.dimacs"), Limits::default()).unwrap();
+    let record = run(&NetworkSimplex::default(), &fixture("tiny.dimacs"), Limits::default()).unwrap();
 
     assert_eq!(record.solver.id, "flow.network_simplex");
     assert_eq!(record.status, Status::Optimal);
@@ -94,7 +96,12 @@ fn network_simplex_finds_the_optimal_flow() {
 
 #[test]
 fn network_simplex_reports_an_infeasible_network() {
-    let record = run(&NetworkSimplex, &fixture("infeasible.dimacs"), Limits::default()).unwrap();
+    let record = run(
+        &NetworkSimplex::default(),
+        &fixture("infeasible.dimacs"),
+        Limits::default(),
+    )
+    .unwrap();
 
     assert_eq!(record.status, Status::Infeasible);
     assert_eq!(record.solution, None);
@@ -102,7 +109,12 @@ fn network_simplex_reports_an_infeasible_network() {
 
 #[test]
 fn network_simplex_reports_an_unbounded_network_as_an_error() {
-    let error = run(&NetworkSimplex, &fixture("unbounded.dimacs"), Limits::default()).unwrap_err();
+    let error = run(
+        &NetworkSimplex::default(),
+        &fixture("unbounded.dimacs"),
+        Limits::default(),
+    )
+    .unwrap_err();
 
     let RunError::Solve { source, .. } = error else {
         panic!("an unbounded network is a failed solve, not {error}")
@@ -117,11 +129,16 @@ fn ssp_and_network_simplex_record_a_cost_whose_products_cancel() {
         certificate: vec![10_000_000_000, 10_000_000_000],
     });
 
-    let record = run(&Ssp, &fixture("cancelling.dimacs"), Limits::default()).unwrap();
+    let record = run(&Ssp::default(), &fixture("cancelling.dimacs"), Limits::default()).unwrap();
     assert_eq!(record.status, Status::Optimal);
     assert_eq!(record.solution, expected);
 
-    let record = run(&NetworkSimplex, &fixture("cancelling.dimacs"), Limits::default()).unwrap();
+    let record = run(
+        &NetworkSimplex::default(),
+        &fixture("cancelling.dimacs"),
+        Limits::default(),
+    )
+    .unwrap();
     assert_eq!(record.status, Status::Optimal);
     assert_eq!(record.solution, expected);
 }
@@ -152,4 +169,44 @@ fn chinese_postman_refuses_other_files() {
     let error = run(&ChinesePostman, &fixture("tiny.dimacs"), Limits::default()).unwrap_err();
 
     assert!(matches!(error, RunError::Read { .. }), "{error}");
+}
+
+#[test]
+fn ssp_and_network_simplex_record_potentials_that_prove_the_optimum_on_request() {
+    let path = fixture("tiny.dimacs");
+    let network = Ssp::default().read("dimacs", &fs::read(&path).unwrap()).unwrap();
+    let records = [
+        run(&Ssp::default().record_potentials(true), &path, Limits::default()).unwrap(),
+        run(
+            &NetworkSimplex::default().record_potentials(true),
+            &path,
+            Limits::default(),
+        )
+        .unwrap(),
+    ];
+
+    for record in records {
+        let id = &record.solver.id;
+        assert_eq!(record.solver.configuration["record_potentials"], "true", "{id}");
+        let optimal = OptimalFlow {
+            flows: record.solution.unwrap().certificate,
+            potentials: record.witness.flatten().unwrap(),
+        };
+        assert_eq!(network.check_optimal(&optimal), Ok(8), "{id}");
+    }
+}
+
+#[test]
+fn ssp_and_network_simplex_records_leave_out_the_potentials_by_default() {
+    let path = fixture("tiny.dimacs");
+    let records = [
+        run(&Ssp::default(), &path, Limits::default()).unwrap(),
+        run(&NetworkSimplex::default(), &path, Limits::default()).unwrap(),
+    ];
+
+    for record in records {
+        let id = &record.solver.id;
+        assert!(record.solver.configuration.is_empty(), "{id}");
+        assert_eq!(record.witness.flatten(), None, "{id}");
+    }
 }

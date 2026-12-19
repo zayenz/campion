@@ -23,10 +23,19 @@ pub(crate) enum Command {
 /// Runs `command` and returns the exit code of its result.
 pub(crate) fn run(command: Command) -> ExitCode {
     match command {
-        Command::MinCost(args) => match args.algorithm {
-            FlowAlgorithm::Ssp => solve(&Ssp, &args.instance, args.json),
-            FlowAlgorithm::NetworkSimplex => solve(&NetworkSimplex, &args.instance, args.json),
-        },
+        Command::MinCost(args) => {
+            let record = args.record_potentials;
+            match args.algorithm {
+                FlowAlgorithm::Ssp => {
+                    let adapter = Ssp::default().record_potentials(record);
+                    solve(&adapter, &args.instance, args.json)
+                }
+                FlowAlgorithm::NetworkSimplex => {
+                    let adapter = NetworkSimplex::default().record_potentials(record);
+                    solve(&adapter, &args.instance, args.json)
+                }
+            }
+        }
         Command::ChinesePostman(args) => solve(&ChinesePostman, &args.instance, args.json),
     }
 }
@@ -40,6 +49,11 @@ pub(crate) struct MinCostArgs {
     /// paths suits networks that need few paths, and network simplex small and dense ones
     #[arg(long, value_enum, default_value_t = FlowAlgorithm::Ssp)]
     algorithm: FlowAlgorithm,
+
+    /// Keep the node potentials that prove an optimal flow in the run record's witness,
+    /// one per node. Without the flag the witness is null
+    #[arg(long)]
+    record_potentials: bool,
 
     /// Print the JSON run record instead of a summary
     #[arg(long)]

@@ -60,6 +60,27 @@ fn the_algorithm_option_runs_network_simplex() {
 }
 
 #[test]
+fn record_potentials_keeps_a_potential_per_node_as_the_witness() {
+    for algorithm in ALGORITHMS {
+        let plain = min_cost(&flow_fixture("tiny"), &["--algorithm", algorithm, "--json"]);
+        let recording = min_cost(
+            &flow_fixture("tiny"),
+            &["--algorithm", algorithm, "--record-potentials", "--json"],
+        );
+
+        let plain: Value = serde_json::from_slice(&plain.stdout).unwrap();
+        assert_eq!(plain["witness"], Value::Null, "{algorithm}");
+        assert_eq!(recording.status.code(), Some(0), "{algorithm}");
+        let recording: Value = serde_json::from_slice(&recording.stdout).unwrap();
+        assert_eq!(
+            recording["solver"]["configuration"]["record_potentials"], "true",
+            "{algorithm}"
+        );
+        assert_eq!(recording["witness"].as_array().map(Vec::len), Some(3), "{algorithm}");
+    }
+}
+
+#[test]
 fn an_infeasible_network_exits_with_its_code() {
     for algorithm in ALGORITHMS {
         let output = min_cost(&flow_fixture("infeasible"), &["--algorithm", algorithm]);

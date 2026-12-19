@@ -66,14 +66,14 @@ mod tests {
 
     #[test]
     fn the_ssp_manifest_holds_checked_results() {
-        assert_flow_manifest_holds("flow-ssp", &Ssp, ssp_outcome, network_simplex::solve);
+        assert_flow_manifest_holds("flow-ssp", &Ssp::default(), ssp_outcome, network_simplex::solve);
     }
 
     #[test]
     fn the_network_simplex_manifest_holds_checked_results() {
         assert_flow_manifest_holds(
             "flow-network-simplex",
-            &NetworkSimplex,
+            &NetworkSimplex::default(),
             network_simplex::solve,
             ssp_outcome,
         );

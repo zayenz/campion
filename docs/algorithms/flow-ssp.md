@@ -281,7 +281,12 @@ capacity of 9223372036854775807, which is `i64::MAX`, is infinite.
 infeasible network exits with code 3. A file that cannot be read, a network that
 `Network::new` refuses, a total cost that overflows `i64` and an unbounded network print an
 error and exit with code 1. `statistics.nodes` is zero, because the solve counts no search
-nodes. The run record has no place for the potentials or the cut, which the library returns.
+nodes. By default the run record's witness is `null`, and the record has no place for the
+cut, which the library returns. `--record-potentials` keeps the potentials of an optimal flow
+as the witness, one per node in node order, and adds `record_potentials = "true"` to the
+solver configuration. With the record's flows they make an `OptimalFlow` that
+`Network::check_optimal` confirms. The runner adapter selects this with
+`Ssp::default().record_potentials(true)`.
 
 ## Rust
 

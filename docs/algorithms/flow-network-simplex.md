@@ -174,8 +174,9 @@ assignment: 3 3 1
 ```
 
 `--algorithm` chooses the solver of `campion flow min-cost`: `ssp`, the default, or
-`network-simplex`. The file, the output, `--json` and the exit codes are those of
-[successive shortest paths](flow-ssp.md#command-line).
+`network-simplex`. The file, the output, `--json`, `--record-potentials` and the exit codes are
+those of [successive shortest paths](flow-ssp.md#command-line). The runner adapter keeps the
+potentials with `NetworkSimplex::default().record_potentials(true)`.
 
 ## Rust
 

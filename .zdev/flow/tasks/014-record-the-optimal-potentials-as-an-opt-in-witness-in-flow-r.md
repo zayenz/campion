@@ -3,7 +3,7 @@ schema_version = 1
 id = "flow-014"
 key = "potentials-witness"
 area = "flow"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -30,11 +30,19 @@ The Hoffman cut and the unbounded cycle need a record schema change; the separat
 
 ## Done when
 
-- [ ] SSP and network simplex adapters accept `record_potentials = "true"` and then record the potentials of an optimal run as the witness, in node order.
-- [ ] A test reads a record's flows and potentials back and confirms them with `Network::check_optimal`.
-- [ ] Without the option, records are unchanged, and the runner module docs and the flow documentation pages describe the option.
+- [x] SSP and network simplex adapters accept `record_potentials = "true"` and then record the potentials of an optimal run as the witness, in node order.
+- [x] A test reads a record's flows and potentials back and confirms them with `Network::check_optimal`.
+- [x] Without the option, records are unchanged, and the runner module docs and the flow documentation pages describe the option.
 
 ## Validation
 
 - cargo test -p campion-flow -p campion-cli --locked
 - just rust
+
+## Result
+
+The Ssp and NetworkSimplex runner adapters gain record_potentials(bool) (mirroring PBQP record_certificate) with Witness = Option<Vec<i64>>: an optimal run with the option records OptimalFlow::potentials in node order and the solver configuration gets record_potentials = "true"; default records are unchanged. campion flow min-cost gains --record-potentials. A test rebuilds OptimalFlow from the record alone and confirms it with Network::check_optimal for both solvers; docs describe the option. Runner schema and campion_core::Outcome unchanged; adapters are now built with ::default().
+
+Validation:
+
+- just rust passed in the worktree rebased on main (including a coordinator fix to flow-013's runner test for the non-unit adapters); verifier compared default CLI records between main and the branch (identical apart from elapsed time); independent verifier pass

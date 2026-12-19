@@ -10,9 +10,10 @@
 //! use campion_core::Limits;
 //! use campion_flow::runner::{NetworkSimplex, Ssp};
 //!
-//! let record = campion_runner::run(&Ssp, Path::new("instance.dimacs"), Limits::default())?;
+//! let record = campion_runner::run(&Ssp::default(), Path::new("instance.dimacs"), Limits::default())?;
 //! println!("{:?}", record.status);
-//! let record = campion_runner::run(&NetworkSimplex, Path::new("instance.dimacs"), Limits::default())?;
+//! let simplex = NetworkSimplex::default().record_potentials(true);
+//! let record = campion_runner::run(&simplex, Path::new("instance.dimacs"), Limits::default())?;
 //! println!("{:?}", record.status);
 //! # Ok::<(), campion_runner::RunError>(())
 //! ```
@@ -23,7 +24,15 @@
 //! are `i64`, so results are exact.
 //!
 //! The certificate is each edge's flow, in file order, and the cost is the flow's total
-//! cost. An infeasible network is reported infeasible. An unbounded network is an error,
+//! cost. The witness is `null` by default. [`Ssp`] and [`NetworkSimplex`] made with
+//! `record_potentials(true)`, which the `--record-potentials` flag of `campion flow
+//! min-cost` selects, also record the potentials that prove an optimum, one per node in
+//! node order, and their solver configuration has `record_potentials = "true"`. The
+//! flows and the potentials make an [`OptimalFlow`](crate::OptimalFlow) for
+//! [`Network::check_optimal`]. Potentials are one integer per node, so default records
+//! leave them out.
+//!
+//! An infeasible network is reported infeasible. An unbounded network is an error,
 //! [`Unbounded`], which the runner reports as a failed solve, because
 //! [`Status`](campion_core::Status) has no place for it and the run record none for its
 //! cycle. So is a total cost that overflows `i64`.
@@ -63,13 +72,25 @@ pub const SOLVER_IDS: &[&str] = &[
 
 /// Runs [`ssp::solve`] on `p min` files.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct Ssp;
+pub struct Ssp {
+    records_potentials: bool,
+}
+
+impl Ssp {
+    /// Returns the adapter whose records keep the potentials of an optimal run as the
+    /// witness if `record` is true; see the [module documentation](self).
+    pub fn record_potentials(self, record: bool) -> Self {
+        Self {
+            records_potentials: record,
+        }
+    }
+}
 
 impl Adapter for Ssp {
     type Instance = Network<i64>;
     type Cost = i64;
     type Assignment = Vec<i64>;
-    type Witness = ();
+    type Witness = Option<Vec<i64>>;
 
     fn direction(&self) -> Direction {
         Direction::Minimise
@@ -78,7 +99,7 @@ impl Adapter for Ssp {
     fn solver(&self) -> SolverInfo {
         SolverInfo {
             id: "flow.ssp".to_owned(),
-            configuration: BTreeMap::new(),
+            configuration: solver_configuration(self.records_potentials),
             seed: None,
         }
     }
@@ -91,20 +112,32 @@ impl Adapter for Ssp {
         0
     }
 
-    fn solve(&self, network: &Network<i64>, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
-        timed_report(network, || Ok(ssp::solve(network)?))
+    fn solve(&self, network: &Network<i64>, _limits: Limits) -> Result<FlowReport, FamilyError> {
+        timed_report(network, self.records_potentials, || Ok(ssp::solve(network)?))
     }
 }
 
 /// Runs [`network_simplex::solve`] on `p min` files.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct NetworkSimplex;
+pub struct NetworkSimplex {
+    records_potentials: bool,
+}
+
+impl NetworkSimplex {
+    /// Returns the adapter whose records keep the potentials of an optimal run as the
+    /// witness if `record` is true; see the [module documentation](self).
+    pub fn record_potentials(self, record: bool) -> Self {
+        Self {
+            records_potentials: record,
+        }
+    }
+}
 
 impl Adapter for NetworkSimplex {
     type Instance = Network<i64>;
     type Cost = i64;
     type Assignment = Vec<i64>;
-    type Witness = ();
+    type Witness = Option<Vec<i64>>;
 
     fn direction(&self) -> Direction {
         Direction::Minimise
@@ -113,7 +146,7 @@ impl Adapter for NetworkSimplex {
     fn solver(&self) -> SolverInfo {
         SolverInfo {
             id: "flow.network_simplex".to_owned(),
-            configuration: BTreeMap::new(),
+            configuration: solver_configuration(self.records_potentials),
             seed: None,
         }
     }
@@ -126,8 +159,8 @@ impl Adapter for NetworkSimplex {
         0
     }
 
-    fn solve(&self, network: &Network<i64>, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
-        timed_report(network, || Ok(network_simplex::solve(network)))
+    fn solve(&self, network: &Network<i64>, _limits: Limits) -> Result<FlowReport, FamilyError> {
+        timed_report(network, self.records_potentials, || Ok(network_simplex::solve(network)))
     }
 }
 
@@ -139,7 +172,7 @@ impl Adapter for BruteForce {
     type Instance = Network<i64>;
     type Cost = i64;
     type Assignment = Vec<i64>;
-    type Witness = ();
+    type Witness = Option<Vec<i64>>;
 
     fn direction(&self) -> Direction {
         Direction::Minimise
@@ -161,8 +194,8 @@ impl Adapter for BruteForce {
         0
     }
 
-    fn solve(&self, network: &Network<i64>, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
-        timed_report(network, || Ok(brute_force::solve(network)?))
+    fn solve(&self, network: &Network<i64>, _limits: Limits) -> Result<FlowReport, FamilyError> {
+        timed_report(network, false, || Ok(brute_force::solve(network)?))
     }
 }
 
@@ -227,13 +260,32 @@ impl Adapter for ChinesePostman {
     }
 }
 
-/// Times `solve` on `network` and reports its outcome as the run record keeps it.
+/// The witness of a minimum-cost flow adapter: the potentials of an optimal run, if it
+/// records them.
+type Potentials = Option<Vec<i64>>;
+
+/// The report of a minimum-cost flow adapter.
+type FlowReport = Report<i64, Vec<i64>, Potentials>;
+
+/// Returns the solver configuration of a minimum-cost flow adapter, with `record_potentials = "true"` if
+/// `records_potentials` says so.
+fn solver_configuration(records_potentials: bool) -> BTreeMap<String, String> {
+    let mut configuration = BTreeMap::new();
+    if records_potentials {
+        configuration.insert("record_potentials".to_owned(), "true".to_owned());
+    }
+    configuration
+}
+
+/// Times `solve` on `network` and reports its outcome as the run record keeps it, with
+/// the potentials as the witness if `records_potentials` says so.
 fn timed_report(
     network: &Network<i64>,
+    records_potentials: bool,
     solve: impl FnOnce() -> Result<FlowOutcome<i64>, FamilyError>,
-) -> Result<Report<i64, Vec<i64>>, FamilyError> {
+) -> Result<FlowReport, FamilyError> {
     let start = Instant::now();
-    let outcome = recorded_outcome(network, solve()?)?;
+    let outcome = recorded_outcome(network, solve()?, records_potentials)?;
     Ok(Report {
         outcome,
         statistics: Statistics {
@@ -244,12 +296,17 @@ fn timed_report(
 }
 
 /// Returns a solve's outcome as the run record keeps it, as [the module](self) describes.
-fn recorded_outcome(network: &Network<i64>, outcome: FlowOutcome<i64>) -> Result<Outcome<i64, Vec<i64>>, FamilyError> {
+fn recorded_outcome(
+    network: &Network<i64>,
+    outcome: FlowOutcome<i64>,
+    records_potentials: bool,
+) -> Result<Outcome<i64, Vec<i64>, Potentials>, FamilyError> {
     match outcome {
         FlowOutcome::Optimal(optimal) => {
             let cost = network.check_flow(&optimal.flows)?;
             let solution = Solution::new(optimal.flows, cost).expect("a checked cost is finite");
-            Ok(Outcome::Optimal { solution, witness: () })
+            let witness = records_potentials.then_some(optimal.potentials);
+            Ok(Outcome::Optimal { solution, witness })
         }
         FlowOutcome::Infeasible(_) => Ok(Outcome::Infeasible),
         FlowOutcome::Unbounded(_) => Err(Unbounded.into()),
