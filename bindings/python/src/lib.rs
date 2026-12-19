@@ -6,6 +6,7 @@ mod clique;
 mod clustering;
 mod flow;
 mod graph;
+mod network;
 mod path_search;
 mod pbqp;
 mod project_scheduling;
@@ -26,6 +27,9 @@ mod _campion {
 
     #[pymodule_export]
     use crate::graph::graph;
+
+    #[pymodule_export]
+    use crate::network::network;
 
     #[pymodule_export]
     use crate::path_search::path_search;

@@ -1,9 +1,9 @@
 # Communities by Louvain
 
-Maturity: preview. The module is `campion_network::louvain`, which is its final path, and its
-id in run records and `algorithms.toml` is `network.louvain`. The facade reaches it as
-`campion::network::louvain`, with the `network` feature, which is on by default. It has no
-Python or C++ interface yet.
+Maturity: preview. The module is `campion_network::louvain`, which is its final path, and
+its id in run records and `algorithms.toml` is `network.louvain`. The facade reaches it as
+`campion::network::louvain`, with the `network` feature, which is on by default. Python
+reaches it as `campion.network.louvain`. It has no C++ interface yet.
 
 ## What it does
 
@@ -155,6 +155,36 @@ assert_eq!(found.labels, [0; 6]);
 assert_eq!(found.modularity.to_f64(), 0.5);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+## Python
+
+`campion.network.louvain` takes a `campion.graph.Graph`, optional non-negative `int64`
+weights, one per edge, and the keyword arguments `resolution`, a `Fraction` or an `int`,
+and `seed`. It returns `labels` as a read-only `int64` array, and the modularity as an
+exact `Fraction`, `quality`, and as Rust's scaled integer, `scaled` over `scale`:
+
+```python
+from fractions import Fraction
+
+from campion import graph, network
+
+# Two triangles joined by the edge 2-3.
+triangles = graph.Graph(6, [0, 1, 2, 3, 4, 5, 2], [1, 2, 0, 4, 5, 3, 3])
+
+found = network.louvain(triangles)
+print(found.labels, found.quality, found.scaled, found.scale)
+print(network.louvain(triangles, resolution=Fraction(1, 2), seed=3).quality)
+```
+
+```text
+[0 0 0 1 1 1] 5/14 70 196
+17/28
+```
+
+Without weights the graph is its simple graph, and with them every edge adds its weight, as
+[the multigraph example](network-diameter.md#parallel-edges-and-self-loops-in-python)
+shows. A negative resolution and refused weights raise `ValueError`, and a `Digraph`
+raises `TypeError`. The solve releases the GIL.
 
 ## Benchmarks
 

@@ -1,9 +1,9 @@
 # Closeness and harmonic closeness
 
-Maturity: preview. The module is `campion_network::closeness`, which is its final path, and
-its id in run records and `algorithms.toml` is `network.closeness`. The facade reaches it as
-`campion::network::closeness`, with the `network` feature, which is on by default. It has no
-Python or C++ interface yet.
+Maturity: preview. The module is `campion_network::closeness`, which is its final path,
+and its id in run records and `algorithms.toml` is `network.closeness`. The facade reaches
+it as `campion::network::closeness`, with the `network` feature, which is on by default.
+Python reaches it as `campion.network.closeness`. It has no C++ interface yet.
 
 ## What it does
 
@@ -178,6 +178,33 @@ assert_eq!(found.of(NodeId::new(0)), Ratio::from_integer(0));
 assert_eq!(found.harmonic(), [0.0, 1.0, 1.5]);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+## Python
+
+`campion.network.closeness` takes a `campion.graph.Graph` or `Digraph` and optional
+`int64` weights, as `campion.network.diameter` does. `per_node` holds each node's
+closeness as an exact `fractions.Fraction`, equal to Rust's `Ratio`, since a Python
+integer has no fixed width. `harmonic` is a read-only `float64` array, and
+`distance_total` an `int`:
+
+```python
+from campion import graph, network
+
+# A path 0-1-2 and a node 3 on its own.
+path = graph.Graph(4, [0, 1], [1, 2])
+
+found = network.closeness(path)
+print(found.per_node)
+print(found.harmonic, found.distance_total)
+```
+
+```text
+(Fraction(4, 9), Fraction(2, 3), Fraction(4, 9), Fraction(0, 1))
+[1.5 2.  1.5 0. ] 8
+```
+
+Weights raise errors as for [the diameter](network-diameter.md#python). The solve releases
+the GIL.
 
 ## Benchmarks
 

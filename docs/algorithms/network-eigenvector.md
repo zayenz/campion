@@ -3,7 +3,7 @@
 Maturity: preview. The module is `campion_network::eigenvector`, which is its final path,
 and its id in run records and `algorithms.toml` is `network.eigenvector`. The facade
 reaches it as `campion::network::eigenvector`, with the `network` feature, which is on by
-default. It has no Python or C++ interface yet.
+default. Python reaches it as `campion.network.eigenvector`. It has no C++ interface yet.
 
 ## What it does
 
@@ -149,6 +149,36 @@ assert!(Links::from(&star).check_eigenvector(&found).is_ok());
 let mut workspace = EigenvectorWorkspace::new();
 assert_eq!(workspace.solve((&star).into(), &options)?.scores, found.scores);
 ```
+
+## Python
+
+`campion.network.eigenvector` takes a `campion.graph.Graph` and the keyword arguments
+`tolerance` and `max_iterations`, and returns `scores`, `eigenvalue`, `residual`,
+`iterations` and `converged`:
+
+```python
+import math
+
+from campion import graph, network
+
+# A star with centre 0 and three leaves, which is bipartite.
+star = graph.Graph(4, [0, 0, 0], [1, 2, 3])
+
+found = network.eigenvector(star)
+print(found.converged, found.scores.round(4), round(found.eigenvalue, 4))
+print(math.isclose(found.scores[0], math.sqrt(0.5)))
+```
+
+```text
+True [0.7071 0.4082 0.4082 0.4082] 1.7321
+True
+```
+
+As in Rust, a solve that reaches `max_iterations` is a result with `converged` false. A
+graph without nodes, a disconnected graph and a negative tolerance raise `ValueError`, and
+a `Digraph` raises `TypeError`. The adjacency matrix counts every link, as
+[the multigraph example](network-diameter.md#parallel-edges-and-self-loops-in-python)
+shows for PageRank. The solve releases the GIL.
 
 ## Benchmarks
 

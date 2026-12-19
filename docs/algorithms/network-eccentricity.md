@@ -3,7 +3,7 @@
 Maturity: preview. The module is `campion_network::eccentricity`, which is its final path,
 and its id in run records and `algorithms.toml` is `network.eccentricity`. The facade
 reaches it as `campion::network::eccentricity`, with the `network` feature, which is on by
-default. It has no Python or C++ interface yet.
+default. Python reaches it as `campion.network.eccentricity`. It has no C++ interface yet.
 
 ## What it does
 
@@ -178,6 +178,33 @@ let cycle = Digraph::from_edges(3, &[0, 1, 2], &[1, 2, 0])?;
 let found = eccentricity::solve(&Instance::directed(&cycle))?;
 assert_eq!(found.as_slice(), [2, 2, 2]);
 ```
+
+## Python
+
+`campion.network.eccentricity` takes a `campion.graph.Graph` or `Digraph` and optional
+`int64` weights, as `campion.network.diameter` does, and returns `per_node`, `radius`,
+`diameter`, `centre` and `periphery`. This is the graph of the Rust example:
+
+```python
+from campion import graph, network
+
+# A path of four nodes with a triangle hanging off node 2.
+path = graph.Graph(5, [0, 1, 2, 2, 3], [1, 2, 3, 4, 4])
+
+found = network.eccentricity(path)
+print(found.per_node, found.radius, found.diameter)
+print(found.centre, found.periphery)
+```
+
+```text
+[3 2 2 3 3] 2 3
+[1 2] [0 3 4]
+```
+
+The arrays are read-only `int64` arrays. A graph without nodes gives empty arrays, with
+`radius` and `diameter` set to `None`. A graph that is not connected and a digraph that is
+not strongly connected raise `ValueError`, and weights as for
+[the diameter](network-diameter.md#python). The solve releases the GIL.
 
 ## Benchmarks
 

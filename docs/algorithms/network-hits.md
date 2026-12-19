@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_network::hits`, which is its final path, and its
 id in run records and `algorithms.toml` is `network.hits`. The facade reaches it as
-`campion::network::hits`, with the `network` feature, which is on by default. It has no
-Python or C++ interface yet.
+`campion::network::hits`, with the `network` feature, which is on by default. Python
+reaches it as `campion.network.hits`. It has no C++ interface yet.
 
 ## What it does
 
@@ -172,6 +172,34 @@ assert_eq!(hits::solve((&tied).into(), &options), Err(HitsError::NotUnique));
 let mut workspace = HitsWorkspace::new();
 assert_eq!(workspace.solve(links, &options)?.hubs, found.hubs);
 ```
+
+## Python
+
+`campion.network.hits` takes a `campion.graph.Graph` or `Digraph` and the keyword arguments
+`tolerance` and `max_iterations`, and returns `hubs`, `authorities`, `eigenvalue`,
+`hub_residual`, `authority_residual` and `iterations`. This is the digraph of the Rust
+example:
+
+```python
+from campion import graph, network
+
+# Nodes 0 and 1 both link to 2 and 3, and node 1 also to 4.
+links = graph.Digraph(5, [0, 0, 1, 1, 1], [2, 3, 2, 3, 4])
+
+found = network.hits(links)
+print(found.hubs.round(4))
+print(found.authorities.round(4))
+```
+
+```text
+[0.4384 0.5616 0.     0.     0.    ]
+[0.     0.     0.3904 0.3904 0.2192]
+```
+
+Rust reports a solve that reaches `max_iterations` as an error, so Python raises
+`campion.network.NotConvergedError`, a subclass of `RuntimeError`. Scores that are not
+unique, as on a star, and a negative tolerance raise `ValueError`. The solve releases the
+GIL.
 
 ## Benchmarks
 

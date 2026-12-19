@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_network::pagerank`, which is its final path, and
 its id in run records and `algorithms.toml` is `network.pagerank`. The facade reaches it
-as `campion::network::pagerank`, with the `network` feature, which is on by default. It
-has no Python or C++ interface yet.
+as `campion::network::pagerank`, with the `network` feature, which is on by default.
+Python reaches it as `campion.network.pagerank`. It has no C++ interface yet.
 
 ## What it does
 
@@ -151,6 +151,46 @@ let personalised = pagerank::Options { personalisation: Some(&weights), ..pagera
 let mut workspace = PageRankWorkspace::new();
 assert!(workspace.solve(links, &personalised)?.scores[0] > found.scores[0]);
 ```
+
+## Python
+
+`campion.network.pagerank` takes a `campion.graph.Graph` or `Digraph` and the keyword
+arguments `alpha`, `personalisation`, `dangling` (`"personalisation"` or `"uniform"`),
+`tolerance` and `max_iterations`, with Rust's defaults. A graph passes in as it is, without
+being copied, so one graph serves the distance measures and PageRank alike. A solve that
+reaches `max_iterations` is a result, as in Rust, with `converged` false and its
+`residual`, `error_bound` and `iterations`:
+
+```python
+from fractions import Fraction
+
+from campion import graph, network
+
+# A four-cycle 0-1-2-3 with the chord 0-2, built once for every measure.
+square = graph.Graph(4, [0, 1, 2, 3, 0], [1, 2, 3, 0, 2])
+
+print(network.diameter(square).length)
+print(network.closeness(square).per_node == (1, Fraction(3, 4), 1, Fraction(3, 4)))
+
+ranked = network.pagerank(square)
+print(ranked.converged, ranked.iterations, ranked.scores.round(4))
+
+# Three steps are not enough: the result says so, with its residual and bound.
+stopped = network.pagerank(square, max_iterations=3)
+print(stopped.converged, stopped.iterations, round(stopped.residual, 4), round(stopped.error_bound, 4))
+```
+
+```text
+2
+True
+True 44 [0.2952 0.2048 0.2952 0.2048]
+False 3 0.0516 0.3437
+```
+
+The error bound holds whether or not the solve converged. `personalisation` is converted to
+`float64`. Options that Rust refuses raise `ValueError`. PageRank counts every link, as
+[the multigraph example](network-diameter.md#parallel-edges-and-self-loops-in-python)
+shows. Python has no checker. The solve releases the GIL.
 
 ## Benchmarks
 

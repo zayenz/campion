@@ -1,9 +1,9 @@
 # Node and edge betweenness
 
 Maturity: preview. The module is `campion_network::betweenness`, which is its final path,
-and its id in run records and `algorithms.toml` is `network.betweenness`. The facade reaches
-it as `campion::network::betweenness`, with the `network` feature, which is on by default.
-It has no Python or C++ interface yet.
+and its id in run records and `algorithms.toml` is `network.betweenness`. The facade
+reaches it as `campion::network::betweenness`, with the `network` feature, which is on by
+default. Python reaches it as `campion.network.betweenness`. It has no C++ interface yet.
 
 ## What it does
 
@@ -211,6 +211,44 @@ let found = betweenness::solve(&Instance::directed(&path), &options)?;
 assert_eq!(found.of(NodeId::new(1)), 0.5);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+## Python
+
+`campion.network.betweenness` takes a `campion.graph.Graph` or `Digraph` and optional
+`int64` weights, as `campion.network.diameter` does, and the keyword arguments `counting`,
+`"exact"` or `"float"`, `normalized` and `endpoints`. It returns `per_node` and `per_edge`
+as read-only `float64` arrays, and `maximum`:
+
+```python
+from campion import graph, network
+
+# A path 0-1-2 with a second edge 1-2 and a self-loop at 2.
+path = graph.Graph(3, [0, 1, 2, 2], [1, 2, 1, 2])
+
+found = network.betweenness(path)
+print(found.per_node, found.per_edge, found.maximum)
+
+# A chain of 129 diamonds has 2**129 shortest paths from end to end.
+sources = [3 * d + offset for d in range(129) for offset in (0, 0, 1, 2)]
+targets = [3 * d + offset for d in range(129) for offset in (1, 2, 3, 3)]
+chain = graph.Graph(3 * 129 + 1, sources, targets)
+try:
+    network.betweenness(chain)
+except network.PathCountOverflowError as error:
+    print(error)
+print(network.betweenness(chain, counting="float").maximum > 0)
+```
+
+```text
+[0. 1. 0.] [2. 2. 2. 0.] 1.0
+a shortest-path count does not fit in 128 bits
+True
+```
+
+A path count beyond 128 bits under `"exact"`, or one that is not finite under `"float"`,
+raises `campion.network.PathCountOverflowError`, a subclass of `OverflowError`, which no
+other measure raises. An unknown `counting` raises `ValueError`, and weights raise errors
+as for [the diameter](network-diameter.md#python). The solve releases the GIL.
 
 ## Benchmarks
 

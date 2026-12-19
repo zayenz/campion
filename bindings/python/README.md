@@ -14,6 +14,7 @@ Rust.
 - `campion.pbqp`
 - `campion.graph`
 - `campion.path_search`
+- `campion.network`
 - `campion.flow`
 - `campion.clique`
 - `campion.clustering`

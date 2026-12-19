@@ -1,9 +1,9 @@
 # Diameter
 
 Maturity: preview. The module is `campion_network::diameter`, which is its final path, and
-its id in run records and `algorithms.toml` is `network.diameter`. The facade reaches it as
-`campion::network::diameter`, with the `network` feature, which is on by default. It has no
-Python or C++ interface yet.
+its id in run records and `algorithms.toml` is `network.diameter`. The facade reaches it
+as `campion::network::diameter`, with the `network` feature, which is on by default.
+Python reaches it as `campion.network.diameter`. It has no C++ interface yet.
 
 ## What it does
 
@@ -199,6 +199,69 @@ let cycle = Digraph::from_edges(3, &[0, 1, 2], &[1, 2, 0])?;
 let found = diameter::solve(&Instance::directed(&cycle))?;
 assert_eq!((found.length, found.certificate), (2, Certificate::Exhaustive));
 ```
+
+## Python
+
+`campion.network.diameter` takes a `campion.graph.Graph` or `Digraph` as it is, without
+copying it, and optional `int64` weights, one per edge, and returns the `length` and the
+`witness` pair, from the first node to the second:
+
+```python
+from campion import graph, network
+
+# A six-cycle 0-1-2-3-4-5 with a pendant node 6 on node 4.
+cycle = graph.Graph(7, [0, 1, 2, 3, 4, 5, 4], [1, 2, 3, 4, 5, 0, 6])
+
+found = network.diameter(cycle)
+print(found.length, found.witness)
+print(network.diameter(cycle, [1, 1, 1, 1, 1, 1, 5]).length)
+```
+
+```text
+4 (1, 6)
+8
+```
+
+The bound log stays in Rust, so Python has no checker. A graph without nodes, one that is
+not connected and a digraph that is not strongly connected raise `ValueError`, as does a
+weight that Rust refuses. Weights of another dtype raise `TypeError`. The solve releases
+the GIL.
+
+### Parallel edges and self-loops in Python
+
+`campion.network` keeps the three readings of a multigraph apart, as Rust does. The
+distance measures take the cheapest parallel edge, through `distance::Instance`; PageRank,
+eigenvector, Katz and HITS count every link, through `pagerank::Links`; and Louvain and
+Leiden add up the weights, through `modularity::Instance`. One small graph with a parallel
+edge and a self-loop shows all three:
+
+```python
+from campion import graph, network
+
+# A path 0-1-2 whose edge 1-2 is doubled, with a self-loop on node 2.
+multigraph = graph.Graph(3, [0, 1, 1, 2], [1, 2, 2, 2])
+weights = [1, 4, 2, 3]
+
+# Distances: the lighter of the two parallel edges, and no self-loop.
+print(network.eccentricity(multigraph, weights).per_node)
+# PageRank: every link counts, so node 2 scores above node 0, its equal on the path.
+print(network.pagerank(multigraph).scores.round(3))
+print(network.pagerank(graph.Graph(3, [0, 1], [1, 2])).scores.round(3))
+# Modularity: the simple graph without weights, W = 2, and every weight added with
+# them, W = 1 + 4 + 2 + 3 = 10. The scale is 4W² at resolution 1.
+print(network.louvain(multigraph).scale, network.louvain(multigraph, weights).scale)
+```
+
+```text
+[3 2 3]
+[0.17  0.424 0.405]
+[0.257 0.486 0.257]
+16 400
+```
+
+With weights the lightest edge between 1 and 2, of weight 2, serves, so node 0 is 3 from
+node 2. PageRank sends two shares of node 1's score to node 2 and gives node 2 a link back
+to itself. Louvain's `scale` is q·4W², which shows the total weight W each reading takes.
 
 ## Benchmarks
 

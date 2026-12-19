@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-020"
 key = "network-python"
 area = "network"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -36,12 +36,20 @@ Test what crosses the boundary, not the algorithms again: do not port the Rust o
 
 ## Done when
 
-- [ ] Each solver has a pytest on a committed fixture, and a CLI test asserts the same expected result.
-- [ ] One `campion.graph.Graph` and one `campion.graph.Digraph` each pass, unchanged, into several `campion.network` functions in the same test.
-- [ ] Closeness returns `Fraction` values equal to Rust's exact ratios.
-- [ ] Betweenness path-count overflow and an unconverged PageRank are distinct, typed outcomes, and the unconverged result exposes its residual and iteration count.
-- [ ] The documentation pages gain Python sections, including the shared-graph example with an unconverged result and the parallel-edge and loop example.
+- [x] Each solver has a pytest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] One `campion.graph.Graph` and one `campion.graph.Digraph` each pass, unchanged, into several `campion.network` functions in the same test.
+- [x] Closeness returns `Fraction` values equal to Rust's exact ratios.
+- [x] Betweenness path-count overflow and an unconverged PageRank are distinct, typed outcomes, and the unconverged result exposes its residual and iteration count.
+- [x] The documentation pages gain Python sections, including the shared-graph example with an unconverged result and the parallel-edge and loop example.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+Added campion.network: diameter, eccentricity, closeness, betweenness, PageRank, eigenvector, Katz, HITS, Louvain and Leiden on the shared Arc-backed graph handles, GIL released around every solve, exact Fraction closeness, PathCountOverflowError and NotConvergedError, matching stubs, and Python sections on all ten network doc pages.
+
+Validation:
+
+- Worktree verifier: just python exit 0 (861 passed), just rust exit 0; all 11 doc examples run with exact output; values match the CLI tests on the same fixtures. On main after merge, changed lines identical and cargo check -p campion-python passes.

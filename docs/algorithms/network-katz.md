@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_network::katz`, which is its final path, and its
 id in run records and `algorithms.toml` is `network.katz`. The facade reaches it as
-`campion::network::katz`, with the `network` feature, which is on by default. It has no
-Python or C++ interface yet.
+`campion::network::katz`, with the `network` feature, which is on by default. Python
+reaches it as `campion.network.katz`. It has no C++ interface yet.
 
 ## What it does
 
@@ -135,6 +135,39 @@ assert_eq!(links.check_katz(&options, &found), Ok(()));
 let mut workspace = KatzWorkspace::new();
 assert_eq!(workspace.solve(links, &options)?.scores, found.scores);
 ```
+
+## Python
+
+`campion.network.katz` takes a `campion.graph.Graph` or `Digraph` and the keyword arguments
+`alpha`, `beta`, `tolerance` and `max_iterations`, and returns `scores`, `iterations`,
+`residual` and `error_bound`, which is `None` where Rust's is:
+
+```python
+from campion import graph, network
+
+# A path 0 -> 1 -> 2: node 1 gets β + αβ, and node 2 gets β + α(β + αβ).
+path = graph.Digraph(3, [0, 1], [1, 2])
+
+found = network.katz(path, alpha=0.5)
+print(found.scores, found.error_bound is not None)
+
+# On a star with alpha 0.6 the centrality does not exist.
+star = graph.Graph(4, [0, 0, 0], [1, 2, 3])
+try:
+    network.katz(star, alpha=0.6)
+except network.NotConvergedError as error:
+    print(type(error).__name__)
+```
+
+```text
+[1.   1.5  1.75] True
+NotConvergedError
+```
+
+Rust reports a solve that reaches `max_iterations` as an error, so Python raises
+`campion.network.NotConvergedError`, a subclass of `RuntimeError`, with the iteration count
+and the residual in its message. Invalid options raise `ValueError`. The solve releases the
+GIL.
 
 ## Benchmarks
 

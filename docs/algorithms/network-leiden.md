@@ -1,9 +1,9 @@
 # Connected communities by Leiden
 
-Maturity: preview. The module is `campion_network::leiden`, which is its final path, and its
-id in run records and `algorithms.toml` is `network.leiden`. The facade reaches it as
-`campion::network::leiden`, with the `network` feature, which is on by default. It has no
-Python or C++ interface yet.
+Maturity: preview. The module is `campion_network::leiden`, which is its final path, and
+its id in run records and `algorithms.toml` is `network.leiden`. The facade reaches it as
+`campion::network::leiden`, with the `network` feature, which is on by default. Python
+reaches it as `campion.network.leiden`. It has no C++ interface yet.
 
 ## What it does
 
@@ -202,6 +202,34 @@ assert_eq!(found.quality, instance.cpm(&found.labels, options.resolution)?);
 assert_eq!(found.quality.to_f64(), 3.0);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+## Python
+
+`campion.network.leiden` takes what `campion.network.louvain` takes and the keyword
+argument `objective`, `"modularity"` or `"cpm"`, and returns the same `Communities`, whose
+`scale` is q for CPM:
+
+```python
+from fractions import Fraction
+
+from campion import graph, network
+
+# Two triangles joined by the edge 2-3.
+triangles = graph.Graph(6, [0, 1, 2, 3, 4, 5, 2], [1, 2, 0, 4, 5, 3, 3])
+
+found = network.leiden(triangles)
+print(found.labels, found.quality)
+cpm = network.leiden(triangles, objective="cpm", resolution=Fraction(1, 2))
+print(cpm.labels, cpm.quality, cpm.scaled, cpm.scale)
+```
+
+```text
+[0 0 0 1 1 1] 5/14
+[0 0 0 1 1 1] 3 6 2
+```
+
+Errors are those of [Louvain](network-louvain.md#python), and an unknown objective raises
+`ValueError`. The solve releases the GIL.
 
 ## Benchmarks
 

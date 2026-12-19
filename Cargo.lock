@@ -396,6 +396,7 @@ dependencies = [
  "campion-core",
  "campion-flow",
  "campion-graph",
+ "campion-network",
  "campion-path-search",
  "campion-pbqp",
  "campion-project-scheduling",
