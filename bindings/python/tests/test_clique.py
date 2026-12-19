@@ -27,7 +27,7 @@ def read_graph(name: str) -> graph.Graph:
 @pytest.mark.parametrize(
     ("solve", "fixture", "expected"),
     [
-        (clique.max_clique, "two-triangles", [3, 4, 5]),
+        (clique.max_clique, "two-triangles", [0, 1, 2]),
         (clique.max_independent_set, "two-triangles", [0, 3]),
         (clique.min_vertex_cover, "two-triangles", [1, 2, 4, 5]),
         (clique.max_clique, "petersen", [0, 1]),

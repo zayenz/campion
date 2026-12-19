@@ -45,7 +45,7 @@ fn solve_finds_a_maximum_clique_by_default() {
     let output = solve(&two_triangles(), &[]);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 3\nassignment: 3 4 5\n");
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 3\nassignment: 0 1 2\n");
 }
 
 #[test]
@@ -107,7 +107,7 @@ fn branch_and_bound_finds_a_maximum_clique() {
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(record["solver"]["id"], "clique.max_clique");
     assert_eq!(record["status"], "optimal");
-    assert_eq!(record["solution"]["certificate"], json!([3, 4, 5]));
+    assert_eq!(record["solution"]["certificate"], json!([0, 1, 2]));
 }
 
 #[test]

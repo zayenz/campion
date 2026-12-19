@@ -57,7 +57,7 @@ void solvers_find_the_cli_sets() {
         Direction direction;
     };
     const std::vector<Case> cases{
-        {.solve = clique::max_clique, .fixture = "two-triangles", .nodes = {3, 4, 5}, .direction = Direction::Maximise},
+        {.solve = clique::max_clique, .fixture = "two-triangles", .nodes = {0, 1, 2}, .direction = Direction::Maximise},
         {
             .solve = clique::max_independent_set,
             .fixture = "two-triangles",

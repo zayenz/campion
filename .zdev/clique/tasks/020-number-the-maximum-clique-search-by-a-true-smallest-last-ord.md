@@ -3,7 +3,7 @@ schema_version = 1
 id = "clique-020"
 key = "smallest-last-search-order"
 area = "clique"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -27,11 +27,19 @@ The maximum-clique branch and bound numbers its candidates by a true smallest-la
 
 ## Done when
 
-- [ ] The search order is a true smallest-last order, and a test pins that property on a small graph where the current peeling order differs.
-- [ ] Release runs on the reference and challenge manifests report nodes and times under the new order, and the challenge manifest and docs/algorithms/clique-max-clique.md name instances that stay hard for the fixed solver.
-- [ ] VeriPB accepts proofs of finished and stopped solves with the new order, and the oracle tests pass.
+- [x] The search order is a true smallest-last order, and a test pins that property on a small graph where the current peeling order differs.
+- [x] Release runs on the reference and challenge manifests report nodes and times under the new order, and the challenge manifest and docs/algorithms/clique-max-clique.md name instances that stay hard for the fixed solver.
+- [x] VeriPB accepts proofs of finished and stopped solves with the new order, and the oracle tests pass.
 
 ## Validation
 
 - `just rust`
 - `just veripb`
+
+## Result
+
+The maximum clique search numbers nodes by a true smallest-last order (repeatedly remove a node of least remaining degree, ties to the lowest id, via a BTreeSet); core numbers and the dropped-prefix split are unchanged, so proof logging still holds. A proptest checks the order against a brute-force replay, the degeneracy checker and core_decomposition. The two-triangles pinned result moved to the other optimum {0,1,2} in CLI, Python, C++ and docs; the VeriPB tamper test uses gnp(30,70,9) and stopped limits are [1,10,100,500]. docs/algorithms/clique-max-clique.md and the manifests report the 31 DIMACS reference instances Optimal and 5 challenge instances Feasible at 60 s, with Prosser comparisons.
+
+Validation:
+
+- verifier: just python (824), just cpp (15/15), just veripb passed; just rust passed apart from one baseline campion-bench subset-DP test that timed out in a debug build at load ~450, which passed on rerun with the rest of cargo test --workspace; independent verifier pass. Coordinator reworded one doc sentence so the measured commit stays accurate after landing.

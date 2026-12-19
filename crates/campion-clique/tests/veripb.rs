@@ -93,7 +93,7 @@ fn veripb_accepts_the_proofs_of_finished_solves() {
 fn veripb_accepts_the_proofs_of_stopped_solves() {
     let directory = directory("veripb-stopped");
     let graph = gnp(80, 80, 5).unwrap();
-    for nodes in [1, 10, 100, 1000] {
+    for nodes in [1, 10, 100, 500] {
         let limits = Limits {
             nodes: Some(nodes),
             ..Limits::default()
@@ -146,8 +146,8 @@ fn without_large_last_class(line: &str) -> Option<String> {
 #[ignore = "tier 2: needs VeriPB; run `just veripb`"]
 fn veripb_rejects_a_colour_bound_without_a_class() {
     let directory = directory("veripb-tampered");
-    let graph = gnp(30, 70, 3).unwrap();
-    let (model, proof) = write_proof(&directory, "gnp-30-70-3", &graph, Limits::default());
+    let graph = gnp(30, 70, 9).unwrap();
+    let (model, proof) = write_proof(&directory, "gnp-30-70-9", &graph, Limits::default());
     let accepted = run_veripb(&model, &proof);
     assert!(accepted.status.success(), "{}", describe(&accepted));
 

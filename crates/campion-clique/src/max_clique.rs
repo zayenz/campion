@@ -27,8 +27,10 @@
 //!
 //! **Initial order.** A clique of more than k nodes lies in the k-core, so the search
 //! drops each node whose core number is below the incumbent's size. It numbers the rest
-//! in the reverse of the degeneracy order of [`degeneracy::core_decomposition`], the last
-//! node peeled first, as MCS does, and works on a [`BitGraph`] of them in that order.
+//! in the reverse of a smallest-last order, the last node removed first, as MCS and BBMC
+//! do, and works on a [`BitGraph`] of them in that order. The smallest-last order removes
+//! the nodes one at a time, each time a node with the fewest neighbours among those left
+//! and the lowest id among equals, as Prosser's minimum-width order does.
 //!
 //! **Colouring bound.** At each search node, the candidates are the nodes joined to every
 //! node of the current clique. They are coloured greedily as BBMC does: colour 1 takes the
@@ -98,15 +100,18 @@
 //!   branch-and-bound algorithm for finding a maximum clique, WALCOM 2010 (MCS).
 //! - E. Tomita and T. Seki, An efficient branch-and-bound algorithm for finding a maximum
 //!   clique, DMTCS 2003 (MCQ and its colour bound).
-//! - V. Batagelj and M. Zaveršnik, An O(m) algorithm for cores decomposition of networks,
-//!   arXiv:cs/0310049, 2003 (the degeneracy order).
+//! - D. W. Matula and L. L. Beck, Smallest-last ordering and clustering and graph coloring
+//!   algorithms, Journal of the ACM 30(3), 1983 (the smallest-last order). Prosser's
+//!   `minWidthOrder` gives the tie rule.
 
+use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 use std::time::Instant;
 
 use campion_core::{Bound, Limits, Outcome, Report, Solution, Statistics};
 use campion_graph::colouring::{self, Colouring};
-use campion_graph::{BitGraph, Graph, NodeId, degeneracy};
+use campion_graph::degeneracy::CoreDecomposition;
+use campion_graph::{BitGraph, Graph, NodeId, SimpleGraph};
 
 /// The report of a maximum clique solve. The witness is the colouring that proves the
 /// bound, which an optimal solve that the search finishes does not have.
@@ -208,7 +213,7 @@ pub(crate) trait SearchObserver {
     /// it optimal. No other step follows.
     fn settled_by_colouring(&mut self, colouring: &Colouring);
 
-    /// The core numbers dropped the nodes `dropped`, in peeling order, and the search
+    /// The core numbers dropped the nodes `dropped`, in smallest-last order, and the search
     /// numbers the rest as `originals` lists them.
     fn search_ordered(&mut self, dropped: &[NodeId], originals: &[NodeId]);
 
@@ -236,16 +241,16 @@ impl SearchObserver for () {
 /// The nodes of a graph split by the core numbers before the search.
 struct SearchOrder {
     /// The nodes that a clique larger than the incumbent could hold, in the reverse of
-    /// the degeneracy order.
+    /// the smallest-last order.
     kept: Vec<NodeId>,
-    /// The other nodes, in the degeneracy order.
+    /// The other nodes, in the smallest-last order.
     dropped: Vec<NodeId>,
 }
 
 /// Splits the nodes of `graph` into those that a clique of more than `incumbent_size`
 /// nodes could hold and the rest.
 fn search_order(graph: &Graph, incumbent_size: usize) -> SearchOrder {
-    let cores = degeneracy::core_decomposition(graph);
+    let cores = smallest_last(graph);
     // Core numbers never fall along the order, so the dropped nodes are a prefix of it.
     let dropped_count = cores
         .order
@@ -256,6 +261,46 @@ fn search_order(graph: &Graph, incumbent_size: usize) -> SearchOrder {
     SearchOrder {
         kept: kept.iter().rev().copied().collect(),
         dropped: dropped.to_vec(),
+    }
+}
+
+/// Returns the smallest-last order of `graph` with each node's core number.
+///
+/// The order removes the nodes one at a time, each time a node with the fewest distinct
+/// neighbours among those left, other than itself, and the lowest id among equals. A
+/// node's core number is the largest such count at removal up to and including its own,
+/// so core numbers never fall along the order. The nodes with core numbers below k are
+/// therefore a prefix of it, and the rest is the smallest-last order of the k-core.
+///
+/// [`core_decomposition`](campion_graph::degeneracy::core_decomposition) gives the same
+/// core numbers, but among the nodes of one core number it need not remove the one with
+/// the fewest neighbours left. This takes O((n + m) log n) time for n nodes and m edges.
+fn smallest_last(graph: &Graph) -> CoreDecomposition {
+    let simple = SimpleGraph::new(graph);
+    let nodes = (0..graph.node_count()).map(NodeId::new);
+    let mut degrees: Vec<u32> = nodes.clone().map(|node| simple.degree(node)).collect();
+    let mut remaining: BTreeSet<(u32, NodeId)> = nodes.map(|node| (degrees[node.index()], node)).collect();
+
+    let mut core_numbers = vec![0; graph.node_count() as usize];
+    let mut order = Vec::with_capacity(graph.node_count() as usize);
+    let mut degeneracy = 0;
+    while let Some((degree, node)) = remaining.pop_first() {
+        degeneracy = degeneracy.max(degree);
+        core_numbers[node.index()] = degeneracy;
+        order.push(node);
+        for &neighbour in simple.neighbours(node) {
+            let degree = &mut degrees[neighbour.index()];
+            // A neighbour removed earlier is no longer in `remaining`.
+            if remaining.remove(&(*degree, neighbour)) {
+                *degree -= 1;
+                remaining.insert((*degree, neighbour));
+            }
+        }
+    }
+    CoreDecomposition {
+        core_numbers,
+        order,
+        degeneracy,
     }
 }
 
@@ -378,4 +423,77 @@ fn remove_all(set: &mut [u64], removed: &[u64]) {
 
 fn is_empty(set: &[u64]) -> bool {
     set.iter().all(|&word| word == 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use campion_graph::degeneracy::{self, core_decomposition};
+    use campion_testkit::property_config;
+    use proptest::prelude::*;
+
+    use super::*;
+
+    fn nodes(ids: &[u32]) -> Vec<NodeId> {
+        ids.iter().copied().map(NodeId::new).collect()
+    }
+
+    /// The 4-cycle 0-2-1-3-0, where every node has core number 2.
+    #[test]
+    fn the_order_removes_a_node_with_the_fewest_neighbours_left() {
+        let graph = Graph::from_edges(4, &[0, 0, 1, 1], &[2, 3, 2, 3]).unwrap();
+
+        // Node 0 goes first, as the lowest id. Then nodes 2 and 3 have one neighbour left,
+        // and node 1 has two.
+        assert_eq!(smallest_last(&graph).order, nodes(&[0, 2, 1, 3]));
+        let SearchOrder { kept, dropped } = search_order(&graph, 0);
+        assert_eq!((kept, dropped), (nodes(&[3, 1, 2, 0]), vec![]));
+        // The peeling of `core_decomposition` removes node 2 while it has two neighbours
+        // left, so it is not a smallest-last order.
+        assert_eq!(core_decomposition(&graph).order, nodes(&[3, 2, 1, 0]));
+    }
+
+    /// Multigraphs with self-loops and parallel edges, dense enough for cores of several
+    /// sizes.
+    fn multigraphs() -> impl Strategy<Value = Graph> {
+        (1..=20_u32).prop_flat_map(|nodes| {
+            prop::collection::vec((0..nodes, 0..nodes), 0..=60).prop_map(move |pairs| {
+                let (sources, targets): (Vec<u32>, Vec<u32>) = pairs.into_iter().unzip();
+                Graph::from_edges(nodes, &sources, &targets).unwrap()
+            })
+        })
+    }
+
+    proptest! {
+        #![proptest_config(property_config())]
+
+        #[test]
+        fn the_order_is_smallest_last_and_splits_by_core_number(graph in multigraphs(), incumbent_size in 0..8_usize) {
+            let found = smallest_last(&graph);
+
+            let simple = SimpleGraph::new(&graph);
+            let mut removed = vec![false; graph.node_count() as usize];
+            for &node in &found.order {
+                let degree_left = |node: NodeId| {
+                    simple.neighbours(node).iter().filter(|neighbour| !removed[neighbour.index()]).count()
+                };
+                let least = (0..graph.node_count())
+                    .map(NodeId::new)
+                    .filter(|other| !removed[other.index()])
+                    .min_by_key(|&other| (degree_left(other), other));
+                prop_assert_eq!(Some(node), least);
+                removed[node.index()] = true;
+            }
+
+            let checker = degeneracy::Instance::new(&graph);
+            prop_assert_eq!(checker.check_decomposition(&found.core_numbers, &found.order, found.degeneracy), Ok(()));
+            prop_assert_eq!(&found.core_numbers, &core_decomposition(&graph).core_numbers);
+
+            let SearchOrder { kept, dropped } = search_order(&graph, incumbent_size);
+            let below = |node: &&NodeId| (found.core_numbers[node.index()] as usize) < incumbent_size;
+            let expected_dropped: Vec<NodeId> = found.order.iter().take_while(below).copied().collect();
+            let expected_kept: Vec<NodeId> = found.order[expected_dropped.len()..].iter().rev().copied().collect();
+            prop_assert_eq!(dropped, expected_dropped);
+            prop_assert_eq!(kept, expected_kept);
+        }
+    }
 }

@@ -20,8 +20,11 @@ BBMC, as the rustdoc of `max_clique` describes in full:
    and the colours of a DSATUR colouring bound the largest clique from above. When the two
    meet, the incumbent is optimal and no search is needed.
 2. A clique of more than k nodes lies in the k-core, so nodes whose core number is below
-   the incumbent's size are dropped. The rest are numbered in the reverse of the
-   degeneracy order and copied into a `BitGraph`.
+   the incumbent's size are dropped. The rest are numbered in the reverse of a
+   smallest-last order, as in MCS and BBMC, and copied into a `BitGraph`. That order
+   removes the nodes one at a time, each time a node with the fewest neighbours left and
+   the lowest id among equals, as Prosser's minimum-width order does, and the search
+   numbers the last node removed first.
 3. At each search node the candidates, the nodes joined to the whole current clique, are
    coloured greedily as BBMC does. A candidate of colour c and the candidates before it
    hold no clique of more than c nodes.
@@ -100,7 +103,7 @@ cargo run --release -p campion-cli -- clique solve crates/campion-clique/tests/f
 ```text
 status: Optimal
 cost: 3
-assignment: 3 4 5
+assignment: 0 1 2
 ```
 
 The command reads DIMACS `p edge` and `p col` files and PACE `.gr` files by their `p`
@@ -195,11 +198,15 @@ writes no proofs, and has no checker, so to check a result, use the Rust one.
 
 ## Measured results
 
-These figures come from `benchmarks/clique-max-clique.toml`, 26 DIMACS instances with
-known clique numbers and a 60-second time limit. They were measured at commit `ceef8c15`
-on an Apple M1 Max with 10 logical cores and 64 GiB of memory, running macOS, from one run
-of each instance while other work shared the machine. To reproduce them, run this from a
-clean checkout. The output is evidence, so it is not committed.
+These figures come from `benchmarks/clique-max-clique.toml`, 31 DIMACS instances with
+known clique numbers and a 60-second time limit. They were measured on `32725e0` with
+the smallest-last order applied, on an Apple M1 Max with 10
+logical cores and 64 GiB of memory, running macOS, from one run of each instance. Other
+work kept the machine very heavily loaded, with load averages of 417 before the run and
+453 after it. At load averages near 20, a test build of the same search took under 1.4
+seconds for `p_hat300-3`, against 10.2 here. The search node counts do not depend on the
+load. To reproduce them, run this from a clean checkout. The output is evidence, so it is
+not committed.
 
 ```sh
 just bench benchmarks/clique-max-clique.toml > target/clique-max-clique.jsonl
@@ -207,35 +214,47 @@ just bench benchmarks/clique-max-clique.toml > target/clique-max-clique.jsonl
 
 | Instance | Clique number | Search nodes | Seconds |
 |---|---:|---:|---:|
-| `brock200_1` | 21 | 1,771,026 | 17.5 |
-| `brock200_2` | 12 | 8,753 | 0.009 |
-| `brock200_3` | 15 | 32,808 | 0.369 |
-| `brock200_4` | 17 | 112,150 | 0.985 |
-| `c-fat200-1` | 12 | 4 | 0.0002 |
-| `c-fat200-2` | 24 | 0 | 0.029 |
-| `c-fat200-5` | 58 | 28 | 0.036 |
-| `c-fat500-1` | 14 | 0 | 0.0006 |
-| `c-fat500-10` | 126 | 0 | 0.053 |
+| `brock200_1` | 21 | 301,690 | 2.74 |
+| `brock200_2` | 12 | 3,777 | 0.007 |
+| `brock200_3` | 15 | 13,404 | 0.233 |
+| `brock200_4` | 17 | 53,307 | 0.502 |
+| `c-fat200-1` | 12 | 4 | 0.021 |
+| `c-fat200-2` | 24 | 0 | 0.0003 |
+| `c-fat200-5` | 58 | 27 | 0.002 |
+| `c-fat500-1` | 14 | 0 | 0.0005 |
+| `c-fat500-10` | 126 | 0 | 0.022 |
 | `hamming6-2` | 32 | 0 | 0.0002 |
-| `hamming6-4` | 4 | 81 | 0.0001 |
-| `hamming8-2` | 128 | 0 | 0.044 |
-| `hamming8-4` | 16 | 36,441 | 0.461 |
-| `johnson8-2-4` | 4 | 23 | under 0.0001 |
-| `johnson8-4-4` | 14 | 115 | 0.0003 |
-| `johnson16-2-4` | 8 | 256,099 | 0.392 |
-| `keller4` | 11 | 57,751 | 0.360 |
-| `MANN_a9` | 16 | 2,629 | 0.019 |
-| `p_hat300-1` | 8 | 1,653 | 0.187 |
-| `p_hat300-2` | 25 | 174,458 | 2.21 |
-| `p_hat500-1` | 9 | 14,385 | 0.201 |
-| `san200_0.7_1` | 30 | 2,030 | 0.004 |
-| `san200_0.7_2` | 18 | 273 | 0.002 |
-| `san400_0.5_1` | 13 | 2,380 | 0.017 |
-| `san400_0.7_1` | 40 | 234,049 | 3.25 |
-| `sanr200_0.7` | 18 | 411,284 | 3.58 |
+| `hamming6-4` | 4 | 109 | 0.0002 |
+| `hamming8-2` | 128 | 0 | 0.003 |
+| `hamming8-4` | 16 | 18,105 | 0.136 |
+| `johnson8-2-4` | 4 | 24 | under 0.0001 |
+| `johnson8-4-4` | 14 | 168 | 0.053 |
+| `johnson16-2-4` | 8 | 365,683 | 0.826 |
+| `keller4` | 11 | 11,587 | 0.024 |
+| `MANN_a9` | 16 | 60 | 0.027 |
+| `MANN_a27` | 126 | 37,904 | 2.09 |
+| `p_hat300-1` | 8 | 1,552 | 0.025 |
+| `p_hat300-2` | 25 | 3,298 | 0.014 |
+| `p_hat300-3` | 36 | 486,873 | 10.2 |
+| `p_hat500-1` | 9 | 9,404 | 0.151 |
+| `san200_0.7_1` | 30 | 2,541 | 0.091 |
+| `san200_0.7_2` | 18 | 438 | 0.004 |
+| `san200_0.9_1` | 70 | 71 | 0.005 |
+| `san200_0.9_2` | 60 | 25,992 | 0.783 |
+| `san200_0.9_3` | 44 | 12,183 | 0.335 |
+| `san400_0.5_1` | 13 | 2,931 | 0.145 |
+| `san400_0.7_1` | 40 | 662,718 | 20.4 |
+| `sanr200_0.7` | 18 | 175,485 | 2.23 |
 
-All 26 runs finished `Optimal` with the known clique number and no contradiction. A run
+All 31 runs finished `Optimal` with the known clique number and no contradiction. A run
 with no search nodes was settled by the initial colouring bound.
+
+The node counts are close to those of BBMC with a minimum-width order in Table 4 of
+Prosser's study, which reports thousands of nodes: 301,690 against 301 thousand for
+`brock200_1`, 486,873 against 488 thousand for `p_hat300-3` and 662,718 against 662
+thousand for `san400_0.7_1`. The degeneracy order that the search used before needed
+1,771,026 nodes on `brock200_1` and 17,239,590 on `san200_0.9_2`, which now takes 25,992.
+It did better on a few instances, such as `san400_0.7_1` with 234,049 nodes.
 
 The reference subset is `brock200_2`, `c-fat200-1`, `hamming6-4`, `johnson8-4-4`,
 `keller4`, `MANN_a9`, `p_hat300-1` and `san200_0.7_2`: one instance of each generator
@@ -244,11 +263,22 @@ family, each finished `Optimal` in under half a second.
 ### Challenge instances
 
 `benchmarks/clique-max-clique-challenge.toml` holds five more DIMACS instances with known
-clique numbers and the same 60-second limit. The manifest above leaves them out because
-the solver stopped at the limit below the optimum on each when that set was chosen. These
-figures were measured at commit `24261b43` on the same machine, from one run of each
-instance while other work kept the machine heavily loaded, so a quieter machine would
-search more nodes in the same time.
+clique numbers and the same 60-second limit, on which the solver stops at the limit. Until
+the search numbered its nodes by a smallest-last order, the set held `MANN_a27`,
+`p_hat300-3` and `san200_0.9_1` to `san200_0.9_3`. Those now finish in at most 486,873
+search nodes, so they moved to the manifest above.
+
+The current five were chosen by search nodes, which do not depend on the machine's load.
+BBMC with a minimum-width order needs 132.8, 178.5, 101.6 and 216.5 million nodes for
+`brock400_1`, `brock400_2`, `brock400_3` and `p_hat700-3` in Table 4 of Prosser's study,
+and does not finish `san400_0.9_1`. A test build of this solver had not finished
+`brock400_1` or `san400_0.9_1` after 60 million nodes. A 60-second run on an idle machine
+searches at most about 90 million nodes.
+
+These figures were measured at the same commit and on the same machine as the table above,
+from one run of each instance, with load averages of about 467 before and after the run.
+At load averages of 17 to 35, the test build searched `brock400_1` at about 460,000 nodes
+a second, nearly four times the rate here.
 
 ```sh
 just bench benchmarks/clique-max-clique-challenge.toml > target/clique-max-clique-challenge.jsonl
@@ -256,15 +286,14 @@ just bench benchmarks/clique-max-clique-challenge.toml > target/clique-max-cliqu
 
 | Instance | Clique number | Status | Size found | Upper bound | Search nodes | Seconds |
 |---|---:|---|---:|---:|---:|---:|
-| `MANN_a27` | 126 | Feasible | 125 | 135 | 11,385,450 | 60.0 |
-| `p_hat300-3` | 36 | Feasible | 35 | 70 | 25,208,804 | 60.0 |
-| `san200_0.9_1` | 70 | Feasible | 47 | 80 | 41,156,302 | 60.0 |
-| `san200_0.9_2` | 60 | Optimal | 60 | 60 | 17,239,590 | 41.3 |
-| `san200_0.9_3` | 44 | Feasible | 36 | 65 | 27,189,082 | 60.0 |
+| `brock400_1` | 27 | Feasible | 24 | 92 | 7,143,763 | 60.0 |
+| `brock400_2` | 29 | Feasible | 24 | 93 | 7,565,611 | 60.0 |
+| `brock400_3` | 31 | Feasible | 24 | 94 | 6,542,142 | 60.0 |
+| `p_hat700-3` | 62 | Feasible | 56 | 139 | 2,601,098 | 60.0 |
+| `san400_0.9_1` | 100 | Feasible | 53 | 136 | 5,937,122 | 60.0 |
 
-No line reports a contradiction. The solver proved `san200_0.9_2` optimal with about 19
-seconds of the limit left, and stopped below the optimum on the other four. A stopped
-solve's bound is that of the [initial colouring](#limits), which the search does not
+No line reports a contradiction, and the solver stopped below the optimum on all five. A
+stopped solve's bound is that of the [initial colouring](#limits), which the search does not
 tighten.
 
 ## References

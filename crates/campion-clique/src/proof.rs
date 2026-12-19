@@ -33,7 +33,7 @@
 //! - if the DSATUR colouring uses as many colours as the greedy clique has nodes, a
 //!   `pol` that adds the at-most-one constraint of each colour class to the last
 //!   solution's bound, which is a contradiction, and nothing else;
-//! - otherwise, a unit `~x` for each node that the core numbers drop, in peeling
+//! - otherwise, a unit `~x` for each node that the core numbers drop, in smallest-last
 //!   order, and then the search: for each colour-bound prune, a `pol` that adds the
 //!   at-most-one of each colour class left to the last solution's bound, and for each
 //!   search node whose subtree closes, the RUP clause that its clique is not all

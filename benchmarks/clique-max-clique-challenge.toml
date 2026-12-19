@@ -1,51 +1,61 @@
 # DIMACS maximum clique instances that are hard for the branch-and-bound clique solver.
 #
 # clique-max-clique.toml holds the instances that the solver proves optimal within 60
-# seconds. On 2026-11-14 it stopped at that limit below the optimum on the five here, which
-# this set keeps so that stronger pruning can show up in a benchmark. On 2026-12-17 it
-# proved san200_0.9_2 optimal in 41 seconds, too close to the limit to count on, and still
-# stopped on the other four.
+# seconds. This set keeps instances on which it stops at that limit, so that stronger
+# pruning can show up in a benchmark. On 2026-12-18 the search began to number its nodes
+# by a smallest-last order, and it then finished all five instances of the earlier set,
+# MANN_a27, p_hat300-3 and san200_0.9_1 to san200_0.9_3, in at most 486,873 search nodes
+# each. They moved to clique-max-clique.toml, and the five here replaced them.
+#
+# The five were chosen by search nodes, which do not depend on the machine's load. In
+# Table 4 of the paper below, BBMC with the same order needs 132.8, 178.5, 101.6 and 216.5
+# million nodes for brock400_1, brock400_2, brock400_3 and p_hat700-3, and it does not
+# finish san400_0.9_1. A test build of this solver stopped brock400_1 and san400_0.9_1
+# after 60 million nodes without finishing. A 60-second run on an idle machine searches
+# at most about 90 million nodes.
 #
 # The graphs come from the Second DIMACS Implementation Challenge, and the manifest
 # fetches the same pinned ASCII copies as clique-max-clique.toml, whose header gives the
 # source, the missing licence and the citation. Each copy has the same nodes and edges as
 # its binary DIMACS original, as decoding the originals showed on 2026-12-17.
 #
-# The recorded cost is the clique's size, which the solver maximises. Each known optimum
-# is the clique number in Table 1 of P. Prosser, "Exact algorithms for maximum clique: a
-# computational study", https://arxiv.org/abs/1207.4616. A stopped run is `feasible`, and
-# its bound is an upper bound on the clique number.
+# The recorded cost is the clique's size, which the solver maximises. The known optima
+# come from P. Prosser, "Exact algorithms for maximum clique: a computational study",
+# https://arxiv.org/abs/1207.4616. In its Table 1, MCQ, MCSa and MCSb prove the clique
+# numbers of the brock400 graphs, and MCSa and MCSb prove that of san400_0.9_1. The
+# optimum of p_hat700-3 is from the BBMC runs of its Tables 3 and 4, which finish. A
+# stopped run is `feasible`, and its bound is an upper bound on the clique number.
 # docs/algorithms/clique-max-clique.md records a run.
 
 solver = "clique.max_clique"
 time_limit_seconds = 60
 
 [[instance]]
-name = "MANN_a27.clq"
-sha256 = "a853daf12383081a6410b9cacc885b324975ff575ef245c791f47e2d8ceb7b77"
-source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/MANN_a27.clq" }
-known = { optimum = "126" }
+name = "brock400_1.clq"
+sha256 = "a11386d406fad531aa26c953a2666b4f6926caa9495ecc947927b3efbf829091"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/brock400_1.clq" }
+known = { optimum = "27" }
 
 [[instance]]
-name = "p_hat300-3.clq"
-sha256 = "dab6e849078c1a5562c9cf4a7e778d2ac66ef96fbfd36613dd57322c32f37ca1"
-source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/p_hat300-3.clq" }
-known = { optimum = "36" }
+name = "brock400_2.clq"
+sha256 = "c2bc89b91cd2e4af795aba34a4e730bb20f6ed94050e2ae18e1fa7ba713d292c"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/brock400_2.clq" }
+known = { optimum = "29" }
 
 [[instance]]
-name = "san200_0.9_1.clq"
-sha256 = "05e11f6ce95100e1a69ebfac728beacbaf3b8be2a7acf6598b7402e1318d129d"
-source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/san200_0.9_1.clq" }
-known = { optimum = "70" }
+name = "brock400_3.clq"
+sha256 = "656edfa1fb686554b5b64bdcb985d9148c1645e0c537492fc357f814ac82a28c"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/brock400_3.clq" }
+known = { optimum = "31" }
 
 [[instance]]
-name = "san200_0.9_2.clq"
-sha256 = "89e6b30009ef602dca5db70c3f6f47b01eab1422e70b957781db0df78d570bc3"
-source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/san200_0.9_2.clq" }
-known = { optimum = "60" }
+name = "p_hat700-3.clq"
+sha256 = "afc52ed4a1eebb18231341484b38ec5f8b615455e8a34859e9b0a9dd6e628687"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/p_hat700-3.clq" }
+known = { optimum = "62" }
 
 [[instance]]
-name = "san200_0.9_3.clq"
-sha256 = "bba08c95000f53b05bd8f8dc7448f467fb1d6585ab4dba94f99595ed7e465aa1"
-source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/san200_0.9_3.clq" }
-known = { optimum = "44" }
+name = "san400_0.9_1.clq"
+sha256 = "d12435815e91f9c4abb230850a1618e51e649ee59ef1be281737e55df8d89981"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/san400_0.9_1.clq" }
+known = { optimum = "100" }

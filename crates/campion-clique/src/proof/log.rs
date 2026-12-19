@@ -136,10 +136,10 @@ impl<'a, W: Write> ProofLog<'a, W> {
         Ok(())
     }
 
-    /// Derives the unit `~x` of each node of `dropped`, in peeling order. A node's core
-    /// number is below the incumbent's size and bounds its neighbours after it, while
-    /// the units set those before it false, so the node and its possible neighbours are
-    /// too few for the objective bound.
+    /// Derives the unit `~x` of each node of `dropped`, in smallest-last order. A node's
+    /// core number is below the incumbent's size and bounds its neighbours after it,
+    /// while the units set those before it false, so the node and its possible neighbours
+    /// are too few for the objective bound.
     fn exclude_dropped(&mut self, dropped: &[NodeId]) -> io::Result<()> {
         for &node in dropped {
             self.writer.rup([(1, Literal::negative(Variable(node)))], 1)?;
