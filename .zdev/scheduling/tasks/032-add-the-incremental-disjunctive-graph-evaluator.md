@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-032"
 key = "disjunctive-graph"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -23,13 +23,22 @@ The brief's vallmo boundary names disjunctive-graph evaluation as an embeddable 
 
 ## Done when
 
-- [ ] On generated instances with random complete orders, the makespan and start times agree with the solution checker's recomputation.
-- [ ] On generated instances with random partial orders, heads, tails and makespan agree with the independent reference computation in the tests.
-- [ ] After any accepted adjacent swap, the result equals an evaluation of the swapped orders from scratch.
-- [ ] A swap that would close a cycle is reported as rejected, and afterwards the orders, heads, tails, makespan and critical blocks equal those before the swap.
-- [ ] The operations of the critical path are tight and add up to the makespan, and the blocks match a hand-worked fixture.
-- [ ] A counting-allocator test shows that a warm workspace evaluates and swaps without allocating.
+- [x] On generated instances with random complete orders, the makespan and start times agree with the solution checker's recomputation.
+- [x] On generated instances with random partial orders, heads, tails and makespan agree with the independent reference computation in the tests.
+- [x] After any accepted adjacent swap, the result equals an evaluation of the swapped orders from scratch.
+- [x] A swap that would close a cycle is reported as rejected, and afterwards the orders, heads, tails, makespan and critical blocks equal those before the swap.
+- [x] The operations of the critical path are tight and add up to the makespan, and the blocks match a hand-worked fixture.
+- [x] A counting-allocator test shows that a warm workspace evaluates and swaps without allocating.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+DisjunctiveGraph evaluates complete or partial machine orders of flow and job shops (heads, tails, makespan, a critical path and its blocks), swaps adjacent operations, and rejects a swap that closes a cycle without changing the result.
+
+Validation:
+
+- just rust passed before the rebase; the crate's tests, clippy and docs passed after it
+- Independent verifier: PASS, with 30,000 random shops and about 420,000 swaps agreeing with a separate oracle

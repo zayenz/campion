@@ -46,12 +46,17 @@
 //! # Ok::<(), campion_shop_scheduling::BuildError>(())
 //! ```
 //!
+//! [`DisjunctiveGraph`] evaluates complete or partial machine orders of a flow
+//! or job shop: heads, tails, the makespan, a critical path and its blocks. It
+//! swaps adjacent operations and rejects a swap that closes a cycle.
+//!
 //! The `generators` feature adds the `generators` module of seeded instance
 //! generators. The default `formats` feature adds the `formats` module, which
 //! reads job-shop, Taillard and native shop files and writes native ones.
 
 mod builder;
 mod check;
+mod disjunctive_graph;
 #[cfg(feature = "formats")]
 pub mod formats;
 #[cfg(feature = "generators")]
@@ -60,4 +65,5 @@ mod model;
 
 pub use builder::{BuildError, InstanceBuilder};
 pub use check::{Order, Violation};
+pub use disjunctive_graph::{CycleError, DisjunctiveGraph, EvaluationError};
 pub use model::{Instance, JobId, MachineId, Operation, OperationId, Selection, Shop, Visit};

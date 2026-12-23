@@ -445,6 +445,7 @@ dependencies = [
  "campion-core",
  "campion-random",
  "campion-shop-scheduling",
+ "campion-testkit",
  "gecode-iris",
 ]
 

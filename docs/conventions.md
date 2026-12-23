@@ -137,6 +137,7 @@ or independent checker.
 | `LouvainWorkspace` | `campion-network` | Not applicable | Not applicable (heuristic; tests check post-conditions) |
 | `LeidenWorkspace` | `campion-network` | Not applicable | Not applicable (heuristic; tests check post-conditions) |
 | `LabellingWorkspace`, `BidirectionalWorkspace` | `campion-resource-constrained-path` | Gap | Gap: the checker confirms a path's feasibility and cost, not its optimality |
+| `DisjunctiveGraph` | `campion-shop-scheduling` | Gap: a cycle is reported without its operations (the checker's `start_times` names one for complete orders) | Critical path (`critical_path`): tight operations whose lengths add up to the makespan |
 
 ## Known deviations
 
