@@ -84,3 +84,26 @@ fn a_file_with_two_instances_is_an_error() {
     assert!(error.starts_with("error: cannot read"), "{error}");
     assert!(error.contains("the file holds 2 instances, not one"), "{error}");
 }
+
+#[test]
+fn neh_prints_its_schedule_with_the_lower_bound() {
+    let output = solve(&fixture("three-machines.shop"), "neh", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Feasible\ncost: 15\nmachine orders: 3 6 0; 4 7 1; 5 8 2\nlower bound: 10\n"
+    );
+}
+
+#[test]
+fn neh_refuses_a_job_shop_with_its_class_error() {
+    let output = solve(&fixture("three-routes.shop"), "neh", &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(
+        error.contains("the algorithm needs a flow shop, not a job shop"),
+        "{error}"
+    );
+}

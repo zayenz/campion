@@ -1,0 +1,6 @@
+# A flow shop on two machines whose second machine is the bottleneck. NEH
+# orders the jobs 0, 1, which completes at 7, the load of machine 1.
+shop-scheduling 2 2
+shop flow
+job 0 2 0 0 1 4
+job 1 2 0 1 1 3

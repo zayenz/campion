@@ -1,0 +1,7 @@
+# A flow shop on three machines. NEH orders the jobs 1, 2, 0, which completes
+# at 15; the largest machine load and the longest job are both 10.
+shop-scheduling 3 3
+shop flow
+job 0 3 0 3 1 4 2 2
+job 1 3 0 1 1 5 2 4
+job 2 3 0 4 1 1 2 3

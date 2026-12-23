@@ -70,7 +70,8 @@ them may be compressed as `.gz`, `.xz` or `.zst`. A file with several instances,
 Taillard file may hold, is an error. The `cost` line gives the makespan, and the
 `machine orders` line each machine's operations in the order it runs them, machines
 separated by semicolons. Operation ids count up from zero in file order, two per job
-here. `--algorithm` is required; `brute-force` chooses the oracle.
+here. `--algorithm` is required; `neh` chooses the heuristic for any number of machines
+and `brute-force` the oracle.
 
 `--json` prints the run record instead of the summary, with the machine orders as
 `machine_orders`, and `--help` lists the exit codes. A file that cannot be read, a file

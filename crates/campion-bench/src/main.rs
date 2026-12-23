@@ -63,7 +63,7 @@ use campion_project_scheduling::runner::{Cpm, ForwardBackward, Multipass, Parall
 use campion_project_scheduling::sampling;
 use campion_project_scheduling::serial_sgs::Rule;
 use campion_runner::{Adapter, RecordedCost, RunError, run};
-use campion_shop_scheduling::runner::Johnson as ShopJohnson;
+use campion_shop_scheduling::runner::{Johnson as ShopJohnson, Neh};
 use campion_stable_matching::runner::{GaleShapley, Irving, Optimal};
 use clap::{Parser, ValueEnum};
 use serde::Deserialize;
@@ -264,6 +264,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "machine.weighted_intervals" => run_fixed(WeightedIntervals, &manifest, &cache, out),
         "machine.interval_partitioning" => run_fixed(IntervalPartitioning, &manifest, &cache, out),
         "shop.johnson" => run_fixed(ShopJohnson, &manifest, &cache, out),
+        "shop.neh" => run_fixed(Neh, &manifest, &cache, out),
         "stable.gale_shapley" => run_fixed(GaleShapley, &manifest, &cache, out),
         "stable.roommates" => run_fixed(Irving, &manifest, &cache, out),
         "stable.optimal" => run_fixed(Optimal::default(), &manifest, &cache, out),

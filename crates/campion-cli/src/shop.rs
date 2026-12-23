@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use campion_core::Limits;
-use campion_shop_scheduling::runner::{BruteForce, Johnson, SelectionCertificate};
+use campion_shop_scheduling::runner::{BruteForce, Johnson, Neh, SelectionCertificate};
 use clap::{Args, Subcommand, ValueEnum};
 
 use crate::{Certificate, EXIT_CODES, parse_seconds, solve_with_limits, spaced};
@@ -33,20 +33,21 @@ pub(crate) struct ShopSolveArgs {
     /// several instances is an error
     instance: PathBuf,
 
-    /// The algorithm to run. Johnson's rule solves F2||Cmax. Brute force tries every
-    /// machine order, and in an open shop every job order, of a flow, job or open shop, so
-    /// it takes small instances only
+    /// The algorithm to run. Johnson's rule solves F2||Cmax. NEH builds a permutation
+    /// schedule of any flow shop, proven optimal only when it meets the lower bound. Brute
+    /// force tries every machine order, and in an open shop every job order, of a flow, job
+    /// or open shop, so it takes small instances only
     #[arg(long, value_enum)]
     algorithm: ShopAlgorithm,
 
     /// Stop the solve after this many seconds. Only brute force honours it, and then
-    /// reports the best schedule found; Johnson's rule runs to completion
+    /// reports the best schedule found; Johnson's rule and NEH run to completion
     #[arg(long, value_name = "SECONDS", value_parser = parse_seconds)]
     time_limit: Option<Duration>,
 
     /// Stop the solve after this many complete selections, which only brute force counts.
-    /// Unlike a time limit, it stops at the same point on every run. Johnson's rule refuses
-    /// it
+    /// Unlike a time limit, it stops at the same point on every run. Johnson's rule and
+    /// NEH refuse it
     #[arg(long, value_name = "N")]
     node_limit: Option<u64>,
 
@@ -62,6 +63,7 @@ fn solve_shop(args: &ShopSolveArgs) -> ExitCode {
     };
     match args.algorithm {
         ShopAlgorithm::Johnson => solve_with_limits(&Johnson, &args.instance, limits, args.json),
+        ShopAlgorithm::Neh => solve_with_limits(&Neh, &args.instance, limits, args.json),
         ShopAlgorithm::BruteForce => solve_with_limits(&BruteForce, &args.instance, limits, args.json),
     }
 }
@@ -69,6 +71,7 @@ fn solve_shop(args: &ShopSolveArgs) -> ExitCode {
 #[derive(Clone, Copy, ValueEnum)]
 enum ShopAlgorithm {
     Johnson,
+    Neh,
     BruteForce,
 }
 

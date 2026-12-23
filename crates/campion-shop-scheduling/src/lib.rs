@@ -57,11 +57,16 @@
 //! [`PermutationSchedule`]. Each algorithm checks its own class and refuses an
 //! instance outside it with a [`ClassError`].
 //!
+//! [`neh`] builds permutation schedules of flow shops with the NEH heuristic
+//! and Taillard's acceleration. [`makespan_lower_bound`] bounds the makespan
+//! of any shop from below.
+//!
 //! The `generators` feature adds the `generators` module of seeded instance
 //! generators. The default `formats` feature adds the `formats` module, which
 //! reads job-shop, Taillard and native shop files and writes native ones. The
 //! `runner` feature adds the `runner` module of `campion-runner` adapters.
 
+mod bound;
 pub mod brute_force;
 mod builder;
 mod check;
@@ -73,10 +78,12 @@ pub mod formats;
 pub mod generators;
 pub mod johnson;
 mod model;
+pub mod neh;
 mod permutation;
 #[cfg(feature = "runner")]
 pub mod runner;
 
+pub use bound::makespan_lower_bound;
 pub use builder::{BuildError, InstanceBuilder};
 pub use check::{Order, Violation};
 pub use class::ClassError;

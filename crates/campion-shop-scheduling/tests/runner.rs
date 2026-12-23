@@ -1,11 +1,11 @@
-//! Runs the brute-force adapter on shop files.
+//! Runs the brute-force and NEH adapters on shop files.
 
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
 use campion_runner::{CostValue, RunError, run};
 use campion_shop_scheduling::formats::{ReadError, ReadErrorKind};
-use campion_shop_scheduling::runner::BruteForce;
+use campion_shop_scheduling::runner::{BruteForce, Neh};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
@@ -46,4 +46,12 @@ fn refuses_a_file_with_two_instances() {
             kind: ReadErrorKind::SeveralInstances { count: 2 },
         })
     );
+}
+
+#[test]
+fn neh_proves_optimal_a_makespan_that_meets_the_lower_bound() {
+    let record = run(&Neh, &fixture("bottleneck.shop"), Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.solution.unwrap().cost, CostValue::Integer(7));
 }

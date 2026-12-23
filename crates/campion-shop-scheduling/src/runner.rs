@@ -29,20 +29,25 @@
 //! node limit. An instance outside F2‖Cmax is a
 //! [`ClassError`](crate::ClassError), which the runner reports as a failed
 //! solve.
+//!
+//! [`Neh`] runs to completion and visits no nodes in the same way. Its
+//! schedule is optimal when its makespan equals [`makespan_lower_bound`],
+//! and feasible with that bound otherwise. An instance other than a flow shop
+//! is a [`ClassError`](crate::ClassError).
 
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use campion_core::{Direction, Limits, Outcome, Report, Solution, Statistics};
+use campion_core::{Bound, Direction, Limits, Outcome, Report, Solution, Statistics};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 use serde::Serialize;
 
 use crate::formats::{jobshop, shop, taillard};
-use crate::{Instance, OperationId, Selection, brute_force, johnson};
+use crate::{Instance, OperationId, Selection, brute_force, johnson, makespan_lower_bound, neh};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
-pub const SOLVER_IDS: &[&str] = &["shop.brute_force", "shop.johnson"];
+pub const SOLVER_IDS: &[&str] = &["shop.brute_force", "shop.johnson", "shop.neh"];
 
 /// Runs [`brute_force::solve`] on shop files.
 #[derive(Debug, Clone, Copy, Default)]
@@ -120,6 +125,58 @@ impl Adapter for Johnson {
             .expect("a makespan is finite");
         Ok(Report {
             outcome: Outcome::Optimal { solution, witness: () },
+            statistics: Statistics {
+                elapsed: start.elapsed(),
+                ..Statistics::default()
+            },
+        })
+    }
+}
+
+/// Runs [`neh::solve`] on shop files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Neh;
+
+impl Adapter for Neh {
+    type Instance = Instance;
+    type Cost = i64;
+    type Assignment = SelectionCertificate;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("shop.neh")
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Instance, FamilyError> {
+        read_instance(format, bytes)
+    }
+
+    fn digits(&self, _instance: &Instance) -> u32 {
+        0
+    }
+
+    fn solve(&self, instance: &Instance, _limits: Limits) -> Result<Report<i64, SelectionCertificate>, FamilyError> {
+        let start = Instant::now();
+        let schedule = neh::solve(instance)?;
+        let bound = makespan_lower_bound(instance);
+        let solution = Solution::new(SelectionCertificate::from(&schedule.selection), schedule.makespan)
+            .expect("a makespan is finite");
+        // A heuristic's schedule is proven optimal only when it meets a valid
+        // lower bound.
+        let outcome = if schedule.makespan == bound {
+            Outcome::Optimal { solution, witness: () }
+        } else {
+            Outcome::Feasible {
+                solution,
+                bound: Some(Bound::from(bound)),
+            }
+        };
+        Ok(Report {
+            outcome,
             statistics: Statistics {
                 elapsed: start.elapsed(),
                 ..Statistics::default()
