@@ -63,7 +63,8 @@ mod tests {
 
     use campion_core::{Solution, SolutionChecker, Status};
     use campion_runner::{Adapter, CostValue, run};
-    use campion_shop_scheduling::runner::{Johnson, Neh, SelectionCertificate};
+    use campion_shop_scheduling::giffler_thompson::{self, Rule};
+    use campion_shop_scheduling::runner::{GifflerThompson, Johnson, Neh, SelectionCertificate};
     use campion_shop_scheduling::{johnson, makespan_lower_bound, neh};
 
     use crate::cache::Cache;
@@ -91,6 +92,50 @@ mod tests {
             };
             let instance = generator.instance().unwrap();
             let schedule = johnson::solve(&instance).unwrap();
+            let certificate = SelectionCertificate::from(&schedule.selection);
+            let checked = Solution::new(schedule.selection, schedule.makespan).unwrap();
+            assert_eq!(instance.check(&checked), Ok(()), "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            assert_eq!(
+                solution.cost,
+                CostValue::Integer(schedule.makespan.into()),
+                "{}",
+                entry.name
+            );
+            assert_eq!(solution.certificate, certificate, "{}", entry.name);
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_giffler_thompson_manifest_holds_checked_schedules() {
+        let name = "shop-giffler-thompson";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        let adapter = GifflerThompson::default();
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+
+        assert!(manifest.instances.len() >= 3);
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.disagreement(&record), None, "{}", entry.name);
+
+            let Source::Shop(generator) = &entry.source else {
+                panic!("{} is not a generated shop", entry.name);
+            };
+            let instance = generator.instance().unwrap();
+            let schedule = giffler_thompson::solve(&instance, Rule::default()).unwrap();
+            assert_eq!(
+                record.bound,
+                Some(CostValue::Integer(schedule.lower_bound.into())),
+                "{}",
+                entry.name
+            );
             let certificate = SelectionCertificate::from(&schedule.selection);
             let checked = Solution::new(schedule.selection, schedule.makespan).unwrap();
             assert_eq!(instance.check(&checked), Ok(()), "{}", entry.name);

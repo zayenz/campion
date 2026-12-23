@@ -1,0 +1,70 @@
+# Generated job shops of J||Cmax for Giffler and Thompson's algorithm.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format, and
+# campion_shop_scheduling::generators::generate the instances: jobs that visit every machine
+# once, in a uniformly random order, with processing times from 1 to max_processing_time.
+#
+# The recorded cost is the makespan, and the certificate each machine's order of operations.
+# An entry's `rule` option chooses the dispatching rule, mwkr by default, and no entry sets
+# it. The algorithm is a heuristic, so it reports its schedule as feasible, with
+# max(largest job length, largest machine load) as its lower bound, which may not exceed the
+# entry's value. Each best_known is the smallest makespan of the four rules, SPT, LPT, MWKR
+# and LWKR, at the commit that added this manifest, and MWKR gave it on every entry; the
+# optima are unknown. The manifest test checks each schedule with the instance's checker and
+# compares it with the run record.
+#
+# Each sha256 pins generate and the output of the native shop writer. A change to either must
+# update this file in the same commit, and earlier results are then not comparable. The
+# recorded run belongs to the task that promotes the job-shop solvers.
+
+solver = "shop.giffler_thompson"
+time_limit_seconds = 60
+
+[[instance]]
+name = "job-shop-10-10-1.shop"
+sha256 = "36361f22365f06d52c63b56373ef258738c39035424308e3938ad2da4d69c455"
+known = { best_known = "881" }
+
+[instance.source.shop]
+seed = 1
+shop = "job"
+jobs = 10
+machines = 10
+max_processing_time = 99
+
+[[instance]]
+name = "job-shop-20-15-1.shop"
+sha256 = "96b3e5958b2b52f6a0b7ccd5846d77467c8187230ed214ac0e78e3c7a169397a"
+known = { best_known = "1873" }
+
+[instance.source.shop]
+seed = 1
+shop = "job"
+jobs = 20
+machines = 15
+max_processing_time = 99
+
+[[instance]]
+name = "job-shop-50-20-1.shop"
+sha256 = "08961a64c43e0462e9b5a551b4e7d13c7d0967aa52a744b62d9d52e03131174b"
+known = { best_known = "3425" }
+
+[instance.source.shop]
+seed = 1
+shop = "job"
+jobs = 50
+machines = 20
+max_processing_time = 99
+
+[[instance]]
+name = "job-shop-100-20-1.shop"
+sha256 = "671181d4a5d15710cd5415c7a321b46a66e31b22aa3482080fe4bf3b80f03486"
+known = { best_known = "5985" }
+
+[instance.source.shop]
+seed = 1
+shop = "job"
+jobs = 100
+machines = 20
+max_processing_time = 99

@@ -12,7 +12,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 | [Minimum-cost flow](#minimum-cost-flow) | `campion-flow` | 3 | `campion flow` | yes |
 | [Project scheduling](#project-scheduling) | `campion-project-scheduling` | 7 | `campion project` | yes |
 | [Machine scheduling](#machine-scheduling) | `campion-machine-scheduling` | 15 | `campion machine` | yes |
-| [Shop scheduling](#shop-scheduling) | `campion-shop-scheduling` | 2 | `campion shop` | no |
+| [Shop scheduling](#shop-scheduling) | `campion-shop-scheduling` | 3 | `campion shop` | no |
 | [Stable matching](#stable-matching) | `campion-stable-matching` | 3 | `campion stable-matching` | yes |
 | [Clustering](#clustering) | `campion-clustering` | 10 | `campion clustering` | yes |
 | [Network analysis](#network-analysis) | `campion-network` | 10 | `campion network` | yes |
@@ -116,6 +116,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 
 ## Shop scheduling
 
+- [Giffler and Thompson's algorithm (experimental)](shop-giffler-thompson.md)
 - [Johnson's rule (experimental)](shop-johnson.md)
 - [NEH with Taillard's acceleration (experimental)](shop-neh.md)
 

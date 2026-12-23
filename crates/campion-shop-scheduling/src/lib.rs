@@ -54,12 +54,12 @@
 //! with on small instances.
 //!
 //! [`johnson`] solves F2‖Cmax with Johnson's rule and returns a
-//! [`PermutationSchedule`]. Each algorithm checks its own class and refuses an
-//! instance outside it with a [`ClassError`].
-//!
-//! [`neh`] builds permutation schedules of flow shops with the NEH heuristic
-//! and Taillard's acceleration. [`makespan_lower_bound`] bounds the makespan
-//! of any shop from below.
+//! [`PermutationSchedule`]. [`neh`] builds permutation schedules of flow
+//! shops with the NEH heuristic and Taillard's acceleration.
+//! [`giffler_thompson`] builds schedules of flow and job shops with Giffler
+//! and Thompson's algorithm under a dispatching rule. Each algorithm checks
+//! its own class and refuses an instance outside it with a [`ClassError`].
+//! [`makespan_lower_bound`] bounds the makespan of any shop from below.
 //!
 //! The `generators` feature adds the `generators` module of seeded instance
 //! generators. The default `formats` feature adds the `formats` module, which
@@ -76,6 +76,7 @@ mod disjunctive_graph;
 pub mod formats;
 #[cfg(feature = "generators")]
 pub mod generators;
+pub mod giffler_thompson;
 pub mod johnson;
 mod model;
 pub mod neh;

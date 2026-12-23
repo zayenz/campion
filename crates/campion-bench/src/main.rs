@@ -63,7 +63,8 @@ use campion_project_scheduling::runner::{Cpm, ForwardBackward, Multipass, Parall
 use campion_project_scheduling::sampling;
 use campion_project_scheduling::serial_sgs::Rule;
 use campion_runner::{Adapter, RecordedCost, RunError, run};
-use campion_shop_scheduling::runner::{Johnson as ShopJohnson, Neh};
+use campion_shop_scheduling::giffler_thompson::Rule as DispatchingRule;
+use campion_shop_scheduling::runner::{GifflerThompson, Johnson as ShopJohnson, Neh};
 use campion_stable_matching::runner::{GaleShapley, Irving, Optimal};
 use clap::{Parser, ValueEnum};
 use serde::Deserialize;
@@ -265,6 +266,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "machine.interval_partitioning" => run_fixed(IntervalPartitioning, &manifest, &cache, out),
         "shop.johnson" => run_fixed(ShopJohnson, &manifest, &cache, out),
         "shop.neh" => run_fixed(Neh, &manifest, &cache, out),
+        "shop.giffler_thompson" => run_entries(giffler_thompson_adapter, &manifest, &cache, out),
         "stable.gale_shapley" => run_fixed(GaleShapley, &manifest, &cache, out),
         "stable.roommates" => run_fixed(Irving, &manifest, &cache, out),
         "stable.optimal" => run_fixed(Optimal::default(), &manifest, &cache, out),
@@ -848,6 +850,26 @@ fn sampling_adapter(options: &Options) -> Result<Sampling, String> {
             seed: parsed.seed.unwrap_or(defaults.seed),
         },
     })
+}
+
+/// Builds the `shop.giffler_thompson` adapter of an entry from its options: `rule`, the
+/// dispatching rule's name, `spt`, `lpt`, `mwkr` or `lwkr`, which defaults to `mwkr`.
+fn giffler_thompson_adapter(options: &Options) -> Result<GifflerThompson, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct RuleOptions {
+        rule: Option<String>,
+    }
+
+    let parsed: RuleOptions = options.parse()?;
+    let Some(name) = parsed.rule else {
+        return Ok(GifflerThompson::default());
+    };
+    let rule = DispatchingRule::ALL
+        .into_iter()
+        .find(|rule| rule.name() == name)
+        .ok_or_else(|| format!("the rule '{name}' is not spt, lpt, mwkr or lwkr"))?;
+    Ok(GifflerThompson { rule })
 }
 
 /// Builds the `clustering.lloyd` adapter of an entry from its options, as

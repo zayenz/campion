@@ -75,6 +75,34 @@ fn johnson_refuses_a_job_shop_with_its_class_error() {
 }
 
 #[test]
+fn giffler_thompson_prints_a_feasible_schedule_with_its_lower_bound() {
+    let output = solve(&fixture("three-routes.shop"), "giffler-thompson", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Feasible\ncost: 8\nmachine orders: 0 4 8; 3 1 7; 6 2 5\nlower bound: 7\n"
+    );
+}
+
+#[test]
+fn giffler_thompson_records_its_rule() {
+    let output = solve(
+        &fixture("three-routes.shop"),
+        "giffler-thompson",
+        &["--rule", "spt", "--json"],
+    );
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "shop.giffler_thompson");
+    assert_eq!(record["solver"]["configuration"], json!({ "rule": "spt" }));
+    assert_eq!(record["status"], "feasible");
+    assert_eq!(record["solution"]["cost"], 9);
+    assert_eq!(record["bound"], 7);
+}
+
+#[test]
 fn a_file_with_two_instances_is_an_error() {
     let output = solve(&fixture("two-flow-shops.taillard"), "johnson", &[]);
 

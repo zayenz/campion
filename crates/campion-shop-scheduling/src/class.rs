@@ -57,6 +57,18 @@ pub(crate) fn refuse_other_shop(instance: &Instance, required: Shop) -> Result<(
     Ok(())
 }
 
+/// Refuses an open shop, for an algorithm that takes flow and job shops. A
+/// flow shop is a job shop whose routes all follow machine id order.
+pub(crate) fn refuse_open_shop(instance: &Instance) -> Result<(), ClassError> {
+    if instance.shop() == Shop::Open {
+        return Err(ClassError::Shop {
+            required: Shop::Job,
+            found: Shop::Open,
+        });
+    }
+    Ok(())
+}
+
 /// Refuses an instance that does not have `required` machines.
 pub(crate) fn refuse_other_machine_count(instance: &Instance, required: usize) -> Result<(), ClassError> {
     if instance.machine_count() != required {

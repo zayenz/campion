@@ -3,9 +3,9 @@
 # Tasks: scheduling
 
 - Total: 59
-- Ready: 3
-- Blocked: 10
-- Done: 46
+- Ready: 4
+- Blocked: 8
+- Done: 47
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -46,10 +46,10 @@
 | [scheduling-035](tasks/035-add-johnson-s-rule-with-the-shop-command.md) | Add Johnson's rule with the shop command | done | scheduling-034 |
 | [scheduling-036](tasks/036-add-neh-with-taillard-s-acceleration.md) | Add NEH with Taillard's acceleration | done | scheduling-035 |
 | [scheduling-037](tasks/037-reproduce-taillard-s-instances-from-their-seeds.md) | Reproduce Taillard's instances from their seeds | ready | scheduling-036 |
-| [scheduling-038](tasks/038-add-giffler-thompson-with-dispatching-rules.md) | Add Giffler-Thompson with dispatching rules | ready | scheduling-035 |
-| [scheduling-039](tasks/039-add-nowicki-smutnicki-tabu-search-with-the-n5-neighbourhood.md) | Add Nowicki-Smutnicki tabu search with the N5 neighbourhood | blocked | scheduling-038, scheduling-032 |
+| [scheduling-038](tasks/038-add-giffler-thompson-with-dispatching-rules.md) | Add Giffler-Thompson with dispatching rules | done | scheduling-035 |
+| [scheduling-039](tasks/039-add-nowicki-smutnicki-tabu-search-with-the-n5-neighbourhood.md) | Add Nowicki-Smutnicki tabu search with the N5 neighbourhood | ready | scheduling-038, scheduling-032 |
 | [scheduling-040](tasks/040-benchmark-tabu-search-on-jsplib-taillard-and-dmu-instances.md) | Benchmark tabu search on JSPLIB, Taillard and DMU instances | blocked | scheduling-039, scheduling-037 |
-| [scheduling-041](tasks/041-add-shifting-bottleneck-with-carlier-s-algorithm.md) | Add shifting bottleneck with Carlier's algorithm | blocked | scheduling-026, scheduling-032, scheduling-038 |
+| [scheduling-041](tasks/041-add-shifting-bottleneck-with-carlier-s-algorithm.md) | Add shifting bottleneck with Carlier's algorithm | ready | scheduling-026, scheduling-032, scheduling-038 |
 | [scheduling-042](tasks/042-benchmark-shifting-bottleneck-on-jsplib-taillard-and-dmu-ins.md) | Benchmark shifting bottleneck on JSPLIB, Taillard and DMU instances | blocked | scheduling-041, scheduling-040 |
 | [scheduling-043](tasks/043-promote-shop-scheduling-to-preview.md) | Promote the flow-shop solvers to preview | blocked | scheduling-032, scheduling-035, scheduling-036, scheduling-037 |
 | [scheduling-044](tasks/044-reach-shop-scheduling-from-python.md) | Reach the flow-shop solvers from Python | blocked | scheduling-043 |

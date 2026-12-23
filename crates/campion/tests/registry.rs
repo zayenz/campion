@@ -157,6 +157,7 @@ checked_modules!(
     campion_shop_scheduling::brute_force,
     campion_shop_scheduling::johnson,
     campion_shop_scheduling::neh,
+    campion_shop_scheduling::giffler_thompson,
 );
 
 #[derive(Deserialize)]

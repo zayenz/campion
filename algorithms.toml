@@ -906,3 +906,11 @@ module = "campion_shop_scheduling::neh"
 maturity = "experimental"
 class = "F||Cmax"
 source = "Nawaz, Enscore and Ham, A heuristic algorithm for the m-machine, n-job flow-shop sequencing problem, Omega 11(1), 1983; Taillard, Some efficient heuristic methods for the flow shop sequencing problem, European Journal of Operational Research 47, 1990: the insertion heuristic with accelerated insertion"
+
+[[algorithm]]
+id = "shop.giffler_thompson"
+family = "shop-scheduling"
+module = "campion_shop_scheduling::giffler_thompson"
+maturity = "experimental"
+class = "J||Cmax"
+source = "Giffler and Thompson, Algorithms for solving production-scheduling problems, Operations Research 8(4), 1960: the active schedule generation scheme, here under the common SPT, LPT, MWKR and LWKR dispatching rules"

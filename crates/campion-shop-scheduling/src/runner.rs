@@ -34,6 +34,12 @@
 //! schedule is optimal when its makespan equals [`makespan_lower_bound`],
 //! and feasible with that bound otherwise. An instance other than a flow shop
 //! is a [`ClassError`](crate::ClassError).
+//!
+//! [`GifflerThompson`] runs to completion under its dispatching rule, which
+//! its configuration records as `rule`, and visits no nodes: a time limit does
+//! not stop it, and the runner refuses a node limit. It reports its schedule
+//! as feasible with its lower bound, or optimal when the makespan meets the
+//! bound. An open shop is a [`ClassError`](crate::ClassError).
 
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -43,11 +49,12 @@ use campion_runner::{Adapter, FamilyError, SolverInfo};
 use serde::Serialize;
 
 use crate::formats::{jobshop, shop, taillard};
+use crate::giffler_thompson::{self, Rule};
 use crate::{Instance, OperationId, Selection, brute_force, johnson, makespan_lower_bound, neh};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
-pub const SOLVER_IDS: &[&str] = &["shop.brute_force", "shop.johnson", "shop.neh"];
+pub const SOLVER_IDS: &[&str] = &["shop.brute_force", "shop.johnson", "shop.neh", "shop.giffler_thompson"];
 
 /// Runs [`brute_force::solve`] on shop files.
 #[derive(Debug, Clone, Copy, Default)]
@@ -177,6 +184,54 @@ impl Adapter for Neh {
         };
         Ok(Report {
             outcome,
+            statistics: Statistics {
+                elapsed: start.elapsed(),
+                ..Statistics::default()
+            },
+        })
+    }
+}
+
+/// Runs [`giffler_thompson::solve`] on shop files. Its id is the same for
+/// every rule.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GifflerThompson {
+    /// The dispatching rule, [`Rule::Mwkr`] by default.
+    pub rule: Rule,
+}
+
+impl Adapter for GifflerThompson {
+    type Instance = Instance;
+    type Cost = i64;
+    type Assignment = SelectionCertificate;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        SolverInfo {
+            configuration: BTreeMap::from([("rule".to_owned(), self.rule.name().to_owned())]),
+            ..solver_info("shop.giffler_thompson")
+        }
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Instance, FamilyError> {
+        read_instance(format, bytes)
+    }
+
+    fn digits(&self, _instance: &Instance) -> u32 {
+        0
+    }
+
+    fn solve(&self, instance: &Instance, _limits: Limits) -> Result<Report<i64, SelectionCertificate>, FamilyError> {
+        let start = Instant::now();
+        let schedule = giffler_thompson::solve(instance, self.rule)?;
+        Ok(Report {
+            outcome: schedule
+                .into_outcome()
+                .map_assignment(|selection| SelectionCertificate::from(&selection)),
             statistics: Statistics {
                 elapsed: start.elapsed(),
                 ..Statistics::default()

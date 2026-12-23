@@ -5,7 +5,8 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use campion_core::Limits;
-use campion_shop_scheduling::runner::{BruteForce, Johnson, Neh, SelectionCertificate};
+use campion_shop_scheduling::giffler_thompson::Rule;
+use campion_shop_scheduling::runner::{BruteForce, GifflerThompson, Johnson, Neh, SelectionCertificate};
 use clap::{Args, Subcommand, ValueEnum};
 
 use crate::{Certificate, EXIT_CODES, parse_seconds, solve_with_limits, spaced};
@@ -34,20 +35,26 @@ pub(crate) struct ShopSolveArgs {
     instance: PathBuf,
 
     /// The algorithm to run. Johnson's rule solves F2||Cmax. NEH builds a permutation
-    /// schedule of any flow shop, proven optimal only when it meets the lower bound. Brute
-    /// force tries every machine order, and in an open shop every job order, of a flow, job
-    /// or open shop, so it takes small instances only
+    /// schedule of any flow shop, proven optimal only when it meets the lower bound.
+    /// Giffler-Thompson builds a schedule of a flow or job shop under a dispatching rule, a
+    /// heuristic for J||Cmax. Brute force tries every machine order, and in an open shop
+    /// every job order, of a flow, job or open shop, so it takes small instances only
     #[arg(long, value_enum)]
     algorithm: ShopAlgorithm,
 
+    /// The dispatching rule of Giffler-Thompson: shortest or longest processing time, or
+    /// most or least work remaining in the job. The other algorithms ignore it
+    #[arg(long, value_enum, default_value_t = RuleArg::Mwkr)]
+    rule: RuleArg,
+
     /// Stop the solve after this many seconds. Only brute force honours it, and then
-    /// reports the best schedule found; Johnson's rule and NEH run to completion
+    /// reports the best schedule found; the others run to completion
     #[arg(long, value_name = "SECONDS", value_parser = parse_seconds)]
     time_limit: Option<Duration>,
 
     /// Stop the solve after this many complete selections, which only brute force counts.
-    /// Unlike a time limit, it stops at the same point on every run. Johnson's rule and
-    /// NEH refuse it
+    /// Unlike a time limit, it stops at the same point on every run. The others
+    /// refuse it
     #[arg(long, value_name = "N")]
     node_limit: Option<u64>,
 
@@ -64,6 +71,12 @@ fn solve_shop(args: &ShopSolveArgs) -> ExitCode {
     match args.algorithm {
         ShopAlgorithm::Johnson => solve_with_limits(&Johnson, &args.instance, limits, args.json),
         ShopAlgorithm::Neh => solve_with_limits(&Neh, &args.instance, limits, args.json),
+        ShopAlgorithm::GifflerThompson => solve_with_limits(
+            &GifflerThompson { rule: args.rule.into() },
+            &args.instance,
+            limits,
+            args.json,
+        ),
         ShopAlgorithm::BruteForce => solve_with_limits(&BruteForce, &args.instance, limits, args.json),
     }
 }
@@ -72,7 +85,28 @@ fn solve_shop(args: &ShopSolveArgs) -> ExitCode {
 enum ShopAlgorithm {
     Johnson,
     Neh,
+    GifflerThompson,
     BruteForce,
+}
+
+/// The command line's names of the dispatching rules.
+#[derive(Clone, Copy, ValueEnum)]
+enum RuleArg {
+    Spt,
+    Lpt,
+    Mwkr,
+    Lwkr,
+}
+
+impl From<RuleArg> for Rule {
+    fn from(rule: RuleArg) -> Self {
+        match rule {
+            RuleArg::Spt => Rule::Spt,
+            RuleArg::Lpt => Rule::Lpt,
+            RuleArg::Mwkr => Rule::Mwkr,
+            RuleArg::Lwkr => Rule::Lwkr,
+        }
+    }
 }
 
 /// The operations of each machine's order on one `machine orders` line, and in an open
