@@ -1,6 +1,6 @@
-use std::cell::RefCell;
 use std::num::NonZeroU64;
 use std::ops::ControlFlow;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use campion_core::{Outcome, Status};
@@ -1268,10 +1268,11 @@ fn hbfs_discards_an_open_node_that_the_incumbent_prunes() {
 
 /// dom/wdeg that logs, for each node it selects, how many failures it had
 /// learned from, so that a test can see what a restarted run inherits.
+#[derive(Clone)]
 struct LearningLog<'l> {
     order: WeightedDegree,
     failures: u64,
-    selections: &'l RefCell<Vec<u64>>,
+    selections: &'l Mutex<Vec<u64>>,
 }
 
 impl NodeOrder for LearningLog<'_> {
@@ -1282,7 +1283,7 @@ impl NodeOrder for LearningLog<'_> {
     ) -> Option<NodeId> {
         let node = self.order.select(graph, candidates);
         if node.is_some() {
-            self.selections.borrow_mut().push(self.failures);
+            self.selections.lock().unwrap().push(self.failures);
         }
         node
     }
@@ -1304,7 +1305,7 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
     let incumbent = Incumbent::new();
     let mut view = IncumbentView::new(&instance, &incumbent);
     let mut recorder = SearchRecorder::default();
-    let selections = RefCell::new(Vec::new());
+    let selections = Mutex::new(Vec::new());
     let order = LearningLog {
         order: WeightedDegree::default(),
         failures: 0,
@@ -1326,8 +1327,6 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
     let super::Strategy::LubyDfs { unit } = config.strategy else {
         unreachable!("the configuration restarts");
     };
-    // The ordering borrows the log, so it cannot move to another thread, as
-    // `search` would allow; DFS runs on the calling thread.
     let solved = dfs::run(
         &instance,
         setup,
@@ -1340,13 +1339,14 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
         Some(unit),
         None,
         None,
+        Composition::Unsplit,
     );
     assert_eq!(proven_optimum(&instance, &solved.report.outcome), optimum(&instance));
 
     // Each `Open` follows one selection. The root that each restart opens
     // again is chosen by the ordering that learned every failure before it,
     // and branches first on the incumbent's option.
-    let selections = selections.into_inner();
+    let selections = selections.into_inner().unwrap();
     let mut opened = 0;
     let mut failures = 0;
     let mut best: Option<Assignment> = None;
@@ -1453,5 +1453,6 @@ mod parallel_hbfs;
 mod portfolios;
 mod primal_workers;
 mod range_faults;
+mod root_components;
 mod substitution;
 mod vac;

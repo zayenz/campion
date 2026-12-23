@@ -107,6 +107,76 @@
 //! rests on the exactness of the elimination, as a search's optimum rests on
 //! the search being exhaustive.
 //!
+//! # Components
+//!
+//! A [`solve`] under [`Strategy::Dfs`] whose stable root falls apart
+//! searches the parts on their own. Unless bucket elimination solves the
+//! root, the search splits the root's live graph, the nodes that no
+//! reduction eliminated and the edges between them, into connected
+//! components, and keeps those that hold a node with more than one live
+//! option; every other node keeps its one option, which an assumption or
+//! propagation left it. Two components or more are solved as one AND node,
+//! and [`Solved::components`] reports how many there were and how many
+//! were proved.
+//!
+//! - **Order.** The component that holds the node that the configured
+//!   [`Order`] picks over the whole root comes first, and the others follow
+//!   in ascending order of their smallest node id.
+//! - **Budgets.** c₀, the instance's offset and the costs of fixed nodes
+//!   are counted once, outside the components. A component is searched for
+//!   assignments that cost less than the incumbent less c₀ and the other
+//!   components' lower bounds, and once it has a leaf, only for cheaper
+//!   ones. On one thread the components run one after the other, and each
+//!   proved component is fixed at its optimum before the next starts, which
+//!   takes its cost off the budgets of the rest. The search applies budgets
+//!   as cutoffs on its own state and never subtracts them, so they always
+//!   lie within the cost type's range and no solve stays unsplit for that.
+//! - **Outcomes.** Each component ends infeasible, optimal, in a cutoff,
+//!   which bounds the result but claims nothing about feasibility, or
+//!   interrupted. The solve is `Infeasible` only if a component is proved
+//!   infeasible under no incumbent, and `Optimal` once every component is
+//!   optimal or one ends in a cutoff, which leaves the incumbent optimal.
+//!   Otherwise it is `Feasible` with the incumbent, or `Unknown`, and its
+//!   lower bound is c₀ plus each component's bound above c₀, at most the
+//!   incumbent's cost.
+//! - **Limits.** The components share the solve's node limit and its
+//!   deadline: on one thread their search nodes count on the solve's total,
+//!   and a stop leaves the components after the stopped one unsearched.
+//!   The end of a component never stops the solve; a limit, the observer
+//!   or a range fault does, and then for the whole solve.
+//! - **Threads.** With [`Inputs::threads`] above 1, every component is
+//!   searched from the root, on at most that many threads, each with a
+//!   copy of the incumbent, the time left and an equal share of the nodes
+//!   left, which it never passes to another. Each thread holds one copy of
+//!   the root's search state and returns it to the root between the
+//!   components it searches, so the memory grows with the thread count,
+//!   not with the components. The solve then composes them in component
+//!   order. Results, bounds and node counts are the same
+//!   for every thread count above 1, without a time limit, and differ from
+//!   one thread's, whose budgets are tighter.
+//! - **Ids, assumptions and warm starts.** The search splits the
+//!   instance's own working graph, so nodes and options keep their ids:
+//!   assumptions and the warm start are checked against the instance as for
+//!   any solve, and an assumption that conflicts with a fixed node fails the
+//!   root before any split. The incumbent's options, those of the warm start
+//!   at first, come first when a component branches, and complete each
+//!   assignment that a component offers with the options of the components
+//!   still to search.
+//! - **Observers.** The observer receives only complete assignments that
+//!   the checker priced, and lower bounds of the whole instance. With more
+//!   than one thread it hears of solutions once the components are
+//!   composed.
+//! - **Unsplit solves.** The other searches treat the root as one problem:
+//!   [`Strategy::LubyDfs`], whose restarts each cover the whole tree; the
+//!   frontier strategies, whose open nodes leave the dive that ordered
+//!   them; portfolios of more than one worker, whose workers share closed
+//!   regions of the whole tree; a [discrepancy
+//!   limit](Inputs::discrepancy_limit), which counts over whole paths;
+//!   [`Config::vac`] and [`Config::lap`], whose bounds cover the whole graph
+//!   at every stable search node; f64 costs, which keep the order of
+//!   addition that their rounding depends on; and proof mode, whose log
+//!   follows one search tree, as do the repairs of LNS and fusion.
+//!
 //! # Portfolios
 //!
 //! [`solve_portfolio`] runs several workers, each searching the whole tree
@@ -218,6 +288,7 @@ use crate::model::{Assignment, Instance};
 use crate::propagation::{Classes, Stop};
 pub use crate::search::Decision;
 use crate::search::board::Board;
+use crate::search::components::Composition;
 use crate::search::dfs::{self, IncumbentView, Setup, SharedRemoval};
 use crate::search::events::SearchObserver;
 use crate::search::ordering::{NodeOrder, WeightedDegree};
@@ -297,6 +368,11 @@ mod sealed {
         /// debug checks.
         const SATURATES: bool;
 
+        /// Whether a DFS may split its root into independent components
+        /// ([Components](super#components)): the sums of exact costs do not
+        /// depend on their grouping, while f64 keeps D2's order of addition.
+        const SPLITS: bool;
+
         /// Returns whether a round of alternating DAC passes that raised c₀
         /// from `before` to `after` calls for another: whether c₀ rose by
         /// more than 0.5% of `after`, toulbar2's rule.
@@ -348,6 +424,8 @@ mod sealed {
 
         const SATURATES: bool = true;
 
+        const SPLITS: bool = true;
+
         fn rises_enough(before: Self, after: Self) -> bool {
             after > before && rises_relatively(before as f64, after as f64)
         }
@@ -389,6 +467,8 @@ mod sealed {
 
         const SATURATES: bool = true;
 
+        const SPLITS: bool = true;
+
         fn rises_enough(before: Self, after: Self) -> bool {
             after > before && rises_relatively(before as f64, after as f64)
         }
@@ -429,6 +509,8 @@ mod sealed {
         }
 
         const SATURATES: bool = true;
+
+        const SPLITS: bool = true;
 
         /// Applies the relative rule to the first component where `before`
         /// and `after` differ, exactly in i128. With one component it is the
@@ -554,6 +636,8 @@ mod sealed {
         }
 
         const SATURATES: bool = false;
+
+        const SPLITS: bool = false;
 
         fn rises_enough(before: Self, after: Self) -> bool {
             after > before && rises_relatively(before, after)
@@ -1581,8 +1665,10 @@ pub struct Inputs {
     /// [`Strategy::ParallelHbfs`], which searches on this many threads while
     /// the calling thread coordinates them, and
     /// [`Strategy::DeterministicHbfs`], which does the same on at most as
-    /// many threads as a round has tasks; a [`Portfolio`] uses one per
-    /// worker it selects.
+    /// many threads as a round has tasks, and [`Strategy::Dfs`] on a root
+    /// that splits into components, which it searches on at most as many
+    /// threads as there are components ([Components](self#components)); a
+    /// [`Portfolio`] uses one per worker it selects.
     pub threads: NonZeroUsize,
     /// The most discrepancies a path of the search may have, or `None` for
     /// no limit, the default. Limited discrepancy search (Harvey & Ginsberg
@@ -1655,17 +1741,24 @@ pub struct Solved<C> {
     /// `Completed` when none stopped it, as when a
     /// [discrepancy limit](Inputs::discrepancy_limit) ended the search.
     pub stop: StopReason,
+    /// The counts of the root's components if the solve split its root
+    /// ([Components](self#components)): `None` under a configuration that
+    /// never splits, and when the root failed, did not propagate, or bucket
+    /// elimination solved it.
+    pub components: Option<ComponentCounts>,
 }
 
 impl<C: ExactCost> Solved<C> {
     /// Returns the result of a solve of `instance` that ended with `report`,
     /// whose witness is the root bound that `certificate` proves, if the
-    /// solve has one, after `stopped_by` stopped it, if anything did.
+    /// solve has one, after `stopped_by` stopped it, if anything did, with
+    /// the counts of its root's `components`.
     pub(crate) fn new(
         report: Report<C, Assignment>,
         certificate: Option<Certificate>,
         instance: &Instance<C>,
         stopped_by: Option<StopReason>,
+        components: Option<ComponentCounts>,
     ) -> Self {
         let root = certificate.map(|certificate| C::certified_bound(certificate, instance.offset()));
         let Report { outcome, statistics } = report;
@@ -1680,6 +1773,7 @@ impl<C: ExactCost> Solved<C> {
                 statistics,
             },
             stop,
+            components,
         }
     }
 
@@ -1690,12 +1784,28 @@ impl<C: ExactCost> Solved<C> {
     }
 }
 
-/// What one worker's search returns: its report, and the certificate of its
-/// root if the root ended stable and has one.
+/// What one worker's search returns: its report, the certificate of its
+/// root if the root ended stable and has one, and the counts of the root's
+/// components if it split its root.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Searched<C> {
     pub(crate) report: Report<C, Assignment>,
     pub(crate) certificate: Option<Certificate>,
+    pub(crate) components: Option<ComponentCounts>,
+}
+
+/// How many components a solve split its root into, and how many of them
+/// it proved ([Components](self#components)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ComponentCounts {
+    /// The root's components that hold a node with more than one live
+    /// option. With one, the search runs as it would unsplit.
+    pub count: u32,
+    /// The components whose search ended with a proof: optimal, infeasible,
+    /// or a cutoff, which proves that nothing in the component beats its
+    /// budget. Components that an earlier proof or a stop left unsearched
+    /// are not proved. With one component, 1 if the solve proved its result.
+    pub proved: u32,
 }
 
 /// Why [`solve`] refused its inputs or ended without a result.
@@ -1993,6 +2103,7 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, P: Observer<C> + 
         &mut observer,
         kernel,
         None,
+        Composition::Unsplit,
     );
     if let Some(fault) = control.range_fault() {
         return Err(SolveError::ComponentRange {
@@ -2004,6 +2115,7 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, P: Observer<C> + 
         searched.certificate,
         instance,
         control.reason(),
+        searched.components,
     ))
 }
 
@@ -2013,7 +2125,8 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, P: Observer<C> + 
 /// limits of `control`, as `worker`. The search runs on `scaled`, the
 /// [`scaled_instance`] of `config`, if it has one. With `board`, a DFS, Luby
 /// or HBFS search shares closed regions with the other workers of the solve;
-/// parallel strategies ignore it.
+/// parallel strategies ignore it. Under `composition`, a DFS search splits
+/// its root into components; the other strategies ignore it.
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is a separate service of the search; a struct would only regroup them"
@@ -2030,6 +2143,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
     observer: &mut O,
     kernel: K,
     board: Option<&Board<SharedRemoval<C>>>,
+    composition: Composition,
 ) -> Searched<C> {
     debug_assert_eq!(scaled.is_some(), config.vac.is_some(), "only VAC scales the instance");
     let mut view = IncumbentView::new(instance, incumbent).scaled_by(config.vac.map(|vac| vac.scale));
@@ -2077,6 +2191,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
             observer,
             kernel,
             board,
+            composition,
         ),
         Order::Rule(Selection::Ratio) => search(
             strategy,
@@ -2091,6 +2206,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
             observer,
             kernel,
             board,
+            composition,
         ),
         Order::Rule(Selection::MaxDegree) => search(
             strategy,
@@ -2105,6 +2221,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
             observer,
             kernel,
             board,
+            composition,
         ),
         Order::WeightedDegree => search(
             strategy,
@@ -2119,6 +2236,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
             observer,
             kernel,
             board,
+            composition,
         ),
     }
 }
@@ -2127,7 +2245,8 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
 /// `threads` threads under a parallel strategy and on the calling thread
 /// otherwise, within `discrepancy_limit` under DFS and Luby restarts, the
 /// only strategies that validation lets take one, sharing through `board`
-/// under DFS, Luby restarts and HBFS.
+/// under DFS, Luby restarts and HBFS, and splitting the root under
+/// `composition` under DFS.
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is a separate service of the search; a struct would only regroup them"
@@ -2145,6 +2264,7 @@ fn search<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K
     observer: &mut O,
     kernel: K,
     board: Option<&Board<SharedRemoval<C>>>,
+    composition: Composition,
 ) -> Searched<C> {
     match strategy {
         Strategy::Dfs => dfs::run(
@@ -2159,6 +2279,7 @@ fn search<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K
             None,
             discrepancy_limit,
             board,
+            composition,
         ),
         Strategy::LubyDfs { unit } => dfs::run(
             instance,
@@ -2172,6 +2293,7 @@ fn search<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K
             Some(unit),
             discrepancy_limit,
             board,
+            Composition::Unsplit,
         ),
         Strategy::Hbfs => hbfs::run(
             instance,

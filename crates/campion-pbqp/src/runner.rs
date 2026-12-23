@@ -1001,7 +1001,7 @@ fn traced<C: RecordedCost, E: Into<FamilyError>>(
     solve: impl FnOnce(&mut Tracer<C>) -> Result<exact::Solved<C>, E>,
 ) -> Result<ExactSolved<C>, FamilyError> {
     let mut tracer = Tracer::start();
-    let exact::Solved { report, stop } = solve(&mut tracer).map_err(Into::into)?;
+    let exact::Solved { report, stop, .. } = solve(&mut tracer).map_err(Into::into)?;
     let Report { outcome, statistics } = report;
     let outcome = outcome.map_witness(|root| root.map(|root| RootWitness::new(root, records_certificate)));
     Ok(Solved {

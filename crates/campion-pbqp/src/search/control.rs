@@ -94,6 +94,14 @@ impl Control {
         self.stop();
     }
 
+    /// Asks every worker to stop because `reason`, a limit that a part of
+    /// the solve with limits of its own reached, stopped it, and records
+    /// `reason` unless one came first.
+    pub(crate) fn stop_for(&self, reason: StopReason) {
+        let _ = self.reason.set(reason);
+        self.stop();
+    }
+
     /// Records `fault`, unless a fault came first, and asks every worker to
     /// stop, without a reason: the solve ends with an error rather than a
     /// result.

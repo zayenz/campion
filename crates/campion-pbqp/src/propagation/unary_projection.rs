@@ -11,11 +11,14 @@
 //! A node is revisited when it loses an option or an edge moves cost into
 //! one of its unary costs. A rise in c₀ or a lower `top` can prune at nodes
 //! that nothing woke, so when its queue empties the class reads the nodes
-//! that can now prune from the graph's bucket index.
+//! that can now prune from the graph's bucket index. A pruning scope limits
+//! those reads to its nodes, so that a search of one component of the graph
+//! never prunes another under a cutoff that holds only for its own.
 
 use campion_core::Cost;
 
 use super::{PropagatorClass, Wipeout, Worklist};
+use crate::bitset::Bitset;
 use crate::model::NodeId;
 use crate::reduction::at_least_zero;
 use crate::working::{GraphChange, GraphEdge, Observer, Reason, UnaryCostRange, WorkingGraph};
@@ -30,6 +33,9 @@ pub(super) struct UnaryProjection<C> {
     /// may have been undone since the run before, so each run prunes them
     /// once, and again whenever c₀ rises.
     pruned_at: Option<C>,
+    /// The nodes that the buckets' reads may prune, or `None` for every
+    /// node. Unlike the queued work, it persists across runs.
+    scope: Option<Bitset>,
 }
 
 impl<C: Cost> UnaryProjection<C> {
@@ -38,7 +44,14 @@ impl<C: Cost> UnaryProjection<C> {
         Self {
             nodes: Worklist::full(graph.node_count()),
             pruned_at: None,
+            scope: None,
         }
+    }
+
+    /// Limits the nodes that the buckets' reads prune to `scope`, or lifts
+    /// the limit with `None`.
+    pub(super) fn set_scope(&mut self, scope: Option<Bitset>) {
+        self.scope = scope;
     }
 
     /// Runs the propagator of `node`, unless it is eliminated: prunes it,
@@ -65,8 +78,8 @@ impl<C: Cost> UnaryProjection<C> {
         Ok(())
     }
 
-    /// Prunes the nodes whose largest cost may reach `top` from c₀, as the
-    /// buckets tell, refiles them, and queues each that lost an option, whose
+    /// Prunes the nodes in scope whose largest cost may reach `top` from c₀,
+    /// as the buckets tell, refiles them, and queues each that lost an option, whose
     /// least cost may have risen.
     fn prune_reaching<Obs: Observer<C>>(
         &mut self,
@@ -75,7 +88,11 @@ impl<C: Cost> UnaryProjection<C> {
     ) -> Result<(), Wipeout> {
         let constant = graph.constant();
         self.pruned_at = Some(constant);
-        for index in graph.nodes_reaching(top.minus(constant)).iter() {
+        let mut reaching = graph.nodes_reaching(top.minus(constant));
+        if let Some(scope) = &self.scope {
+            reaching.intersect_with(scope);
+        }
+        for index in reaching.iter() {
             let node = NodeId::new(index);
             if graph.is_eliminated(node) {
                 continue;

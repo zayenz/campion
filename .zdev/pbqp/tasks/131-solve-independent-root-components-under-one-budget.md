@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-131"
 key = "root-components"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -43,17 +43,27 @@ How to build it (refined 2026-12-12 after the external review). The first workin
 
 ## Done when
 
-- [ ] The module docs state how the deadline and summed node allowance are shared, the deterministic component order, how a warm start maps onto components, how assignments are rebuilt with the original node IDs, and how parallel strategies and the portfolio treat components.
-- [ ] The split and composition are one AND-node step whose interface takes a propagated state's components and a cost budget, and whose docs say what the DDS task must supply at a search node. Components are ordered fail-first: the component holding the node that the configured order picks over the whole graph comes first, then the rest in a documented deterministic order. Every component, the first included, runs under the budget U − c₀ − Σ of the other components' bounds, with c₀ counted once outside the components and the budget tightened as siblings are proved. A component search ends in one of four distinct outcomes: infeasible, optimal with a witness, cutoff (nothing beats the budget, a lower bound that does not claim infeasibility) or interrupted. `Dfs::finish` today reads an exhausted search without an incumbent as infeasible, which is wrong under a budget. The docs define how a component's budget maps to the state's c₀ and cutoff, and that propagation is not component-local (unary projection's `prune_reaching` and `SearchState::propagate`'s whole-state cutoff; [decomposition-during-search.md](../background/decomposition-during-search.md) §3.5).
-- [ ] Composition reports `Infeasible` if any component is proved infeasible, `Optimal` when all components are proved, `Feasible` only with a complete, checked global assignment, and otherwise `Unknown`. Justified bounds are summed whether or not every component has a witness, and fixed costs and offsets are counted once.
-- [ ] Assumptions are validated and remapped, including conflicts on fixed nodes. Observer callbacks receive only complete checked assignments and bounds for the original instance, and observer cancellation stops the whole solve. A supplied discrepancy limit keeps the unsplit path unless the docs show its whole-search meaning is kept. A root certificate for the original instance, with the bound it proves, is kept when available; a component-local certificate is never attached to the composed bound.
-- [ ] A regression test on a tiny disconnected instance with a tight warm-start incumbent, a nonzero offset and one component stopped by its limit reports `Feasible` or `Unknown` with the summed justified bound and never `Infeasible`, in debug and in release builds.
-- [ ] Tests cover a feasible instance with a global incumbent where one component cannot beat its budget and ends in cutoff, and the composition does not report it infeasible.
-- [ ] Tests cover disconnected easy components whose total domain product exceeds 2^30, proved optimal; an all-fixed instance; an infeasible component; nonzero offsets; a limit stop with every component witnessed and one before every component has a witness; sequential and deterministic parallel composition; assumptions, including one that conflicts with a fixed node, and an observer that stops the solve; and a property test on small disconnected generated instances that agrees with brute force.
-- [ ] On unsplit instances, benchmarks/pbqp-gap.toml gives identical node counts for deterministic runs that finish before the limit. Unfinished searches are compared under the same node budget, not by nodes accumulated in a timed run, and timing is measured separately on equal work. The solve statistics give the component and proved counts, and their docs state what the counts mean.
-- [ ] The task result reports component counts and proved counts on any multi-component corpus or layout instance.
+- [x] The module docs state how the deadline and summed node allowance are shared, the deterministic component order, how a warm start maps onto components, how assignments are rebuilt with the original node IDs, and how parallel strategies and the portfolio treat components.
+- [x] The split and composition are one AND-node step whose interface takes a propagated state's components and a cost budget, and whose docs say what the DDS task must supply at a search node. Components are ordered fail-first: the component holding the node that the configured order picks over the whole graph comes first, then the rest in a documented deterministic order. Every component, the first included, runs under the budget U − c₀ − Σ of the other components' bounds, with c₀ counted once outside the components and the budget tightened as siblings are proved. A component search ends in one of four distinct outcomes: infeasible, optimal with a witness, cutoff (nothing beats the budget, a lower bound that does not claim infeasibility) or interrupted. `Dfs::finish` today reads an exhausted search without an incumbent as infeasible, which is wrong under a budget. The docs define how a component's budget maps to the state's c₀ and cutoff, and that propagation is not component-local (unary projection's `prune_reaching` and `SearchState::propagate`'s whole-state cutoff; [decomposition-during-search.md](../background/decomposition-during-search.md) §3.5).
+- [x] Composition reports `Infeasible` if any component is proved infeasible, `Optimal` when all components are proved, `Feasible` only with a complete, checked global assignment, and otherwise `Unknown`. Justified bounds are summed whether or not every component has a witness, and fixed costs and offsets are counted once.
+- [x] Assumptions are validated and remapped, including conflicts on fixed nodes. Observer callbacks receive only complete checked assignments and bounds for the original instance, and observer cancellation stops the whole solve. A supplied discrepancy limit keeps the unsplit path unless the docs show its whole-search meaning is kept. A root certificate for the original instance, with the bound it proves, is kept when available; a component-local certificate is never attached to the composed bound.
+- [x] A regression test on a tiny disconnected instance with a tight warm-start incumbent, a nonzero offset and one component stopped by its limit reports `Feasible` or `Unknown` with the summed justified bound and never `Infeasible`, in debug and in release builds.
+- [x] Tests cover a feasible instance with a global incumbent where one component cannot beat its budget and ends in cutoff, and the composition does not report it infeasible.
+- [x] Tests cover disconnected easy components whose total domain product exceeds 2^30, proved optimal; an all-fixed instance; an infeasible component; nonzero offsets; a limit stop with every component witnessed and one before every component has a witness; sequential and deterministic parallel composition; assumptions, including one that conflicts with a fixed node, and an observer that stops the solve; and a property test on small disconnected generated instances that agrees with brute force.
+- [x] On unsplit instances, benchmarks/pbqp-gap.toml gives identical node counts for deterministic runs that finish before the limit. Unfinished searches are compared under the same node budget, not by nodes accumulated in a timed run, and timing is measured separately on equal work. The solve statistics give the component and proved counts, and their docs state what the counts mean.
+- [x] The task result reports component counts and proved counts on any multi-component corpus or layout instance.
 
 ## Validation
 
 - Run `just check`.
 - Compare node counts on benchmarks/pbqp-gap.toml before and after the change.
+
+## Result
+
+A depth-first PBQP search whose propagated root splits into independent components now solves them one after another under one shared budget, or in parallel when Inputs::threads is above 1, with one undone state per thread. exact::Solved carries the component counts; run records, the CLI and the bindings do not.
+
+Validation:
+
+- independent verifier PASS after one correction: parallel composition forks the state once per thread instead of once per component (18.5 GB down to about 55 MB on 3,000 components)
+- just rust on ff7084a2: 4,443 tests passed
+- clippy for pbqp, cli, bench and facade, root component tests and registry test on a67dec08: passed

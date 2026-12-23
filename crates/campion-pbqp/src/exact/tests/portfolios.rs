@@ -966,6 +966,7 @@ fn run_sharing_worker<C: ExactCost, K: working::Observer<C>>(
         &mut NoObserver,
         kernel,
         Some(board),
+        Composition::Unsplit,
     )
 }
 

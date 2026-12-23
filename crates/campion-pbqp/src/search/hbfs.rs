@@ -71,7 +71,11 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Obser
     };
     let (end, certificate) = hbfs.explore();
     let report = hbfs.search.finish(end);
-    Searched { report, certificate }
+    Searched {
+        report,
+        certificate,
+        components: None,
+    }
 }
 
 /// One search, with its open nodes.

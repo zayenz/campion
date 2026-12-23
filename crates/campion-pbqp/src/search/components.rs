@@ -1,0 +1,384 @@
+//! The AND-node step: the independent components of a propagated state,
+//! searched one at a time under one budget and composed into one result.
+//!
+//! Components share no live edge, so the optimum of a stable state is c₀
+//! plus the least cost that each component adds to it, each chosen on its
+//! own. [`Dfs::solve_components`](super::dfs::Dfs) runs the step at the
+//! stable root of DFS. The decomposition-during-search task is to call the
+//! same step at stable search nodes below it.
+//!
+//! **What a caller supplies.** A stable state with a checkpoint at the AND
+//! node, K, its components from [`split`] in the order it wants them
+//! searched, and a budget: the normalised strict upper bound below which
+//! the AND node's region must find solutions, the incumbent's bound at the
+//! root, or the incumbent's bound under any cap that encloses the node.
+//! The step leaves the state at K, with no pruning scope and the caller's
+//! cap, stack and abandoned bound, and returns an [`AndEnd`]: `Closed` if
+//! no solution in the region costs less than the budget, or less than the
+//! incumbent that the step leaves, and `Interrupted` with a lower bound of
+//! the region otherwise. The caller closes or abandons the region
+//! accordingly. A component's end is never the solve's end: the step never
+//! stops the solve's control.
+//!
+//! **Budgets.** Component i is searched in the state of K with every
+//! component before it fixed at its optimum, K_{i−1}. Its c₀ there is c₀ of
+//! K plus the optima of those components plus the share of each later
+//! component's bound that propagation moved into c₀, so the cutoff of the
+//! state is the budget U − c₀ − Σ_{j≠i} LB_j of the component's own cost.
+//! Once a leaf of the component is found, the search caps its cutoff at the
+//! leaf's c₀, so that it looks only for cheaper leaves. Since the bounds are
+//! never subtracted, the budget always lies within the cost type's range.
+//! Each proved component tightens the budget of the next one through the
+//! decisions that fix it.
+//!
+//! **Propagation is not local.** Within a component the cutoff is the
+//! component's best cost so far, which does not bound the other components.
+//! Unary projection prunes, when c₀ rises or the cutoff falls, every node
+//! that the graph's buckets name, wherever it is, so a component search
+//! sets a pruning scope ([`SearchState::set_pruning_scope`]) that limits
+//! those prunes to its own nodes. Every other propagator runs only on nodes
+//! that a change woke, which stay in the component since no live edge
+//! leaves it, and dead-end elimination wakes nothing on a change of c₀ or of
+//! the cutoff. Fixing an optimal component propagates without a scope,
+//! under the incumbent's bound, which holds for the whole region, and
+//! counts as a search node.
+//!
+//! **Outcomes.** A component search ends in one of the four outcomes of
+//! [`ComponentOutcome`], which the step composes: `Infeasible` or `Cutoff`
+//! close the region, since the other components add no negative cost,
+//! `Interrupted` ends the step with a bound, and `Optimal` fixes the
+//! component and goes on, unless it was the last, or a limit or a request
+//! to stop came, which interrupts the step with the leaf's c₀. An exhausted component without a leaf is
+//! infeasible only under an infinite budget; under a finite one it ends in
+//! cutoff, which claims nothing about feasibility.
+//!
+//! **Order.** The component that holds the node the configured order picks
+//! over the whole state comes first, fail first, and the others follow in
+//! ascending order of their smallest node id.
+//!
+//! **Parallel composition.** With more than one thread, every component is
+//! searched from K itself, with a private incumbent that holds the solve's
+//! incumbent and an equal share of the nodes that the node limit still
+//! allows, whatever the thread count. Each of at most min(threads,
+//! components) workers holds one fork of the state, which it undoes to K
+//! after each component, and searches each component with a fresh clone of
+//! the order at K, so the forks never outnumber the threads and no
+//! component's result depends on which worker searched it. The master then
+//! composes their outcomes in component order: any `Infeasible` or
+//! `Cutoff` closes the region; otherwise it offers the assignment that the
+//! components' best leaves, or the incumbent's options where a component
+//! has none, make up, and the region closes if every component is optimal,
+//! or ends interrupted with c₀ of K plus each component's bound above it.
+//! A share that a component leaves unused goes to no other component.
+
+use std::num::NonZeroUsize;
+use std::panic;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::thread;
+use std::time::Duration;
+
+use campion_core::{Cost, Limits, StopReason};
+
+use super::dfs::{Dfs, IncumbentView, Setup};
+use super::incumbent::{Incumbent, Solution};
+use super::ordering::NodeOrder;
+use super::{Control, SearchState};
+use crate::bitset::Bitset;
+use crate::exact::ExactCost;
+use crate::model::{Instance, NodeId};
+use crate::working::{NoObserver, Observer, RangeFault, WorkingGraph};
+
+/// How a search composes the independent components of its stable root.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Composition {
+    /// The search treats the root as one problem.
+    Unsplit,
+    /// The components run one after the other on the search's own state.
+    Sequential,
+    /// The components run on up to `threads` threads, each on a fork.
+    Parallel { threads: NonZeroUsize },
+}
+
+/// A connected component of a state's live graph.
+#[derive(Debug, Clone)]
+pub(crate) struct Component {
+    /// The component's nodes that no reduction eliminated, ascending.
+    pub(crate) members: Vec<NodeId>,
+    /// `members` as a set over every node of the graph.
+    pub(crate) scope: Bitset,
+}
+
+/// Returns the connected components of the live graph of `graph` that hold
+/// a node with more than one live option, in ascending order of their
+/// smallest node. The nodes of the other components keep their one option
+/// at every leaf.
+pub(crate) fn split<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>) -> Vec<Component> {
+    let nodes: Vec<NodeId> = (0..graph.node_count())
+        .map(NodeId::new)
+        .filter(|&node| !graph.is_eliminated(node))
+        .collect();
+    let graph_node = |node: NodeId| {
+        let index = nodes.binary_search(&node).expect("a live edge joins live nodes");
+        u32::try_from(index).expect("an instance in memory has fewer than 2³² nodes")
+    };
+    // Each live edge is listed at both its nodes, once on each side.
+    let (firsts, seconds): (Vec<u32>, Vec<u32>) = nodes
+        .iter()
+        .flat_map(|&node| graph.adjacent(node))
+        .filter(|adjacent| adjacent.side == crate::working::Side::First)
+        .map(|adjacent| {
+            let (first, second) = graph.endpoints(adjacent.edge);
+            (graph_node(first), graph_node(second))
+        })
+        .unzip();
+    let node_count = u32::try_from(nodes.len()).expect("an instance in memory has fewer than 2³² nodes");
+    let live = campion_graph::Graph::from_edges(node_count, &firsts, &seconds)
+        .expect("the endpoints are graph nodes and an instance in memory has fewer than 2³¹ edges");
+    let labels = campion_graph::components(&live);
+    let mut components: Vec<Component> = (0..labels.count)
+        .map(|_| Component {
+            members: Vec::new(),
+            scope: Bitset::new(graph.node_count()),
+        })
+        .collect();
+    for (&node, &label) in nodes.iter().zip(&labels.labels) {
+        let component = &mut components[label as usize];
+        component.members.push(node);
+        component.scope.insert(node.index());
+    }
+    components.retain(|component| component.members.iter().any(|&node| graph.domain(node).count() > 1));
+    components
+}
+
+/// Moves the component that holds `first` to the front of `components`,
+/// keeping the order of the others.
+///
+/// # Panics
+///
+/// Panics if no component holds `first`.
+pub(crate) fn put_first(components: &mut [Component], first: NodeId) {
+    let index = components
+        .iter()
+        .position(|component| component.scope.contains(first.index()))
+        .expect("a component holds the node that the order picks");
+    components[..=index].rotate_right(1);
+}
+
+/// A leaf of a component's search: c₀ there, normalised, and the option of
+/// each of the component's members, in their order.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ComponentLeaf<C> {
+    pub(crate) constant: C,
+    pub(crate) options: Vec<usize>,
+}
+
+/// How the search of one component ended. Its costs are c₀ in the state's
+/// normalised scale, so they include c₀ of the state it started from.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ComponentOutcome<C> {
+    /// The search was exhausted under an infinite budget without a leaf:
+    /// no assignment of the component has a finite cost.
+    Infeasible,
+    /// The search was exhausted, and its best leaf is below the budget:
+    /// no assignment of the component costs less.
+    Optimal { leaf: ComponentLeaf<C> },
+    /// The search was exhausted under a finite budget, and no leaf is below
+    /// it: with the other components' costs, which are not negative, no
+    /// assignment of the region beats the budget.
+    Cutoff,
+    /// A limit, the observer or a range fault stopped the search before it
+    /// was exhausted. Every assignment of the region costs at least
+    /// `bound`, and `best` is its best leaf so far, if any.
+    Interrupted { bound: C, best: Option<ComponentLeaf<C>> },
+}
+
+impl<C> ComponentOutcome<C> {
+    /// Returns whether the outcome is proved, which every outcome but
+    /// `Interrupted` is.
+    pub(crate) fn is_proved(&self) -> bool {
+        !matches!(self, Self::Interrupted { .. })
+    }
+}
+
+/// How an AND-node step ended, with bounds normalised.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum AndEnd<C> {
+    /// No solution of the region costs less than the incumbent's that the
+    /// step leaves, or than the budget.
+    Closed,
+    /// The step stopped, and every solution of the region costs at least
+    /// `bound`.
+    Interrupted { bound: C },
+}
+
+/// Which solutions a component search offers to the incumbent.
+#[derive(Debug, Clone)]
+pub(crate) enum Offers {
+    /// None: a parallel component, whose master composes.
+    Never,
+    /// Each leaf, completed with the incumbent's options for `later`, the
+    /// nodes of the components still to search, if the incumbent has a
+    /// solution or `later` is empty.
+    Completed { later: Vec<NodeId> },
+}
+
+/// The node limit of component `index` of `count` components that together
+/// explore at most `nodes_left` nodes, the earlier ones taking the
+/// remainder, or no limit without one.
+fn node_share(index: usize, count: usize, nodes_left: Option<u64>) -> Option<u64> {
+    let (index, count) = (index as u64, count as u64);
+    nodes_left.map(|left| left / count + u64::from(index < left % count))
+}
+
+/// One thread of the parallel step: a fork of the AND node's state, and
+/// the search's order as it was at the AND node.
+pub(super) struct Worker<'a, C: ExactCost, S> {
+    state: SearchState<'a, C, NoObserver>,
+    order: S,
+}
+
+/// What one parallel component search returns: its outcome, its search
+/// nodes, the limit that stopped it and the range fault it met, if any.
+pub(super) struct Finished<C> {
+    pub(super) outcome: ComponentOutcome<C>,
+    pub(super) nodes: u64,
+    pub(super) stop: Option<StopReason>,
+    pub(super) range_fault: Option<RangeFault>,
+}
+
+/// What every parallel component search shares: the instance, the setup,
+/// the solve's incumbent, the budget, the time and nodes left, and the
+/// components.
+pub(super) struct Shared<'s, 'a, C: ExactCost> {
+    pub(super) instance: &'a Instance<C>,
+    pub(super) setup: Setup,
+    pub(super) incumbent: Option<Arc<Solution<C, usize>>>,
+    pub(super) budget: C,
+    pub(super) time_left: Option<Duration>,
+    pub(super) nodes_left: Option<u64>,
+    pub(super) components: &'s [Component],
+}
+
+/// Returns the workers for searching `count` components on up to `threads`
+/// threads, each on a fork of `state` with a clone of `order`: one per
+/// thread, and never more than components.
+pub(super) fn workers<'a, C: ExactCost, S: Clone, K: Observer<C>>(
+    state: &SearchState<'a, C, K>,
+    order: &S,
+    worker: crate::working::WorkerId,
+    threads: NonZeroUsize,
+    count: usize,
+) -> Vec<Worker<'a, C, S>> {
+    (0..threads.get().min(count))
+        .map(|_| Worker {
+            state: state.fork(worker, NoObserver).expect("the AND node is stable"),
+            order: order.clone(),
+        })
+        .collect()
+}
+
+/// Searches each component of `shared` on one of `workers`, each on a
+/// thread of its own that takes the next component whenever it is idle,
+/// and returns what each search found, in component order.
+///
+/// A worker undoes its state to the AND node after each component, and
+/// searches each one with a fresh clone of the order as it was at the AND
+/// node, so that what it learned in one component never steers another.
+/// Undo leaves the propagators' residual supports as the search left them,
+/// but a component search touches only the supports of its own edges, so
+/// every component starts from the supports of the AND node. Which worker
+/// searches a component therefore never matters.
+pub(super) fn search_in_parallel<C: ExactCost, S: NodeOrder + Clone + Send>(
+    workers: Vec<Worker<'_, C, S>>,
+    shared: &Shared<'_, '_, C>,
+) -> Vec<Finished<C>> {
+    let count = shared.components.len();
+    let next = AtomicUsize::new(0);
+    let is_aborted = AtomicBool::new(false);
+    let mut slots: Vec<Option<Finished<C>>> = std::iter::repeat_with(|| None).take(count).collect();
+    let incumbents: Vec<Incumbent<C, usize>> = workers.iter().map(|_| Incumbent::new()).collect();
+    thread::scope(|scope| {
+        let handles: Vec<_> = workers
+            .into_iter()
+            .zip(&incumbents)
+            .map(|(worker, incumbent)| {
+                let (next, is_aborted) = (&next, &is_aborted);
+                scope.spawn(move || {
+                    let _guard = AbortOnPanic(is_aborted);
+                    let Worker { mut state, order } = worker;
+                    let start = state.checkpoint().expect("the AND node is stable");
+                    let mut done = Vec::new();
+                    loop {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        if index >= count || is_aborted.load(Ordering::Relaxed) {
+                            return done;
+                        }
+                        let (finished, searched) = search(state, order.clone(), incumbent, index, shared);
+                        state = searched;
+                        state
+                            .undo_to(&start)
+                            .expect("a component search never undoes past the AND node");
+                        done.push((index, finished));
+                    }
+                })
+            })
+            .collect();
+        for handle in handles {
+            let done = handle.join().unwrap_or_else(|payload| panic::resume_unwind(payload));
+            for (index, finished) in done {
+                slots[index] = Some(finished);
+            }
+        }
+    });
+    slots
+        .into_iter()
+        .map(|slot| slot.expect("every component is searched once"))
+        .collect()
+}
+
+/// Searches component `index` of `shared` on `state` with `order`, with
+/// `incumbent`, a private one that it resets to the solve's, within the
+/// component's node share and the time left, and returns what it found and
+/// the state where the search ended.
+fn search<'a, C: ExactCost, S: NodeOrder>(
+    state: SearchState<'a, C, NoObserver>,
+    order: S,
+    incumbent: &'a Incumbent<C, usize>,
+    index: usize,
+    shared: &Shared<'_, 'a, C>,
+) -> (Finished<C>, SearchState<'a, C, NoObserver>) {
+    incumbent.reset(
+        shared
+            .incumbent
+            .as_deref()
+            .map(|best| (best.cost, best.assignment.as_slice())),
+    );
+    let mut view = IncumbentView::new(shared.instance, incumbent);
+    let control = Control::new(Limits {
+        time: shared.time_left,
+        nodes: node_share(index, shared.components.len(), shared.nodes_left),
+    });
+    let mut quiet = NoObserver;
+    let mut search = Dfs::with_state(state, shared.setup, order, &control, &mut view, &mut quiet);
+    let outcome = search.search_component(&shared.components[index], Offers::Never, shared.budget);
+    let finished = Finished {
+        outcome,
+        nodes: search.nodes(),
+        stop: control.reason(),
+        range_fault: control.range_fault(),
+    };
+    (finished, search.into_state())
+}
+
+/// Has the other threads take no further component if the thread that holds it
+/// panics.
+struct AbortOnPanic<'f>(&'f AtomicBool);
+
+impl Drop for AbortOnPanic<'_> {
+    fn drop(&mut self) {
+        if thread::panicking() {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+}

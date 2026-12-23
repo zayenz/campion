@@ -22,6 +22,7 @@ use super::{
 use crate::model::Instance;
 use crate::propagation::Stop;
 use crate::search::board::Board;
+use crate::search::components::Composition;
 use crate::search::dfs::SharedRemoval;
 use crate::search::events::{SearchEvent, SearchEventKind, SearchObserver};
 use crate::search::{Control, Incumbent};
@@ -315,7 +316,8 @@ impl Default for Portfolio {
 
 /// Runs `worker` as `WorkerId(index)` with the shared `incumbent` and
 /// `control`, on `scaled` if it is an exact worker under VAC, sharing closed
-/// regions through `board` if it is an exact worker and there is one. An
+/// regions through `board` if it is an exact worker and there is one, and
+/// splitting its root under `composition`. An
 /// exact worker that proves its result, or that is the last of `exact_left`
 /// to finish, stops the solve, which ends the primal workers.
 #[expect(
@@ -332,6 +334,7 @@ fn run_one<C: ExactCost, O: SearchObserver<C>>(
     control: &Control,
     exact_left: &AtomicUsize,
     board: Option<&Board<SharedRemoval<C>>>,
+    composition: Composition,
     index: usize,
     observer: &mut O,
 ) -> Searched<C> {
@@ -339,7 +342,18 @@ fn run_one<C: ExactCost, O: SearchObserver<C>>(
     match worker.kind {
         WorkerKind::Exact(config) => {
             let solved = run_worker(
-                instance, scaled, config, stop, inputs, incumbent, control, id, observer, NoObserver, board,
+                instance,
+                scaled,
+                config,
+                stop,
+                inputs,
+                incumbent,
+                control,
+                id,
+                observer,
+                NoObserver,
+                board,
+                composition,
             );
             let proves = matches!(solved.report.outcome, Outcome::Optimal { .. } | Outcome::Infeasible);
             if exact_left.fetch_sub(1, Ordering::Relaxed) == 1 || proves {
@@ -374,7 +388,8 @@ fn run_one<C: ExactCost, O: SearchObserver<C>>(
 /// other worker runs on a thread of its own and sends its solutions and
 /// bounds over a channel. A worker that proves its result stops the others.
 /// A worker that meets a range fault stops them too, and the solve returns
-/// [`SolveError::ComponentRange`].
+/// [`SolveError::ComponentRange`]. A lone exact worker may split its root
+/// into components ([`composition`]).
 pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
     instance: &Instance<C>,
     workers: &[Worker],
@@ -397,6 +412,7 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
     let exact_count = workers.iter().filter(|worker| worker.kind.exact().is_some()).count();
     let exact_left = AtomicUsize::new(exact_count);
     let board = (shares_regions && exact_count > 1).then(Board::new);
+    let composition = composition::<C>(workers, inputs);
     offer_warm_start(instance, inputs, &incumbent);
     let (first, others) = workers.split_first().expect("a solve has a worker");
     let (sender, receiver) = mpsc::channel();
@@ -420,6 +436,7 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
                         control,
                         exact_left,
                         board,
+                        composition,
                         index,
                         &mut remote,
                     )
@@ -444,6 +461,7 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
                 &control,
                 &exact_left,
                 board.as_ref(),
+                composition,
                 0,
                 &mut inline,
             )
@@ -464,6 +482,30 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
         });
     }
     Ok(combine(instance, reports, &incumbent, &control))
+}
+
+/// Returns how the search of `workers` composes its root's components
+/// under `inputs` ([Components](super#components)): one exact worker under
+/// [`Strategy::Dfs`], without a discrepancy limit, VAC or the LAP clique
+/// bound, on a cost type that splits, composes them on one thread, or on
+/// several if `inputs` allows more than one. Every other solve is unsplit.
+fn composition<C: ExactCost>(workers: &[Worker], inputs: &Inputs) -> Composition {
+    let [worker] = workers else {
+        return Composition::Unsplit;
+    };
+    let splits = worker
+        .kind
+        .exact()
+        .is_some_and(|config| config.strategy == Strategy::Dfs && config.vac.is_none() && !config.lap);
+    if !splits || inputs.discrepancy_limit.is_some() || !<C as super::sealed::Sealed>::SPLITS {
+        Composition::Unsplit
+    } else if inputs.threads.get() > 1 {
+        Composition::Parallel {
+            threads: inputs.threads,
+        }
+    } else {
+        Composition::Sequential
+    }
 }
 
 /// Stops every worker if the thread that holds it panics, so that the others
@@ -701,6 +743,8 @@ fn combine<C: ExactCost>(
         }
     };
     let nodes = reports.iter().map(|solved| solved.report.statistics.nodes).sum();
+    // Only a lone worker splits its root.
+    let components = reports.iter().find_map(|solved| solved.components);
     let mut certificate = None;
     for solved in reports {
         let Some(candidate) = solved.certificate else {
@@ -720,5 +764,5 @@ fn combine<C: ExactCost>(
             elapsed: control.elapsed(),
         },
     };
-    Solved::new(report, certificate, instance, control.reason())
+    Solved::new(report, certificate, instance, control.reason(), components)
 }

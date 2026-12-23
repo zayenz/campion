@@ -328,6 +328,7 @@ impl<'m, 'a, C: ExactCost, S: NodeOrder + Clone, O: SearchObserver<C>> Rounds<'m
         Searched {
             report: SolveReport { outcome, statistics },
             certificate,
+            components: None,
         }
     }
 }

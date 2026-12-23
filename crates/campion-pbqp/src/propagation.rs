@@ -74,6 +74,7 @@ use std::collections::VecDeque;
 
 use campion_core::{Cost, Lex};
 
+use crate::bitset::Bitset;
 use crate::model::NodeId;
 use crate::working::{GraphChange, GraphEdge, HistoryToken, Observer, Side, WorkingGraph};
 use dead_end_elimination::DeadEndElimination;
@@ -397,6 +398,17 @@ impl<C: Cost> Engine<C> {
             .set_order(order);
         if let Some(existential_projection) = &mut self.existential_projection {
             existential_projection.queue_every_node();
+        }
+    }
+
+    /// Limits the nodes that unary projection prunes when c₀ rises or the
+    /// upper bound falls to `scope`, or lifts the limit with `None`. The
+    /// propagators of the nodes that changes wake still run wherever they
+    /// are; the scope only bounds the nodes that nothing woke. A fork keeps
+    /// the scope.
+    pub(crate) fn set_pruning_scope(&mut self, scope: Option<Bitset>) {
+        if let Some(unary_projection) = &mut self.unary_projection {
+            unary_projection.set_scope(scope);
         }
     }
 

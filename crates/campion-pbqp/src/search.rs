@@ -139,6 +139,7 @@
 pub(crate) mod board;
 pub(crate) mod bucket_elimination;
 pub(crate) mod clique_slot;
+pub(crate) mod components;
 mod control;
 mod decision;
 pub(crate) mod dfs;
@@ -163,6 +164,7 @@ pub use decision::Decision;
 pub(crate) use incumbent::{Incumbent, SharedCost, Solution};
 use substitution::Substitution;
 
+use crate::bitset::Bitset;
 use crate::exact::ExactCost;
 use crate::model::{Instance, NodeId};
 use crate::propagation::virtual_arc_consistency::IntegerCost;
@@ -592,6 +594,14 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
         self.engine.set_dac_order(order);
     }
 
+    /// Limits the nodes that propagation prunes against the cutoff without
+    /// a change waking them to `scope`, or lifts the limit with `None`
+    /// ([`Engine::set_pruning_scope`]). The scope is not trailed: it holds
+    /// until the next call, whatever is undone.
+    pub(crate) fn set_pruning_scope(&mut self, scope: Option<Bitset>) {
+        self.engine.set_pruning_scope(scope);
+    }
+
     /// Has the next [`propagate`](Self::propagate) check every node over
     /// every pair of its live options for dead-end elimination
     /// ([`Engine::check_every_pair`]).
@@ -637,10 +647,6 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     /// changes, undo or drop reach the other. Session services are rebound,
     /// never copied: the incumbent and statistics join the arguments when
     /// search adds them.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "frontier search and work stealing (S3) are its first consumers")
-    )]
     pub(crate) fn fork<Fob: Observer<C>>(
         &self,
         worker: WorkerId,
