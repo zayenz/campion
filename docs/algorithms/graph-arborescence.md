@@ -24,8 +24,10 @@ a root. `arborescence::minimum_arborescence` returns one of two outcomes:
 
 The algorithm is Tarjan's form of the algorithm of Chu and Liu, Edmonds and Bock, with
 heaps merged smaller into larger, in O(n + m log² m) time for n nodes and m edges, so
-O(n + m log² n) on a simple graph. The heap is the crate's `FourAryHeap`. It does not recurse, so cycles nested a million deep need no
-more of the thread's stack than one cycle. It runs to completion, so it ignores `Limits`.
+O(n + m log² n) on a simple graph. The heap is the crate's `FourAryHeap`. It does not
+recurse, so cycles nested a million deep need no more of the thread's stack than one
+cycle. It runs to completion, so a time limit does not stop it and the runner refuses a
+node limit.
 
 The result is the same on every repeated call. Permuting the edges cannot change the
 weight on `i64`, but it can change which of several tied arborescences wins: the

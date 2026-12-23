@@ -63,7 +63,7 @@ room for every node up front. That holds with masks, and when the graph has a cy
 `solve_in` refuses a view that does not have one flag per node or per edge with
 `ViewError`, and leaves the last solve's results in place. Nothing else here can fail:
 components always exist, an empty graph has none, and the algorithm runs to completion,
-so it ignores `Limits`.
+so a time limit does not stop it and the runner refuses a node limit.
 
 ## Checking a result
 

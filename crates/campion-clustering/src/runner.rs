@@ -45,8 +45,9 @@
 //! of its training batches and of its final assignment pass. e-means's is an
 //! `EMeansCertificate`, which adds its planned schedule as well. The cost is the partition
 //! SSE, which the [checker](crate::kmeans) recomputes from the labels. Every adapter
-//! honours `Limits.time`, and brute force, Lloyd and Hamerly also honour `Limits.nodes`, as their solvers
-//! describe. More clusters than points, more points than brute force takes, points in
+//! honours `Limits.time` and `Limits.nodes` in the unit its solver names: an iteration
+//! for Lloyd and Hamerly, a training batch for mini-batch and e-means, a row of the
+//! programme for k-means 1-D and a partition for brute force. More clusters than points, more points than brute force takes, points in
 //! more than one dimension for the exact one-dimensional solver, or arithmetic out of
 //! range is an error, which the runner reports as a failed solve.
 //!
@@ -61,10 +62,10 @@
 //! `clusters`, or `file` for the file's p, the `initialisation` by its
 //! [name](crate::kmedoids::Initialisation), and `max_iterations`, the pass cap, or
 //! `none`. The record's seed is the seed of a random initialisation, and absent for
-//! BUILD. The certificate is the [`kmedoids::Clustering`]: the medoids as object indices
-//! and each object's label as a position among them, both counted from zero. More
-//! clusters than objects, or dissimilarities too large for the cost type, is a failed
-//! solve.
+//! BUILD. Both honour `Limits.time` and `Limits.nodes`, which counts passes. The
+//! certificate is the [`kmedoids::Clustering`]: the medoids as object indices and each
+//! object's label as a position among them, both counted from zero. More clusters than
+//! objects, or dissimilarities too large for the cost type, is a failed solve.
 //!
 //! # k-center
 //!
@@ -76,7 +77,8 @@
 //! [`kcenter::Clustering`]: the centres as object indices and each object's label as a
 //! position among them. A p-median file's matrix and Euclidean distances are metrics,
 //! so the record holds a lower bound with its [`kcenter::Separation`] as the witness,
-//! unless k is the number of objects. The traversal ignores the limits. More clusters
+//! unless k is the number of objects. The traversal runs to completion: a time limit
+//! does not stop it, and the runner refuses a node limit. More clusters
 //! than objects, or a start object out of range, is a failed solve.
 //!
 //! # DBSCAN
@@ -89,7 +91,8 @@
 //! On an `i64` matrix, `eps` counts as its floor, which keeps the same neighbours. The configuration holds `eps` and `min_points`. The certificate is the
 //! [`dbscan::Clustering`]: each object's cluster, counted from zero, or `null` for noise.
 //! The cost is the number of noise objects, a summary of the result, which is optimal
-//! because the definitions fix it. DBSCAN ignores the limits. An `eps` that is NaN or
+//! because the definitions fix it. DBSCAN runs to completion: a time limit does not
+//! stop it, and the runner refuses a node limit. An `eps` that is NaN or
 //! negative, or a `min_points` of zero, is a failed solve.
 //!
 //! # Linkage
@@ -102,7 +105,8 @@
 //! The certificate is a [`LinkageCertificate`]: the dendrogram's merges in SciPy's
 //! linkage-matrix convention and, with a number of clusters, each object's cluster in
 //! the cut. The cost is the sum of the merge heights, optimal for single linkage. Linkage
-//! ignores the limits. More clusters than points is a failed solve.
+//! runs to completion: a time limit does not stop it, and the runner refuses a node
+//! limit. More clusters than points is a failed solve.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -321,6 +325,11 @@ impl Adapter for Lloyd {
         0
     }
 
+    /// Accepts a node limit, which caps the completed iterations.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
+    }
+
     fn solve(&self, points: &PointSet, limits: Limits) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
         points.solve_with(self, limits)
     }
@@ -390,6 +399,11 @@ impl Adapter for Hamerly {
 
     fn digits(&self, _points: &PointSet) -> u32 {
         0
+    }
+
+    /// Accepts a node limit, which caps the completed iterations.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
     }
 
     fn solve(&self, points: &PointSet, limits: Limits) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
@@ -482,6 +496,11 @@ impl Adapter for MiniBatch {
 
     fn digits(&self, _points: &PointSet) -> u32 {
         0
+    }
+
+    /// Accepts a node limit, which caps the training batches.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
     }
 
     fn solve(&self, points: &PointSet, limits: Limits) -> Result<Report<f64, MiniBatchCertificate>, FamilyError> {
@@ -588,6 +607,11 @@ impl Adapter for EMeans {
         0
     }
 
+    /// Accepts a node limit, which caps the training batches.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
+    }
+
     fn solve(&self, points: &PointSet, limits: Limits) -> Result<Report<f64, EMeansCertificate>, FamilyError> {
         points.solve_with(self, limits)
     }
@@ -684,6 +708,11 @@ impl Adapter for KMeans1d {
         0
     }
 
+    /// Accepts a node limit, which caps the rows of the programme after the first.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
+    }
+
     fn solve(&self, points: &PointSet, limits: Limits) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
         points.solve_with(self, limits)
     }
@@ -742,6 +771,11 @@ impl Adapter for BruteForce {
 
     fn digits(&self, _points: &PointSet) -> u32 {
         0
+    }
+
+    /// Accepts a node limit, which caps the partitions examined.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
     }
 
     fn solve(&self, points: &PointSet, limits: Limits) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
@@ -808,6 +842,11 @@ impl Adapter for FasterPamPmed {
         0
     }
 
+    /// Accepts a node limit, which caps the passes over the objects.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
+    }
+
     fn solve(&self, pmed: &Pmed, limits: Limits) -> Result<Report<i64, kmedoids::Clustering>, FamilyError> {
         let clusters = self.clusters.unwrap_or(pmed.medians);
         solve_fasterpam(&pmed.dissimilarity, clusters, self.options, limits)
@@ -844,6 +883,11 @@ impl Adapter for FasterPamPoints {
 
     fn digits(&self, _matrix: &Dissimilarity<f64>) -> u32 {
         0
+    }
+
+    /// Accepts a node limit, which caps the passes over the objects.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
     }
 
     fn solve(

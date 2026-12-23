@@ -70,9 +70,9 @@ order.
 - `TooFewNodes`: a graph of fewer than two nodes has no cut.
 - `Overflow`: the weights are past the range above.
 
-The algorithm runs to completion, so it ignores `Limits`. Through the runner its outcome
-is optimal or infeasible, and its `statistics.nodes` is zero, because it counts no search
-nodes.
+The algorithm runs to completion, so a time limit does not stop it and the runner refuses
+a node limit. Through the runner its outcome is optimal or infeasible, and its
+`statistics.nodes` is zero, because it counts no search nodes.
 
 ## `f64`
 

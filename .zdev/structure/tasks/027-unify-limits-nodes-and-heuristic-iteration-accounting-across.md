@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-027"
 key = "limits-nodes-semantics"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -37,12 +37,22 @@ Start with the families that take `Limits` today (PBQP, clique, scheduling, clus
 
 ## Done when
 
-- [ ] `docs/conventions.md` states the rule above and removes the `Limits::nodes` entry from "Open design points"; an ADR records it if `campion-core` changes.
-- [ ] Every algorithm that takes `Limits` documents its work unit, and its runner adapter reports that unit in `Statistics::nodes`.
-- [ ] Each such algorithm enforces a requested node cap and a zero budget as the rule says, or refuses them with a documented error; tests cover a node-capped run, a zero budget and a refusal in at least scheduling, clustering and PBQP.
-- [ ] Any change to Lloyd's zero-time pass carries a compatibility note in the clustering docs and brief.
+- [x] `docs/conventions.md` states the rule above and removes the `Limits::nodes` entry from "Open design points"; an ADR records it if `campion-core` changes.
+- [x] Every algorithm that takes `Limits` documents its work unit, and its runner adapter reports that unit in `Statistics::nodes`.
+- [x] Each such algorithm enforces a requested node cap and a zero budget as the rule says, or refuses them with a documented error; tests cover a node-capped run, a zero budget and a refusal in at least scheduling, clustering and PBQP.
+- [x] Any change to Lloyd's zero-time pass carries a compatibility note in the clustering docs and brief.
 
 ## Validation
 
 - `cargo test --workspace --locked`
 - `just rust`
+
+## Result
+
+Each algorithm documents the unit its node limit counts and stops at it; adapters without one refuse a node limit, as ADR 0017 and the conventions record.
+
+Validation:
+
+- just check passed on the implementation commit
+- After rebasing: tests of campion-network, runner, bench, cli and clustering passed, with clippy -D warnings and cargo doc --workspace
+- Independent verifier: PASS; its correction to the ADR's adapter counts is applied

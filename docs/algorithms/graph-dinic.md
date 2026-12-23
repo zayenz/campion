@@ -100,9 +100,9 @@ The second doubling is a margin for `f64`, whose sums depend on their order.
 - `SameTerminals`: the source and the sink are one node.
 - `Overflow`: the capacities are past the range above.
 
-The algorithm runs to completion, so it ignores `Limits`. Through the runner its outcome
-is optimal or infeasible, and its `statistics.nodes` is zero, because it counts no search
-nodes.
+The algorithm runs to completion, so a time limit does not stop it and the runner refuses
+a node limit. Through the runner its outcome is optimal or infeasible, and its
+`statistics.nodes` is zero, because it counts no search nodes.
 
 ## `f64`
 

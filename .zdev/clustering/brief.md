@@ -151,14 +151,19 @@ Observable success:
   serial builds give bit-identical results. The serial code uses this chunked
   reduction from the first k-means task, so adding the feature changes no
   result.
-- **Limits.** `campion_core::Limits` has `time` and `nodes` only. Iterative
-  algorithms honour `Limits.time`; iteration and batch caps are part of each
-  algorithm's configuration and reach bench runs through the entry's
-  `options`. `Limits.nodes` is not reinterpreted as iterations. A stopped run
-  returns a valid, checker-accepted clustering with status `Feasible`.
-  `structure-027` replaces this rule with a cross-family work unit; a change to
-  Lloyd's pass under an expired time limit then needs a compatibility note
-  here.
+- **Limits.** `campion_core::Limits` has `time` and `nodes` only, and
+  `Limits.nodes` caps each algorithm's own work unit, the one
+  `statistics.nodes` counts (the rule in `docs/conventions.md`, "Work
+  limits"). Lloyd and Hamerly count completed iterations, mini-batch and
+  e-means training batches, FasterPAM passes, k-means 1-D rows of the
+  programme after the first, and brute force partitions. Where `Options` also
+  caps iterations or batches, the tighter of the two applies; convergence and
+  training parameters stay in `Options` and reach bench runs through the
+  entry's `options`. A zero node budget gives `Unknown` for Lloyd, Hamerly,
+  k-means 1-D and brute force, and labels from the seeds or the initial medoids, `Feasible`,
+  for mini-batch, e-means and FasterPAM. Gonzalez, DBSCAN and linkage run to
+  completion; a time limit does not stop them, and the runner refuses a node
+  limit. Lloyd's first pass under an expired time limit is unchanged.
 - **Formats.**
   - Points: whitespace-separated text, one point per line, through an Iris
     spec (Fränti's clustering benchmark files use this); and hand-written

@@ -53,8 +53,9 @@ error.
 
 A disconnected or empty graph is not an error. A spanning forest always exists,
 even if it has no edges and a weight of zero. The algorithm runs to completion,
-so it ignores `Limits`, and the outcome through the runner is always optimal,
-never infeasible. Its `statistics.nodes` is zero, because it does not search.
+so a time limit does not stop it and the runner refuses a node limit. The
+outcome through the runner is always optimal, never infeasible. Its
+`statistics.nodes` is zero, because it does not search.
 
 ## Checking a result
 
@@ -80,9 +81,10 @@ Kruskal on whole forests, ties included.
 
 Above `MAX_EDGES`, which is 24 usable edges, it returns `TooManyEdges` without
 searching. It also sums all usable edges on entry, so it returns an overflow
-error for a heavy edge that Kruskal would ignore. It ignores `Limits`. Its `f64`
-total is summed in another order, so it can differ from Kruskal's by rounding.
-Its statistics count no nodes either.
+error for a heavy edge that Kruskal would ignore. A time limit does not stop it,
+and the runner refuses a node limit. Its `f64` total is summed in another order,
+so it can differ from Kruskal's by rounding. Its statistics count no nodes
+either.
 
 `campion_graph::runner::BruteForce` is its adapter. The command line and
 `campion-bench` do not offer it.

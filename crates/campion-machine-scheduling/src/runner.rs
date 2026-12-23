@@ -25,7 +25,8 @@
 //! tries as a node. A preemptive instance, and one with too many schedules to
 //! enumerate, are errors, which the runner reports as failed solves.
 //!
-//! The rules ignore [`Limits`] and visit no nodes. [`Smith`], [`Edd`],
+//! The rules run to completion and visit no nodes: a time limit does not stop
+//! them, and the runner refuses a node limit. [`Smith`], [`Edd`],
 //! [`MooreHodgson`], [`LawlerMoore`], [`Lawler`], [`McNaughton`] and [`Spt`]
 //! always prove their schedule optimal. The heuristics [`List`] and [`Lpt`]
 //! report their schedule as feasible, with the lower bound
@@ -37,7 +38,7 @@
 //! [`McNaughton`] preempts, so its certificate is one [`Stretch`] per piece,
 //! ordered by job, then start, in place of the placements.
 //!
-//! [`Jps`] also ignores [`Limits`], visits no nodes and always proves its
+//! [`Jps`] also runs to completion, visits no nodes and always proves its
 //! schedule optimal. Its certificate is one [`Stretch`] per piece, in time
 //! order, and its witness the ids of the jobs in its set Ω, in increasing
 //! order, whose bound min r(Ω) + p(Ω) − max d(Ω) equals the maximum lateness.
@@ -47,7 +48,9 @@
 //! [`Carlier`] honours [`Limits`] and counts each node of its branch and bound
 //! that it evaluates. It proves its schedule optimal unless the limits stop
 //! the search, when it reports the best schedule as feasible with a lower
-//! bound below its maximum lateness. An instance outside its class, or with
+//! bound below its maximum lateness. The root, which holds Schrage's
+//! schedule, is always evaluated, so a zero node budget reports one node and
+//! that schedule. An instance outside its class, or with
 //! times too large for its search, is a
 //! [`SolveError`](carlier::SolveError), which the runner reports as a failed
 //! solve.
@@ -61,7 +64,7 @@
 //! failed solve rather than a record, so a refusal cannot be mistaken for a
 //! solve that the limits stopped.
 //!
-//! [`Assignment`] also ignores [`Limits`] and visits no nodes. It proves its
+//! [`Assignment`] also runs to completion and visits no nodes. It proves its
 //! schedule optimal with [`SlotPotentials`] as the run record's witness. An
 //! instance outside its class, or too large or with costs too large for its
 //! assignment, is an [`AssignmentError`](assignment::AssignmentError), which
@@ -69,7 +72,7 @@
 //!
 //! [`ActivitySelection`] and [`WeightedIntervals`] read Campion's native
 //! fixed-interval format instead, whatever the file's extension, and
-//! generated instances use `.intervals`. They maximise, ignore [`Limits`],
+//! generated instances use `.intervals`. They maximise, run to completion,
 //! visit no nodes and always prove their selection optimal. Each records the
 //! selection's total weight as its cost, and as its certificate the selected
 //! interval ids in increasing order of end. [`ActivitySelection`] records its
@@ -79,8 +82,8 @@
 //! [`NonUnitWeight`](activity_selection::NonUnitWeight), which the runner
 //! reports as a failed solve.
 //!
-//! [`IntervalPartitioning`] reads the same format, minimises, ignores
-//! [`Limits`], visits no nodes and always proves its partition optimal. It
+//! [`IntervalPartitioning`] reads the same format, minimises, runs to
+//! completion, visits no nodes and always proves its partition optimal. It
 //! records the number of machines as its cost, as its certificate the machine
 //! of each interval in interval id order, and as its witness a time that lies
 //! in as many intervals as there are machines, or `null` without intervals.
@@ -147,6 +150,11 @@ impl Adapter for BruteForce {
 
     fn digits(&self, _instance: &Instance) -> u32 {
         0
+    }
+
+    /// Accepts a node limit, which caps the complete schedules tried.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
     }
 
     fn solve(&self, instance: &Instance, limits: Limits) -> Result<Report<i64, Vec<Placement>>, FamilyError> {
@@ -411,6 +419,12 @@ impl Adapter for Carlier {
         0
     }
 
+    /// Accepts a node limit, which caps the evaluated nodes of the branch and bound;
+    /// the root is always evaluated.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
+    }
+
     fn solve(&self, instance: &Instance, limits: Limits) -> Result<Report<i64, Vec<Placement>>, FamilyError> {
         let report = carlier::solve(instance, limits)?;
         Ok(Report {
@@ -445,6 +459,11 @@ impl Adapter for SubsetDp {
 
     fn digits(&self, _instance: &Instance) -> u32 {
         0
+    }
+
+    /// Accepts a node limit, which caps the subsets of jobs evaluated.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
     }
 
     fn solve(&self, instance: &Instance, limits: Limits) -> Result<Report<i64, Vec<Placement>>, FamilyError> {

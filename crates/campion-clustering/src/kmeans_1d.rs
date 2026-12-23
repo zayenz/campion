@@ -58,9 +58,11 @@ mod double_double;
 /// clusters' means. Points of equal value may fall in different clusters when there
 /// are more clusters than distinct values.
 ///
-/// It takes O(k · n log n) time and O(k · n) memory after sorting. Only `limits.time`
-/// applies: before each cluster count after the first, the solve stops if the time is
-/// up, and then reports an unknown outcome. The statistics count no search nodes.
+/// It takes O(k · n log n) time and O(k · n) memory after sorting. One node is one row
+/// of the programme after the first, the row for one more cluster, so a finished solve
+/// counts k − 1 nodes. Before each such row, the solve stops once `limits` are reached
+/// and reports an unknown outcome; a zero node budget or an expired time limit stops
+/// it before any row, so only k = 1 is still solved.
 ///
 /// Points in more than one dimension are [`KMeans1dError::NotOneDimensional`], and
 /// points too far apart for the arithmetic are [`KMeans1dError::NumericRange`].
@@ -80,12 +82,23 @@ pub fn solve<T: Coordinate>(
     order.sort_by(|&first, &second| values[first].total_cmp(&values[second]));
     let sorted: Vec<f64> = order.iter().map(|&point| values[point]).collect();
     let costs = SegmentCosts::new(&sorted)?;
-    let is_out_of_time = || limits.time.is_some_and(|time| start.elapsed() >= time);
-    let mut statistics = Statistics::default();
-    let Some(segment_starts) = optimal_segment_starts(&costs, instance.clusters(), is_out_of_time) else {
-        statistics.elapsed = start.elapsed();
-        let outcome = Outcome::Unknown { bound: None };
-        return Ok(Report { outcome, statistics });
+    let must_stop = |rows: u64| {
+        let spent = Statistics {
+            nodes: rows,
+            elapsed: start.elapsed(),
+        };
+        limits.is_reached_by(&spent)
+    };
+    let segment_starts = match optimal_segment_starts(&costs, instance.clusters(), must_stop) {
+        Ok(segment_starts) => segment_starts,
+        Err(Stopped { rows }) => {
+            let statistics = Statistics {
+                nodes: rows,
+                elapsed: start.elapsed(),
+            };
+            let outcome = Outcome::Unknown { bound: None };
+            return Ok(Report { outcome, statistics });
+        }
     };
 
     let mut labels = vec![0; values.len()];
@@ -97,7 +110,10 @@ pub fn solve<T: Coordinate>(
     let centroids = ClusterSums::of_labels(points, &labels, instance.clusters()).means()?;
     let cost = partition_sse(points, &labels, instance.clusters())?;
     let solution = Solution::new(Clustering { labels, centroids }, cost).ok_or(NumericRangeError)?;
-    statistics.elapsed = start.elapsed();
+    let statistics = Statistics {
+        nodes: segment_starts.len() as u64 - 1,
+        elapsed: start.elapsed(),
+    };
     Ok(Report {
         outcome: Outcome::Optimal { solution, witness: () },
         statistics,
@@ -112,8 +128,9 @@ fn segments(starts: &[usize], count: usize) -> impl Iterator<Item = Range<usize>
 }
 
 /// Splits the sorted points into `clusters` segments of least total segment cost, and
-/// returns the index of each segment's first point, or `None` if `is_out_of_time` says
-/// so before a row after the first.
+/// returns the index of each segment's first point. Before each row after the first,
+/// `must_stop` gets the rows filled after the first, and if it says so, the programme
+/// stops with that count.
 ///
 /// Row i of the programme holds, for each prefix of m points, the least cost of
 /// splitting it into i segments: the least over the start j of the last segment of
@@ -122,8 +139,8 @@ fn segments(starts: &[usize], count: usize) -> impl Iterator<Item = Range<usize>
 fn optimal_segment_starts(
     costs: &SegmentCosts,
     clusters: usize,
-    is_out_of_time: impl Fn() -> bool,
-) -> Option<Vec<usize>> {
+    must_stop: impl Fn(u64) -> bool,
+) -> Result<Vec<usize>, Stopped> {
     let count = costs.point_count();
     let first = Row {
         best: (0..=count)
@@ -133,8 +150,9 @@ fn optimal_segment_starts(
     };
     let mut rows = vec![first];
     for segment_count in 2..=clusters {
-        if is_out_of_time() {
-            return None;
+        let filled = rows.len() as u64 - 1;
+        if must_stop(filled) {
+            return Err(Stopped { rows: filled });
         }
         // Later rows need prefixes of at most this many points, leaving one point for
         // each segment still to come.
@@ -159,7 +177,13 @@ fn optimal_segment_starts(
         *start = row.last_starts[end];
         end = *start;
     }
-    Some(starts)
+    Ok(starts)
+}
+
+/// The programme stopped before it filled every row.
+struct Stopped {
+    /// The rows it filled after the first.
+    rows: u64,
 }
 
 /// One row of the programme, for a fixed number of segments, indexed by prefix length.

@@ -61,9 +61,9 @@
 //! graph, a disconnected graph and a digraph that is not strongly connected are errors
 //! for the diameter and the eccentricities, and a refused weight and a cost that does
 //! not fit a finite `i64` for every distance adapter, which the runner reports as failed
-//! solves. These algorithms run to completion, so they ignore
-//! [`Limits`], and their outcome is optimal. None counts search nodes, so
-//! `statistics.nodes` is zero.
+//! solves. These algorithms run to completion, and their outcome is optimal. None counts
+//! work, so `statistics.nodes` is zero: a time limit does not stop them, and the runner
+//! refuses a node limit.
 //!
 //! # PageRank
 //!
@@ -76,8 +76,8 @@
 //! Its certificate, a [`PageRankCertificate`], holds the scores, their residual and error
 //! bound, and whether they converged. Its cost is the iteration count, narrowed to `i64` by
 //! a checked conversion. The outcome is optimal when the scores converged, and feasible
-//! when the iteration limit stopped them. It ignores [`Limits`], and `statistics.nodes` is
-//! zero.
+//! when the iteration limit stopped them. A time limit does not stop it, the runner
+//! refuses a node limit, and `statistics.nodes` is zero.
 //!
 //! # Eigenvector centrality
 //!
@@ -90,8 +90,8 @@
 //! and residual, and whether it converged. Its cost is the iteration count, narrowed to
 //! `i64` by a checked conversion. The outcome is optimal when the centrality converged,
 //! and feasible when the iteration limit stopped it. An empty or disconnected graph and a
-//! digraph are errors, which the runner reports as failed solves. It ignores [`Limits`],
-//! and `statistics.nodes` is zero.
+//! digraph are errors, which the runner reports as failed solves. A time limit does not
+//! stop it, the runner refuses a node limit, and `statistics.nodes` is zero.
 //!
 //! # Katz centrality
 //!
@@ -104,7 +104,8 @@
 //! error bound, if alpha times the largest in-degree is below one. Its cost is the
 //! iteration count, narrowed to `i64` by a checked conversion, and the outcome is optimal.
 //! Invalid options and an iteration that does not converge are errors, which the runner
-//! reports as failed solves. It ignores [`Limits`], and `statistics.nodes` is zero.
+//! reports as failed solves. A time limit does not stop it, the runner refuses a node
+//! limit, and `statistics.nodes` is zero.
 //!
 //! # HITS
 //!
@@ -116,8 +117,8 @@
 //! eigenvalue and both residuals. Its cost is the iteration count, narrowed to `i64` by a
 //! checked conversion, and the outcome is optimal. A graph whose hubs and authorities are
 //! not unique, a graph with nodes but no arcs and an iteration that does not converge are
-//! errors, which the runner reports as failed solves. It ignores [`Limits`], and
-//! `statistics.nodes` is zero.
+//! errors, which the runner reports as failed solves. A time limit does not stop it, the
+//! runner refuses a node limit, and `statistics.nodes` is zero.
 //!
 //! # Louvain communities
 //!
@@ -133,8 +134,9 @@
 //! modularity is exactly the cost divided by the `scale`. The record's `costs.type` is
 //! `i128`. An empty graph, and any graph without edges, costs 0 with scale 0, and its
 //! modularity is 0. Louvain is a heuristic, so the outcome is feasible, with no bound. A
-//! digraph and a negative resolution are errors, which the runner reports as failed solves.
-//! It runs to completion, so it ignores [`Limits`], and `statistics.nodes` is zero.
+//! digraph and a negative resolution are errors, which the runner reports as failed
+//! solves. It runs to completion: a time limit does not stop it, the runner refuses a
+//! node limit, and `statistics.nodes` is zero.
 //!
 //! # Leiden communities
 //!
@@ -144,13 +146,14 @@
 //!
 //! Its certificate is a [`CommunityCertificate`], as for [`Louvain`], and its cost is the
 //! exact [`Quality`] of the communities as an `i128`: the modularity scaled by q·4m², for
-//! resolution p/q and m edges, or the CPM quality scaled by q. The certificate's `scale` is
-//! q·4m² or q, so the quality is exactly the cost divided by the `scale`. An empty graph,
-//! and any graph without edges, costs 0; its modularity scale is 0 and its modularity 0.
-//! The solver configuration records the `resolution` and the `quality`, `modularity` or
-//! `cpm`. Leiden is a heuristic, so the outcome is feasible, with no bound. A digraph and a
-//! negative resolution are errors, which the runner reports as failed solves. It runs to
-//! completion, so it ignores [`Limits`], and `statistics.nodes` is zero.
+//! resolution p/q and m edges, or the CPM quality scaled by q. The certificate's `scale`
+//! is q·4m² or q, so the quality is exactly the cost divided by the `scale`. An empty
+//! graph, and any graph without edges, costs 0; its modularity scale is 0 and its
+//! modularity 0. The solver configuration records the `resolution` and the `quality`,
+//! `modularity` or `cpm`. Leiden is a heuristic, so the outcome is feasible, with no
+//! bound. A digraph and a negative resolution are errors, which the runner reports as
+//! failed solves. It runs to completion: a time limit does not stop it, the runner
+//! refuses a node limit, and `statistics.nodes` is zero.
 
 use std::collections::BTreeMap;
 use std::fmt::Display;

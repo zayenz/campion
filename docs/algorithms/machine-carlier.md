@@ -70,7 +70,9 @@ of the jobs. A node takes O(n log n) time for n jobs.
 
 The workspace and the model solver honour `Limits`. Each evaluated node counts as one
 search node, and the root, with Schrage's schedule of the caller's jobs, is always
-evaluated, so every solve returns a schedule. A pending node whose bound already reaches
+evaluated, so every solve returns a schedule. A zero node budget, or an expired time limit,
+therefore reports one node and Schrage's schedule: `Optimal` if the root closes the search,
+and otherwise `Feasible` with the root's bound. A pending node whose bound already reaches
 the best makespan is dropped without counting. When the node or time limit is reached
 before every node is closed, the result is the best schedule with the lower bound
 min(best makespan, smallest bound of a pending node), which is below the makespan, so the

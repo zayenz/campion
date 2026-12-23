@@ -122,10 +122,11 @@ of infeasible.
 
 A graph of 2³¹ nodes or more panics, because a blossom needs an id in a `u32`.
 
-The algorithm runs to completion, so it ignores `Limits`. An empty matching always
-exists, so the first two modes are always optimal through the runner, never infeasible.
-Minimum perfect is infeasible when no perfect matching exists. Its `statistics.nodes` is
-zero, because it counts no search nodes.
+The algorithm runs to completion, so a time limit does not stop it and the runner
+refuses a node limit. An empty matching always exists, so the first two modes are always
+optimal through the runner, never infeasible. Minimum perfect is infeasible when no
+perfect matching exists. Its `statistics.nodes` is zero, because it counts no search
+nodes.
 
 ## Checking a result
 

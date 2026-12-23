@@ -124,6 +124,33 @@ fn a_cap_or_an_expired_limit_stops_with_every_point_labelled() {
     assert_trained(&instance, &stopped, 0, 64);
 }
 
+#[test]
+fn a_node_limit_caps_the_training_batches() {
+    let points = uniform_points::<f64>(2500, 3, 0.0..1.0, 9).unwrap();
+    let instance = Instance::new(points.view(), 8).unwrap();
+    let nodes = |nodes| Limits {
+        nodes: Some(nodes),
+        ..Limits::default()
+    };
+
+    // The tighter of the node limit and the iteration cap applies.
+    let capped = minibatch::solve(&instance, options(0, 64, 7), nodes(3)).unwrap();
+    assert_trained(&instance, &capped, 3, 64);
+    let loose = minibatch::solve(&instance, options(0, 64, 7), nodes(50)).unwrap();
+    assert_trained(&instance, &loose, 7, 64);
+
+    // A zero budget trains no batch and labels from the seeds, as an expired time
+    // limit does.
+    let zero = minibatch::solve(&instance, options(0, 64, 7), nodes(0)).unwrap();
+    assert_trained(&instance, &zero, 0, 64);
+    let expired = Limits {
+        time: Some(Duration::ZERO),
+        ..Limits::default()
+    };
+    let timed_out = minibatch::solve(&instance, options(0, 64, 7), expired).unwrap();
+    assert_eq!(zero.report.outcome, timed_out.report.outcome);
+}
+
 /// One mixture of the corpus, and mini-batch's SSE relative to Lloyd's for each seed.
 struct Measured {
     mixture: GaussianMixture,

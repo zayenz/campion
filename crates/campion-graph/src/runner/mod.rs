@@ -113,8 +113,8 @@
 //! out of [range](crate::circulation#range) are errors, which the runner reports as failed
 //! reads.
 //!
-//! These algorithms run to completion, so they ignore [`Limits`](campion_core::Limits), and their outcome
-//! is optimal or infeasible, except for [`GreedyColouring`] and [`GreedyElimination`].
+//! These algorithms run to completion: a time limit does not stop them, and the runner
+//! refuses a node limit. Their outcome is optimal or infeasible, except for [`GreedyColouring`] and [`GreedyElimination`].
 //! Their results are a heuristic's, so [`GreedyColouring`] reports feasible with the
 //! clique's size as the bound, a lower bound because the problem minimises, or optimal when the colouring uses no more colours
 //! than the clique has nodes, and [`GreedyElimination`] reports feasible with the

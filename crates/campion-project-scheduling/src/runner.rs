@@ -61,8 +61,9 @@
 //! of precedences and times beyond the range of the critical path method are
 //! errors.
 //!
-//! The other algorithms run to completion, so they ignore [`Limits`], and they
-//! count no search nodes, so `statistics.nodes` is zero.
+//! The other algorithms run to completion and count no work, so
+//! `statistics.nodes` is zero: a time limit does not stop them, and the runner
+//! refuses a node limit.
 
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -413,6 +414,11 @@ impl Adapter for BruteForce {
 
     fn digits(&self, _project: &Project) -> u32 {
         0
+    }
+
+    /// Accepts a node limit, which caps the activity lists decoded.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
     }
 
     fn solve(&self, project: &Project, limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {

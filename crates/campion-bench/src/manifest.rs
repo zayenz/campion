@@ -36,9 +36,11 @@
 //!   know.
 //! - `time_limit_seconds` is the limit of every run, so that a set has the one
 //!   fixed limit that PAR2 needs.
-//! - `node_limit` is optional, and stops every run after that many search
-//!   nodes as well, so that two solver versions can be compared on the same
-//!   work. No committed manifest sets it.
+//! - `node_limit` is optional, and stops every run after that many work units
+//!   as well, in the unit the solver's adapter names, so that two solver
+//!   versions can be compared on the same work. A solver that runs to
+//!   completion refuses it, as `campion_runner::Adapter::check_limits` does
+//!   by default. No committed manifest sets it.
 //! - `name` is the file name in the cache, with its format and compression
 //!   suffixes, because those tell the runner how to open the file. A generated
 //!   PBQP entry uses `.pbqp`, a generated graph entry `.dimacs`, a generated

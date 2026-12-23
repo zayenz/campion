@@ -100,6 +100,11 @@ impl Adapter for BruteForce {
         0
     }
 
+    /// Accepts a node limit, which caps the sets examined.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
+    }
+
     fn solve(&self, graph: &Graph, limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
         let report = brute_force::solve(&Instance::new(graph, self.problem), limits)?;
         Ok(with_node_indices(report))
@@ -130,6 +135,11 @@ impl Adapter for MaxClique {
 
     fn digits(&self, _graph: &Graph) -> u32 {
         0
+    }
+
+    /// Accepts a node limit, which caps the search nodes.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
     }
 
     fn solve(&self, graph: &Graph, limits: Limits) -> Result<Report<i64, Vec<usize>, Self::Witness>, FamilyError> {
@@ -163,6 +173,12 @@ impl Adapter for MaxIndependentSet {
         0
     }
 
+    /// Accepts a node limit, which caps the search nodes of the component searches;
+    /// the kernel runs outside it.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
+    }
+
     fn solve(&self, graph: &Graph, limits: Limits) -> Result<Report<i64, Vec<usize>, Self::Witness>, FamilyError> {
         Ok(with_cover_indices(independent_set::solve(graph, limits)?))
     }
@@ -194,6 +210,12 @@ impl Adapter for MinVertexCover {
         0
     }
 
+    /// Accepts a node limit, which caps the search nodes of the component searches;
+    /// the kernel runs outside it.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
+    }
+
     fn solve(&self, graph: &Graph, limits: Limits) -> Result<Report<i64, Vec<usize>, Self::Witness>, FamilyError> {
         Ok(with_cover_indices(vertex_cover::solve(graph, limits)?))
     }
@@ -223,6 +245,11 @@ impl Adapter for BranchAndReduce {
 
     fn digits(&self, _graph: &Graph) -> u32 {
         0
+    }
+
+    /// Accepts a node limit, which caps the branches and the clique-search nodes.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
     }
 
     fn solve(&self, graph: &Graph, limits: Limits) -> Result<Report<i64, Vec<usize>, Self::Witness>, FamilyError> {
@@ -264,6 +291,11 @@ impl Adapter for ProvedMaxClique {
 
     fn digits(&self, _graph: &Graph) -> u32 {
         0
+    }
+
+    /// Accepts a node limit, which caps the search nodes, as for [`MaxClique`].
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
     }
 
     fn solve(&self, graph: &Graph, limits: Limits) -> Result<Report<i64, Vec<usize>, Self::Witness>, FamilyError> {

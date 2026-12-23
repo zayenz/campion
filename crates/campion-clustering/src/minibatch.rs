@@ -112,10 +112,11 @@ pub struct Training {
 /// Runs mini-batch k-means on `instance` and reports its clustering as feasible, with
 /// the trained centroids as its centroids.
 ///
-/// Training runs [`Options::max_iterations`] batches, unless `limits.time` is up
-/// before one starts, so an expired limit gives no batch at all and labels from the
-/// seeds. The final assignment pass runs after training whatever the limits, and does
-/// not count towards them. `limits.nodes` does not apply.
+/// One node is one training batch. Training runs [`Options::max_iterations`] batches or
+/// `limits.nodes`, whichever is fewer, and stops before a batch once `limits.time` is
+/// up, so a zero node budget or an expired time limit gives no batch at all and labels
+/// from the seeds. The final assignment pass runs after training whatever the limits,
+/// and does not count towards them.
 ///
 /// The cost is the partition SSE of the labels, as the checker computes it, so the two
 /// agree exactly. Returns [`NumericRangeError`] if the arithmetic leaves its finite
@@ -138,8 +139,11 @@ pub fn solve<T: Coordinate>(
     let mut batch = vec![0; options.batch_size.get()];
     let mut training = Training::default();
     while training.batches < u64::from(options.max_iterations.get()) {
-        let is_out_of_time = limits.time.is_some_and(|time| start.elapsed() >= time);
-        if is_out_of_time {
+        let spent = Statistics {
+            nodes: training.batches,
+            elapsed: start.elapsed(),
+        };
+        if limits.is_reached_by(&spent) {
             break;
         }
         batch.fill_with(|| index_below(&mut random, points.point_count()));

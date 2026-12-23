@@ -81,10 +81,10 @@ side. `SidesError::View` holds a `ViewError`, which means that a mask does not h
 one flag per node or edge. Every solve checks this first, in O(m) time. A workspace
 then keeps its previous result.
 
-An empty graph is not an error, and neither is a graph with no edges. An empty
-matching always exists. The algorithm runs to completion, so it ignores `Limits`,
-and the outcome through the runner is always optimal, never infeasible. Its
-`statistics.nodes` is zero, because it counts no search nodes.
+An empty graph is not an error, and neither is a graph with no edges. An empty matching
+always exists. The algorithm runs to completion, so a time limit does not stop it and
+the runner refuses a node limit. The outcome through the runner is always optimal, never
+infeasible. Its `statistics.nodes` is zero, because it counts no search nodes.
 
 ## Checking a result
 

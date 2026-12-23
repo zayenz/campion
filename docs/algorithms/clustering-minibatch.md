@@ -61,10 +61,10 @@ O(n + b + k·d), for the labels, the batch and the centroids.
 
 ## Limits
 
-`max_iterations` caps the training batches. `Limits.time` is checked before each batch,
-so a limit that has already expired gives no batches at all and labels from the seeds.
-`Limits.nodes` is not used. The final assignment pass runs whatever the limits, after
-training, and does not count towards them, so every run labels every point and returns
+One node is one training batch. Training runs `max_iterations` batches or `Limits.nodes`,
+whichever is fewer, and `Limits.time` is checked before each batch. A zero node budget,
+like a time limit that has already expired, gives no batches at all and labels from the
+seeds. The final assignment pass runs whatever the limits, after training, and does not count towards them, so every run labels every point and returns
 a clustering the checker accepts. The `training` field and the record's certificate
 show how much training happened apart from that pass.
 

@@ -34,9 +34,9 @@ they are subject to rounding, as [Exactness](#exactness) explains.
 Each pass relaxes every edge in id order, the first end to the second and, for an undirected
 edge, then back. A lowered distance takes effect at once, so a later edge in the same pass
 sees it. A pass that lowers nothing ends the solve. Without a negative cycle that happens by
-pass n, so the solve takes O(nm) time for n nodes and m edges, and fewer passes when the edge
-order follows the paths. The solve runs to completion, so it ignores `Limits`. It is a free
-function with no workspace.
+pass n, so the solve takes O(nm) time for n nodes and m edges, and fewer passes when the
+edge order follows the paths. The solve runs to completion, so a time limit does not stop it
+and the runner refuses a node limit. It is a free function with no workspace.
 
 ## Negative cycles
 

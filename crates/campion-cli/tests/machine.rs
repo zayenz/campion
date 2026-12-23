@@ -209,6 +209,14 @@ fn a_node_limit_stops_brute_force_without_proving_its_schedule_optimal() {
 }
 
 #[test]
+fn a_rule_that_runs_to_completion_refuses_a_node_limit() {
+    let output = solve(&fixture("lateness.machine"), "edd", &["--node-limit", "5"]);
+
+    assert_ne!(output.status.code(), Some(0));
+    assert!(text(&output.stderr).contains("takes no node limit"));
+}
+
+#[test]
 fn a_time_limit_must_be_a_positive_number_of_seconds() {
     let output = solve(&fixture("lateness.machine"), "carlier", &["--time-limit", "0"]);
 

@@ -60,10 +60,10 @@ a wrong number of costs, NaN or negative infinity, sides that do not fit, and co
 the [range](graph-assignment.md#range-and-errors) of that solver, as `AssignmentError`. No cost is
 summed here, but one instance then serves both solvers and their checkers.
 
-The algorithm runs to completion, so it ignores `Limits`. Through the runner its outcome
-is optimal or infeasible, its recorded cost is the bottleneck, its certificate the chosen
-edge ids, and its `statistics.nodes` is zero. The run record has no place for the
-violator.
+The algorithm runs to completion, so a time limit does not stop it and the runner refuses
+a node limit. Through the runner its outcome is optimal or infeasible, its recorded cost
+is the bottleneck, its certificate the chosen edge ids, and its `statistics.nodes` is
+zero. The run record has no place for the violator.
 
 ## Checking a result
 

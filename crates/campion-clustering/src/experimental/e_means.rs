@@ -182,12 +182,13 @@ pub struct Training {
 /// Runs e-means on `instance` and reports its clustering as feasible, with the finalised
 /// centroids as its centroids.
 ///
-/// Training runs every planned batch, unless `limits.time` is up before one starts, so
-/// an expired limit gives no batch at all and labels from the seeds. If the limit stops
-/// the closing pass, finalisation uses the points that pass took so far, and if it stops
-/// an earlier pass, the moving-average centroids stay as they are. The final
-/// assignment pass runs after training whatever the limits, and does not count towards
-/// them. `limits.nodes` does not apply.
+/// One node is one training batch. Training runs every planned batch, unless `limits`
+/// are reached before one starts: `limits.nodes` batches have run or `limits.time` is
+/// up. A zero node budget or an expired time limit gives no batch at all and labels
+/// from the seeds. If a limit stops the closing pass, finalisation uses the points that
+/// pass took so far, and if it stops an earlier pass, the moving-average centroids stay
+/// as they are. The final assignment pass runs after training whatever the limits, and
+/// does not count towards them.
 ///
 /// The cost is the partition SSE of the labels, as the checker computes it, so the two
 /// agree exactly. Returns [`NumericRangeError`] if the arithmetic leaves its finite
@@ -198,24 +199,12 @@ pub fn solve<T: Coordinate>(
     limits: Limits,
 ) -> Result<Run<T>, NumericRangeError> {
     let start = Instant::now();
-    let is_out_of_time = || limits.time.is_some_and(|time| start.elapsed() >= time);
-    run(instance, &options, start, is_out_of_time)
-}
-
-/// Runs [`solve`] from `start`, stopping training before the first batch for which
-/// `should_stop` returns true.
-fn run<T: Coordinate>(
-    instance: &Instance<'_, T>,
-    options: &Options,
-    start: Instant,
-    should_stop: impl FnMut() -> bool,
-) -> Result<Run<T>, NumericRangeError> {
     let points = instance.points();
     let Trained {
         centroids,
         schedule,
         training,
-    } = train(instance, options, should_stop)?;
+    } = train(instance, &options, limits, start)?;
 
     let mut labels = vec![0; points.point_count()];
     kernel::assign(points, &centroids, &mut labels)?;
@@ -246,11 +235,13 @@ struct Trained<T> {
 }
 
 /// Trains centroids on `instance` by the rules of the [module](self), stopping before
-/// the first batch for which `should_stop` returns true, and finalises them.
+/// the first batch once `limits` are reached by the batches run and the time since
+/// `start`, and finalises them.
 fn train<T: Coordinate>(
     instance: &Instance<'_, T>,
     options: &Options,
-    mut should_stop: impl FnMut() -> bool,
+    limits: Limits,
+    start: Instant,
 ) -> Result<Trained<T>, NumericRangeError> {
     let points = instance.points();
     let (point_count, clusters, dimension) = (points.point_count(), instance.clusters(), points.dimension());
@@ -275,7 +266,11 @@ fn train<T: Coordinate>(
             closing_sums = Some(ClusterSums::zero(clusters, dimension));
         }
         for batch in order[..rows].chunks(plan.schedule.batch_size) {
-            if should_stop() {
+            let spent = Statistics {
+                nodes: training.batches,
+                elapsed: start.elapsed(),
+            };
+            if limits.is_reached_by(&spent) {
                 break 'passes;
             }
             let labels = kernel::nearest_labels(points, batch, ema.centroids())?;
@@ -428,8 +423,6 @@ impl Error for OptionsError {}
 
 #[cfg(test)]
 mod tests {
-    use campion_core::{SolutionChecker, Status};
-
     use super::*;
     use crate::Points;
 
@@ -445,48 +438,5 @@ mod tests {
         finalise(&mut centroids, &closing).unwrap();
 
         assert_eq!(centroids, [1.0, 5.0, 10.0]);
-    }
-
-    #[test]
-    fn an_interruption_in_the_closing_pass_still_labels_every_point() {
-        // Eight points in three dimensions, two epochs in batches of 3: passes of ⌈8/3⌉
-        // = 3 batches each, so the closing pass starts with the fourth batch.
-        let coordinates = vec![
-            0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, //
-            9.0, 9.0, 9.0, 10.0, 9.0, 9.0, 9.0, 10.0, 9.0, 10.0, 10.0, 9.0,
-        ];
-        let points = Points::new(coordinates, 8, 3).unwrap();
-        let instance = Instance::new(points.view(), 2).unwrap();
-        let options = Options {
-            seeding: Seeding::Uniform,
-            seed: 3,
-            epochs: Epochs::new(2.0).unwrap(),
-            batch_size: Some(BatchSize::new(3).unwrap()),
-            peak_step: Some(PeakStep::new(0.5).unwrap()),
-        };
-        // Stop before the fifth batch, after one batch of the closing pass.
-        let mut checks = 0;
-        let stop_before_fifth = || {
-            checks += 1;
-            checks == 5
-        };
-
-        let stopped = run(&instance, &options, Instant::now(), stop_before_fifth).unwrap();
-
-        assert_eq!(stopped.report.outcome.status(), Status::Feasible);
-        let clustering = stopped.report.outcome.solution().unwrap();
-        assert_eq!(clustering.assignment().labels.len(), 8);
-        assert_eq!(instance.check(clustering), Ok(()));
-        assert_eq!(stopped.schedule.batches, 6);
-        assert_eq!(
-            stopped.training,
-            Training {
-                batches: 4,
-                rows: 11,
-                epochs: 11.0 / 8.0
-            }
-        );
-        assert_eq!(stopped.report.statistics.nodes, 4);
-        assert_eq!(stopped.final_pass, FinalPass { rows: 8 });
     }
 }

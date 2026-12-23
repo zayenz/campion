@@ -61,16 +61,16 @@ pub(crate) struct MachineSolveArgs {
     algorithm: MachineAlgorithm,
 
     /// Stop the solve after this many seconds. Only Carlier, the subset dynamic program
-    /// and brute force honour the limits. Carlier and brute force then report the best
-    /// schedule found, Carlier with a lower bound, and the subset dynamic program reports
-    /// no schedule
+    /// and brute force honour it; the others run to completion. Carlier and brute force
+    /// then report the best schedule found, Carlier with a lower bound, and the subset
+    /// dynamic program reports no schedule
     #[arg(long, value_name = "SECONDS", value_parser = parse_seconds)]
     time_limit: Option<Duration>,
 
     /// Stop the solve after this many search nodes, which Carlier counts as evaluated
     /// nodes of its branch and bound, the subset dynamic program as subsets of jobs and
     /// brute force as complete schedules. Unlike a time limit, it stops at the same point
-    /// on every run
+    /// on every run. The other algorithms refuse it
     #[arg(long, value_name = "N")]
     node_limit: Option<u64>,
 
@@ -87,19 +87,19 @@ fn solve_machine(args: &MachineSolveArgs) -> ExitCode {
         nodes: args.node_limit,
     };
     match args.algorithm {
-        MachineAlgorithm::Smith => solve(&Smith, instance, json),
-        MachineAlgorithm::Edd => solve(&Edd, instance, json),
-        MachineAlgorithm::MooreHodgson => solve(&MooreHodgson, instance, json),
-        MachineAlgorithm::LawlerMoore => solve(&LawlerMoore, instance, json),
-        MachineAlgorithm::Lawler => solve(&Lawler, instance, json),
-        MachineAlgorithm::Mcnaughton => solve(&McNaughton, instance, json),
-        MachineAlgorithm::Jps => solve(&Jps, instance, json),
+        MachineAlgorithm::Smith => solve_with_limits(&Smith, instance, limits, json),
+        MachineAlgorithm::Edd => solve_with_limits(&Edd, instance, limits, json),
+        MachineAlgorithm::MooreHodgson => solve_with_limits(&MooreHodgson, instance, limits, json),
+        MachineAlgorithm::LawlerMoore => solve_with_limits(&LawlerMoore, instance, limits, json),
+        MachineAlgorithm::Lawler => solve_with_limits(&Lawler, instance, limits, json),
+        MachineAlgorithm::Mcnaughton => solve_with_limits(&McNaughton, instance, limits, json),
+        MachineAlgorithm::Jps => solve_with_limits(&Jps, instance, limits, json),
         MachineAlgorithm::Carlier => solve_with_limits(&Carlier, instance, limits, json),
         MachineAlgorithm::SubsetDp => solve_with_limits(&SubsetDp, instance, limits, json),
-        MachineAlgorithm::List => solve(&List, instance, json),
-        MachineAlgorithm::Lpt => solve(&Lpt, instance, json),
-        MachineAlgorithm::Spt => solve(&Spt, instance, json),
-        MachineAlgorithm::Assignment => solve(&Assignment, instance, json),
+        MachineAlgorithm::List => solve_with_limits(&List, instance, limits, json),
+        MachineAlgorithm::Lpt => solve_with_limits(&Lpt, instance, limits, json),
+        MachineAlgorithm::Spt => solve_with_limits(&Spt, instance, limits, json),
+        MachineAlgorithm::Assignment => solve_with_limits(&Assignment, instance, limits, json),
         MachineAlgorithm::BruteForce => solve_with_limits(&BruteForce, instance, limits, json),
     }
 }

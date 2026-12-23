@@ -41,7 +41,7 @@ and on the way back splices in the closed detours that start at nodes with unuse
 An explicit stack stands in for recursion, so a trail of millions of edges cannot
 overflow the call stack. A walk that leaves an edge unused shows that the edges are not
 connected, and `Disconnected` names the start and an end of the first unused edge. It
-runs to completion, so it ignores `Limits`.
+runs to completion, so a time limit does not stop it and the runner refuses a node limit.
 
 Permuting the edges can change which trail it returns, but never whether a trail exists
 or whether it is a circuit.

@@ -38,7 +38,8 @@ The matrices start with zero on the diagonal and the lightest edge between each 
 first in id order among equals. A self-loop lighter than zero sets the diagonal. Phase k
 lets paths pass through node k: each pair (i, j) for which d(i, k) + d(k, j) is lower takes
 that distance and the parent of (k, j). That takes O(n³ + m) time for n nodes and m edges,
-and two n² matrices. The solve runs to completion, so it ignores `Limits`.
+and two n² matrices. The solve runs to completion, so a time limit does not stop it and the
+runner refuses a node limit.
 
 ## Negative cycles
 

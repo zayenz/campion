@@ -70,11 +70,11 @@ which depends on the graph alone.
 
 ## Errors
 
-None. Any `Graph` is valid input, so `maximum_matching` returns its result directly.
-An empty graph and a graph with no edges have an empty matching. The algorithm runs
-to completion, so it ignores `Limits`, and the outcome through the runner is always
-optimal, never infeasible. Its `statistics.nodes` is zero, because it counts no
-search nodes.
+None. Any `Graph` is valid input, so `maximum_matching` returns its result directly. An
+empty graph and a graph with no edges have an empty matching. The algorithm runs to
+completion, so a time limit does not stop it and the runner refuses a node limit. The
+outcome through the runner is always optimal, never infeasible. Its `statistics.nodes`
+is zero, because it counts no search nodes.
 
 ## Checking a result
 

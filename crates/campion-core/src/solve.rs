@@ -247,7 +247,8 @@ pub struct Report<C, A, W = ()> {
 /// The effort a solve has spent.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Statistics {
-    /// The search nodes visited. A solve in deterministic mode repeats this
+    /// The work units spent, in the unit that [`Limits::nodes`] caps, such as
+    /// search nodes or iterations. A solve in deterministic mode repeats this
     /// number exactly.
     pub nodes: u64,
     /// The wall-clock time spent, which differs between runs.
@@ -276,8 +277,9 @@ pub enum StopReason {
 pub struct Limits {
     /// The wall-clock time the solve may use.
     pub time: Option<Duration>,
-    /// The search nodes the solve may visit. Unlike a time limit, this limit
-    /// stops a deterministic solve at the same point on every run.
+    /// The work units the solve may spend, in the unit its documentation
+    /// names, such as search nodes or iterations. Unlike a time limit, this
+    /// limit stops a deterministic solve at the same point on every run.
     pub nodes: Option<u64>,
 }
 

@@ -44,8 +44,8 @@
 //! instance. An instance too large for it is an error, which the runner reports
 //! as a failed solve.
 //!
-//! The adapters run to completion, so they ignore [`Limits`], and they count no
-//! search nodes, so `statistics.nodes` is zero.
+//! The adapters run to completion and count no work, so `statistics.nodes` is zero:
+//! a time limit does not stop them, and the runner refuses a node limit.
 
 use std::collections::BTreeMap;
 use std::error::Error;

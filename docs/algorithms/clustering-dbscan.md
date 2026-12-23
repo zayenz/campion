@@ -52,7 +52,7 @@ clusters and the noise, so the result is reported as optimal.
 As in scikit-learn, a border object shared by two clusters goes to the first
 cluster that reaches it. The seed order determines the cluster numbers. It takes O(n²) time and O(n) space beyond the matrix. The
 run record counts the range queries as search nodes: n, plus one per core object. It
-runs to the end whatever the limits.
+runs to the end: a time limit does not stop it, and the runner refuses a node limit.
 
 ## Points in the plane
 

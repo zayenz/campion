@@ -1,6 +1,7 @@
 //! FasterPAM against the k-medoids oracle on generated matrices, its local optimality,
 //! its limits and its determinism.
 
+use std::num::NonZeroU32;
 use std::time::Duration;
 
 use campion_clustering::brute_force::solve_kmedoids;
@@ -160,6 +161,42 @@ fn an_expired_time_limit_returns_the_initial_medoids() {
             );
         }
     }
+}
+
+#[test]
+fn a_node_limit_caps_the_passes() {
+    let matrix = random_dissimilarity(40, 1000, 11).unwrap();
+    let instance = Instance::new(&matrix, 6).unwrap();
+    let options = Options {
+        initialisation: Initialisation::Random,
+        seed: 2,
+        max_iterations: NonZeroU32::new(100),
+    };
+    let nodes = |nodes| Limits {
+        nodes: Some(nodes),
+        ..Limits::default()
+    };
+    let unlimited = fasterpam::solve(&instance, options, Limits::default());
+    assert!(unlimited.statistics.nodes > 1, "the run needs more than one pass");
+
+    // The node limit is tighter than the cap of 100 passes, so it applies.
+    let capped = fasterpam::solve(&instance, options, nodes(1));
+    assert_eq!(capped.statistics.nodes, 1);
+    let Outcome::Feasible { solution, .. } = capped.outcome else {
+        panic!("a node limit gave {:?}", capped.outcome.status());
+    };
+    assert_eq!(instance.check(&solution), Ok(()));
+
+    // A zero budget runs no pass and returns the initial medoids.
+    let zero = fasterpam::solve(&instance, options, nodes(0));
+    assert_eq!(zero.statistics.nodes, 0);
+    let Outcome::Feasible { solution, .. } = zero.outcome else {
+        panic!("a zero budget gave {:?}", zero.outcome.status());
+    };
+    assert_eq!(
+        solution.assignment().medoids,
+        initial_medoids(&instance, Initialisation::Random, 2)
+    );
 }
 
 #[test]

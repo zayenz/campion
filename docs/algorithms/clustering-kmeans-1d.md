@@ -36,9 +36,10 @@ squares. Each row takes O(n log n) time, the whole solve O(k · n log n) after t
 and it keeps the best start of every prefix in every row, O(k · n) memory, to read the
 split back.
 
-Only the time limit applies. Before each row after the first, the solve stops if the
-time is up, and then reports an unknown outcome. The run record counts no search
-nodes.
+One node is one row of the programme after the first, so a finished solve counts k − 1
+nodes. Before each such row, the solve stops once the node limit or the time limit is
+reached, and then reports an unknown outcome. A zero node budget therefore gives an
+unknown outcome for k ≥ 2, as an expired time limit does.
 
 ## What `Optimal` means in floating point
 

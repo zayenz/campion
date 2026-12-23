@@ -29,7 +29,7 @@ use crate::{Adapter, CostScale, RunError, SCHEMA_VERSION, SolverInfo, instance_f
 ///   "stop": {
 ///     "reason": "refused",
 ///     "kind": "unsupported_option",
-///     "message": "cannot solve tiny.pbqp: pbqp.rn_llvm counts no search nodes, so it takes no node limit"
+///     "message": "cannot solve tiny.pbqp: pbqp.rn_llvm runs to completion, so it takes no node limit"
 ///   }
 /// }
 /// ```

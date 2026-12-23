@@ -46,6 +46,8 @@ New family crates and solvers follow these rules:
   a family outcome enum whose variants carry their certificates, such as
   `FlowOutcome` in `campion-flow`.
 - **Search and heuristic solvers** take `Limits` and return `campion_core::Report`.
+  Each names the work unit that its node limit caps, as [Work limits](#work-limits)
+  describes.
 - **Checks** are methods `model.check_<certificate>()` on the model beside its
   `SolutionChecker` implementation, such as `Instance::check_cut` for maximum flow.
   `campion-network` implements no `SolutionChecker`, because its results are
@@ -61,6 +63,29 @@ New family crates and solvers follow these rules:
   record and comparison script without changing a result. A solver gets a new
   id when its algorithm or its result contract changes, not when its family
   slug would.
+
+## Work limits
+
+`Limits::nodes` is a reproducible cap on work, and `Statistics::nodes` counts the
+same unit the cap counts. [ADR 0017](adr/0017-a-work-unit-behind-limits-nodes.md)
+records the decision.
+
+- **The unit is per algorithm**, and the algorithm's documentation names it: one
+  search node for a branch and bound or DFS, one completed Lloyd or Hamerly
+  iteration, one training batch, one FasterPAM pass, one local-search move or tabu
+  iteration, one decoded schedule or activity list.
+- **The tighter cap applies.** When an algorithm also has its own maximum, such as
+  `max_iterations` in its `Options`, it stops at whichever of that and
+  `Limits::nodes` comes first. Convergence and training parameters stay in
+  `Options`; `campion-core` has no separate iteration limit.
+- **A zero budget** may return a checked witness the algorithm already has, such as
+  a greedy incumbent or the initial medoids; otherwise the outcome is `Unknown`.
+- **Run to completion or refuse.** An algorithm with no meaningful partial output,
+  such as a polynomial algorithm or a constructive rule, runs to completion and says
+  so. A time limit does not stop it, and its runner adapter refuses a node limit
+  with an `unsupported_option` refusal rather than ignore it. That refusal is the
+  default of `campion_runner::Adapter::check_limits`; an adapter whose solver counts
+  work overrides it to accept the limit and names the unit there.
 
 ## Embedding in other solvers
 
@@ -126,8 +151,8 @@ deviations remain in the codebase:
 - **Heuristics without `Limits`:** `campion-network::louvain` and
   `campion-network::leiden` run to completion without taking `Limits` and return
   `Communities` with an exact `i128` quality; their runner adapters report
-  `Feasible`. Leiden's refinement draws with `f64` `exp`, so a seed repeats on
-  one platform but not necessarily across platforms.
+  `Feasible` and refuse a node limit. Leiden's refinement draws with `f64`
+  `exp`, so a seed repeats on one platform but not necessarily across platforms.
 
 ## Deliberate exceptions
 
@@ -155,10 +180,6 @@ work, and scoped threads with an explicit worker count for searches.
 
 ## Open design points
 
-- **What `Limits::nodes` counts in a heuristic.** Scheduling counts one tabu
-  iteration as one node. Lloyd and Hamerly count completed iterations and
-  apply the tighter of `Limits::nodes` and `Options::max_iterations`. Other
-  heuristics still need to define which work their node budgets cover.
 - **Cancellation.** `campion-core` lists cancellation in its solving vocabulary,
   but `Limits` currently holds only `time` and `nodes` and no solver supports
   external cancellation yet.

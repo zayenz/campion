@@ -38,7 +38,8 @@ object's index is a `StartOutOfRange` error.
 4. The radius is the largest dissimilarity of an object to its centre.
 
 It takes O(n·k) time. The run record counts the centres as search nodes. It runs to the
-end whatever the limits, because fewer than k centres would not be a solution.
+end, because fewer than k centres would not be a solution: a time limit does not stop
+it, and the runner refuses a node limit.
 
 ## The lower bound
 

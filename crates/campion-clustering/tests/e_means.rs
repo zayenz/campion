@@ -74,6 +74,41 @@ fn an_expired_limit_trains_no_batch_and_labels_every_point() {
 }
 
 #[test]
+fn a_node_limit_in_the_closing_pass_stops_training_and_labels_every_point() {
+    // Eight points in three dimensions, two epochs in batches of 3: passes of ⌈8/3⌉
+    // = 3 batches each, so the closing pass starts with the fourth batch.
+    let coordinates = vec![
+        0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, //
+        9.0, 9.0, 9.0, 10.0, 9.0, 9.0, 9.0, 10.0, 9.0, 10.0, 10.0, 9.0,
+    ];
+    let points = Points::new(coordinates, 8, 3).unwrap();
+    let instance = Instance::new(points.view(), 2).unwrap();
+    // Stop before the fifth batch, after one batch of the closing pass.
+    let limits = Limits {
+        nodes: Some(4),
+        ..Limits::default()
+    };
+
+    let run = e_means::solve(&instance, options(3, 2.0, 3, 0.5), limits).unwrap();
+
+    assert_eq!(run.report.outcome.status(), Status::Feasible);
+    let clustering = run.report.outcome.solution().unwrap();
+    assert_eq!(clustering.assignment().labels.len(), 8);
+    assert_eq!(instance.check(clustering), Ok(()));
+    assert_eq!(run.schedule.batches, 6);
+    assert_eq!(
+        run.training,
+        Training {
+            batches: 4,
+            rows: 11,
+            epochs: 11.0 / 8.0
+        }
+    );
+    assert_eq!(run.report.statistics.nodes, 4);
+    assert_eq!(run.final_pass, FinalPass { rows: 8 });
+}
+
+#[test]
 fn a_budget_of_no_rows_trains_no_batch_and_labels_every_point() {
     let points = Points::new(vec![0.0, 1.0, 9.0, 10.0, 11.0], 5, 1).unwrap();
     let instance = Instance::new(points.view(), 2).unwrap();

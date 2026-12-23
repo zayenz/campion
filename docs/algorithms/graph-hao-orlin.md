@@ -85,8 +85,9 @@ Stoer-Wagner accepts.
 `cut::CutError` gives the reason for a refusal, with the variants that Stoer-Wagner uses:
 `WeightCount`, `InvalidWeight`, `TooFewNodes` and `Overflow`.
 
-The algorithm runs to completion, so it ignores `Limits`. Through the runner its outcome is
-optimal or infeasible, and its `statistics.nodes` is zero.
+The algorithm runs to completion, so a time limit does not stop it and the runner refuses
+a node limit. Through the runner its outcome is optimal or infeasible, and its
+`statistics.nodes` is zero.
 
 ## `f64`
 

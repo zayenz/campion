@@ -41,7 +41,8 @@ use crate::unary::{CarlierError, CarlierWorkspace};
 /// [`Outcome::Optimal`] when the search closes every node. When `limits` stop
 /// it first, the outcome is [`Outcome::Feasible`] with the best schedule found
 /// and a lower bound below its maximum lateness. Each evaluated node counts as
-/// one search node.
+/// one search node. The root, with Schrage's schedule, is always evaluated, so
+/// a zero node budget still returns that schedule and counts one node.
 ///
 /// Returns [`SolveError::OutsideClass`] unless the instance is 1|rj|Lmax: one
 /// machine, no precedences, the [`Objective::MaxLateness`] objective and no

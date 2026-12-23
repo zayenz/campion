@@ -588,6 +588,34 @@ fn linkage_refuses_a_pmed_file_and_more_clusters_than_points() {
     assert!(matches!(error, RunError::Solve { .. }), "{error}");
 }
 
+#[test]
+fn linkage_refuses_a_node_limit_that_lloyd_counts_in_iterations() {
+    let one_node = Limits {
+        nodes: Some(1),
+        ..Limits::default()
+    };
+    let linkage = Linkage {
+        method: Method::Single,
+        clusters: None,
+    };
+    let error = run(&linkage, &two_pairs(), one_node).unwrap_err();
+    assert_eq!(error.kind(), "unsupported_option");
+    assert!(
+        error.to_string().contains("clustering.linkage runs to completion"),
+        "{error}"
+    );
+
+    let lloyd = Lloyd {
+        clusters: 2,
+        rows: None,
+        options: lloyd::Options::default(),
+        initial_centres: None,
+    };
+    let record = run(&lloyd, &two_pairs(), one_node).unwrap();
+    assert_eq!(record.limits, one_node);
+    assert_eq!(record.statistics.nodes, 1);
+}
+
 fn merge(first: usize, second: usize, height: f64, size: usize) -> Merge<f64> {
     Merge {
         first,

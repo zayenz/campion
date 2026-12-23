@@ -314,8 +314,9 @@ comes first, then finishing what is built, then the rest of the toolbox.
   a valid matching that may be suboptimal, and the documentation says so.
 - **Ties.** Ordering by (cost, edge id) is a public guarantee, so every MST
   algorithm returns the same edges.
-- **Limits.** These polynomial algorithms run to completion. They ignore `Limits`
-  and report optimal or infeasible. No cancellation token is added to core.
+- **Limits.** These polynomial algorithms run to completion. A time
+  limit does not stop them, the runner refuses a node limit for them, and they
+  report optimal or infeasible. No cancellation token is added to core.
 - **Licences.** Permissive code may be ported with attribution. GPL code
   (Boykov-Kolmogorov, Blossom VI, igraph) and Blossom V are read for ideas only,
   and are at most opt-in Tier 2 oracles.

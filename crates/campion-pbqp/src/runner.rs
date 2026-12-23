@@ -24,10 +24,11 @@
 //! **Stop reasons.** Every adapter but LNS's records why its solver stopped,
 //! as the solver reports it: brute force, the exact solvers, local search and
 //! fusion through their own stop reasons, and RN and beam RN, which run to
-//! their end, as completed. RN and beam RN count no search nodes, so their
-//! adapters refuse a node limit ([`Adapter::check_limits`]); they accept a
-//! time limit, which they never reach before they end, since they make one
-//! pass over the instance.
+//! their end, as completed. RN and beam RN make one pass over the instance
+//! and count no work, so their adapters refuse a node limit, as
+//! [`Adapter::check_limits`] does by default; they accept a time limit, which
+//! they never reach before they end. Every other adapter accepts a node
+//! limit and names the unit it caps.
 //!
 //! **Witnesses.** An exact run on i64 costs records its root bound as the
 //! witness, a [`RootWitness`]: the lower bound that the root's Δ-certificate
@@ -154,6 +155,11 @@ impl<C: FileCost + RecordedCost> Adapter for BruteForce<C> {
         instance.digits()
     }
 
+    /// Accepts a node limit, which caps the assignments tried.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
+    }
+
     fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
         Ok(brute_force::solve(instance, limits)?)
     }
@@ -224,10 +230,6 @@ impl<C: FileCost + RecordedCost> Adapter for Heuristic<C> {
         instance.digits()
     }
 
-    fn check_limits(&self, limits: Limits) -> Result<(), String> {
-        refuse_node_limit(&self.solver().id, limits)
-    }
-
     fn solve(&self, instance: &Instance<C>, _limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
         Ok(heuristic::solve(instance, self.config))
     }
@@ -283,24 +285,12 @@ impl<C: FileCost + RecordedCost> Adapter for Beam<C> {
         instance.digits()
     }
 
-    fn check_limits(&self, limits: Limits) -> Result<(), String> {
-        refuse_node_limit(beam::ID, limits)
-    }
-
     fn solve(&self, instance: &Instance<C>, _limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
         Ok(beam::solve(instance, self.config))
     }
 
     fn solve_recorded(&self, instance: &Instance<C>, _limits: Limits) -> Result<Solved<C, Assignment>, FamilyError> {
         Ok(traced_at_end(|| beam::solve(instance, self.config)))
-    }
-}
-
-/// Refuses a node limit for the solver `id`, which counts no search nodes.
-fn refuse_node_limit(id: &str, limits: Limits) -> Result<(), String> {
-    match limits.nodes {
-        Some(_) => Err(format!("{id} counts no search nodes, so it takes no node limit")),
-        None => Ok(()),
     }
 }
 
@@ -444,6 +434,12 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Exact<C> {
         instance.digits()
     }
 
+    /// Accepts a node limit, which caps the search nodes that propagate, the
+    /// root included.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
+    }
+
     fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<ExactReport<C>, FamilyError> {
         Ok(self.solve_recorded(instance, limits)?.report)
     }
@@ -514,6 +510,12 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for LocalSearch<C> {
         instance.digits()
     }
 
+    /// Accepts a node limit, which caps the moves of descent or the iterations
+    /// of tabu search.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
+    }
+
     fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
         Ok(self.solve_recorded(instance, limits)?.report)
     }
@@ -574,6 +576,12 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Lns<C> {
         instance.digits()
     }
 
+    /// Accepts a node limit, which caps the search nodes of the repairs; the
+    /// start descent runs outside it.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
+    }
+
     fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
         Ok(self.solve_recorded(instance, limits)?.report)
     }
@@ -632,6 +640,12 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Fusion<C> {
 
     fn digits(&self, instance: &Instance<C>) -> u32 {
         instance.digits()
+    }
+
+    /// Accepts a node limit, which caps the search nodes of the fusions and the
+    /// moves of local search; RN and beam RN at the start run outside it.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
     }
 
     fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
@@ -728,6 +742,12 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for ParallelExact<C> {
 
     fn digits(&self, instance: &Instance<C>) -> u32 {
         instance.digits()
+    }
+
+    /// Accepts a node limit, which caps the search nodes summed over the
+    /// threads; the total can pass it by at most the thread count less one.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
     }
 
     fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<ExactReport<C>, FamilyError> {
@@ -828,6 +848,12 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Portfolio<C> {
         instance.digits()
     }
 
+    /// Accepts a node limit, which caps the search nodes summed over the
+    /// workers; the total can pass it by at most the worker count less one.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
+    }
+
     fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<ExactReport<C>, FamilyError> {
         Ok(self.solve_recorded(instance, limits)?.report)
     }
@@ -895,6 +921,12 @@ impl<C: crate::proof::ProofCost + FileCost + RecordedCost> Adapter for ProvedExa
 
     fn digits(&self, instance: &Instance<C>) -> u32 {
         instance.digits()
+    }
+
+    /// Accepts a node limit, which caps the search nodes that propagate, the
+    /// root included, as for [`Exact`].
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
     }
 
     fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<ExactReport<C>, FamilyError> {

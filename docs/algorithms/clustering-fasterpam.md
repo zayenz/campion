@@ -42,15 +42,17 @@ swaps cycle. A seed gives the same result on every platform and in every release
    swap, the lowest medoid position on ties, is made at once if it lowers the cost, and
    the nearest and second-nearest medoids and the removal losses are updated.
 4. The search stops once every object in a row has been tried without a swap, at the
-   pass cap, or when the time limit has passed before a pass.
+   pass cap or the node limit, whichever is fewer passes, or when the time limit has
+   passed before a pass.
 5. Each object is labelled with its nearest medoid, the lowest position on ties.
 
 With one cluster, there is no second-nearest medoid, and the object of least total
 dissimilarity is the optimum, which one pass chooses directly.
 
-Each pass takes O(n²) time, and each swap at most O(n·k) more. The run record counts
-passes as search nodes. A stopped run still returns a clustering that the checker
-accepts, and an expired limit returns the initial medoids.
+Each pass takes O(n²) time, and each swap at most O(n·k) more. One node is one pass, and
+the run record counts passes as nodes. A stopped run still returns a clustering that the
+checker accepts, and a zero node budget or an expired time limit returns the initial
+medoids.
 
 ## Checking a result
 

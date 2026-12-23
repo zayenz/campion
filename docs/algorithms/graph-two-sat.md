@@ -28,12 +28,12 @@ The algorithm is Aspvall, Plass and Tarjan's, in O(n + m) time for n variables a
 clauses. The clause `a ∨ b` says that `¬a` implies `b` and that `¬b` implies `a`, so the
 formula becomes a `Digraph` with a node per literal and two arcs per clause, and
 `scc::strongly_connected_components` labels its components in a topological order of the
-condensation. The formula is unsatisfiable exactly when a variable's two literals share a
-component. Otherwise each variable is set so that its true literal's component comes
+condensation. The formula is unsatisfiable exactly when a variable's two literals share
+a component. Otherwise each variable is set so that its true literal's component comes
 after its false literal's, which satisfies every clause. For the witness, it takes the
 first variable whose literals share a component and joins a shortest path from `x` to
-`¬x` with one back, each found by a breadth-first search inside the component. It runs to
-completion, so it ignores `Limits`.
+`¬x` with one back, each found by a breadth-first search inside the component. It runs
+to completion, so a time limit does not stop it and the runner refuses a node limit.
 
 Permuting the clauses can change which assignment or cycle it returns, but never whether
 the formula is satisfiable.

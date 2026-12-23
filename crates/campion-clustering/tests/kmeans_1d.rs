@@ -157,6 +157,39 @@ fn an_expired_time_limit_gives_an_unknown_outcome() {
     );
 }
 
+#[test]
+fn a_node_limit_counts_the_rows_after_the_first() {
+    let points = line(20, 4, 2, 0.0, 1);
+    let instance = Instance::new(points.view(), 3).unwrap();
+    let nodes = |nodes| Limits {
+        nodes: Some(nodes),
+        ..Limits::default()
+    };
+
+    let unlimited = solve(&instance, Limits::default()).unwrap();
+    assert_eq!(unlimited.statistics.nodes, 2);
+
+    // Two rows after the first finish three clusters.
+    let capped = solve(&instance, nodes(2)).unwrap();
+    assert_eq!(capped.outcome, unlimited.outcome);
+    assert_eq!(capped.statistics.nodes, 2);
+
+    let short = solve(&instance, nodes(1)).unwrap();
+    assert_eq!(short.outcome, Outcome::Unknown { bound: None });
+    assert_eq!(short.statistics.nodes, 1);
+
+    let zero = solve(&instance, nodes(0)).unwrap();
+    assert_eq!(zero.outcome, Outcome::Unknown { bound: None });
+    assert_eq!(zero.statistics.nodes, 0);
+
+    // One cluster needs no row after the first, so a zero budget still solves it.
+    let single = Instance::new(points.view(), 1).unwrap();
+    assert!(matches!(
+        solve(&single, nodes(0)).unwrap().outcome,
+        Outcome::Optimal { .. }
+    ));
+}
+
 proptest! {
     #![proptest_config(property_config())]
 

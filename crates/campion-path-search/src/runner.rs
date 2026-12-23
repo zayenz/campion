@@ -79,7 +79,8 @@
 //! zero total time and a ratio that does not fit once scaled are errors, and a digraph with
 //! no cycle is infeasible. It takes no source either.
 //!
-//! These algorithms run to completion, so they ignore [`Limits`]. The outcome is optimal,
+//! These algorithms run to completion: a time limit does not stop them, and the runner
+//! refuses a node limit. The outcome is optimal,
 //! with distances infinite or not, unless the source reaches a cycle of negative total
 //! weight, or, for [`DagPaths`], the graph has any cycle, or, for [`FloydWarshall`] and
 //! [`Johnson`], the graph has a negative cycle anywhere. Every adapter but [`Dijkstra`] then

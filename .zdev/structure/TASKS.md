@@ -4,8 +4,8 @@
 
 - Total: 33
 - Ready: 2
-- Blocked: 1
-- Done: 30
+- Blocked: 0
+- Done: 31
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -34,8 +34,8 @@
 | [structure-023](tasks/023-carry-objective-direction-a-direction-neutral-bound-and-a-du.md) | Carry objective direction, a direction-neutral bound and a dual witness in core's outcome | done | — |
 | [structure-024](tasks/024-add-campion-geometry-with-exact-2-d-predicates.md) | Add campion-geometry with exact 2-D predicates | done | — |
 | [structure-025](tasks/025-add-the-simplified-str-r-tree.md) | Add the simplified STR R-tree | done | structure-024 |
-| [structure-026](tasks/026-add-cooperative-cancellation-to-campion-core-limits.md) | Add a cooperative cancellation handle beside campion_core::Limits | blocked | structure-027, pbqp-130 (pbqp: done), pbqp-136 (pbqp: done) |
-| [structure-027](tasks/027-unify-limits-nodes-and-heuristic-iteration-accounting-across.md) | Define the work unit behind Limits::nodes for each algorithm that takes Limits | ready | — |
+| [structure-026](tasks/026-add-cooperative-cancellation-to-campion-core-limits.md) | Add a cooperative cancellation handle beside campion_core::Limits | ready | structure-027, pbqp-130 (pbqp: done), pbqp-136 (pbqp: done) |
+| [structure-027](tasks/027-unify-limits-nodes-and-heuristic-iteration-accounting-across.md) | Define the work unit behind Limits::nodes for each algorithm that takes Limits | done | — |
 | [structure-028](tasks/028-settle-the-cross-family-parallelism-policy-adr-0015.md) | Settle ADR 0015 by accepting both current parallel designs | done | — |
 | [structure-029](tasks/029-resolve-solver-id-prefix-mismatches-with-crate-names-in-algo.md) | Document the short solver id prefixes and path-search's lean default as decisions | done | — |
 | [structure-030](tasks/030-bring-the-architecture-principle-and-adr-0010-in-line-with-c.md) | Bring the architecture principle and ADR 0010 in line with current practice | done | — |

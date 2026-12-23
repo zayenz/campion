@@ -121,12 +121,13 @@ centroids and sums.
 
 ## Limits
 
-`Limits.time` is checked before each batch, so a limit that has already expired gives
-no batch at all and labels from the seeds. If the limit stops the closing pass,
-finalisation uses the points that pass took so far, and clusters that took none keep
-their moving-average centroids. If it stops an earlier pass, no finalisation happens and
-every centroid keeps its moving-average value. `Limits.nodes` is not used; the epoch budget bounds
-training. The final assignment pass runs whatever the limits, after training, and does
+One node is one training batch. The epoch budget plans the batches, and training stops
+before a batch once `Limits.nodes` batches have run or `Limits.time` has passed. A zero
+node budget, like a time limit that has already expired, gives no batch at all and labels
+from the seeds. If a limit stops the closing pass, finalisation uses the points that pass
+took so far, and clusters that took none keep their moving-average centroids. If it
+stops an earlier pass, no finalisation happens and every centroid keeps its
+moving-average value. The final assignment pass runs whatever the limits, after training, and does
 not count towards them, so every run labels every point and returns a clustering the
 checker accepts. The `training` field and the record's certificate show how much
 training happened apart from that pass.

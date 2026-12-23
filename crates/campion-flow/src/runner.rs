@@ -45,8 +45,8 @@
 //! connected on a digraph, are reported infeasible, and weights out of range are an error,
 //! [`Overflow`](chinese_postman::Overflow).
 //!
-//! These algorithms run to completion, so they ignore [`Limits`], and they count no
-//! search nodes, so `statistics.nodes` is zero.
+//! These algorithms run to completion and count no work, so `statistics.nodes` is zero:
+//! a time limit does not stop them, and the runner refuses a node limit.
 
 use std::collections::BTreeMap;
 use std::error::Error;

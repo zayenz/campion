@@ -33,12 +33,13 @@ The algorithm is one maximum flow, as LEMON's `Circulation` decides the same que
 Each edge first carries its lower bound, which leaves it room for its upper bound minus
 its lower bound and leaves each node an excess: its supply, minus the lower bounds
 leaving it, plus those entering it. A super source sends each node of positive excess
-that much, and each node of negative excess sends that much on to a super sink. The
-Dinic workspace of `campion_graph::flow` finds a maximum flow of that network in O(n²m)
-time for n nodes and m edges. If it saturates the super source, the lower bounds plus
-its flow on the original edges meet every bound and supply. Otherwise the nodes outside
-the minimum cut closest to the super source are the barrier, because that cut's value is
-below the total positive excess. It runs to completion, so it ignores `Limits`.
+that much, and each node of negative excess sends that much on to a super sink. The Dinic
+workspace of `campion_graph::flow` finds a maximum flow of that network in O(n²m) time
+for n nodes and m edges. If it saturates the super source, the lower bounds plus its flow
+on the original edges meet every bound and supply. Otherwise the nodes outside the
+minimum cut closest to the super source are the barrier, because that cut's value is
+below the total positive excess. It runs to completion, so a time limit does not stop it
+and the runner refuses a node limit.
 
 With T the magnitudes of the supplies, plus twice the lower bounds, plus the finite upper
 bounds, 4T must stay below `i64::MAX`, the largest accepted total being 2⁶¹ − 1. That

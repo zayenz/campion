@@ -76,7 +76,8 @@ The chain finds merges out of order, so they are sorted stably by height, as Sci
 with a merge sort, and a union-find over the objects renumbers their children to the
 clusters of the convention and counts their sizes. Ward's heights are square roots of
 the squared linkages, which keeps their order. The run record counts the merges as
-search nodes. It runs to the end whatever the limits.
+search nodes. It runs to the end: a time limit does not stop it, and the runner refuses
+a node limit.
 
 ## Checking a result
 

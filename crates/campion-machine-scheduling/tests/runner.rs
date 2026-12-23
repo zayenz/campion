@@ -83,6 +83,30 @@ fn smith_records_the_optimum_and_the_placements() {
 }
 
 #[test]
+fn a_rule_refuses_a_node_limit_and_runs_under_a_time_limit() {
+    let path = fixture("weighted-completion.machine");
+    let nodes = Limits {
+        nodes: Some(10),
+        ..Limits::default()
+    };
+    let error = run(&Smith, &path, nodes).unwrap_err();
+    assert_eq!(error.kind(), "unsupported_option");
+    assert!(
+        error.to_string().contains("machine.smith runs to completion"),
+        "{error}"
+    );
+
+    // A rule runs to completion, so even an expired time limit gives its optimum.
+    let expired = Limits {
+        time: Some(Duration::ZERO),
+        ..Limits::default()
+    };
+    let record = run(&Smith, &path, expired).unwrap();
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.statistics.nodes, 0);
+}
+
+#[test]
 fn edd_records_the_optimum_and_the_placements() {
     let record = run(&Edd, &fixture("lateness.machine"), Limits::default()).unwrap();
 
@@ -189,16 +213,19 @@ fn carlier_records_the_optimum_the_placements_and_its_nodes() {
 
 #[test]
 fn carlier_stopped_by_a_node_limit_records_schrage_s_schedule_with_a_bound() {
-    let limits = Limits {
-        nodes: Some(1),
-        ..Limits::default()
-    };
-    let record = run(&Carlier, &fixture("release-lateness.machine"), limits).unwrap();
+    // The root is always evaluated, so a zero budget stops where a budget of one does.
+    for nodes in [0, 1] {
+        let limits = Limits {
+            nodes: Some(nodes),
+            ..Limits::default()
+        };
+        let record = run(&Carlier, &fixture("release-lateness.machine"), limits).unwrap();
 
-    assert_eq!(record.status, Status::Feasible);
-    assert_eq!(record.statistics.nodes, 1);
-    assert_eq!(record.solution.unwrap().cost, CostValue::Integer(11));
-    assert_eq!(record.bound, Some(CostValue::Integer(2)));
+        assert_eq!(record.status, Status::Feasible, "{nodes}");
+        assert_eq!(record.statistics.nodes, 1, "{nodes}");
+        assert_eq!(record.solution.unwrap().cost, CostValue::Integer(11), "{nodes}");
+        assert_eq!(record.bound, Some(CostValue::Integer(2)), "{nodes}");
+    }
 }
 
 #[test]

@@ -85,13 +85,14 @@ negative infinity, sides that do not fit, and costs past the
 infinity, so that check covers every subproblem. With `f64` the costs can round, as they
 can in a single solve, so the result is advisory.
 
-The algorithm runs to completion, so it ignores `Limits`. Through the runner it finds
-k = 10 assignments by default, since a manifest has no solver parameters, and the record's
-solver configuration holds k as `k`. Its outcome is optimal, also when fewer than k
-assignments exist, or infeasible. Its recorded cost is the sum of the costs of the listed
-assignments, a summary, and a sum that overflows `i64` is an error, which the runner
-reports as a failed solve. Its certificate lists each assignment in order, as its number
-of edges and then its edge ids, and its `statistics.nodes` is zero.
+The algorithm runs to completion, so a time limit does not stop it and the runner refuses
+a node limit. Through the runner it finds k = 10 assignments by default, since a manifest
+has no solver parameters, and the record's solver configuration holds k as `k`. Its
+outcome is optimal, also when fewer than k assignments exist, or infeasible. Its recorded
+cost is the sum of the costs of the listed assignments, a summary, and a sum that
+overflows `i64` is an error, which the runner reports as a failed solve. Its certificate
+lists each assignment in order, as its number of edges and then its edge ids, and its
+`statistics.nodes` is zero.
 
 ## Checking a result
 

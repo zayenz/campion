@@ -85,12 +85,21 @@ pub trait Adapter {
     /// real cost times 10 to this power.
     fn digits(&self, instance: &Self::Instance) -> u32;
 
-    /// Returns an error message if the solver cannot honour `limits`, such
-    /// as a node limit for a solver that counts no nodes, so that [`run`]
-    /// refuses the run before it opens the instance rather than ignore the
-    /// limit. The default accepts every limit.
+    /// Returns an error message if the solver cannot honour `limits`, so
+    /// that [`run`] refuses the run before it opens the instance rather than
+    /// ignore the limit.
+    ///
+    /// The default accepts any time limit and refuses a node limit, as for a
+    /// solver that runs to completion and counts no work. An adapter whose
+    /// solver caps its work by [`Limits::nodes`] overrides this to accept the
+    /// limit, and its documentation names the unit that the solver counts.
     fn check_limits(&self, limits: Limits) -> Result<(), String> {
-        let _ = limits;
+        if limits.nodes.is_some() {
+            return Err(format!(
+                "{} runs to completion, so it takes no node limit",
+                self.solver().id
+            ));
+        }
         Ok(())
     }
 

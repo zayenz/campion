@@ -31,9 +31,10 @@ matrices.
 4. The distances come from the original weights, added along the parents from the source in
    path order, rather than by subtracting the potentials again, and every row is checked.
 
-That takes O(nm) time for Bellman-Ford and O(n(n + m) log m) for the searches, for n nodes and
-m edges, besides the two n² matrices. On a sparse graph that is well below Floyd-Warshall's
-O(n³). The solve runs to completion, so it ignores `Limits`.
+That takes O(nm) time for Bellman-Ford and O(n(n + m) log m) for the searches, for n nodes
+and m edges, besides the two n² matrices. On a sparse graph that is well below
+Floyd-Warshall's O(n³). The solve runs to completion, so a time limit does not stop it and
+the runner refuses a node limit.
 
 ## Ties and determinism
 

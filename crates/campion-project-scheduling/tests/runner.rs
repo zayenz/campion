@@ -1,6 +1,7 @@
 //! Runs the adapters on native project and RCPSP/max files.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use campion_core::{Limits, Outcome, Status};
 use campion_project_scheduling::cpm::CpmError;
@@ -118,6 +119,29 @@ fn serial_sgs_records_a_feasible_schedule_under_its_rule() {
     assert_eq!(solution.certificate.len(), 4);
 }
 
+#[test]
+fn serial_sgs_refuses_a_node_limit_and_runs_under_a_time_limit() {
+    let adapter = SerialSgs { rule: Rule::Grpw };
+    let nodes = Limits {
+        nodes: Some(10),
+        ..Limits::default()
+    };
+    let error = run(&adapter, &fixture("rcpsp.project"), nodes).unwrap_err();
+    assert_eq!(error.kind(), "unsupported_option");
+    assert!(
+        error.to_string().contains("project.serial_sgs runs to completion"),
+        "{error}"
+    );
+
+    let time = Limits {
+        time: Some(Duration::from_secs(60)),
+        ..Limits::default()
+    };
+    let record = run(&adapter, &fixture("rcpsp.project"), time).unwrap();
+    assert_eq!(record.status, Status::Feasible);
+    assert_eq!(record.statistics.nodes, 0);
+}
+
 /// Returns the outcomes of the serial scheme, the parallel scheme, multipass
 /// and forward-backward on the native project `input`.
 fn heuristic_outcomes(input: &str) -> [Outcome<i64, Vec<i64>>; 4] {
@@ -214,6 +238,19 @@ fn brute_force_stopped_by_a_limit_reports_a_feasible_schedule() {
     let record = run(&BruteForce, &fixture("rcpsp.project"), limits).unwrap();
 
     assert_eq!(record.status, Status::Feasible);
+    assert_eq!(record.statistics.nodes, 1);
+}
+
+#[test]
+fn brute_force_with_a_zero_budget_decodes_nothing_and_reports_unknown() {
+    let limits = Limits {
+        nodes: Some(0),
+        ..Limits::default()
+    };
+    let record = run(&BruteForce, &fixture("rcpsp.project"), limits).unwrap();
+
+    assert_eq!(record.status, Status::Unknown);
+    assert_eq!(record.statistics.nodes, 0);
 }
 
 #[test]

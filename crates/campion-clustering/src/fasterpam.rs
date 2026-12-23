@@ -78,10 +78,10 @@ impl Default for Options {
 
 /// Runs FasterPAM on `instance` and reports its clustering as feasible.
 ///
-/// The statistics count passes over the objects as nodes, which a seed repeats exactly.
-/// Only `limits.time` applies: the solve stops before a pass if the time is up, so an
-/// expired limit gives the initial medoids. Passes are capped by
-/// [`Options::max_iterations`] instead of `limits.nodes`.
+/// One node is one pass over the objects, which a seed repeats exactly. The solve runs
+/// at most [`Options::max_iterations`] or `limits.nodes` passes, whichever is fewer, and
+/// stops before a pass once `limits.time` is up, so a zero node budget or an expired
+/// time limit gives the initial medoids.
 ///
 /// For one cluster, the object of least total dissimilarity is the optimum, which one
 /// pass chooses directly.
@@ -94,8 +94,11 @@ pub fn solve<C: Cost>(instance: &Instance<'_, C>, options: Options, limits: Limi
     let initial = initial_medoids(instance, options.initialisation, options.seed);
     let must_stop = |passes: u64| {
         let is_capped = options.max_iterations.is_some_and(|cap| passes >= u64::from(cap.get()));
-        let is_out_of_time = limits.time.is_some_and(|time| start.elapsed() >= time);
-        is_capped || is_out_of_time
+        let spent = Statistics {
+            nodes: passes,
+            elapsed: start.elapsed(),
+        };
+        is_capped || limits.is_reached_by(&spent)
     };
     let (medoids, passes) = if instance.clusters() == 1 {
         single_medoid(dissimilarity, initial, must_stop)

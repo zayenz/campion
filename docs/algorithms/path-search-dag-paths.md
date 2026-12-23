@@ -47,8 +47,8 @@ arc in that order that gives its least distance.
 weights, and negates the distances back. Negation keeps every magnitude, so the negated
 weights pass the range rule whenever the weights do.
 
-The solves run to completion, so they ignore `Limits`. They are free functions with no
-workspace.
+The solves run to completion, so a time limit does not stop them and the runner refuses a
+node limit. They are free functions with no workspace.
 
 ## Ties and determinism
 

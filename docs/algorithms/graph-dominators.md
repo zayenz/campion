@@ -27,10 +27,10 @@ The algorithm is the simple form of Lengauer and Tarjan's, with path compression
 balancing, in O(m log n) time for n nodes and m arcs. It numbers the reachable nodes by a
 depth-first search, finds each node's semi-dominator and relative dominator, and derives
 the immediate dominators from them. The low-high order comes from the same
-semi-dominators, by section 6 of Georgiadis and Tarjan, in O(n + m) more time. The search,
-the path compression and every later pass keep explicit stacks, so a path of a million
-nodes needs no more of the thread's stack than a path of ten. It runs to completion, so it
-ignores `Limits`.
+semi-dominators, by section 6 of Georgiadis and Tarjan, in O(n + m) more time. The
+search, the path compression and every later pass keep explicit stacks, so a path of a
+million nodes needs no more of the thread's stack than a path of ten. It runs to
+completion, so a time limit does not stop it and the runner refuses a node limit.
 
 ## The root, unreachable nodes and special arcs
 
