@@ -134,13 +134,20 @@ proptest! {
     }
 
     #[test]
-    fn a_limit_that_never_cuts_gives_the_unlimited_result(instance in instances(|draw| draw)) {
+    fn a_limit_that_never_cuts_proves_the_unlimited_result(instance in instances(|draw| draw)) {
         let inputs = limited(never_cutting(&instance));
         for config in LIMITED {
             let unlimited = solve_default(&instance, config);
             let solved = solve(&instance, config, &inputs).unwrap();
-            prop_assert_eq!(&solved.report.outcome, &unlimited.report.outcome);
-            prop_assert_eq!(solved.report.statistics.nodes, unlimited.report.statistics.nodes);
+            if unlimited.components.is_some_and(|components| components.count > 1) {
+                // Only the unlimited search splits its root, so it may visit
+                // other nodes and end with another optimal assignment.
+                prop_assert_eq!(solved.report.outcome.status(), unlimited.report.outcome.status());
+                prop_assert_eq!(solved.report.outcome.bound(), unlimited.report.outcome.bound());
+            } else {
+                prop_assert_eq!(&solved.report.outcome, &unlimited.report.outcome);
+                prop_assert_eq!(solved.report.statistics.nodes, unlimited.report.statistics.nodes);
+            }
         }
     }
 }

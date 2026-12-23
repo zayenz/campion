@@ -1692,8 +1692,9 @@ pub struct Inputs {
     ///   [`Feasible`](campion_core::Outcome::Feasible) or
     ///   [`Unknown`](campion_core::Outcome::Unknown), never `Optimal` or
     ///   `Infeasible`, unless a later Luby run covers it. A limit of at least the summed domain sizes less one
-    ///   per node never cuts, and gives the result and node count of no
-    ///   limit.
+    ///   per node never cuts, and proves the optimum that no limit proves.
+    ///   It also gives the same assignment and node count, unless the search
+    ///   without a limit splits into [components](self#components).
     /// - **Strategies.** [`Strategy::Dfs`] counts from the root.
     ///   [`Strategy::LubyDfs`] counts from the root in each run, so each run
     ///   covers the paths within the limit, and a run that cuts no branch
