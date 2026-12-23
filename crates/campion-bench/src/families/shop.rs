@@ -63,11 +63,11 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::process;
 
-    use campion_core::{Solution, SolutionChecker, Status};
+    use campion_core::{Solution, SolutionChecker, Status, StopReason};
     use campion_runner::{Adapter, CostValue, run};
     use campion_shop_scheduling::giffler_thompson::{self, Rule};
-    use campion_shop_scheduling::runner::{GifflerThompson, Johnson, Neh, SelectionCertificate};
-    use campion_shop_scheduling::{johnson, makespan_lower_bound, neh};
+    use campion_shop_scheduling::runner::{GifflerThompson, Johnson, Neh, SelectionCertificate, ShiftingBottleneck};
+    use campion_shop_scheduling::{OperationId, Selection, johnson, makespan_lower_bound, neh};
 
     use crate::cache::Cache;
     use crate::manifest::{Manifest, Source};
@@ -189,6 +189,58 @@ mod tests {
                 entry.name
             );
             assert_eq!(solution.certificate, certificate, "{}", entry.name);
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Checks the recorded selection itself, rather than solving each instance again, which
+    /// would double the test's time.
+    #[test]
+    fn the_shifting_bottleneck_manifest_holds_checked_schedules() {
+        let name = "shop-shifting-bottleneck";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, ShiftingBottleneck.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+
+        assert!(manifest.instances.len() >= 3);
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&ShiftingBottleneck, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.disagreement(&record), None, "{}", entry.name);
+            // A run that ends before its limit does not depend on the machine's speed.
+            assert_eq!(record.stop, Some(StopReason::Completed), "{}", entry.name);
+
+            let Source::Shop(generator) = &entry.source else {
+                panic!("{} is not a generated shop", entry.name);
+            };
+            let instance = generator.instance().unwrap();
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has a makespan that is not an integer", entry.name);
+            };
+            let makespan = i64::try_from(cost).unwrap();
+            let selection = Selection {
+                machine_orders: solution
+                    .certificate
+                    .machine_orders
+                    .iter()
+                    .map(|order| order.iter().copied().map(OperationId::new).collect())
+                    .collect(),
+                job_orders: None,
+            };
+            let checked = Solution::new(selection, makespan).unwrap();
+            assert_eq!(instance.check(&checked), Ok(()), "{}", entry.name);
+
+            let incumbent = giffler_thompson::solve(&instance, Rule::default()).unwrap();
+            assert!(makespan <= incumbent.makespan, "{}", entry.name);
+            let bound = match record.bound {
+                Some(CostValue::Integer(bound)) => i64::try_from(bound).unwrap(),
+                _ => panic!("{} has no integer bound", entry.name),
+            };
+            assert!(incumbent.lower_bound <= bound && bound <= makespan, "{}", entry.name);
         }
         fs::remove_dir_all(directory).unwrap();
     }

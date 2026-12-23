@@ -158,6 +158,7 @@ checked_modules!(
     campion_shop_scheduling::johnson,
     campion_shop_scheduling::neh,
     campion_shop_scheduling::giffler_thompson,
+    campion_shop_scheduling::shifting_bottleneck,
 );
 
 #[derive(Deserialize)]

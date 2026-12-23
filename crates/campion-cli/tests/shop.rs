@@ -135,3 +135,42 @@ fn neh_refuses_a_job_shop_with_its_class_error() {
         "{error}"
     );
 }
+
+#[test]
+fn shifting_bottleneck_prints_a_schedule_it_proves_optimal() {
+    let output = solve(&fixture("reoptimised.shop"), "shifting-bottleneck", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 15\nmachine orders: 0 4 7; 5 2 8; 3 6 1\n"
+    );
+}
+
+#[test]
+fn shifting_bottleneck_proves_the_giffler_thompson_schedule_optimal() {
+    let output = solve(&fixture("three-routes.shop"), "shifting-bottleneck", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 8\nmachine orders: 0 4 8; 3 1 7; 6 2 5\n"
+    );
+}
+
+#[test]
+fn shifting_bottleneck_records_a_node_limit_stop() {
+    let output = solve(
+        &fixture("reoptimised.shop"),
+        "shifting-bottleneck",
+        &["--node-limit", "0", "--json"],
+    );
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "shop.shifting_bottleneck");
+    assert_eq!(record["status"], "feasible");
+    assert_eq!(record["solution"]["cost"], 16);
+    assert_eq!(record["bound"], 12);
+    assert_eq!(record["stop"], json!({ "reason": "node_limit" }));
+}

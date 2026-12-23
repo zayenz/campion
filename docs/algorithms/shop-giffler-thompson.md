@@ -153,8 +153,9 @@ just bench benchmarks/shop-giffler-thompson.toml > target/shop-giffler-thompson.
 
 ## Later work
 
-Tabu search (`scheduling-039`) and shifting bottleneck (`scheduling-041`) are planned to
-start from this algorithm's schedule and to report its lower bound.
+Tabu search (`scheduling-039`) is planned to start from this algorithm's schedule and to
+report its lower bound. [Shifting bottleneck](shop-shifting-bottleneck.md) starts from its MWKR
+schedule and takes a machine's order from it when Carlier's sequence closes a cycle.
 
 ## References
 

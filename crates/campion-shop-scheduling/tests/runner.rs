@@ -1,11 +1,11 @@
-//! Runs the brute-force and NEH adapters on shop files.
+//! Runs the brute-force, NEH and shifting-bottleneck adapters on shop files.
 
 use std::path::{Path, PathBuf};
 
-use campion_core::{Limits, Status};
+use campion_core::{Limits, Status, StopReason};
 use campion_runner::{CostValue, RunError, run};
 use campion_shop_scheduling::formats::{ReadError, ReadErrorKind};
-use campion_shop_scheduling::runner::{BruteForce, Neh};
+use campion_shop_scheduling::runner::{BruteForce, Neh, ShiftingBottleneck};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
@@ -54,4 +54,19 @@ fn neh_proves_optimal_a_makespan_that_meets_the_lower_bound() {
 
     assert_eq!(record.status, Status::Optimal);
     assert_eq!(record.solution.unwrap().cost, CostValue::Integer(7));
+}
+
+#[test]
+fn shifting_bottleneck_records_why_a_node_limit_stopped_it() {
+    let limits = Limits {
+        nodes: Some(0),
+        ..Limits::default()
+    };
+    let record = run(&ShiftingBottleneck, &fixture("reoptimised.shop"), limits).unwrap();
+
+    assert_eq!(record.solver.id, "shop.shifting_bottleneck");
+    assert_eq!(record.status, Status::Feasible);
+    assert_eq!(record.solution.unwrap().cost, CostValue::Integer(16));
+    assert_eq!(record.statistics.nodes, 0);
+    assert_eq!(record.stop, Some(StopReason::NodeLimit));
 }

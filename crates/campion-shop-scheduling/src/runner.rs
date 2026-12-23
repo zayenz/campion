@@ -40,21 +40,33 @@
 //! not stop it, and the runner refuses a node limit. It reports its schedule
 //! as feasible with its lower bound, or optimal when the makespan meets the
 //! bound. An open shop is a [`ClassError`](crate::ClassError).
+//!
+//! [`ShiftingBottleneck`] honours [`Limits`] and counts each node of
+//! Carlier's branch and bound as a node, over every one-machine solve. It
+//! starts from Giffler and Thompson's schedule, so every limit leaves a
+//! feasible schedule, and its run record gives the reason it stopped. An open
+//! shop is a [`ClassError`](crate::ClassError).
 
 use std::collections::BTreeMap;
 use std::time::Instant;
 
 use campion_core::{Bound, Direction, Limits, Outcome, Report, Solution, Statistics};
-use campion_runner::{Adapter, FamilyError, SolverInfo};
+use campion_runner::{Adapter, FamilyError, Solved, SolverInfo};
 use serde::Serialize;
 
 use crate::formats::{jobshop, shop, taillard};
 use crate::giffler_thompson::{self, Rule};
-use crate::{Instance, OperationId, Selection, brute_force, johnson, makespan_lower_bound, neh};
+use crate::{Instance, OperationId, Selection, brute_force, johnson, makespan_lower_bound, neh, shifting_bottleneck};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
-pub const SOLVER_IDS: &[&str] = &["shop.brute_force", "shop.johnson", "shop.neh", "shop.giffler_thompson"];
+pub const SOLVER_IDS: &[&str] = &[
+    "shop.brute_force",
+    "shop.johnson",
+    "shop.neh",
+    "shop.giffler_thompson",
+    "shop.shifting_bottleneck",
+];
 
 /// Runs [`brute_force::solve`] on shop files.
 #[derive(Debug, Clone, Copy, Default)]
@@ -236,6 +248,63 @@ impl Adapter for GifflerThompson {
                 elapsed: start.elapsed(),
                 ..Statistics::default()
             },
+        })
+    }
+}
+
+/// Runs [`shifting_bottleneck::solve`] on shop files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ShiftingBottleneck;
+
+impl Adapter for ShiftingBottleneck {
+    type Instance = Instance;
+    type Cost = i64;
+    type Assignment = SelectionCertificate;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("shop.shifting_bottleneck")
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Instance, FamilyError> {
+        read_instance(format, bytes)
+    }
+
+    fn digits(&self, _instance: &Instance) -> u32 {
+        0
+    }
+
+    /// Accepts a node limit, which caps the nodes of Carlier's branch and
+    /// bound over every one-machine solve.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn solve(&self, instance: &Instance, limits: Limits) -> Result<Report<i64, SelectionCertificate>, FamilyError> {
+        Ok(self.solve_recorded(instance, limits)?.report)
+    }
+
+    fn solve_recorded(
+        &self,
+        instance: &Instance,
+        limits: Limits,
+    ) -> Result<Solved<i64, SelectionCertificate>, FamilyError> {
+        let run = shifting_bottleneck::solve(instance, limits)?;
+        Ok(Solved {
+            report: Report {
+                outcome: run
+                    .report
+                    .outcome
+                    .map_assignment(|selection| SelectionCertificate::from(&selection)),
+                statistics: run.report.statistics,
+            },
+            trace: None,
+            stop: Some(run.stop),
+            evidence: None,
         })
     }
 }

@@ -447,6 +447,7 @@ name = "campion-shop-scheduling"
 version = "0.0.0"
 dependencies = [
  "campion-core",
+ "campion-machine-scheduling",
  "campion-random",
  "campion-runner",
  "campion-shop-scheduling",

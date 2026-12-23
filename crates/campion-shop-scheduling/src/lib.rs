@@ -59,6 +59,9 @@
 //! [`giffler_thompson`] builds schedules of flow and job shops with Giffler
 //! and Thompson's algorithm under a dispatching rule. Each algorithm checks
 //! its own class and refuses an instance outside it with a [`ClassError`].
+//! [`shifting_bottleneck`] improves on Giffler and Thompson's schedule of a
+//! flow or job shop by sequencing one machine at a time with Carlier's
+//! algorithm.
 //! [`makespan_lower_bound`] bounds the makespan of any shop from below.
 //!
 //! The `generators` feature adds the `generators` module of seeded instance
@@ -83,6 +86,7 @@ pub mod neh;
 mod permutation;
 #[cfg(feature = "runner")]
 pub mod runner;
+pub mod shifting_bottleneck;
 
 pub use bound::makespan_lower_bound;
 pub use builder::{BuildError, InstanceBuilder};
