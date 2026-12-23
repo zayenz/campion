@@ -35,6 +35,32 @@ A query checks, in this order, that no weight is negative, that the target is a 
 there is one heuristic value per node, that each is in range, and that the heuristic is
 consistent. A refused query keeps the workspace's previous answer.
 
+Repeated queries with the same graph, weights and heuristic need the check only once.
+`GuidedInstance::new` takes an `Instance` and a heuristic, makes the same checks but the
+target's, and holds the two together, so the checked heuristic cannot be paired with other
+weights. `AStarWorkspace::query_guided` then searches without checking the heuristic again,
+and refuses only a target that is not a node. `GuidedInstance::with_source` changes the source
+in constant time. Consistency does not depend on the target, so a guided query may go to any
+node, though the search settles fewest nodes toward the one the heuristic estimates.
+
+```rust
+use campion_graph::{Digraph, NodeId};
+use campion_path_search::astar::{AStarWorkspace, GuidedInstance};
+use campion_path_search::single_source::Instance;
+
+// A path 0 → 1 → 2 → 3 and a heavier arc 0 → 3.
+let graph = Digraph::from_edges(4, &[0, 1, 2, 0], &[1, 2, 3, 3])?;
+let instance = Instance::directed(&graph, &[1, 1, 1, 5], NodeId::new(0))?;
+// The number of steps to node 3, checked once.
+let guided = GuidedInstance::new(&instance, &[3, 2, 1, 0])?;
+
+let mut workspace = AStarWorkspace::new();
+for (source, distance) in [(0, 3), (1, 2), (2, 1)] {
+    workspace.query_guided(&guided.with_source(NodeId::new(source)), NodeId::new(3))?;
+    assert_eq!(workspace.distance(), Some(distance));
+}
+```
+
 ## The algorithm
 
 A* orders nodes by their distance from the source plus their heuristic value, with a 4-ary
@@ -54,7 +80,8 @@ distance is the same.
 
 The workspace resets only the nodes its last query reached, so a query that stops early costs
 no more than the part of the graph it searched. Once it has answered a query, a query on a
-graph with no more nodes and no more arcs allocates nothing.
+graph with no more nodes and no more arcs allocates nothing. Neither `GuidedInstance::new` nor
+a guided query on a warm workspace allocates.
 
 ## Why `i64` only, and the range
 
@@ -109,8 +136,11 @@ undirected graphs with zero, parallel and infinite edges and self-loops, and ano
 that permuting the edges leaves every distance unchanged. Hand-made graphs cover zero weights,
 a query from a node to itself, a heuristic of 2⁶² − 1 on the target, each refusal of a query,
 including a violation on an arc the search would never relax, and the check's refusal of a
-tampered distance, path, potential and unreachable set. A counting allocator shows that a warm
-workspace answers and writes its evidence without allocating.
+tampered distance, path, potential and unreachable set. A guided instance refuses an
+inconsistent heuristic as a query does, and answers queries from several sources to two
+targets with the distances of Dijkstra's algorithm and evidence that passes. A counting
+allocator shows that a warm workspace answers, also through a guided instance, and writes its
+evidence without allocating.
 
 ## Command line
 
@@ -275,7 +305,11 @@ asserts that the path has more edges than the fewest possible, which a search co
 would miss.
 
 The contraction hierarchy's page reports [road network figures](path-search-contraction-hierarchy.md#road-networks)
-that include A* on the DIMACS Rome99 and New York graphs.
+that include A* on the DIMACS Rome99 and New York graphs, and
+[batches of guided queries and A* with landmarks](path-search-contraction-hierarchy.md#validated-a-and-landmarks).
+Guided queries from 100 sources to one target took 0.51 times the median time of queries that
+check the heuristic each time on Rome99 with the landmark heuristic. On New York they took 0.68
+times with the landmark heuristic and 0.85 times with the coordinate heuristic.
 
 ## References
 

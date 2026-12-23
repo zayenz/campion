@@ -3,9 +3,9 @@
 # Tasks: path-search
 
 - Total: 31
-- Ready: 1
+- Ready: 0
 - Blocked: 0
-- Done: 30
+- Done: 31
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -36,7 +36,7 @@
 | [path-search-025](tasks/025-refuse-lexicographic-weights-the-range-rule-cannot-keep-exac.md) | Refuse lexicographic weights the range rule cannot keep exact | done | — |
 | [path-search-026](tasks/026-give-contraction-hierarchy-queries-opt-in-evidence-from-the.md) | Give contraction hierarchy queries opt-in evidence from the original graph | done | path-search-022 |
 | [path-search-027](tasks/027-measure-point-to-point-routing-on-dimacs-road-networks.md) | Measure point-to-point routing on DIMACS road networks | done | — |
-| [path-search-028](tasks/028-stop-revalidating-a-heuristics-on-repeated-queries-and-try-l.md) | Stop revalidating A* heuristics on repeated queries and try landmarks | ready | path-search-027 |
+| [path-search-028](tasks/028-stop-revalidating-a-heuristics-on-repeated-queries-and-try-l.md) | Stop revalidating A* heuristics on repeated queries and try landmarks | done | path-search-027 |
 | [path-search-029](tasks/029-check-a-bounded-difference-constraint-path-a-host-receives.md) | Check a bounded difference-constraint path a host receives | done | — |
 | [path-search-030](tasks/030-record-path-search-s-opt-in-formats-feature-as-a-known-devia.md) | Record path-search's opt-in formats feature as a known deviation | done | — |
 | [path-search-031](tasks/031-keep-all-pairs-distances-of-a-small-growing-difference-const.md) | Keep all-pairs distances of a small growing difference-constraint system | done | — |

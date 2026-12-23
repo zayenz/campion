@@ -4,7 +4,7 @@
 
 use campion_graph::generators::{directed_gnm, fill_weights, gnm, grid, grid_digraph};
 use campion_graph::{Digraph, EdgeId, Graph, NodeId};
-use campion_path_search::astar::{AStarError, AStarWorkspace};
+use campion_path_search::astar::{AStarError, AStarWorkspace, GuidedInstance};
 use campion_path_search::bidirectional::{BidirectionalError, BidirectionalWorkspace};
 use campion_path_search::dijkstra::{DijkstraWorkspace, NegativeWeight};
 use campion_path_search::single_source::{Instance, PointToPointEvidence, PointToPointViolation};
@@ -390,6 +390,66 @@ fn an_inconsistent_heuristic_is_refused_on_an_arc_the_search_would_never_relax()
 }
 
 #[test]
+fn a_guided_instance_refuses_an_inconsistent_heuristic() {
+    // The graph of the test above: h(a) = 100 is above 1 + h(t) on the arc a → t.
+    let (s, a, t) = (0, 1, 2);
+    let (graph, weights) = digraph(3, &[(s, t, 10), (s, a, 1), (a, t, 1)]);
+    let instance = Instance::directed(&graph, &weights, NodeId::new(s)).unwrap();
+
+    let error = GuidedInstance::new(&instance, &[0, 100, 0]).unwrap_err();
+
+    assert_eq!(
+        error,
+        AStarError::InconsistentHeuristic {
+            edge: EdgeId::new(2),
+            tail: NodeId::new(a),
+            head: NodeId::new(t),
+        }
+    );
+}
+
+#[test]
+fn a_guided_instance_answers_queries_from_several_sources() {
+    let graph = directed_gnm(300, 450, 5).unwrap();
+    let weights = random_weights(graph.edge_count(), 6);
+    let (heads, tails): (Vec<u32>, Vec<u32>) = graph
+        .edges()
+        .iter()
+        .map(|&[tail, head]| (head.index() as u32, tail.index() as u32))
+        .unzip();
+    let reversed = Digraph::from_edges(graph.node_count(), &heads, &tails).unwrap();
+    let [estimated, other] = [NodeId::new(17), NodeId::new(123)];
+    let heuristic = halved_heuristic(&distances_to(
+        &Instance::directed(&reversed, &weights, estimated).unwrap(),
+    ));
+    let guided = GuidedInstance::new(
+        &Instance::directed(&graph, &weights, NodeId::new(0)).unwrap(),
+        &heuristic,
+    )
+    .unwrap();
+    let mut dijkstra = DijkstraWorkspace::new();
+    let mut astar = AStarWorkspace::new();
+    let mut evidence = PointToPointEvidence::default();
+
+    for source in sampled_nodes(300, 20, 7) {
+        let instance = Instance::directed(&graph, &weights, source).unwrap();
+        dijkstra.solve(&instance).unwrap();
+        for target in [estimated, other] {
+            astar.query_guided(&guided.with_source(source), target).unwrap();
+            astar.write_evidence(&heuristic, &mut evidence);
+
+            let expected = Some(dijkstra.distances()[target.index()]).filter(|&distance| distance != INFINITE);
+            assert_eq!(astar.distance(), expected, "from {source:?} to {target:?}");
+            assert_eq!(
+                instance.check_point_to_point(target, astar.distance(), astar.path(), &evidence),
+                Ok(()),
+                "from {source:?} to {target:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn an_undirected_edge_needs_a_consistent_heuristic_both_ways() {
     let graph = Graph::from_edges(2, &[0], &[1]).unwrap();
     let instance = Instance::undirected(&graph, &[1], NodeId::new(0)).unwrap();
@@ -446,6 +506,14 @@ fn queries_are_refused_in_order_and_keep_the_previous_answer() {
     assert_eq!(
         astar.query(&instance, NodeId::new(1), &[INFINITE, 0]),
         Err(AStarError::HeuristicOutOfRange { node: NodeId::new(0) })
+    );
+    let guided = GuidedInstance::new(&instance, &[0, 0]).unwrap();
+    assert_eq!(
+        astar.query_guided(&guided, unknown),
+        Err(AStarError::UnknownTarget {
+            target: unknown,
+            nodes: 2
+        })
     );
     assert_eq!(
         bidirectional.query(&instance, unknown),

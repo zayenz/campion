@@ -431,6 +431,121 @@ as much as 2.0 queries by Dijkstra stopped at the target on Rome99 and 3.4 on NY
 2.8 and 4.8 by bidirectional Dijkstra. Without a hierarchy, the reverse solve therefore wins
 once a batch has more than about 5 sources on these networks.
 
+#### Validated A* and landmarks
+
+A second run added three kinds of rows. A* with the landmark heuristic of Goldberg and
+Harrelson runs per pair beside the hierarchy and bidirectional Dijkstra. For batches, A* with
+the heuristic checked once per batch through `astar::GuidedInstance` runs beside A* that checks
+it on every query. And for each contender that orders nodes by a key, the bench counts the
+nodes keyed below the target, which does not depend on the machine's load.
+
+The bench chooses 16 landmarks, the number Goldberg and Harrelson use on road networks,
+farthest first: the first is the node farthest from node 0, and each next one the node
+farthest from its nearest landmark. It solves Dijkstra from and to each landmark and keeps both
+tables node by node. For a target t, a node v gets the largest of d(L, t) − d(L, v) and
+d(v, L) − d(t, L) over all landmarks L, or zero if none is positive. A bound is skipped when
+the distance it subtracts is infinite, and a node with a finite subtracted distance but an
+infinite other one cannot reach t and gets 2⁶² − 1. Skipping every bound with an infinite
+distance would not be consistent on a graph that is not strongly connected. The landmark
+table for the target is filled inside each timed query, as the coordinate one is, and that
+query checks every arc too.
+
+Validated A* only saves work when the target repeats: a new target needs a new table and a new
+check, which costs what `query` does. So it has batch rows and no pair rows. In both batch rows
+the table is filled once, and the two differ only in the 99 checks of every arc that the
+validated batch skips.
+
+The count of nodes keyed below the target is the number of nodes v with
+d(s, v) + h(v) < d(s, t) + h(t), from the full Dijkstra solve of the source s, or every node the
+source reaches if t is unreachable. A search that orders nodes by that key settles each of
+them, so the count is a lower bound on the nodes it settles, exact up to ties. The library
+exposes no count of settled nodes, so the hierarchy and bidirectional Dijkstra have none.
+
+The rule for keeping landmarks was fixed before the run: they become public API only if, in
+this run, A* with landmarks has a median query time at least 10% below bidirectional
+Dijkstra's in every pair class, Rome99 local and long and NY local and long. A smaller win
+counts as a loss, because of the load. Otherwise they stay in the bench. The batch rows and
+the comparison with the hierarchy are reported but do not decide.
+
+The figures come from one run of `just road-benchmark` with the change that added
+`GuidedInstance`, on top of commit `ceeaa046`, on the same machine with rustc 1.98.1 in the
+bench profile. They were measured under load, heavier than in the first run: the load average
+was 415 when the run started and 371 when it ended, on 10 cores. The hierarchy's build took
+1.34 s on Rome99 and 127 s on NY, against 0.86 s and 54 s in the first run. The first run's
+caveat holds: preemption inflates means, maxima and long intervals most. So the tables use
+medians. Where a ratio below divides intervals of very different length, the load may have
+inflated it by a factor of about 2 to 3: its direction holds when it is well above that, but
+its size does not. The counts do not depend on the load. Every answer agreed with the
+library's Dijkstra solve before it was timed. The raw output is kept outside the repository.
+
+| Preprocessing and work per query | Rome99 | USA-road-d.NY |
+| --- | ---: | ---: |
+| Hierarchy build, median | 1.34 s | 127.11 s |
+| Hierarchy heap bytes | 1,399,408 | 94,903,960 |
+| Landmark choice and 32 Dijkstra solves | 0.03 s | 3.98 s |
+| Landmark table bytes | 858,368 | 67,672,576 |
+| Values a landmark fill reads, 2 × 16 × n | 107,296 | 8,459,072 |
+| Arcs a heuristic check reads, m | 8,870 | 733,846 |
+
+Median query time in µs, with the range over the 1,000 pairs:
+
+| Contender | Rome99 local | Rome99 long | NY local | NY long |
+| --- | ---: | ---: | ---: | ---: |
+| Contraction hierarchy | 5.3 (0.6–32) | 17.4 (1.3–5,321) | 10.7 (2.2–124) | 294.0 (21.9–64,355) |
+| Bidirectional Dijkstra | 7.4 (0.2–44,048) | 107.7 (1.2–63,235) | 10.4 (1.0–318) | 33,981 (45–239,767) |
+| A*, landmark heuristic | 98.7 (96.0–158,657) | 110.0 (97.0–161,509) | 25,688 (7,629–197,540) | 20,153 (7,641–155,669) |
+| A*, coordinate heuristic | – | – | 1,643 (1,612–102,471) | 24,857 (1,634–248,530) |
+| A*, zero heuristic (Dijkstra baseline) | 24.1 (11.0–33,527) | 163.6 (11.5–188,822) | 935 (908–132,708) | 54,791 (990–304,675) |
+| Dijkstra stopped at the target | 11.5 (0.1–68) | 145.9 (1.0–49,961) | 13.3 (0.7–20,126) | 50,357 (71–235,337) |
+
+Median nodes keyed below the target, over the same pairs:
+
+| Contender | Rome99 local | Rome99 long | NY local | NY long |
+| --- | ---: | ---: | ---: | ---: |
+| A*, landmark heuristic | 1 | 10 | 5 | 1,213 |
+| A*, coordinate heuristic | – | – | 44 | 47,782 |
+| A*, zero heuristic, and Dijkstra stopped at the target | 146 | 1,672 | 146 | 128,533 |
+
+On NY long pairs the landmarks key a median of 1,213 nodes below the target, 39 times fewer
+than the coordinates and 106 times fewer than Dijkstra. The count misses nodes whose key ties
+with the target's, and a close heuristic makes many ties: a node on a shortest path where some
+landmark's bound is exact has the target's key. So the landmark counts understate the search
+the most. The time does not follow the count, because the fill reads 2 × 16 × n values on every
+query, whatever the distance. Landmark A* never took less than 96 µs on Rome99 or 7.6 ms on
+NY, and its NY local median, 25.7 ms, is above its NY long median, 20.2 ms, though the long
+searches are larger. That inversion shows the load during the local pairs.
+
+Median time for a batch of 100 sources to one target, over the 10 targets, in µs:
+
+| Method | Rome99 | NY |
+| --- | ---: | ---: |
+| One reverse Dijkstra solve plus lookups | 295.7 (288–1,192) | 63,445 (34,040–147,284) |
+| Contraction hierarchy per source | 1,187 (831–24,226) | 18,763 (10,423–76,419) |
+| Bidirectional Dijkstra per source | 65,045 (15,081–147,609) | 3,318,620 (2,455,545–4,535,610) |
+| Dijkstra stopped at the target per source | 69,787 (20,836–140,685) | 4,416,473 (2,198,721–6,893,753) |
+| A*, coordinate heuristic, validated once per batch | – | 1,855,304 (1,142,121–3,615,021) |
+| A*, coordinate heuristic, checked per source | – | 2,171,343 (1,261,373–4,449,870) |
+| A*, landmark heuristic, validated once per batch | 1,694 (416–2,622) | 327,654 (119,457–520,086) |
+| A*, landmark heuristic, checked per source | 3,343 (1,471–45,392) | 478,576 (251,284–836,288) |
+
+Checking the heuristic once per batch instead of per source took the median batch time from
+3,343 to 1,694 µs on Rome99, 0.51 times, and on NY from 478,576 to 327,654 µs with landmarks,
+0.68 times, and from 2,171,343 to 1,855,304 µs with coordinates, 0.85 times. Spread over the
+99 checks skipped, those differences put one check at about 17 µs on Rome99 and 1.5 to 3.2 ms
+on NY. They are differences of noisy medians; the first run timed the NY check at about 1 ms.
+With the heuristic checked once, a landmark batch took 1.4 times as long as the hierarchy's on
+Rome99, which the load alone could explain, and 17 times as long on NY, where the batches lasted
+328 and 19 ms, so the size of that ratio is uncertain.
+
+Verdict under the rule: landmark A* was at least 10% faster than bidirectional Dijkstra in one
+pair class of four, NY long, with a median of 20,153 µs against 33,981, 0.59 times. On Rome99
+long pairs it took 1.02 times as long, on Rome99 local pairs 13 times and on NY local pairs
+about 2,500 times. The NY local gap is far above the inflation between intervals of different
+length, so its sign holds despite the load. Landmarks therefore stay in the bench as an
+experiment, in `benches/road_networks/landmarks.rs`, and get no public API. Their medians were
+also above the hierarchy's in every class, 6.3 to 2,400 times. Those ratios compare intervals
+of very different length, so only their direction is firm.
+
 ## References
 
 - R. Geisberger, P. Sanders, D. Schultes and D. Delling, Contraction hierarchies: faster and

@@ -2,11 +2,16 @@
 //! Rome99 and USA-road-d.NY.
 //!
 //! For each network it times the build of a contraction hierarchy and reports its shortcuts
-//! and bytes. It then times queries through the hierarchy, bidirectional Dijkstra, A* and
-//! Dijkstra stopped at the target, on local pairs, whose target is among the first
+//! and bytes, and times the choice of landmarks and their distance tables. It then times
+//! queries through the hierarchy, bidirectional Dijkstra, A* with the landmark heuristic, with
+//! the coordinate heuristic where the network has coordinates and with the zero heuristic,
+//! and Dijkstra stopped at the target, on local pairs, whose target is among the first
 //! `LOCAL_RANK` nodes the source's search settles, and on long pairs, whose target is drawn
-//! from all nodes. Last, for batches of sources to one target, it times one Dijkstra solve
-//! on the reversed network plus a lookup per source against a query per source.
+//! from all nodes. Beside the times it reports, for each contender that orders nodes by a key,
+//! how many nodes it keys below the target, which does not depend on the machine's load.
+//! Last, for batches of sources to one target, it times one Dijkstra solve on the reversed
+//! network plus a lookup per source against a query per source, and A* with the heuristic
+//! checked once per batch against A* that checks it per source.
 //!
 //! `just road-benchmark` fetches the files and runs this. To run it by hand, pass the
 //! absolute path of the directory that holds `rome99.gr`, `USA-road-d.NY.gr` and
@@ -24,6 +29,7 @@
 mod coordinates;
 #[path = "../support/dijkstra_to_target.rs"]
 mod dijkstra_to_target;
+mod landmarks;
 mod router;
 mod workload;
 
@@ -37,8 +43,9 @@ use campion_graph::{Digraph, NodeId};
 use campion_path_search::contraction_hierarchy::ContractionHierarchy;
 
 use coordinates::CoordinateHeuristic;
-use router::{Contender, Router};
-use workload::{Answers, BATCH_SOURCES, LOCAL_RANK, Workload};
+use landmarks::LandmarkHeuristic;
+use router::{Contender, Router, TargetHeuristic};
+use workload::{Answers, BATCH_SOURCES, LOCAL_RANK, SearchSpaces, Workload};
 
 /// A road network's files in the data directory, and how many times to time its build.
 struct NetworkFiles {
@@ -131,12 +138,21 @@ fn measure(network: &RoadNetwork) {
             heuristic.scale()
         );
     }
+    let start = Instant::now();
+    let landmarks = LandmarkHeuristic::new(&network.graph, &network.reverse, &network.weights);
+    println!(
+        "Landmark heuristic: {} landmarks, {:.2} s to choose them and solve from and to each, {} bytes.\n",
+        landmarks.count(),
+        start.elapsed().as_secs_f64(),
+        landmarks.bytes()
+    );
     let mut router = Router::new(
         &network.graph,
         &network.reverse,
         &network.weights,
         &hierarchy,
         heuristic.as_ref(),
+        &landmarks,
     );
     let workload = Workload::draw(&network.graph, &network.weights);
     let answers = workload.checked_answers(&mut router);
@@ -147,6 +163,7 @@ fn measure(network: &RoadNetwork) {
     print_pairs(
         &format!("Local pairs (target among the first {LOCAL_RANK} settled)"),
         &local,
+        &answers.local_search_spaces,
         build,
     );
     let long = time_pairs(&mut router, &workload.long_pairs, &answers.long);
@@ -154,6 +171,7 @@ fn measure(network: &RoadNetwork) {
     print_pairs(
         &format!("Long pairs (random target, {unreachable} unreachable)"),
         &long,
+        &answers.long_search_spaces,
         build,
     );
     print_batches(&time_batches(&mut router, &workload, &answers));
@@ -217,6 +235,10 @@ enum BatchMethod {
     ReverseSolve,
     /// One query per source.
     PerPair(Contender),
+    /// The heuristic table filled and checked once, then a guided A* query per source.
+    ValidatedAStar(TargetHeuristic),
+    /// The heuristic table filled once, then an A* query per source that checks it.
+    CheckedAStar(TargetHeuristic),
 }
 
 impl BatchMethod {
@@ -224,6 +246,8 @@ impl BatchMethod {
         match self {
             Self::ReverseSolve => "one reverse Dijkstra solve plus lookups".to_owned(),
             Self::PerPair(contender) => format!("{} per source", contender.label()),
+            Self::ValidatedAStar(kind) => format!("A*, {}, validated once per batch", kind.label()),
+            Self::CheckedAStar(kind) => format!("A*, {}, checked per source", kind.label()),
         }
     }
 }
@@ -240,12 +264,15 @@ struct BatchTimes {
 ///
 /// If a timed answer differs from the checked one.
 fn time_batches(router: &mut Router<'_>, workload: &Workload, answers: &Answers) -> Vec<BatchTimes> {
-    let methods = [
+    let mut methods = vec![
         BatchMethod::ReverseSolve,
         BatchMethod::PerPair(Contender::Hierarchy),
         BatchMethod::PerPair(Contender::Bidirectional),
         BatchMethod::PerPair(Contender::Dijkstra),
     ];
+    for kind in router.heuristics() {
+        methods.extend([BatchMethod::ValidatedAStar(kind), BatchMethod::CheckedAStar(kind)]);
+    }
     let mut results: Vec<BatchTimes> = methods
         .iter()
         .map(|&method| BatchTimes {
@@ -265,6 +292,10 @@ fn time_batches(router: &mut Router<'_>, workload: &Workload, answers: &Answers)
                     found.clear();
                     found.extend(sources.iter().map(|&source| router.distance(contender, source, target)));
                 }
+                BatchMethod::ValidatedAStar(kind) => {
+                    router.distances_by_validated_astar(kind, sources, target, &mut found)
+                }
+                BatchMethod::CheckedAStar(kind) => router.distances_by_checked_astar(kind, sources, target, &mut found),
             }
             black_box(&found);
             result.times.push(start.elapsed());
@@ -293,18 +324,20 @@ fn print_build(hierarchy: &ContractionHierarchy, builds: &[Duration]) {
 }
 
 /// Prints each contender's query times, with how many queries pay for the hierarchy's
-/// build: its median build time over the contender's median saving per query. Medians
-/// rather than means, because a busy machine preempts a few queries for far longer than
-/// any query takes.
-fn print_pairs(title: &str, results: &[PairTimes], build: Duration) {
+/// build: its median build time over the contender's median saving per query, and the
+/// median of its search spaces. Medians rather than means, because a busy machine preempts
+/// a few queries for far longer than any query takes.
+fn print_pairs(title: &str, results: &[PairTimes], search_spaces: &[SearchSpaces], build: Duration) {
     let hierarchy = results
         .iter()
         .find(|result| result.contender == Contender::Hierarchy)
         .expect("the hierarchy is a contender");
     let hierarchy_median = median(&hierarchy.times);
     println!("{title}, {} pairs:\n", results[0].times.len());
-    println!("| Contender | Median µs | Mean µs | Min µs | Max µs | Queries to repay the build |");
-    println!("| --- | ---: | ---: | ---: | ---: | ---: |");
+    println!(
+        "| Contender | Median µs | Mean µs | Min µs | Max µs | Queries to repay the build | Median nodes keyed below the target |"
+    );
+    println!("| --- | ---: | ---: | ---: | ---: | ---: | ---: |");
     for result in results {
         let saving = median(&result.times).saturating_sub(hierarchy_median);
         let break_even = match result.contender {
@@ -312,8 +345,12 @@ fn print_pairs(title: &str, results: &[PairTimes], build: Duration) {
             _ if saving.is_zero() => "never".to_owned(),
             _ => format!("{:.0}", build.as_secs_f64() / saving.as_secs_f64()),
         };
+        let nodes = search_spaces
+            .iter()
+            .find(|space| space.contender == result.contender && !space.nodes.is_empty())
+            .map_or("–".to_owned(), |space| median(&space.nodes).to_string());
         println!(
-            "| {} | {} | {} | {} | {} | {break_even} |",
+            "| {} | {} | {} | {} | {} | {break_even} | {nodes} |",
             result.contender.label(),
             micros(median(&result.times)),
             micros(mean(&result.times)),
@@ -338,7 +375,7 @@ fn print_batches(results: &[BatchTimes]) {
         let per_query = median(&result.times) / BATCH_SOURCES as u32;
         let break_even = match result.method {
             BatchMethod::ReverseSolve => "".to_owned(),
-            BatchMethod::PerPair(_) => format!("{:.0}", reverse.as_secs_f64() / per_query.as_secs_f64()),
+            _ => format!("{:.0}", reverse.as_secs_f64() / per_query.as_secs_f64()),
         };
         println!(
             "| {} | {} | {} | {} | {break_even} |",
@@ -351,8 +388,8 @@ fn print_batches(results: &[BatchTimes]) {
     println!();
 }
 
-fn median(times: &[Duration]) -> Duration {
-    let mut sorted = times.to_vec();
+fn median<T: Ord + Copy>(values: &[T]) -> T {
+    let mut sorted = values.to_vec();
     sorted.sort_unstable();
     sorted[sorted.len() / 2]
 }

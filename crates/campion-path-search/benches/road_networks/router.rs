@@ -1,8 +1,9 @@
 //! The searches that answer a query between two nodes, behind one interface, and the
-//! reverse Dijkstra solve that answers a batch of sources to one target.
+//! ways to answer a batch of sources to one target: a reverse Dijkstra solve, and A* with
+//! the heuristic checked once or per source.
 
 use campion_graph::{Digraph, NodeId};
-use campion_path_search::astar::AStarWorkspace;
+use campion_path_search::astar::{AStarWorkspace, GuidedInstance};
 use campion_path_search::bidirectional::BidirectionalWorkspace;
 use campion_path_search::contraction_hierarchy::{ContractionHierarchy, QueryWorkspace};
 use campion_path_search::dijkstra::DijkstraWorkspace;
@@ -10,6 +11,25 @@ use campion_path_search::single_source::Instance;
 
 use crate::coordinates::CoordinateHeuristic;
 use crate::dijkstra_to_target::DijkstraToTarget;
+use crate::landmarks::LandmarkHeuristic;
+
+/// A heuristic whose table A* fills for each target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetHeuristic {
+    /// The straight-line bound from the nodes' coordinates.
+    Coordinates,
+    /// The bound from the distances to and from landmarks.
+    Landmarks,
+}
+
+impl TargetHeuristic {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Coordinates => "coordinate heuristic",
+            Self::Landmarks => "landmark heuristic",
+        }
+    }
+}
 
 /// A way to answer a query between two nodes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,9 +38,9 @@ pub enum Contender {
     Hierarchy,
     /// The library's bidirectional Dijkstra.
     Bidirectional,
-    /// The library's A* with the coordinate heuristic, whose table for the target is
-    /// filled as part of the query.
-    AStarCoordinates,
+    /// The library's A* with a heuristic whose table for the target is filled as part of the
+    /// query.
+    AStar(TargetHeuristic),
     /// The library's A* with a heuristic of zero, which is Dijkstra's algorithm plus the
     /// A* query's check of every arc.
     AStarZero,
@@ -33,7 +53,8 @@ impl Contender {
         match self {
             Self::Hierarchy => "contraction hierarchy",
             Self::Bidirectional => "bidirectional Dijkstra",
-            Self::AStarCoordinates => "A*, coordinate heuristic (table filled per query)",
+            Self::AStar(TargetHeuristic::Coordinates) => "A*, coordinate heuristic (table filled per query)",
+            Self::AStar(TargetHeuristic::Landmarks) => "A*, landmark heuristic (table filled per query)",
             Self::AStarZero => "A*, zero heuristic (Dijkstra baseline plus arc check)",
             Self::Dijkstra => "Dijkstra stopped at the target",
         }
@@ -48,6 +69,7 @@ pub struct Router<'a> {
     reverse_instance: Instance<'a, i64>,
     hierarchy: &'a ContractionHierarchy,
     coordinates: Option<&'a CoordinateHeuristic>,
+    landmarks: &'a LandmarkHeuristic,
     query: QueryWorkspace,
     bidirectional: BidirectionalWorkspace,
     astar: AStarWorkspace,
@@ -65,6 +87,7 @@ impl<'a> Router<'a> {
         weights: &'a [i64],
         hierarchy: &'a ContractionHierarchy,
         coordinates: Option<&'a CoordinateHeuristic>,
+        landmarks: &'a LandmarkHeuristic,
     ) -> Self {
         let first = NodeId::new(0);
         let nodes = graph.node_count() as usize;
@@ -73,6 +96,7 @@ impl<'a> Router<'a> {
             reverse_instance: Instance::directed(reverse, weights, first).expect("the road weights are valid"),
             hierarchy,
             coordinates,
+            landmarks,
             query: QueryWorkspace::new(),
             bidirectional: BidirectionalWorkspace::new(),
             astar: AStarWorkspace::new(),
@@ -83,13 +107,22 @@ impl<'a> Router<'a> {
         }
     }
 
-    /// Returns the contenders this network supports: all but the coordinate heuristic when
-    /// it has no coordinates.
+    /// Returns the heuristics this network supports: landmarks, and coordinates when it has
+    /// them.
+    pub fn heuristics(&self) -> Vec<TargetHeuristic> {
+        let mut heuristics = Vec::with_capacity(2);
+        if self.coordinates.is_some() {
+            heuristics.push(TargetHeuristic::Coordinates);
+        }
+        heuristics.push(TargetHeuristic::Landmarks);
+        heuristics
+    }
+
+    /// Returns the contenders this network supports: A* with each of its heuristics, and
+    /// every other contender.
     pub fn contenders(&self) -> Vec<Contender> {
         let mut contenders = vec![Contender::Hierarchy, Contender::Bidirectional];
-        if self.coordinates.is_some() {
-            contenders.push(Contender::AStarCoordinates);
-        }
+        contenders.extend(self.heuristics().into_iter().map(Contender::AStar));
         contenders.extend([Contender::AStarZero, Contender::Dijkstra]);
         contenders
     }
@@ -110,12 +143,11 @@ impl<'a> Router<'a> {
                     .expect("the target is a node");
                 self.bidirectional.distance()
             }
-            Contender::AStarCoordinates => {
-                let coordinates = self.coordinates.expect("the network has coordinates");
-                coordinates.fill_toward(target, &mut self.heuristic);
+            Contender::AStar(kind) => {
+                self.fill_heuristic(kind, target);
                 self.astar
                     .query(&instance, target, &self.heuristic)
-                    .expect("the coordinate heuristic is consistent");
+                    .unwrap_or_else(|error| panic!("the {}: {error}", kind.label()));
                 self.astar.distance()
             }
             Contender::AStarZero => {
@@ -139,6 +171,73 @@ impl<'a> Router<'a> {
         distances.extend(sources.iter().map(|source| finite(solved[source.index()])));
     }
 
+    /// Replaces `distances` with the distance from each of `sources` to `target`, by A* with
+    /// the heuristic table filled and checked once, and a guided query per source.
+    pub fn distances_by_validated_astar(
+        &mut self,
+        kind: TargetHeuristic,
+        sources: &[NodeId],
+        target: NodeId,
+        distances: &mut Vec<Option<i64>>,
+    ) {
+        self.fill_heuristic(kind, target);
+        let guided = GuidedInstance::new(&self.instance, &self.heuristic)
+            .unwrap_or_else(|error| panic!("the {}: {error}", kind.label()));
+        distances.clear();
+        for &source in sources {
+            self.astar
+                .query_guided(&guided.with_source(source), target)
+                .expect("the target is a node");
+            distances.push(self.astar.distance());
+        }
+    }
+
+    /// Replaces `distances` with the distance from each of `sources` to `target`, by A* with
+    /// the heuristic table filled once, and a query per source that checks it again.
+    pub fn distances_by_checked_astar(
+        &mut self,
+        kind: TargetHeuristic,
+        sources: &[NodeId],
+        target: NodeId,
+        distances: &mut Vec<Option<i64>>,
+    ) {
+        self.fill_heuristic(kind, target);
+        distances.clear();
+        for &source in sources {
+            self.astar
+                .query(&self.instance.with_source(source), target, &self.heuristic)
+                .unwrap_or_else(|error| panic!("the {}: {error}", kind.label()));
+            distances.push(self.astar.distance());
+        }
+    }
+
+    /// Returns how many nodes a contender that orders nodes by a key keys below the target:
+    /// those with d(s, v) + h(v) < d(s, t) + h(t), or every node the source reaches if the
+    /// target is unreachable, from the source's distances in `reference`. Each such node is
+    /// settled, so this is a lower bound on the nodes searched, exact up to ties. Returns
+    /// `None` for the hierarchy and bidirectional Dijkstra, which have no such key.
+    pub fn search_space(&mut self, contender: Contender, reference: &[Option<i64>], target: NodeId) -> Option<usize> {
+        let heuristic: &[i64] = match contender {
+            Contender::Hierarchy | Contender::Bidirectional => return None,
+            Contender::AStar(kind) => {
+                self.fill_heuristic(kind, target);
+                &self.heuristic
+            }
+            Contender::AStarZero | Contender::Dijkstra => &self.zero_heuristic,
+        };
+        let keys = reference
+            .iter()
+            .zip(heuristic)
+            .filter_map(|(distance, &value)| distance.map(|distance| distance + value));
+        Some(match reference[target.index()] {
+            Some(distance) => {
+                let target_key = distance + heuristic[target.index()];
+                keys.filter(|&key| key < target_key).count()
+            }
+            None => keys.count(),
+        })
+    }
+
     /// Returns each node's distance from `source`, by the library's full Dijkstra solve,
     /// which every answer is checked against.
     pub fn reference_distances(&self, source: NodeId) -> Vec<Option<i64>> {
@@ -147,6 +246,17 @@ impl<'a> Router<'a> {
             .solve(&self.instance.with_source(source))
             .expect("road weights are not negative");
         workspace.distances().iter().map(|&distance| finite(distance)).collect()
+    }
+
+    /// Fills the heuristic table with each node's bound on its distance to `target`.
+    fn fill_heuristic(&mut self, kind: TargetHeuristic, target: NodeId) {
+        match kind {
+            TargetHeuristic::Coordinates => self
+                .coordinates
+                .expect("the network has coordinates")
+                .fill_toward(target, &mut self.heuristic),
+            TargetHeuristic::Landmarks => self.landmarks.fill_toward(target, &mut self.heuristic),
+        }
     }
 }
 

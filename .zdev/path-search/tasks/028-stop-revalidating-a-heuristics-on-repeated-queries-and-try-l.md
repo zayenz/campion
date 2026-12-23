@@ -3,7 +3,7 @@ schema_version = 1
 id = "path-search-028"
 key = "repeat-query"
 area = "path-search"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -27,12 +27,22 @@ Repeated A* queries with the same graph, weights and consistent heuristic skip t
 
 ## Done when
 
-- [ ] A validated heuristic value borrows the graph, weights and heuristic together, and A* queries through it skip the consistency check; a test shows it refuses an inconsistent heuristic once and answers queries from several sources correctly.
-- [ ] The allocation tests show warm validated queries allocate nothing.
-- [ ] The road benchmark records validated A* and landmark A* beside the hierarchy and bidirectional Dijkstra, and the documentation states whether landmarks were kept and why.
+- [x] A validated heuristic value borrows the graph, weights and heuristic together, and A* queries through it skip the consistency check; a test shows it refuses an inconsistent heuristic once and answers queries from several sources correctly.
+- [x] The allocation tests show warm validated queries allocate nothing.
+- [x] The road benchmark records validated A* and landmark A* beside the hierarchy and bidirectional Dijkstra, and the documentation states whether landmarks were kept and why.
 
 ## Validation
 
 - Run `cargo test -p campion-path-search --locked`.
 - Run `just check`.
 - Run the road benchmark's measurement command for the new contenders.
+
+## Result
+
+Added astar::GuidedInstance and AStarWorkspace::query_guided, which check a heuristic once against fixed graph and weights and answer later queries without the O(m) check or any allocation. Landmark A* was at least 10% faster than bidirectional Dijkstra in only one of four pair classes, so landmarks stay in the road benchmark.
+
+Validation:
+
+- just check passed before the final rebase
+- cargo test and clippy for campion-path-search passed on current main
+- Independent verifier: PASS after two docs corrections; 186,783 guided queries agree with full Dijkstra

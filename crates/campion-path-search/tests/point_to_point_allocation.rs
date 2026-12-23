@@ -1,10 +1,11 @@
-//! Shows that a warm [`AStarWorkspace`] and a warm [`BidirectionalWorkspace`] answer
-//! queries, and write their evidence into warm evidence, without allocating. This binary
+//! Shows that a warm [`AStarWorkspace`], also through a [`GuidedInstance`], and a warm
+//! [`BidirectionalWorkspace`] answer queries, and write their evidence into warm evidence,
+//! without allocating. This binary
 //! installs the counting allocator, so it holds only what needs it.
 
 use campion_graph::generators::{fill_weights, grid_digraph};
 use campion_graph::{Digraph, NodeId};
-use campion_path_search::astar::AStarWorkspace;
+use campion_path_search::astar::{AStarWorkspace, GuidedInstance};
 use campion_path_search::bidirectional::BidirectionalWorkspace;
 use campion_path_search::single_source::{Instance, PointToPointEvidence};
 use campion_testkit::{CountingAllocator, allocations_in};
@@ -50,6 +51,35 @@ fn a_warm_workspace_answers_new_pairs_without_allocating() {
             bidirectional.query(instance, target).unwrap();
             assert_eq!(astar.distance(), bidirectional.distance());
             longest_path = longest_path.max(astar.path().len()).max(bidirectional.path().len());
+        }
+    });
+
+    assert_eq!(allocations, 0);
+    assert!(longest_path > 40, "the longest path has {longest_path} edges");
+}
+
+#[test]
+fn a_warm_workspace_answers_guided_queries_without_allocating() {
+    let (graph, weights) = grid(40, 40);
+    let last = NodeId::new(graph.node_count() - 1);
+    // The zero heuristic is consistent whatever the weights.
+    let heuristic = vec![0; graph.node_count() as usize];
+    let sources: Vec<NodeId> = pairs(&graph, 30, 2).into_iter().map(|(source, _)| source).collect();
+    let instance = Instance::directed(&graph, &weights, NodeId::new(0)).unwrap();
+    let mut astar = AStarWorkspace::new();
+    let mut evidence = PointToPointEvidence::default();
+    astar
+        .query_guided(&GuidedInstance::new(&instance, &heuristic).unwrap(), last)
+        .unwrap();
+    astar.write_evidence(&heuristic, &mut evidence);
+    let mut longest_path = 0;
+
+    let allocations = allocations_in(|| {
+        let guided = GuidedInstance::new(&instance, &heuristic).unwrap();
+        for &source in &sources {
+            astar.query_guided(&guided.with_source(source), last).unwrap();
+            astar.write_evidence(&heuristic, &mut evidence);
+            longest_path = longest_path.max(astar.path().len());
         }
     });
 

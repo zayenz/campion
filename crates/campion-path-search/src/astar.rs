@@ -50,6 +50,13 @@
 //! could pass a heuristic that misleads another query. An admissible heuristic that is not
 //! consistent is refused too: with it, A* would have to settle nodes again.
 //!
+//! Repeated queries with the same graph, weights and heuristic need the check only once. A
+//! [`GuidedInstance`] holds the instance and the heuristic together, checked when it is made,
+//! so the heuristic cannot be paired with other weights. [`AStarWorkspace::query_guided`]
+//! then searches without the check, from the source that [`GuidedInstance::with_source`]
+//! sets. Consistency does not depend on the target, so a guided query may go to any node,
+//! though the search settles fewest nodes toward the one the heuristic estimates.
+//!
 //! # The algorithm
 //!
 //! A* search orders the nodes by their distance from the source plus their heuristic, with
@@ -174,25 +181,21 @@ impl AStarWorkspace {
     /// that each is in range, and that the heuristic is consistent on every arc, as the
     /// [module documentation](self#the-heuristic) says.
     pub fn query(&mut self, instance: &Instance<'_, i64>, target: NodeId, heuristic: &[i64]) -> Result<(), AStarError> {
-        confirm_query(instance, target, heuristic)?;
-        let network = instance.network();
-        self.labels.reset(network.node_count() as usize);
-        // A push follows a strict improvement through an arc, and with a consistent
-        // heuristic each arc is relaxed once, so the source and one push per arc fill the
-        // heap at most.
-        self.heap.clear();
-        self.heap.reserve(network.arc_count() + 1);
-        self.path.clear();
-        self.path.reserve(network.node_count() as usize);
-
-        self.distance = self.search(instance, target, heuristic);
-        if self.distance.is_some() {
-            self.labels.trace_forward(network, target, &mut self.path);
+        if let Some(edge) = instance.first_negative_edge() {
+            return Err(NegativeWeight { edge }.into());
         }
-        self.answered = Some(AnsweredQuery {
-            target,
-            nodes: network.node_count() as usize,
-        });
+        confirm_target(instance, target)?;
+        let guided = GuidedInstance::new(instance, heuristic)?;
+        self.answer(&guided, target);
+        Ok(())
+    }
+
+    /// Finds a shortest path from the guided instance's source to `target`, as
+    /// [`query`](Self::query) does, but without checking the heuristic again, and replaces
+    /// the previous answer with it. It refuses only a `target` that is not a node.
+    pub fn query_guided(&mut self, instance: &GuidedInstance<'_>, target: NodeId) -> Result<(), AStarError> {
+        confirm_target(&instance.instance, target)?;
+        self.answer(instance, target);
         Ok(())
     }
 
@@ -245,9 +248,33 @@ impl AStarWorkspace {
         &self.path
     }
 
+    /// Answers the query of a checked instance and target, and records it for
+    /// [`write_evidence`](Self::write_evidence).
+    fn answer(&mut self, guided: &GuidedInstance<'_>, target: NodeId) {
+        let network = guided.instance.network();
+        self.labels.reset(network.node_count() as usize);
+        // A push follows a strict improvement through an arc, and with a consistent
+        // heuristic each arc is relaxed once, so the source and one push per arc fill the
+        // heap at most.
+        self.heap.clear();
+        self.heap.reserve(network.arc_count() + 1);
+        self.path.clear();
+        self.path.reserve(network.node_count() as usize);
+
+        self.distance = self.search(guided, target);
+        if self.distance.is_some() {
+            self.labels.trace_forward(network, target, &mut self.path);
+        }
+        self.answered = Some(AnsweredQuery {
+            target,
+            nodes: network.node_count() as usize,
+        });
+    }
+
     /// Runs the search until the target settles, and returns its distance, or `None` if the
     /// source cannot reach it.
-    fn search(&mut self, instance: &Instance<'_, i64>, target: NodeId, heuristic: &[i64]) -> Option<i64> {
+    fn search(&mut self, guided: &GuidedInstance<'_>, target: NodeId) -> Option<i64> {
+        let GuidedInstance { instance, heuristic } = *guided;
         let network = instance.network();
         let limit = instance.distance_limit();
         let source = instance.source();
@@ -279,55 +306,108 @@ impl AStarWorkspace {
     }
 }
 
-/// Confirms that the instance, `target` and `heuristic` make a query A* can answer, in the
-/// order that [`AStarWorkspace::query`] gives.
-fn confirm_query(instance: &Instance<'_, i64>, target: NodeId, heuristic: &[i64]) -> Result<(), AStarError> {
-    if let Some(edge) = instance.first_negative_edge() {
-        return Err(NegativeWeight { edge }.into());
-    }
-    let network = instance.network();
-    let nodes = network.node_count();
+/// Refuses a `target` that is not a node of the instance's graph.
+fn confirm_target(instance: &Instance<'_, i64>, target: NodeId) -> Result<(), AStarError> {
+    let nodes = instance.network().node_count();
     if target.index() >= nodes as usize {
         return Err(AStarError::UnknownTarget { target, nodes });
     }
-    if heuristic.len() != nodes as usize {
-        return Err(AStarError::HeuristicCount {
-            nodes,
-            values: heuristic.len(),
-        });
-    }
-    if let Some(node) = heuristic
-        .iter()
-        .position(|&value| !(0..=HEURISTIC_LIMIT).contains(&value))
-    {
-        return Err(AStarError::HeuristicOutOfRange {
-            node: NodeId::new(node as u32),
-        });
+    Ok(())
+}
+
+/// An [`Instance`] and a heuristic checked to be consistent on its weights, for repeated
+/// queries by [`AStarWorkspace::query_guided`] that skip the check, as the
+/// [module documentation](self#the-heuristic) explains.
+///
+/// ```
+/// use campion_graph::{Digraph, NodeId};
+/// use campion_path_search::astar::{AStarWorkspace, GuidedInstance};
+/// use campion_path_search::single_source::Instance;
+///
+/// // A path 0 → 1 → 2 → 3 and a heavier arc 0 → 3.
+/// let graph = Digraph::from_edges(4, &[0, 1, 2, 0], &[1, 2, 3, 3])?;
+/// let instance = Instance::directed(&graph, &[1, 1, 1, 5], NodeId::new(0))?;
+/// // The number of steps to node 3, checked once.
+/// let guided = GuidedInstance::new(&instance, &[3, 2, 1, 0])?;
+///
+/// let mut workspace = AStarWorkspace::new();
+/// for (source, distance) in [(0, 3), (1, 2), (2, 1)] {
+///     workspace.query_guided(&guided.with_source(NodeId::new(source)), NodeId::new(3))?;
+///     assert_eq!(workspace.distance(), Some(distance));
+/// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Debug, Clone, Copy)]
+pub struct GuidedInstance<'a> {
+    instance: Instance<'a, i64>,
+    heuristic: &'a [i64],
+}
+
+impl<'a> GuidedInstance<'a> {
+    /// Checks, in this order, that no weight is negative, that there is one heuristic value
+    /// per node, that each is in range, and that the heuristic is consistent on every arc,
+    /// in O(n + m) time, and holds the instance and the heuristic together. It allocates
+    /// nothing.
+    pub fn new(instance: &Instance<'a, i64>, heuristic: &'a [i64]) -> Result<Self, AStarError> {
+        if let Some(edge) = instance.first_negative_edge() {
+            return Err(NegativeWeight { edge }.into());
+        }
+        let network = instance.network();
+        let nodes = network.node_count();
+        if heuristic.len() != nodes as usize {
+            return Err(AStarError::HeuristicCount {
+                nodes,
+                values: heuristic.len(),
+            });
+        }
+        if let Some(node) = heuristic
+            .iter()
+            .position(|&value| !(0..=HEURISTIC_LIMIT).contains(&value))
+        {
+            return Err(AStarError::HeuristicOutOfRange {
+                node: NodeId::new(node as u32),
+            });
+        }
+
+        let breaks_consistency =
+            |tail: NodeId, head: NodeId, weight: i64| heuristic[tail.index()] > weight + heuristic[head.index()];
+        for (index, (&[first, second], &weight)) in network.edges().iter().zip(instance.weights()).enumerate() {
+            if weight == i64::MAX {
+                continue;
+            }
+            let edge = EdgeId::new(index as u32);
+            if breaks_consistency(first, second, weight) {
+                return Err(AStarError::InconsistentHeuristic {
+                    edge,
+                    tail: first,
+                    head: second,
+                });
+            }
+            if !network.is_directed() && breaks_consistency(second, first, weight) {
+                return Err(AStarError::InconsistentHeuristic {
+                    edge,
+                    tail: second,
+                    head: first,
+                });
+            }
+        }
+        Ok(Self {
+            instance: *instance,
+            heuristic,
+        })
     }
 
-    let breaks_consistency =
-        |tail: NodeId, head: NodeId, weight: i64| heuristic[tail.index()] > weight + heuristic[head.index()];
-    for (index, (&[first, second], &weight)) in network.edges().iter().zip(instance.weights()).enumerate() {
-        if weight == i64::MAX {
-            continue;
-        }
-        let edge = EdgeId::new(index as u32);
-        if breaks_consistency(first, second, weight) {
-            return Err(AStarError::InconsistentHeuristic {
-                edge,
-                tail: first,
-                head: second,
-            });
-        }
-        if !network.is_directed() && breaks_consistency(second, first, weight) {
-            return Err(AStarError::InconsistentHeuristic {
-                edge,
-                tail: second,
-                head: first,
-            });
+    /// Reuses the checked instance and heuristic with a new source in constant time.
+    ///
+    /// # Panics
+    ///
+    /// If `source` is outside the graph.
+    pub fn with_source(&self, source: NodeId) -> Self {
+        Self {
+            instance: self.instance.with_source(source),
+            ..*self
         }
     }
-    Ok(())
 }
 
 /// The reason an A* query was refused.
