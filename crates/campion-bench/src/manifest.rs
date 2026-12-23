@@ -45,8 +45,8 @@
 //!   suffixes, because those tell the runner how to open the file. A generated
 //!   PBQP entry uses `.pbqp`, a generated graph entry `.dimacs`, a generated
 //!   stable matching entry `.stable`, a generated clustering entry `.points`, a
-//!   generated machine-scheduling entry `.machine` and a generated fixed-interval entry
-//!   `.intervals`.
+//!   generated machine-scheduling entry `.machine`, a generated fixed-interval entry
+//!   `.intervals` and a generated shop-scheduling entry `.shop`.
 //! - `sha256` covers the file as it was fetched or generated, before any
 //!   decompression, so it is checked before anything reads the file and it
 //!   matches what an upstream publishes. A record's `instance.sha256` covers the
@@ -99,7 +99,8 @@
 //! output of the family's writer, which is `.pbqp`, DIMACS `p edge`, DIMACS `p asn`,
 //! DIMACS `p max`, DIMACS `p sp`, DIMACS `p min`, Campion's `p ratio`, Campion's native
 //! project format, Campion's native machine-scheduling format, Campion's native
-//! fixed-interval format, Campion's stable matching format or the clustering points format. A
+//! fixed-interval format, Campion's native shop format, Campion's stable matching format or the
+//! clustering points format. A
 //! change to either must update the manifests and their known values in the same
 //! commit, and makes earlier results incomparable.
 
@@ -112,7 +113,7 @@ use serde::Deserialize;
 
 use crate::BenchError;
 use crate::families::clustering::{self, GroundTruth};
-use crate::families::{flow, graph, machine, network, path_search, pbqp, project, stable_matching};
+use crate::families::{flow, graph, machine, network, path_search, pbqp, project, shop, stable_matching};
 use crate::known::Known;
 use crate::options::Options;
 
@@ -363,6 +364,9 @@ pub enum Source {
     /// The output of
     /// [`generate_intervals`](campion_machine_scheduling::generators::generate_intervals).
     Intervals(machine::GeneratedIntervals),
+    /// The output of [`generators::generate`](campion_shop_scheduling::generators::generate), a flow, job or
+    /// open shop in which every job visits every machine once.
+    Shop(shop::GeneratedShop),
     /// The output of [`UniformTwoSided::generate`](campion_stable_matching::generators::UniformTwoSided::generate).
     UniformTwoSided(stable_matching::GeneratedUniformTwoSided),
     /// The output of

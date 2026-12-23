@@ -882,3 +882,11 @@ family = "shop-scheduling"
 module = "campion_shop_scheduling::brute_force"
 maturity = "experimental"
 source = "Exhaustive enumeration of acyclic selections of machine orders, and of job orders in an open shop, each scheduled semi-actively, written for Campion from the disjunctive graph model"
+
+[[algorithm]]
+id = "shop.johnson"
+family = "shop-scheduling"
+module = "campion_shop_scheduling::johnson"
+maturity = "experimental"
+class = "F2||Cmax"
+source = "Johnson, Optimal two- and three-stage production schedules with setup times included, Naval Research Logistics Quarterly 1, 1954: the two-machine flow-shop rule"

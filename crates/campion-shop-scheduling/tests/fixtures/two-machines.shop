@@ -1,0 +1,7 @@
+# A flow shop on two machines. Johnson's rule orders the jobs 2, 0, 1, which
+# completes at 12, the optimum.
+shop-scheduling 3 2
+shop flow
+job 0 2 0 3 1 6
+job 1 2 0 5 1 2
+job 2 2 0 1 1 2

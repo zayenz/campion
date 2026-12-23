@@ -3,9 +3,9 @@
 # Tasks: scheduling
 
 - Total: 59
-- Ready: 3
-- Blocked: 13
-- Done: 43
+- Ready: 4
+- Blocked: 11
+- Done: 44
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -43,10 +43,10 @@
 | [scheduling-032](tasks/032-add-the-incremental-disjunctive-graph-evaluator.md) | Add the disjunctive-graph evaluator | done | scheduling-031 |
 | [scheduling-033](tasks/033-read-job-shop-taillard-and-native-shop-files.md) | Read job-shop, Taillard and native shop files | done | scheduling-031 |
 | [scheduling-034](tasks/034-add-the-brute-force-oracle-for-shop-scheduling.md) | Add the brute-force oracle for shop scheduling | done | scheduling-033 |
-| [scheduling-035](tasks/035-add-johnson-s-rule-with-the-shop-command.md) | Add Johnson's rule with the shop command | ready | scheduling-034 |
-| [scheduling-036](tasks/036-add-neh-with-taillard-s-acceleration.md) | Add NEH with Taillard's acceleration | blocked | scheduling-035 |
+| [scheduling-035](tasks/035-add-johnson-s-rule-with-the-shop-command.md) | Add Johnson's rule with the shop command | done | scheduling-034 |
+| [scheduling-036](tasks/036-add-neh-with-taillard-s-acceleration.md) | Add NEH with Taillard's acceleration | ready | scheduling-035 |
 | [scheduling-037](tasks/037-reproduce-taillard-s-instances-from-their-seeds.md) | Reproduce Taillard's instances from their seeds | blocked | scheduling-036 |
-| [scheduling-038](tasks/038-add-giffler-thompson-with-dispatching-rules.md) | Add Giffler-Thompson with dispatching rules | blocked | scheduling-035 |
+| [scheduling-038](tasks/038-add-giffler-thompson-with-dispatching-rules.md) | Add Giffler-Thompson with dispatching rules | ready | scheduling-035 |
 | [scheduling-039](tasks/039-add-nowicki-smutnicki-tabu-search-with-the-n5-neighbourhood.md) | Add Nowicki-Smutnicki tabu search with the N5 neighbourhood | blocked | scheduling-038, scheduling-032 |
 | [scheduling-040](tasks/040-benchmark-tabu-search-on-jsplib-taillard-and-dmu-instances.md) | Benchmark tabu search on JSPLIB, Taillard and DMU instances | blocked | scheduling-039, scheduling-037 |
 | [scheduling-041](tasks/041-add-shifting-bottleneck-with-carlier-s-algorithm.md) | Add shifting bottleneck with Carlier's algorithm | blocked | scheduling-026, scheduling-032, scheduling-038 |

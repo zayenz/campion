@@ -9,4 +9,5 @@ pub mod network;
 pub mod path_search;
 pub mod pbqp;
 pub mod project;
+pub mod shop;
 pub mod stable_matching;

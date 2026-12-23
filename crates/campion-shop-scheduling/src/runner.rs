@@ -23,19 +23,26 @@
 //! [`BruteForce`] honours [`Limits`] and counts each complete acyclic
 //! selection it evaluates as a node. An instance with too many selections to
 //! enumerate is an error, which the runner reports as a failed solve.
+//!
+//! [`Johnson`] runs to completion, visits no nodes and always proves its
+//! schedule optimal: a time limit does not stop it, and the runner refuses a
+//! node limit. An instance outside F2‖Cmax is a
+//! [`ClassError`](crate::ClassError), which the runner reports as a failed
+//! solve.
 
 use std::collections::BTreeMap;
+use std::time::Instant;
 
-use campion_core::{Direction, Limits, Report};
+use campion_core::{Direction, Limits, Outcome, Report, Solution, Statistics};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 use serde::Serialize;
 
 use crate::formats::{jobshop, shop, taillard};
-use crate::{Instance, OperationId, Selection, brute_force};
+use crate::{Instance, OperationId, Selection, brute_force, johnson};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
-pub const SOLVER_IDS: &[&str] = &["shop.brute_force"];
+pub const SOLVER_IDS: &[&str] = &["shop.brute_force", "shop.johnson"];
 
 /// Runs [`brute_force::solve`] on shop files.
 #[derive(Debug, Clone, Copy, Default)]
@@ -52,11 +59,7 @@ impl Adapter for BruteForce {
     }
 
     fn solver(&self) -> SolverInfo {
-        SolverInfo {
-            id: "shop.brute_force".to_owned(),
-            configuration: BTreeMap::new(),
-            seed: None,
-        }
+        solver_info("shop.brute_force")
     }
 
     fn read(&self, format: &str, bytes: &[u8]) -> Result<Instance, FamilyError> {
@@ -84,6 +87,47 @@ impl Adapter for BruteForce {
     }
 }
 
+/// Runs [`johnson::solve`] on shop files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Johnson;
+
+impl Adapter for Johnson {
+    type Instance = Instance;
+    type Cost = i64;
+    type Assignment = SelectionCertificate;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("shop.johnson")
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Instance, FamilyError> {
+        read_instance(format, bytes)
+    }
+
+    fn digits(&self, _instance: &Instance) -> u32 {
+        0
+    }
+
+    fn solve(&self, instance: &Instance, _limits: Limits) -> Result<Report<i64, SelectionCertificate>, FamilyError> {
+        let start = Instant::now();
+        let schedule = johnson::solve(instance)?;
+        let solution = Solution::new(SelectionCertificate::from(&schedule.selection), schedule.makespan)
+            .expect("a makespan is finite");
+        Ok(Report {
+            outcome: Outcome::Optimal { solution, witness: () },
+            statistics: Statistics {
+                elapsed: start.elapsed(),
+                ..Statistics::default()
+            },
+        })
+    }
+}
+
 /// A [`Selection`] in a run record, with operations as their ids.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SelectionCertificate {
@@ -107,6 +151,14 @@ impl From<&Selection> for SelectionCertificate {
             machine_orders: ids(&selection.machine_orders),
             job_orders: selection.job_orders.as_ref().map(ids),
         }
+    }
+}
+
+fn solver_info(id: &str) -> SolverInfo {
+    SolverInfo {
+        id: id.to_owned(),
+        configuration: BTreeMap::new(),
+        seed: None,
     }
 }
 

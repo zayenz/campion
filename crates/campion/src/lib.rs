@@ -2,7 +2,8 @@
 //!
 //! `pbqp`, `graph`, `path-search`, `flow`, `stable-matching`, `clique`, `project-scheduling`,
 //! `machine-scheduling`, `clustering` and `network` are default features.
-//! `resource-constrained-path` is off by default until its algorithms reach preview.
+//! `resource-constrained-path` and `shop-scheduling` are off by default until their
+//! algorithms reach preview.
 
 /// Partitioned Boolean Quadratic Programming, from `campion-pbqp`.
 ///
@@ -138,6 +139,28 @@ pub use campion_project_scheduling as project_scheduling;
 /// ```
 #[cfg(feature = "machine-scheduling")]
 pub use campion_machine_scheduling as machine_scheduling;
+
+/// Flow-, job- and open-shop scheduling, from `campion-shop-scheduling`.
+///
+/// ```
+/// use campion::shop_scheduling::{Instance, MachineId, Shop, Visit, johnson};
+///
+/// let visits = |first, second| {
+///     [
+///         Visit { machine: MachineId::new(0), processing_time: first },
+///         Visit { machine: MachineId::new(1), processing_time: second },
+///     ]
+/// };
+/// let mut builder = Instance::builder(Shop::Flow, 2);
+/// builder.add_job(&visits(3, 6))?;
+/// builder.add_job(&visits(5, 2))?;
+/// let instance = builder.build()?;
+///
+/// assert_eq!(johnson::solve(&instance)?.makespan, 11);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[cfg(feature = "shop-scheduling")]
+pub use campion_shop_scheduling as shop_scheduling;
 
 /// Elementary resource-constrained shortest paths on `campion-graph` digraphs, from
 /// `campion-resource-constrained-path`.

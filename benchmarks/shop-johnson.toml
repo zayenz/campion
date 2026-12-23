@@ -1,0 +1,54 @@
+# Generated two-machine flow shops of F2||Cmax for Johnson's rule.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format, and
+# campion_shop_scheduling::generators::generate the instances: jobs that visit machines 0 and
+# 1 in that order, with processing times from 1 to max_processing_time.
+#
+# The recorded cost is the makespan, and the certificate each machine's order of operations.
+# Johnson's rule is exact, and each known value is a regression value: the solver's own
+# result, which the manifest test confirms with the instance's checker, and with the
+# brute-force oracle on small instances in the crate's tests. Each value also equals the
+# lower bound max(sum of a + least b, sum of b + least a), so it is optimal.
+#
+# Each sha256 pins generate and the output of the native shop writer. A change to either must
+# update this file in the same commit, and earlier results are then not comparable.
+
+solver = "shop.johnson"
+time_limit_seconds = 60
+
+[[instance]]
+name = "flow-shop-2-100-1.shop"
+sha256 = "6c586c4431a8b53f3acb4c4339bc2c389700353ae468e4dc873c8d783ef21115"
+known = { regression = "4935" }
+
+[instance.source.shop]
+seed = 1
+shop = "flow"
+jobs = 100
+machines = 2
+max_processing_time = 99
+
+[[instance]]
+name = "flow-shop-2-1000-1.shop"
+sha256 = "9dd3e5084aaedcdb7ff295f278dd33bb07bcda4e9a88af664b50978b31c9255d"
+known = { regression = "50643" }
+
+[instance.source.shop]
+seed = 1
+shop = "flow"
+jobs = 1000
+machines = 2
+max_processing_time = 99
+
+[[instance]]
+name = "flow-shop-2-10000-1.shop"
+sha256 = "de449130d95388fb9f6ff6a7e4858f04dc10c6ce849e422ca5290f4706f787d5"
+known = { regression = "502330" }
+
+[instance.source.shop]
+seed = 1
+shop = "flow"
+jobs = 10000
+machines = 2
+max_processing_time = 99

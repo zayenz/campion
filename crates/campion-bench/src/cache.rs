@@ -84,6 +84,7 @@ impl Cache {
                 Source::IdenticalMachines(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::UnrelatedMachines(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::Intervals(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::Shop(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::UniformTwoSided(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::UniformRoommates(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::CultureTwoSided(generator) => materialise(generator.generate(), &entry.name, part),

@@ -1,0 +1,92 @@
+//! The `campion shop` subcommands.
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::Duration;
+
+use campion_core::Limits;
+use campion_shop_scheduling::runner::{BruteForce, Johnson, SelectionCertificate};
+use clap::{Args, Subcommand, ValueEnum};
+
+use crate::{Certificate, EXIT_CODES, parse_seconds, solve_with_limits, spaced};
+
+#[derive(Subcommand)]
+pub(crate) enum Command {
+    /// Minimise the makespan of the instance with the chosen algorithm. Each algorithm
+    /// refuses an instance outside the α|β|γ class it solves
+    #[command(after_help = EXIT_CODES)]
+    Solve(ShopSolveArgs),
+}
+
+/// Runs `command` and returns the exit code of its result.
+pub(crate) fn run(command: Command) -> ExitCode {
+    match command {
+        Command::Solve(args) => solve_shop(&args),
+    }
+}
+
+#[derive(Args)]
+pub(crate) struct ShopSolveArgs {
+    /// The shop file: Taillard's layout if it ends in `.taillard`, the OR-Library and
+    /// JSPLIB job-shop layout if it ends in `.jobshop`, and Campion's native shop format
+    /// otherwise. Any of them may be compressed as `.gz`, `.xz` or `.zst`. A file with
+    /// several instances is an error
+    instance: PathBuf,
+
+    /// The algorithm to run. Johnson's rule solves F2||Cmax. Brute force tries every
+    /// machine order, and in an open shop every job order, of a flow, job or open shop, so
+    /// it takes small instances only
+    #[arg(long, value_enum)]
+    algorithm: ShopAlgorithm,
+
+    /// Stop the solve after this many seconds. Only brute force honours it, and then
+    /// reports the best schedule found; Johnson's rule runs to completion
+    #[arg(long, value_name = "SECONDS", value_parser = parse_seconds)]
+    time_limit: Option<Duration>,
+
+    /// Stop the solve after this many complete selections, which only brute force counts.
+    /// Unlike a time limit, it stops at the same point on every run. Johnson's rule refuses
+    /// it
+    #[arg(long, value_name = "N")]
+    node_limit: Option<u64>,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+fn solve_shop(args: &ShopSolveArgs) -> ExitCode {
+    let limits = Limits {
+        time: args.time_limit,
+        nodes: args.node_limit,
+    };
+    match args.algorithm {
+        ShopAlgorithm::Johnson => solve_with_limits(&Johnson, &args.instance, limits, args.json),
+        ShopAlgorithm::BruteForce => solve_with_limits(&BruteForce, &args.instance, limits, args.json),
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ShopAlgorithm {
+    Johnson,
+    BruteForce,
+}
+
+/// The operations of each machine's order on one `machine orders` line, and in an open
+/// shop those of each job's order on a `job orders` line, with the orders separated by
+/// semicolons.
+impl Certificate for SelectionCertificate {
+    fn summary(&self) -> String {
+        let machine_orders = format!("machine orders: {}", orders(&self.machine_orders));
+        let Some(job_orders) = &self.job_orders else {
+            return machine_orders;
+        };
+        format!("{machine_orders}\njob orders: {}", orders(job_orders))
+    }
+}
+
+/// Joins the operations of each order with spaces, and the orders with semicolons.
+fn orders(orders: &[Vec<usize>]) -> String {
+    let orders: Vec<String> = orders.iter().map(|order| spaced(order)).collect();
+    orders.join("; ")
+}

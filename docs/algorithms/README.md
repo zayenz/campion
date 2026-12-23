@@ -12,6 +12,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 | [Minimum-cost flow](#minimum-cost-flow) | `campion-flow` | 3 | `campion flow` | yes |
 | [Project scheduling](#project-scheduling) | `campion-project-scheduling` | 6 | `campion project` | yes |
 | [Machine scheduling](#machine-scheduling) | `campion-machine-scheduling` | 15 | `campion machine` | yes |
+| [Shop scheduling](#shop-scheduling) | `campion-shop-scheduling` | 1 | `campion shop` | no |
 | [Stable matching](#stable-matching) | `campion-stable-matching` | 3 | `campion stable-matching` | yes |
 | [Clustering](#clustering) | `campion-clustering` | 10 | `campion clustering` | yes |
 | [Network analysis](#network-analysis) | `campion-network` | 10 | `campion network` | yes |
@@ -111,6 +112,10 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [The longest processing time rule](machine-lpt.md)
 - [The shortest processing time rule](machine-spt.md)
 - [Weighted interval scheduling](machine-weighted-intervals.md)
+
+## Shop scheduling
+
+- [Johnson's rule (experimental)](shop-johnson.md)
 
 ## Stable matching
 

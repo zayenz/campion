@@ -24,6 +24,7 @@ mod network;
 mod path_search;
 mod pbqp;
 mod project;
+mod shop;
 mod stable_matching;
 
 const ERROR_EXIT: u8 = 1;
@@ -87,6 +88,11 @@ enum Family {
         #[command(subcommand)]
         command: machine::Command,
     },
+    /// Flow-, job- and open-shop scheduling
+    Shop {
+        #[command(subcommand)]
+        command: shop::Command,
+    },
     /// Stable matching under preferences
     StableMatching {
         #[command(subcommand)]
@@ -109,6 +115,7 @@ fn main() -> ExitCode {
         Family::Flow { command } => flow::run(command),
         Family::Project { command } => project::run(command),
         Family::Machine { command } => machine::run(command),
+        Family::Shop { command } => shop::run(command),
         Family::StableMatching { command } => stable_matching::run(command),
         Family::Clustering { command } => clustering::run(command),
     }

@@ -53,6 +53,10 @@
 //! [`brute_force`] holds the oracle that tests compare the shop algorithms
 //! with on small instances.
 //!
+//! [`johnson`] solves F2‖Cmax with Johnson's rule and returns a
+//! [`PermutationSchedule`]. Each algorithm checks its own class and refuses an
+//! instance outside it with a [`ClassError`].
+//!
 //! The `generators` feature adds the `generators` module of seeded instance
 //! generators. The default `formats` feature adds the `formats` module, which
 //! reads job-shop, Taillard and native shop files and writes native ones. The
@@ -61,16 +65,21 @@
 pub mod brute_force;
 mod builder;
 mod check;
+mod class;
 mod disjunctive_graph;
 #[cfg(feature = "formats")]
 pub mod formats;
 #[cfg(feature = "generators")]
 pub mod generators;
+pub mod johnson;
 mod model;
+mod permutation;
 #[cfg(feature = "runner")]
 pub mod runner;
 
 pub use builder::{BuildError, InstanceBuilder};
 pub use check::{Order, Violation};
+pub use class::ClassError;
 pub use disjunctive_graph::{CycleError, DisjunctiveGraph, EvaluationError};
 pub use model::{Instance, JobId, MachineId, Operation, OperationId, Selection, Shop, Visit};
+pub use permutation::PermutationSchedule;
