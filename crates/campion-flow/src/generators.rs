@@ -9,6 +9,9 @@
 //! - [`small_network`] gives tiny networks of every kind, for testing solvers against the
 //!   [oracle](crate::brute_force).
 //! - [`Netgen`] gives feasible benchmark networks in the manner of NETGEN.
+//! - [`Gridgen`] gives feasible benchmark networks on a grid in the manner of GRIDGEN.
+//! - [`Goto`] gives benchmark networks on a torus in the manner of GOTO, whose supply is
+//!   the maximum flow, so a solve must saturate a minimum cut.
 //!
 //! ```
 //! use campion_flow::generators::{Netgen, small_network};
@@ -25,7 +28,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use campion_graph::{Digraph, GraphError};
+use campion_graph::{Digraph, GraphError, NodeId, flow};
 use campion_random::SplitMix64;
 
 use crate::network::{Arc, INFINITE_CAPACITY, Network, NetworkError};
@@ -155,20 +158,14 @@ impl Netgen {
         };
         let mut terms = vec![skeleton_arc; ends.len()];
         while ends.len() < arcs as usize {
-            let tail = random.below(u64::from(nodes)) as u32;
-            // Shifting a draw from n − 1 nodes past the tail makes the head distinct.
-            let head = (tail + 1 + random.below(u64::from(nodes - 1)) as u32) % nodes;
-            ends.push((tail, head));
+            ends.push(distinct_pair(&mut random, nodes));
             terms.push(Arc {
                 lower: 0,
                 capacity: in_range(&mut random, 1, self.max_capacity),
                 cost: in_range(&mut random, self.min_cost, self.max_cost),
             });
         }
-        let tails: Vec<u32> = ends.iter().map(|&(tail, _)| tail).collect();
-        let heads: Vec<u32> = ends.iter().map(|&(_, head)| head).collect();
-        let graph = Digraph::from_edges(nodes, &tails, &heads)?;
-        Ok(Network::new(graph, supplies, terms)?)
+        Ok(Network::new(digraph(nodes, &ends)?, supplies, terms)?)
     }
 
     /// Returns the ends of the n − 1 skeleton arcs, as [`generate`](Self::generate)
@@ -189,6 +186,239 @@ impl Netgen {
     }
 }
 
+/// The parameters of a GRIDGEN-like network: a grid of `rows` by `columns` nodes, the
+/// number of arcs, the sources and sinks, the total supply, and the ranges of costs and
+/// capacities.
+///
+/// It follows the idea of Lee and Orlin's GRIDGEN, from the First DIMACS Implementation
+/// Challenge (1991): a grid whose arcs run both ways, sources in the first column and
+/// sinks in the last, and random arcs added across it, so that paths are long. It is
+/// written from that description and does not reproduce GRIDGEN's stream of networks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gridgen {
+    pub rows: u32,
+    pub columns: u32,
+    pub arcs: u32,
+    /// The nodes with a positive supply, which are in the first column.
+    pub sources: u32,
+    /// The nodes with a positive demand, which are in the last column.
+    pub sinks: u32,
+    /// The total supply of the sources, which the sinks demand. It is at least the
+    /// number of sources and of sinks, so that each has a supply or demand of at least 1.
+    pub supply: i64,
+    pub min_cost: i64,
+    pub max_cost: i64,
+    /// The largest capacity of an arc off the grid. Each such arc has a capacity from 1
+    /// to this.
+    pub max_capacity: i64,
+}
+
+impl Gridgen {
+    /// Generates a feasible network with these parameters.
+    ///
+    /// The nodes are numbered row by row. Node by node, the grid has an arc to the node on
+    /// the right and one back, then an arc to the node below and one back: 2(r(c − 1) +
+    /// c(r − 1)) arcs for r rows and c columns. Each has a cost from `min_cost` to
+    /// `max_cost` and the whole supply as capacity, so the grid carries every flow. The
+    /// remaining arcs join two distinct nodes drawn at random, with a cost in the same
+    /// range and a capacity from 1 to `max_capacity`. The sources are distinct random
+    /// rows of the first column and the sinks of the last, and the supply is split at
+    /// random among the sources, and the demand among the sinks, so that each gets at
+    /// least 1. No lower bound or capacity is infinite.
+    ///
+    /// Returns [`GeneratorError::Shape`] for fewer than two rows or columns or a grid too
+    /// large for a `u32`, [`GeneratorError::Terminals`] unless there is at least one
+    /// source and one sink and each column has room for them,
+    /// [`GeneratorError::TooFewArcs`] for fewer arcs than the grid needs,
+    /// [`GeneratorError::Ranges`] as [`Netgen::generate`] does, and the [`NetworkError`]
+    /// of a network out of range.
+    pub fn generate(&self, seed: u64) -> Result<Network<i64>, GeneratorError> {
+        let Self {
+            rows,
+            columns,
+            arcs,
+            sources,
+            sinks,
+            ..
+        } = *self;
+        let (wide_rows, wide_columns) = (u64::from(rows), u64::from(columns));
+        let grid_arcs = 2 * (wide_rows * wide_columns.saturating_sub(1) + wide_columns * wide_rows.saturating_sub(1));
+        let (nodes, grid_arcs) = grid_counts(rows, columns, grid_arcs)?;
+        if sources == 0 || sinks == 0 || sources > rows || sinks > rows {
+            return Err(GeneratorError::Terminals { nodes, sources, sinks });
+        }
+        if arcs < grid_arcs {
+            return Err(GeneratorError::TooFewArcs {
+                arcs,
+                skeleton: grid_arcs,
+            });
+        }
+        if self.supply < i64::from(sources.max(sinks)) || self.max_capacity < 1 || self.min_cost > self.max_cost {
+            return Err(GeneratorError::Ranges);
+        }
+        let mut random = SplitMix64::new(seed);
+        let supplies = self.supplies(nodes, &mut random);
+        let mut ends = Vec::with_capacity(arcs as usize);
+        let mut terms = Vec::with_capacity(arcs as usize);
+        for node in 0..nodes {
+            let (row, column) = (node / columns, node % columns);
+            let right = (column + 1 < columns).then_some(node + 1);
+            let below = (row + 1 < rows).then_some(node + columns);
+            for neighbour in [right, below].into_iter().flatten() {
+                for pair in [(node, neighbour), (neighbour, node)] {
+                    ends.push(pair);
+                    terms.push(Arc {
+                        lower: 0,
+                        capacity: self.supply,
+                        cost: in_range(&mut random, self.min_cost, self.max_cost),
+                    });
+                }
+            }
+        }
+        while ends.len() < arcs as usize {
+            ends.push(distinct_pair(&mut random, nodes));
+            terms.push(Arc {
+                lower: 0,
+                capacity: in_range(&mut random, 1, self.max_capacity),
+                cost: in_range(&mut random, self.min_cost, self.max_cost),
+            });
+        }
+        Ok(Network::new(digraph(nodes, &ends)?, supplies, terms)?)
+    }
+
+    /// Returns the supply of each of the `nodes` nodes: the sources' in random rows of the
+    /// first column, and the sinks' demands, negated, in random rows of the last, as
+    /// [`generate`](Self::generate) describes them.
+    fn supplies(&self, nodes: u32, random: &mut SplitMix64) -> Vec<i64> {
+        let mut supplies = vec![0; nodes as usize];
+        let sources = self.distinct_rows(self.sources, random);
+        for (row, supply) in sources.into_iter().zip(split(self.supply, self.sources, random)) {
+            supplies[(row * self.columns) as usize] = supply;
+        }
+        let sinks = self.distinct_rows(self.sinks, random);
+        for (row, demand) in sinks.into_iter().zip(split(self.supply, self.sinks, random)) {
+            supplies[(row * self.columns + self.columns - 1) as usize] = -demand;
+        }
+        supplies
+    }
+
+    /// Returns `count` distinct rows in random order.
+    fn distinct_rows(&self, count: u32, random: &mut SplitMix64) -> Vec<u32> {
+        let mut rows: Vec<u32> = (0..self.rows).collect();
+        shuffle(random, &mut rows);
+        rows.truncate(count as usize);
+        rows
+    }
+}
+
+/// The parameters of a GOTO-like network: a torus of `rows` by `columns` nodes, the
+/// number of arcs, and the largest cost and capacity.
+///
+/// It follows the idea of Goldberg and Kharitonov's GOTO ("grid on torus"), from DIMACS
+/// Series in Discrete Mathematics and Theoretical Computer Science 12 (1993), as Király
+/// and Kovács describe it (arXiv:1207.6381, section 4.1): a torus with random arcs
+/// added, one source and one sink, and a supply as large as the capacities allow. That
+/// supply makes a solve saturate a minimum cut along many paths. It is written from that
+/// description and does not reproduce GOTO's stream of networks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Goto {
+    pub rows: u32,
+    pub columns: u32,
+    pub arcs: u32,
+    /// The largest cost of an arc. Each arc has a cost from 1 to this.
+    pub max_cost: i64,
+    /// The largest capacity of an arc. Each arc has a capacity from 1 to this.
+    pub max_capacity: i64,
+}
+
+impl Goto {
+    /// Generates a feasible network with these parameters, whose supply no network with
+    /// these arcs could raise.
+    ///
+    /// The nodes are numbered row by row. Node by node, the torus has an arc to the node on
+    /// the right and one to the node below, both wrapping around: 2n arcs for n nodes, so
+    /// every node reaches every other. The remaining arcs join two distinct nodes drawn at
+    /// random. Every arc has a cost from 1 to `max_cost` and a capacity from 1 to
+    /// `max_capacity`. The source is node 0 and the sink the node in the middle of the
+    /// torus, in row r / 2 and column c / 2. The source supplies, and the sink demands, the
+    /// value of a maximum flow between them. No lower bound or capacity is infinite.
+    ///
+    /// Returns [`GeneratorError::Shape`] for fewer than two rows or columns or a torus too
+    /// large for a `u32`, [`GeneratorError::TooFewArcs`] for fewer arcs than the torus
+    /// needs, [`GeneratorError::Ranges`] for a largest cost or capacity below 1 or
+    /// capacities too large to total, and the [`NetworkError`] of a network out of
+    /// range.
+    pub fn generate(&self, seed: u64) -> Result<Network<i64>, GeneratorError> {
+        let Self {
+            rows, columns, arcs, ..
+        } = *self;
+        let (nodes, torus_arcs) = grid_counts(rows, columns, 2 * u64::from(rows) * u64::from(columns))?;
+        if arcs < torus_arcs {
+            return Err(GeneratorError::TooFewArcs {
+                arcs,
+                skeleton: torus_arcs,
+            });
+        }
+        if self.max_cost < 1 || self.max_capacity < 1 {
+            return Err(GeneratorError::Ranges);
+        }
+        let mut random = SplitMix64::new(seed);
+        let mut ends = Vec::with_capacity(arcs as usize);
+        for node in 0..nodes {
+            let (row, column) = (node / columns, node % columns);
+            ends.push((node, row * columns + (column + 1) % columns));
+            ends.push((node, (row + 1) % rows * columns + column));
+        }
+        while ends.len() < arcs as usize {
+            ends.push(distinct_pair(&mut random, nodes));
+        }
+        let terms: Vec<Arc<i64>> = (0..arcs)
+            .map(|_| Arc {
+                lower: 0,
+                capacity: in_range(&mut random, 1, self.max_capacity),
+                cost: in_range(&mut random, 1, self.max_cost),
+            })
+            .collect();
+        let graph = digraph(nodes, &ends)?;
+        let sink = rows / 2 * columns + columns / 2;
+        let supply = maximum_flow_value(&graph, &terms, sink)?;
+        let mut supplies = vec![0; nodes as usize];
+        supplies[0] = supply;
+        supplies[sink as usize] = -supply;
+        Ok(Network::new(graph, supplies, terms)?)
+    }
+}
+
+/// Returns the value of a maximum flow from node 0 to `sink` through the capacities of
+/// `arcs`, or [`GeneratorError::Ranges`] if they are too large to total.
+fn maximum_flow_value(graph: &Digraph, arcs: &[Arc<i64>], sink: u32) -> Result<i64, GeneratorError> {
+    let capacities: Vec<i64> = arcs.iter().map(|arc| arc.capacity).collect();
+    let instance = match flow::Instance::directed(graph, &capacities, NodeId::new(0), NodeId::new(sink)) {
+        Ok(instance) => instance,
+        Err(flow::FlowError::Overflow) => return Err(GeneratorError::Ranges),
+        Err(error) => unreachable!("the capacities and terminals fit the graph: {error}"),
+    };
+    match flow::maximum_flow(&instance) {
+        flow::FlowOutcome::Optimal(found) => Ok(found.value),
+        flow::FlowOutcome::Infeasible { .. } => unreachable!("every capacity is finite"),
+    }
+}
+
+/// Returns the node count of a grid or torus of `rows` by `columns` nodes, and `arcs`,
+/// its arc count, both narrowed to a `u32`. Returns [`GeneratorError::Shape`] for fewer
+/// than two rows or columns, or a count past a `u32`.
+fn grid_counts(rows: u32, columns: u32, arcs: u64) -> Result<(u32, u32), GeneratorError> {
+    let shape = GeneratorError::Shape { rows, columns };
+    if rows < 2 || columns < 2 {
+        return Err(shape);
+    }
+    let nodes = u64::from(rows) * u64::from(columns);
+    match (u32::try_from(nodes), u32::try_from(arcs)) {
+        (Ok(nodes), Ok(arcs)) => Ok((nodes, arcs)),
+        _ => Err(shape),
+    }
+}
+
 /// Splits `total` into `parts` amounts of at least 1 at random cut points; `total` is at
 /// least `parts`.
 fn split(total: i64, parts: u32, random: &mut SplitMix64) -> Vec<i64> {
@@ -204,12 +434,17 @@ fn split(total: i64, parts: u32, random: &mut SplitMix64) -> Vec<i64> {
 pub enum GeneratorError {
     /// Edges were asked for in a network without nodes.
     NoNodes,
-    /// There is no source or no sink, or more of them than nodes.
+    /// There is no source or no sink, or more of them than their nodes.
     Terminals { nodes: u32, sources: u32, sinks: u32 },
-    /// The arcs are fewer than the skeleton's.
+    /// The arcs are fewer than the skeleton's: the path of [`Netgen`], the grid of
+    /// [`Gridgen`] or the torus of [`Goto`].
     TooFewArcs { arcs: u32, skeleton: u32 },
-    /// The supply is below the number of sources or sinks, the largest capacity is below 1 or the least cost is above
-    /// the largest.
+    /// A grid or torus has fewer than two rows or columns, or more nodes or arcs than a
+    /// `u32` holds.
+    Shape { rows: u32, columns: u32 },
+    /// The supply is below the number of sources or sinks, the largest capacity is below 1,
+    /// or the least cost is above the largest. For [`Goto`], the largest cost or capacity is
+    /// below 1, or the capacities are too large to total.
     Ranges,
     /// The graph could not be built.
     Graph(GraphError),
@@ -242,6 +477,7 @@ impl Display for GeneratorError {
             Self::TooFewArcs { arcs, skeleton } => {
                 write!(formatter, "{arcs} arcs are fewer than the {skeleton} of the skeleton")
             }
+            Self::Shape { rows, columns } => write!(formatter, "a grid of {rows} by {columns} nodes is not supported"),
             Self::Ranges => write!(formatter, "the supply, capacity or cost range is invalid"),
             Self::Graph(error) => error.fmt(formatter),
             Self::Network(error) => error.fmt(formatter),
@@ -257,6 +493,21 @@ impl Error for GeneratorError {
             _ => None,
         }
     }
+}
+
+/// Returns two distinct nodes of `nodes`, at least two, drawn at random: a tail, then a head.
+fn distinct_pair(random: &mut SplitMix64, nodes: u32) -> (u32, u32) {
+    let tail = random.below(u64::from(nodes)) as u32;
+    // Shifting a draw from n − 1 nodes past the tail makes the head distinct.
+    let head = (tail + 1 + random.below(u64::from(nodes - 1)) as u32) % nodes;
+    (tail, head)
+}
+
+/// Builds the digraph of `nodes` nodes whose edges have the `ends` of each, in order.
+fn digraph(nodes: u32, ends: &[(u32, u32)]) -> Result<Digraph, GraphError> {
+    let tails: Vec<u32> = ends.iter().map(|&(tail, _)| tail).collect();
+    let heads: Vec<u32> = ends.iter().map(|&(_, head)| head).collect();
+    Digraph::from_edges(nodes, &tails, &heads)
 }
 
 /// Returns a value from `low` to `high`, both included, which must not be empty.

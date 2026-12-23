@@ -1,9 +1,15 @@
 //! The generator sources of the flow family and the tests of its manifests.
 
 use campion_flow::Network;
-use campion_flow::generators::Netgen;
+use campion_flow::generators::{GeneratorError, Goto, Gridgen, Netgen};
 use campion_graph::formats::min;
 use serde::Deserialize;
+
+#[cfg(test)]
+use crate::manifest::Source;
+
+#[cfg(test)]
+mod timing;
 
 /// The seed and parameters of a [`Netgen`] network.
 #[derive(Debug, Deserialize)]
@@ -24,13 +30,10 @@ impl GeneratedNetgen {
     /// Generates the network and returns its `p min` file, or the reason the parameters
     /// give no network.
     pub fn generate(&self) -> Result<Vec<u8>, String> {
-        let network = self.network()?;
-        let mut file = Vec::new();
-        min::write(&network.to_dimacs(), &mut file).expect("a network has a column per edge and a vector cannot fail");
-        Ok(file)
+        min_file(self.network())
     }
 
-    fn network(&self) -> Result<Network<i64>, String> {
+    fn network(&self) -> Result<Network<i64>, GeneratorError> {
         let netgen = Netgen {
             nodes: self.nodes,
             arcs: self.arcs,
@@ -41,8 +44,100 @@ impl GeneratedNetgen {
             max_cost: self.max_cost,
             max_capacity: self.max_capacity,
         };
-        netgen.generate(self.seed).map_err(|error| error.to_string())
+        netgen.generate(self.seed)
     }
+}
+
+/// The seed and parameters of a [`Gridgen`] network.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedGridgen {
+    seed: u64,
+    rows: u32,
+    columns: u32,
+    arcs: u32,
+    sources: u32,
+    sinks: u32,
+    supply: i64,
+    min_cost: i64,
+    max_cost: i64,
+    max_capacity: i64,
+}
+
+impl GeneratedGridgen {
+    /// Generates the network and returns its `p min` file, or the reason the parameters
+    /// give no network.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        min_file(self.network())
+    }
+
+    fn network(&self) -> Result<Network<i64>, GeneratorError> {
+        let gridgen = Gridgen {
+            rows: self.rows,
+            columns: self.columns,
+            arcs: self.arcs,
+            sources: self.sources,
+            sinks: self.sinks,
+            supply: self.supply,
+            min_cost: self.min_cost,
+            max_cost: self.max_cost,
+            max_capacity: self.max_capacity,
+        };
+        gridgen.generate(self.seed)
+    }
+}
+
+/// The seed and parameters of a [`Goto`] network.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedGoto {
+    seed: u64,
+    rows: u32,
+    columns: u32,
+    arcs: u32,
+    max_cost: i64,
+    max_capacity: i64,
+}
+
+impl GeneratedGoto {
+    /// Generates the network and returns its `p min` file, or the reason the parameters
+    /// give no network.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        min_file(self.network())
+    }
+
+    fn network(&self) -> Result<Network<i64>, GeneratorError> {
+        let goto = Goto {
+            rows: self.rows,
+            columns: self.columns,
+            arcs: self.arcs,
+            max_cost: self.max_cost,
+            max_capacity: self.max_capacity,
+        };
+        goto.generate(self.seed)
+    }
+}
+
+/// Returns the `p min` file of a generated network, or the reason it was not generated.
+fn min_file(network: Result<Network<i64>, GeneratorError>) -> Result<Vec<u8>, String> {
+    let network = network.map_err(|error| error.to_string())?;
+    let mut file = Vec::new();
+    min::write(&network.to_dimacs(), &mut file).expect("a network has a column per edge and a vector cannot fail");
+    Ok(file)
+}
+
+/// Generates the network of a manifest entry's flow generator `source`. The checksum ties
+/// it to the cached file, and generating it saves reading a large file, which takes
+/// seconds in a debug build.
+#[cfg(test)]
+fn generated_network(name: &str, source: &Source) -> Network<i64> {
+    let network = match source {
+        Source::Netgen(generator) => generator.network(),
+        Source::Gridgen(generator) => generator.network(),
+        Source::Goto(generator) => generator.network(),
+        _ => panic!("{name} is not a generated flow network"),
+    };
+    network.unwrap()
 }
 
 #[cfg(test)]
@@ -62,7 +157,7 @@ mod tests {
 
     use super::*;
     use crate::cache::Cache;
-    use crate::manifest::{Manifest, Source};
+    use crate::manifest::Manifest;
 
     #[test]
     fn the_ssp_manifest_holds_checked_results() {
@@ -113,12 +208,7 @@ mod tests {
                 panic!("{} has no integer cost", entry.name);
             };
             let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
-            // The checksum ties this network to the file, and it saves reading a large
-            // file a second time, which takes seconds in a debug build.
-            let Source::Netgen(generator) = &entry.source else {
-                panic!("{} is not generated", entry.name);
-            };
-            let network = generator.network().unwrap();
+            let network = generated_network(&entry.name, &entry.source);
             let campion_flow::FlowOutcome::Optimal(optimal) = solve(&network) else {
                 panic!("{} is feasible and bounded", entry.name);
             };

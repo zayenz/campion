@@ -304,6 +304,10 @@ pub enum Source {
     SeriesParallel(graph::GeneratedSeriesParallel),
     /// The output of [`Netgen::generate`](campion_flow::generators::Netgen::generate).
     Netgen(flow::GeneratedNetgen),
+    /// The output of [`Gridgen::generate`](campion_flow::generators::Gridgen::generate).
+    Gridgen(flow::GeneratedGridgen),
+    /// The output of [`Goto::generate`](campion_flow::generators::Goto::generate).
+    Goto(flow::GeneratedGoto),
     /// The output of [`precedence_only`](campion_project_scheduling::generators::precedence_only), a project of
     /// lags without resources.
     PrecedenceOnly(project::GeneratedPrecedenceOnly),

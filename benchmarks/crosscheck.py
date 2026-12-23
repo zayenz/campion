@@ -1119,8 +1119,21 @@ def networkx_min_cost(path: Path) -> int | None:
 @cache
 def ortools_min_cost(path: Path) -> int | None:
     """Returns the least total cost by OR-tools' `SimpleMinCostFlow`, or None when no flow
-    meets the supplies. OR-tools takes supplies and numbers nodes from zero."""
+    meets the supplies."""
     network = flow_network(path)
+    solver = ortools_solver(network)
+    status = solver.solve()
+    if status == solver.INFEASIBLE:
+        return None
+    if status != solver.OPTIMAL:
+        raise RuntimeError(f"OR-tools min-cost flow on {path} ended with status {status}")
+    return network.fixed_cost + solver.optimal_cost()
+
+
+def ortools_solver(network: FlowNetwork) -> min_cost_flow.SimpleMinCostFlow:
+    """Returns OR-tools' `SimpleMinCostFlow` holding `network`, ready to solve. OR-tools takes
+    supplies and numbers nodes from zero. Its optimal cost leaves out the network's fixed
+    cost."""
     solver = min_cost_flow.SimpleMinCostFlow()
     solver.add_arcs_with_capacity_and_unit_cost(
         np.array([arc.tail - 1 for arc in network.arcs], dtype=np.int32),
@@ -1131,12 +1144,7 @@ def ortools_min_cost(path: Path) -> int | None:
     solver.set_nodes_supplies(
         np.arange(len(network.supplies), dtype=np.int32), np.array(network.supplies, dtype=np.int64)
     )
-    status = solver.solve()
-    if status == solver.INFEASIBLE:
-        return None
-    if status != solver.OPTIMAL:
-        raise RuntimeError(f"OR-tools min-cost flow on {path} ended with status {status}")
-    return network.fixed_cost + solver.optimal_cost()
+    return solver
 
 
 @cache

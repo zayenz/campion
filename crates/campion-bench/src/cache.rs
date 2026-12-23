@@ -71,6 +71,8 @@ impl Cache {
                 Source::RandomChordal(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::SeriesParallel(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::Netgen(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::Gridgen(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::Goto(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::PrecedenceOnly(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::MaximumLags(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::ResourceConstrained(generator) => materialise(generator.generate(), &entry.name, part),

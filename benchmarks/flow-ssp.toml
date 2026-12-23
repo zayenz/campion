@@ -1,24 +1,40 @@
-# Generated NETGEN-like networks for minimum-cost flow by successive shortest paths.
+# Generated networks for minimum-cost flow by successive shortest paths: NETGEN-like ones,
+# GRIDGEN-like grids and GOTO-like tori.
 #
 # Each entry materialises into the cache from its seed and parameters.
-# crates/campion-bench/src/manifest.rs defines the format, and campion_flow::generators::Netgen
-# the networks: sources first and sinks last, each with a supply or demand of at least 1, a
-# skeleton of n - 1 arcs of the highest cost that carries any flow, and random arcs with costs
-# from min_cost to max_cost and capacities from 1 to max_capacity. Cheaper routes than the
-# skeleton are worth finding, and their capacities make a solve take several paths.
+# crates/campion-bench/src/manifest.rs defines the format, and campion_flow::generators the
+# networks:
+#
+# - Netgen: sources first and sinks last, each with a supply or demand of at least 1, a
+#   skeleton of n - 1 arcs of the highest cost that carries any flow, and random arcs with
+#   costs from min_cost to max_cost and capacities from 1 to max_capacity. Cheaper routes
+#   than the skeleton are worth finding, and their capacities make a solve take several paths.
+# - Gridgen: a grid of rows by columns nodes whose arcs run both ways, each able to carry the
+#   whole supply, sources in the first column and sinks in the last, and random arcs as in
+#   Netgen. Paths are long, and longer still on the grid of 8 rows and 512 columns.
+# - Goto: a torus of rows by columns nodes with random arcs, every capacity from 1 to
+#   max_capacity, one source at node 0 and one sink in the middle, and the maximum flow
+#   between them as the supply, so a solve saturates a minimum cut along many paths. The
+#   name gives the average out-degree: 8 and 32, which is the square root of the 1,024
+#   nodes, as in Kiraly and Kovacs's GOTO-8 and GOTO-SR families.
 #
 # The recorded cost is the total cost of the flow. The first optimum comes from the oracle,
-# campion_flow::brute_force. The other two are too large for it, so they are regression
-# values, the solver's own results accepted by its checker. They catch regressions, and the
-# manifest test proves each optimum from its potentials when it solves each instance again.
+# campion_flow::brute_force. The others are too large for it, so they are regression values,
+# the solver's own results accepted by its checker, which network simplex and OR-tools find
+# too. They catch regressions, and the manifest test proves each optimum from its potentials
+# and against network simplex when it solves each instance again.
 #
-# Each sha256 pins Netgen and the output of the `p min` writer. A change to either must update
-# this file in the same commit, and earlier results are then not comparable.
+# netgen-20-60-1 and the grid and torus networks are shared with flow-network-simplex.toml.
+# crates/campion-bench/src/families/flow/timing.rs and `just flow-reference` time both solvers
+# on every network of the two manifests.
 #
-# Every instance is feasible, because the skeleton can carry the whole supply, and bounded,
-# because no capacity is infinite. An unbounded network is an error of the solver adapter, not
-# an outcome a run record holds, so no manifest has one. The recorded run belongs to the task
-# that promotes the minimum-cost flow algorithms.
+# Each sha256 pins its generator and the output of the `p min` writer. A change to either must
+# update this file in the same commit, and earlier results are then not comparable.
+#
+# Every instance is feasible, because the skeleton, the grid or the supply chosen makes it so,
+# and bounded, because no capacity is infinite. An unbounded network is an error of the solver
+# adapter, not an outcome a run record holds, so no manifest has one. The recorded run belongs
+# to the task that promotes the minimum-cost flow algorithms.
 
 solver = "flow.ssp"
 time_limit_seconds = 60
@@ -69,4 +85,64 @@ sinks = 20
 supply = 500
 min_cost = 1
 max_cost = 1000
+max_capacity = 1000
+
+[[instance]]
+name = "gridgen-64x64-1.dimacs"
+sha256 = "b4533e05a126e5b8b61b57aa25e5953337a515d9d169541d667f08506c831bee"
+known = { regression = "102039187" }
+
+[instance.source.gridgen]
+seed = 1
+rows = 64
+columns = 64
+arcs = 32768
+sources = 8
+sinks = 8
+supply = 8000
+min_cost = 1
+max_cost = 10000
+max_capacity = 1000
+
+[[instance]]
+name = "gridgen-8x512-1.dimacs"
+sha256 = "c62bd0b1095321e88e0ac525bbf21aeb9e5299ef107fcc0ba66f9a75f99cf666"
+known = { regression = "130299359" }
+
+[instance.source.gridgen]
+seed = 1
+rows = 8
+columns = 512
+arcs = 32768
+sources = 8
+sinks = 8
+supply = 8000
+min_cost = 1
+max_cost = 10000
+max_capacity = 1000
+
+[[instance]]
+name = "goto-64x64-8-1.dimacs"
+sha256 = "dd27bfd679b04ce92ac1c4921f4a8f704f5f04a783ba18b623f34c393652ea9f"
+known = { regression = "74280945" }
+
+[instance.source.goto]
+seed = 1
+rows = 64
+columns = 64
+arcs = 32768
+max_cost = 10000
+max_capacity = 1000
+
+[[instance]]
+name = "goto-32x32-32-1.dimacs"
+sha256 = "259e8761aa844bdf9b764ed95406c3b55a15955391eeaeecb1b7e132e37ab0f3"
+known = { regression = "120610529" }
+
+[instance.source.goto]
+seed = 1
+rows = 32
+columns = 32
+arcs = 32768
+max_cost = 10000
 max_capacity = 1000

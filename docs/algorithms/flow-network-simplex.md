@@ -9,8 +9,9 @@ reaches it as `campion.flow.network_simplex`, and C++ as `campion::flow::network
 The primal network simplex method finds a minimum-cost flow: given a `campion_flow::Network`,
 it sends each node's supply to the nodes that demand it, keeping every edge's flow between its
 lower bound and its capacity, at the least total cost. It solves the same problem as
-[successive shortest paths](flow-ssp.md), with the same outcomes and certificates, and is the
-faster of the two on small and dense networks.
+[successive shortest paths](flow-ssp.md), with the same outcomes and certificates, and was the
+faster of the two from scratch on every network of
+[the comparison](flow-ssp.md#compared-with-network-simplex-and-or-tools).
 
 The method keeps a spanning tree as its basis. Every edge outside the tree carries its lower
 bound or its capacity, the tree edges carry what balances the supplies, and node potentials
@@ -237,11 +238,13 @@ The results match Rust's exactly. The solve runs to completion.
 ## Measured results
 
 These figures come from `benchmarks/flow-network-simplex.toml`, which has a 60-second time
-limit. They were measured at commit `cfe15427` on an Apple M1 Max with 10 logical cores and 64
-GiB of memory, running macOS. Every instance was solved to optimality, matching its known
-value: the oracle's optimum for the smallest and regression values, the solver's own results,
-for the others. The time is that of the solve alone, from one run of each instance. To
-reproduce them, run this from a clean checkout. The output is evidence, so it is not committed.
+limit. They were measured with the change that added the grid and torus networks, on top of
+commit `261e875e`, on an Apple M1 Max with 10 logical cores and 64 GiB of memory, running macOS,
+under load: the 1-minute load average was 218 before the run and 210 after. Every instance was
+solved to optimality, matching its known value: the oracle's optimum for the smallest and
+regression values, the solver's own results, for the others. The time is that of the solve
+alone, from one run of each instance, and is indicative only at that load. To reproduce them,
+run this from a clean checkout. The output is evidence, so it is not committed.
 
 ```sh
 just bench benchmarks/flow-network-simplex.toml > target/flow-network-simplex.jsonl
@@ -249,18 +252,41 @@ just bench benchmarks/flow-network-simplex.toml > target/flow-network-simplex.js
 
 | Instance | Cost | Microseconds |
 |---|---:|---:|
-| `netgen-20-60-1.dimacs` | 13224 | 28.917 |
-| `netgen-300-30000-1.dimacs` | 224372 | 3,576.458 |
-| `netgen-1000-100000-1.dimacs` | 149145 | 15,940.209 |
+| `netgen-20-60-1.dimacs` | 13224 | 44.708 |
+| `netgen-300-30000-1.dimacs` | 224372 | 3,994.042 |
+| `netgen-1000-100000-1.dimacs` | 149145 | 16,829.125 |
+| `gridgen-64x64-1.dimacs` | 102039187 | 13,078.875 |
+| `gridgen-8x512-1.dimacs` | 130299359 | 10,958.042 |
+| `goto-64x64-8-1.dimacs` | 74280945 | 12,207.958 |
+| `goto-32x32-32-1.dimacs` | 120610529 | 9,636.250 |
+
+## Compared with successive shortest paths
+
+[Successive shortest paths](flow-ssp.md#compared-with-network-simplex-and-or-tools) has the
+comparison of the two solvers and OR-Tools on the networks of both manifests, NETGEN-like,
+GRIDGEN-like and GOTO-like, cold and in a repeated cost-GCC sequence. Under heavy load, with
+the same direction in all three runs:
+
+- Network simplex was faster than SSP on all nine networks, by about 2 times on the smallest,
+  3 on the sparse NETGEN-like network of 20,000 nodes, and 20 to 25 on the dense ones and the
+  GOTO-SR torus.
+- It was faster than OR-Tools on eight of them, by 1.2 to 4 times, and slower on the sparse
+  network of 20,000 nodes, by about 1.4 times.
+- On a sequence of closures and reopenings in a semi-assignment network, it was 3.5 to 6.7
+  times faster than a cold SSP solve, but SSP's `reoptimise` was 4 to 5 times faster than it.
+
+Network simplex does not count its pivots, so the comparison gives SSP's augmentations only.
 
 ## Benchmarks
 
-`benchmarks/flow-network-simplex.toml` holds three generated networks from
+`benchmarks/flow-network-simplex.toml` holds seven generated networks. Three come from
 `campion_flow::generators::Netgen`, in the manner of NETGEN: 20 nodes and 60 arcs, 300 nodes
-and 30,000 arcs, and 1,000 nodes and 100,000 arcs. The two larger ones are dense, where network
-simplex does best. Every instance is feasible and bounded. The manifest test solves each
-instance again, proves its optimum from the potentials, finds the same optimum with successive
-shortest paths, and compares the smallest with the oracle. Results are not committed.
+and 30,000 arcs, and 1,000 nodes and 100,000 arcs. The two larger ones are dense. Two come
+from `Gridgen` and two from `Goto`, the grids and tori that
+[the comparison](flow-ssp.md#design) describes, and are shared with `benchmarks/flow-ssp.toml`.
+Every instance is feasible and bounded. The manifest test solves each instance again, proves
+its optimum from the potentials, finds the same optimum with successive shortest paths, and
+compares the smallest with the oracle. Results are not committed.
 
 ## References
 
@@ -274,3 +300,9 @@ shortest paths, and compares the smallest with the oracle. Results are not commi
 - LEMON, `network_simplex.h`, under the Boost Software License 1.0. The tree structure, its
   update, the leaving edge rule and Block Search follow it, and the module's source carries
   its notice.
+- Y. Lee and J. B. Orlin, GRIDGEN, a generator of grid networks for minimum-cost flow, First
+  DIMACS Implementation Challenge, 1991.
+- A. V. Goldberg and M. Kharitonov, On implementing scaling push-relabel algorithms for the
+  minimum-cost flow problem, DIMACS Series in Discrete Mathematics and Theoretical Computer
+  Science 12, 1993, which introduced GOTO.
+- OR-Tools, `min_cost_flow`, https://developers.google.com/optimization/flow/mincostflow.

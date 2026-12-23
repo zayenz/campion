@@ -36,7 +36,9 @@ ends at its node, which a final search from every node computes.
 
 Each phase sends at least one unit, so there are at most as many phases as there are units
 of excess after step 3, each in O(m log m) time for m edges. That suits networks that need
-few paths. The solve runs to completion, so it takes no limits.
+few paths, though network simplex was faster from scratch on every network of
+[the comparison](#compared-with-network-simplex-and-or-tools), and SSP's strength is
+re-solving after small changes. The solve runs to completion, so it takes no limits.
 
 ## Negative costs, infinite capacities, lower bounds and self-loops
 
@@ -460,11 +462,13 @@ solve runs to completion.
 ## Measured results
 
 These figures come from `benchmarks/flow-ssp.toml`, which has a 60-second time limit. They were
-measured at commit `cfe15427` on an Apple M1 Max with 10 logical cores and 64 GiB of memory,
-running macOS. Every instance was solved to optimality, matching its known value: the oracle's
-optimum for the smallest and regression values, the solver's own results, for the others. The
-time is that of the solve alone, from one run of each instance. To reproduce them, run this
-from a clean checkout. The output is evidence, so it is not committed.
+measured with the change that added the grid and torus networks, on top of commit `261e875e`, on
+an Apple M1 Max with 10 logical cores and 64 GiB of memory, running macOS, under load: the
+1-minute load average was 259 before the run and 218 after. Every instance was solved to
+optimality, matching its known value: the oracle's optimum for the smallest and regression
+values, the solver's own results, for the others. The time is that of the solve alone, from one
+run of each instance, and is indicative only at that load. To reproduce them, run this from a
+clean checkout. The output is evidence, so it is not committed.
 
 ```sh
 just bench benchmarks/flow-ssp.toml > target/flow-ssp.jsonl
@@ -472,18 +476,166 @@ just bench benchmarks/flow-ssp.toml > target/flow-ssp.jsonl
 
 | Instance | Cost | Microseconds |
 |---|---:|---:|
-| `netgen-20-60-1.dimacs` | 13224 | 43.792 |
-| `netgen-2000-10000-1.dimacs` | 842603 | 32,801.541 |
-| `netgen-20000-100000-1.dimacs` | 989581 | 208,999.208 |
+| `netgen-20-60-1.dimacs` | 13224 | 65.250 |
+| `netgen-2000-10000-1.dimacs` | 842603 | 36,124.667 |
+| `netgen-20000-100000-1.dimacs` | 989581 | 235,609.458 |
+| `gridgen-64x64-1.dimacs` | 102039187 | 103,501.833 |
+| `gridgen-8x512-1.dimacs` | 130299359 | 105,302.333 |
+| `goto-64x64-8-1.dimacs` | 74280945 | 52,744.250 |
+| `goto-32x32-32-1.dimacs` | 120610529 | 211,578.292 |
+
+## Compared with network simplex and OR-Tools
+
+Network simplex was faster than successive shortest paths on every network measured, by 2 to
+25 times, and 3.5 to 6.7 times faster than a cold SSP solve on a repeated sequence of small
+changes. `reoptimise` was the fastest way to follow that sequence, 3.4 and 4.7 times faster
+than the next. The comparison ran under heavy load, so its evidence is the direction of the
+paired ratios, which agreed in all three runs, rather than the absolute times. A quiet re-run
+could refine the size of the gaps.
+
+### Design
+
+The comparison follows Király and Kovács: both solvers run on the same networks, from
+generators of the DIMACS families, and the solvers' times are paired round by round. The
+networks are the union of the two manifests, each once:
+
+- the NETGEN-like networks of both, 2,000 and 20,000 nodes with 5 arcs per node from
+  `benchmarks/flow-ssp.toml`, and 300 and 1,000 nodes with 100 arcs per node from
+  `benchmarks/flow-network-simplex.toml`, with `netgen-20-60-1` in both;
+- two GRIDGEN-like grids from `campion_flow::generators::Gridgen`, 64 by 64 nodes and a long
+  one of 8 by 512, each with 8 arcs per node: a grid of arcs both ways that can carry the whole
+  supply, 8 sources in the first column and 8 sinks in the last, and random arcs;
+- two GOTO-like tori from `campion_flow::generators::Goto`, 4,096 nodes with 8 arcs per node
+  and 1,024 nodes with 32, the square root of the node count, after Király and Kovács's GOTO-8
+  and GOTO-SR: one source, one sink in the middle of the torus, and the value of a maximum flow
+  between them as the supply, so a solve must saturate a minimum cut.
+
+Costs run to 10,000 on the grids and tori and to 1,000 on the NETGEN-like networks. The
+random arcs have capacities up to 1,000 on the grids and tori, and up to 100 or 1,000 on the
+NETGEN-like networks. The external reference is OR-Tools' `SimpleMinCostFlow`, a
+cost-scaling push-relabel method, so it also shows where cost scaling would stand.
+
+### Cold solves
+
+`crates/campion-bench/src/families/flow/timing.rs` solves each network once by both solvers,
+untimed, checks both optima from their potentials and requires the same cost, then times 11
+rounds of `ssp::solve` and `network_simplex::solve`, alternating their order. Both allocate
+their buffers, as a one-off solve does. `benchmarks/flow_reference.py` times OR-Tools'
+`solve()` against `campion flow min-cost --algorithm ssp` and `--algorithm network-simplex` on
+the same cached files, 11 rounds rotating the three, and requires the same cost from every
+run. OR-Tools' `solve()` also builds its own graph and runs a maximum flow to check
+feasibility; Campion's recorded times exclude reading the file. Network simplex does not
+count its pivots, so the table gives SSP's augmentations only.
+
+Each figure is the median over three runs of that run's median; a ratio is the median of the
+per-round ratios, with the three runs' medians in brackets. NS is network simplex. Below 1, the
+first-named solver was the faster.
+
+| Network | Nodes | Arcs | Cost | Augmentations | SSP ms | NS ms | NS/SSP | OR-Tools ms | OR-Tools/SSP | OR-Tools/NS |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `netgen-20-60-1` | 20 | 60 | 13224 | 12 | 0.026 | 0.014 | 0.52 (0.52, 0.55, 0.47) | 0.12 | 2.36 (2.39, 2.24, 2.36) | 4.06 (4.06, 3.85, 4.22) |
+| `netgen-2000-10000-1` | 2,000 | 10,000 | 842603 | 95 | 36.4 | 3.7 | 0.11 (0.12, 0.11, 0.11) | 6.7 | 0.21 (0.24, 0.21, 0.21) | 1.79 (1.94, 1.78, 1.79) |
+| `netgen-20000-100000-1` | 20,000 | 100,000 | 989581 | 49 | 220.2 | 74.5 | 0.35 (0.33, 0.35, 0.36) | 65.2 | 0.30 (0.22, 0.30, 0.34) | 0.70 (0.70, 0.88, 0.65) |
+| `netgen-300-30000-1` | 300 | 30,000 | 224372 | 295 | 103.0 | 3.7 | 0.04 (0.04, 0.02, 0.04) | 10.9 | 0.12 (0.12, 0.12, 0.11) | 2.92 (2.98, 2.92, 2.90) |
+| `netgen-1000-100000-1` | 1,000 | 100,000 | 149145 | 276 | 316.4 | 16.4 | 0.05 (0.05, 0.03, 0.06) | 36.1 | 0.11 (0.06, 0.11, 0.13) | 2.07 (2.07, 1.96, 2.17) |
+| `gridgen-64x64-1` | 4,096 | 32,768 | 102039187 | 100 | 107.9 | 11.5 | 0.11 (0.11, 0.06, 0.13) | 18.6 | 0.19 (0.19, 0.20, 0.19) | 1.71 (1.71, 1.71, 1.68) |
+| `gridgen-8x512-1` | 4,096 | 32,768 | 130299359 | 108 | 106.9 | 11.4 | 0.10 (0.10, 0.05, 0.10) | 16.6 | 0.15 (0.14, 0.15, 0.16) | 1.52 (1.52, 1.48, 1.54) |
+| `goto-64x64-8-1` | 4,096 | 32,768 | 74280945 | 51 | 57.7 | 11.4 | 0.20 (0.23, 0.11, 0.20) | 14.4 | 0.28 (0.28, 0.28, 0.27) | 1.23 (1.23, 1.23, 1.25) |
+| `goto-32x32-32-1` | 1,024 | 32,768 | 120610529 | 385 | 252.8 | 9.6 | 0.04 (0.04, 0.02, 0.04) | 15.9 | 0.07 (0.07, 0.07, 0.03) | 1.60 (1.60, 1.60, 1.66) |
+
+- Network simplex was faster than SSP on all nine networks in all three runs. The gap grew
+  with the number of paths that SSP sends: about 2 times on `netgen-20-60-1` (12 paths), 3 on
+  the sparse network of 20,000 nodes (49), 5 on GOTO-8 (51), 9 to 10 on the network of 2,000
+  nodes and the grids (95 to 108), and 20 to 25 on the dense networks and GOTO-SR (276 to
+  385). Few paths narrowed the gap but did not make SSP the faster.
+- OR-Tools was faster than SSP on every network but the smallest, by 3 to 14 times.
+- Network simplex was faster than OR-Tools on eight networks, by 1.2 to 4 times, and OR-Tools
+  faster on the sparse NETGEN-like network of 20,000 nodes, by about 1.4 times, in all three
+  runs. Part of OR-Tools' time is the graph building and feasibility check that Campion's
+  times leave out, so network simplex's lead of 1.2 to 1.7 times on the grids and tori may
+  shrink in a like-for-like timing.
+
+### A repeated cost-GCC sequence
+
+`crates/campion-flow/tests/repeated_timing.rs` follows the propagator of a cost-based global
+cardinality constraint. Its network is a `bipartite::SemiAssignment` of variables, values and
+random costs from 0 to 1,000: each variable takes one of a random domain of values, and each
+value is taken within its quota. A step closes a link, setting its capacity to zero, or
+reopens one. An untimed pass with cold solves fixes 200 steps: 10 dives, each closing 10 links
+that carry flow in the current optimum, one at a time and skipping a closure that leaves no
+assignment, then reopening them in the opposite order. Five solvers follow the same steps:
+`reoptimise` over columns that the test changes in place, `solve_warm`, `solve` in a reused
+workspace (cold reused), `ssp::solve` (cold fresh, which allocates on every call) and
+`network_simplex::solve`. An untimed replay checks every optimum from its potentials against
+the pass's cost. Then 11 timed rounds run the five in an order that rotates between rounds,
+and time only the solve calls of the whole sequence; building a view or network is outside
+the timer. The augmentation totals must be the same in every round.
+
+The figures are the median over three runs of each run's median time of the 200 steps, and
+the median of the per-round ratios to `reoptimise`, with the three runs' medians in brackets.
+
+| Problem | Augmentations: reoptimise, warm, cold | reoptimise ms | warm ms | cold reused ms | cold fresh ms | simplex ms |
+|---|---|---:|---:|---:|---:|---:|
+| 100 variables, 30 values, domains of 8, quotas 2 to 5 | 200, 19,900, 20,000 | 11.5 | 45.4 | 246.4 | 231.8 | 70.5 |
+| 200 variables, 50 values, domains of 10, quotas 2 to 6 | 199, 39,901, 40,000 | 28.2 | 171.1 | 898.4 | 870.5 | 145.2 |
+
+| Problem | warm / reoptimise | cold reused / reoptimise | cold fresh / reoptimise | simplex / reoptimise |
+|---|---:|---:|---:|---:|
+| 100 variables | 3.37 (3.37, 3.22, 3.82) | 18.75 (18.75, 31.49, 17.75) | 18.07 (17.78, 32.39, 18.07) | 5.05 (4.15, 7.84, 5.05) |
+| 200 variables | 4.98 (4.15, 7.69, 4.98) | 31.48 (23.51, 43.27, 31.48) | 27.49 (21.31, 45.50, 27.49) | 4.67 (3.67, 6.79, 4.67) |
+
+- `reoptimise` was the fastest in every run: about one path per step against one per variable
+  for a cold solve, 100 to 200 times fewer, and 18 to 31 times less time than a cold SSP solve.
+  That saving is the algorithm's, as the augmentations show.
+- `solve_warm` sent 99.5% and 99.8% of a cold solve's paths, yet took about a fifth of its
+  time, so the warm potentials save time per path, not paths.
+- Cold fresh and cold reused cannot be told apart at this load: the ratios cross in the three
+  runs, so the saved allocations are small beside the solve.
+- Network simplex from scratch took 4 to 5 times `reoptimise`'s time, and 3.5 to 6.7 times
+  less than cold SSP in every run. The two sequence medians of each run also order it against
+  `solve_warm`, although the harness does not pair them: `solve_warm` was ahead on the smaller
+  problem in all three runs, by 1.3 to 2.7 times, and network simplex on the larger in all
+  three, by 4 to 18%.
+
+### Load and protocol
+
+Every timing ran with a release build of the change that added these harnesses, on top of commit
+`261e875e`, with `rustc` 1.98.1 on an Apple M1 Max with 10 logical cores running macOS, while
+other work shared the machine: the 1-minute load average was between 95 and 332 across the runs.
+The runs were serial, holding a lock that kept other timings off the machine, and each harness
+ran three times. A claim that one solver is faster rests on every run's median ratio lying on
+the same side of 1; otherwise this page says the two cannot be told apart. The absolute times
+are indicative only, and the counts of paths do not depend on the load.
+
+### Cost scaling
+
+Cost scaling is not reconsidered. The criterion was that on the largest sparse networks,
+`netgen-20000-100000-1`, the long grid `gridgen-8x512-1` and `goto-64x64-8-1`, the faster of
+Campion's solvers takes at least 10 times OR-Tools' time in all three runs, or more than the
+manifests' 60 seconds. Network simplex is that solver on all three. It took 1.14 to 1.54 times
+OR-Tools' time on `netgen-20000-100000-1`, by the three runs' median ratios of 0.88, 0.70
+and 0.65, and less than OR-Tools' on the other two, where OR-Tools took 1.52 and 1.23 times
+as long. Every solve, cold SSP's included, took less than a second.
+
+### Reproducing
+
+```sh
+cargo test --release -p campion-bench --bin campion-bench flow::timing -- --ignored --nocapture --test-threads=1
+cargo test --release -p campion-flow --test repeated_timing -- --ignored --nocapture --test-threads=1
+just flow-reference
+```
 
 ## Benchmarks
 
-`benchmarks/flow-ssp.toml` holds three generated networks from `campion_flow::generators::Netgen`
-of 20, 2,000 and 20,000 nodes, in the manner of NETGEN: sources and sinks, a skeleton of
-expensive arcs that keeps the network feasible, and random arcs with costs and capacities
-that make cheaper routes worth finding. Every instance is feasible and bounded. The manifest
-test solves each instance again, proves its optimum from the potentials, and compares the
-smallest with the oracle. Results are not committed.
+`benchmarks/flow-ssp.toml` holds seven generated networks. Three come from
+`campion_flow::generators::Netgen`, of 20, 2,000 and 20,000 nodes, in the manner of NETGEN:
+sources and sinks, a skeleton of expensive arcs that keeps the network feasible, and random
+arcs with costs and capacities that make cheaper routes worth finding. Two come from
+`Gridgen`, a square grid and a long one, and two from `Goto`, tori with 8 and 32 arcs per node,
+as [the comparison](#design) describes them. The grids and tori are shared with
+`benchmarks/flow-network-simplex.toml`. Every instance is feasible and bounded. The manifest
+test solves each instance again, proves its optimum from the potentials, finds the same optimum
+with network simplex, and compares the smallest with the oracle. Results are not committed.
 
 ## References
 
@@ -496,3 +648,10 @@ smallest with the oracle. Results are not committed.
 - P. Kovács, Minimum-cost flow algorithms: an experimental evaluation, Optimization Methods
   and Software 30, 2015, and its preprint with Z. Király,
   [arXiv:1207.6381](https://arxiv.org/abs/1207.6381).
+- Y. Lee and J. B. Orlin, GRIDGEN, a generator of grid networks for minimum-cost flow, First
+  DIMACS Implementation Challenge, 1991.
+- A. V. Goldberg and M. Kharitonov, On implementing scaling push-relabel algorithms for the
+  minimum-cost flow problem, in Network Flows and Matching: First DIMACS Implementation
+  Challenge, DIMACS Series in Discrete Mathematics and Theoretical Computer Science 12, 1993,
+  which introduced GOTO.
+- OR-Tools, `min_cost_flow`, https://developers.google.com/optimization/flow/mincostflow.

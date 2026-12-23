@@ -35,7 +35,11 @@ Observable success:
   planned. It is reconsidered only if the comparison of SSP and network simplex on
   the same networks shows large sparse cases that defeat both, and that is recorded
   here as a decision, not opened as a task (decided 2026-12-12 after the external
-  review).
+  review). Cost scaling is not reconsidered (decided 2026-12-23): on the largest
+  sparse networks, network simplex took 1.14 to 1.54 times the time of OR-Tools'
+  cost-scaling solver on `netgen-20000-100000-1` and less than it on the long
+  grid `gridgen-8x512-1` and on `goto-64x64-8-1`, well below the threshold of
+  10 times in all three runs or the manifests' 60-second limit.
 - Multicommodity and generalised flows are out of scope.
 - Feasible circulations and b-flows without costs belong to `campion-graph`
   (graph stage G11). This crate may reuse them for its feasibility phase.
@@ -107,13 +111,30 @@ Observable success:
   `campion-graph`'s circulation. Generalising `campion-path-search` to serve it
   would complicate a stable hot loop (decided 2026-12-12 after the external
   review).
-- **Choosing a solver needs matched evidence.** The recorded SSP and network
-  simplex timings are on different networks. No default or third solver is
-  chosen until both run on the same instances, including a GRIDGEN-style grid
-  family and a GOTO-style adversarial family, cold and in a repeated
-  cost-GCC-style closure and restoration sequence, with OR-Tools as the
-  external reference and Király and Kovács's study as the design (decided
-  2026-12-12 after the external review).
+- **Solver choice** (decided 2026-12-23, from the comparison in
+  [flow-ssp.md](../../docs/algorithms/flow-ssp.md#compared-with-network-simplex-and-or-tools)).
+  Both solvers ran on the union of their manifests, with GRIDGEN-like grids and
+  GOTO-like tori, cold and in a repeated cost-GCC sequence, against OR-Tools.
+  Prefer:
+  - one-off sparse NETGEN-like networks: network simplex, 3 to 9 times faster
+    than SSP; OR-Tools was 1.4 times faster than it on 20,000 nodes and
+    100,000 arcs;
+  - small or dense networks: network simplex, 2 times faster on 20 nodes and
+    20 to 25 times on 100 arcs per node;
+  - grids and other networks of large diameter: network simplex, about 10
+    times faster;
+  - adversarial supplies that need many augmentations (GOTO): network simplex,
+    5 times faster at 8 arcs per node and 25 times at 32;
+  - repeated small changes, as in a cost-GCC propagator:
+    `SspWorkspace::reoptimise`, 4 to 5 times faster than network simplex from
+    scratch and 18 to 31 times faster than a cold SSP solve, with about one
+    augmentation per change;
+  - `f64` costs: SSP, the only solver that takes them.
+
+  The CLI default stays SSP. The comparison ran under heavy load, a 1-minute
+  load average of 95 to 332 on 10 cores. Its evidence is that every run's
+  median paired ratio lay on the same side of 1 in three runs, not the
+  absolute times, and a quiet re-run could refine these thresholds.
 - **Conventions.** The graph brief's "Settled decisions" apply where they
   concern a family: maturity straight to preview, one manifest per solver,
   `known.optimum` only, the command line, ties, limits and licences.

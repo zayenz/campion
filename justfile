@@ -76,6 +76,11 @@ toulbar2-reference manifest="benchmarks/pbqp-gap.toml" *options:
     cargo build --release --locked -p campion-cli
     uv run --locked --isolated --only-group toulbar2 python benchmarks/toulbar2_reference.py target/release/campion {{ manifest }} {{ options }}
 
+# Time OR-tools' min-cost flow against SSP and network simplex on the flow manifests' networks, by median paired ratios.
+flow-reference *options:
+    cargo build --release --locked -p campion-cli -p campion-bench
+    uv run --locked --isolated --only-group crosscheck python benchmarks/flow_reference.py target/release/campion target/release/campion-bench {{ options }}
+
 # Solve a manifest's instances with every proof-logging solver, with and without proofs, and check every proof with VeriPB, by default the PBQP proof manifest.
 proof-check manifest="benchmarks/pbqp-proof.toml" timeout="600": veripb-tool
     cargo build --release --locked -p campion-cli -p campion-bench

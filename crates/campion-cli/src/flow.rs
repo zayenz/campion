@@ -45,8 +45,8 @@ pub(crate) struct MinCostArgs {
     /// The DIMACS `p min` file, which may be compressed as `.gz`, `.xz` or `.zst`
     instance: PathBuf,
 
-    /// The algorithm to run, both of which find the same optimal cost. Successive shortest
-    /// paths suits networks that need few paths, and network simplex small and dense ones
+    /// The algorithm to run, both of which find the same optimal cost. Network simplex was
+    /// the faster on every network of the flow benchmarks, sparse, dense, grid and torus
     #[arg(long, value_enum, default_value_t = FlowAlgorithm::Ssp)]
     algorithm: FlowAlgorithm,
 

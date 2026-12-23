@@ -3,7 +3,7 @@ schema_version = 1
 id = "flow-016"
 key = "ssp-simplex-comparison"
 area = "flow"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -39,12 +39,22 @@ After the results, record in the flow brief which solver suits which workload. C
 
 ## Done when
 
-- [ ] A grid generator and an adversarial generator exist in `campion_flow::generators` with tests, and their instances are pinned in the flow manifests.
-- [ ] Both solvers and OR-Tools have timings on the union of the manifests and the two new families, with augmentations and checked objective.
-- [ ] The repeated closure-and-restoration sequence is timed for SSP `reoptimise`, SSP `solve_warm` and cold solves of both solvers.
-- [ ] The results are on the flow documentation pages, and the flow brief records the solver choice per workload and the cost-scaling decision.
+- [x] A grid generator and an adversarial generator exist in `campion_flow::generators` with tests, and their instances are pinned in the flow manifests.
+- [x] Both solvers and OR-Tools have timings on the union of the manifests and the two new families, with augmentations and checked objective.
+- [x] The repeated closure-and-restoration sequence is timed for SSP `reoptimise`, SSP `solve_warm` and cold solves of both solvers.
+- [x] The results are on the flow documentation pages, and the flow brief records the solver choice per workload and the cost-scaling decision.
 
 ## Validation
 
 - cargo test -p campion-flow -p campion-bench --locked
 - just rust
+
+## Result
+
+Gridgen and Goto generators and four networks shared by both flow manifests; opt-in cold, repeated cost-GCC and OR-Tools timing harnesses. Network simplex beat SSP on all nine networks in all three runs (2 to 25 times); reoptimise was fastest on the repeated sequences (18 to 31 times over cold SSP). The brief records the solver per workload and does not reconsider cost scaling. Measured under load 95 to 332.
+
+Validation:
+
+- just check exited 0 before the documentation corrections
+- cargo test -p campion-flow and -p campion-bench flow passed; both manifests ran without contradiction
+- Independent verification: every figure recomputed from the raw logs; PASS after documentation corrections
