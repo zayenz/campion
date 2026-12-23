@@ -136,6 +136,11 @@ impl Reductions {
         self.push_endpoints(graph, edge);
     }
 
+    /// Stops RII: later steps leave nodes of degree two in place.
+    pub(super) fn stop_degree_two(&mut self) {
+        self.rules.degree_two = false;
+    }
+
     /// Drops all queued work.
     pub(super) fn clear(&mut self) {
         self.edges.clear();

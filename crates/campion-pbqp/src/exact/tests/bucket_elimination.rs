@@ -30,14 +30,14 @@ const BES: [Config; 10] = [
         strategy: Search::LubyDfs { unit: NonZeroU64::MIN },
         ..UNSEEDED_BE
     },
-    Config { rii: true, ..BE },
+    Config { rii: Rii::Search, ..BE },
     Config { lap: true, ..BE },
     Config {
         subst: true,
         ..UNSEEDED_BE
     },
     Config {
-        rii: true,
+        rii: Rii::Search,
         branching: Branching::DWay,
         ..UNSEEDED_BE
     },

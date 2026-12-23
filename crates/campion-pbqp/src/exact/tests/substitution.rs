@@ -36,7 +36,7 @@ const SUBSTS: [Config; 7] = [
         ..UNSEEDED_SUBST
     },
     Config {
-        rii: true,
+        rii: Rii::Search,
         ..UNSEEDED_SUBST
     },
     Config {

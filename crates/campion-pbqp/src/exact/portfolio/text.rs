@@ -12,7 +12,7 @@ use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::str::FromStr;
 
 use super::{Portfolio, PortfolioError, Worker, WorkerKind};
-use crate::exact::{Branching, Config, Consistency, Dee, LocalSearchSeed, Order, RootDac, Strategy, Vac};
+use crate::exact::{Branching, Config, Consistency, Dee, LocalSearchSeed, Order, Rii, RootDac, Strategy, Vac};
 use crate::heuristic::{self, Selection};
 use crate::local_search::Method;
 use crate::{fusion, lns, local_search};
@@ -299,7 +299,12 @@ impl Setting {
                 Branching::DWay => "dway",
             }
             .to_owned(),
-            Self::Rii => switch(config.rii).to_owned(),
+            Self::Rii => match config.rii {
+                Rii::Off => "off",
+                Rii::Root => "root",
+                Rii::Search => "on",
+            }
+            .to_owned(),
             Self::Rm => switch(config.rm).to_owned(),
             Self::Dee => match config.dee {
                 Dee::Off => "off",
@@ -398,7 +403,12 @@ impl Setting {
                 ..config
             },
             Self::Rii => Config {
-                rii: switch(value)?,
+                rii: match value {
+                    "off" => Rii::Off,
+                    "root" => Rii::Root,
+                    "on" => Rii::Search,
+                    _ => return None,
+                },
                 ..config
             },
             Self::Rm => Config {

@@ -937,14 +937,15 @@ fn check_proof_config(config: Config, inputs: &Inputs) -> Result<(), ProofError>
         return Err(ProofError::ParallelSearch);
     }
     let is_dee = config.dee != exact::Dee::Off;
-    if is_dee && (config.strategy != exact::Strategy::Dfs || config.rii || config.rm) {
+    let has_rii = config.rii != exact::Rii::Off;
+    if is_dee && (config.strategy != exact::Strategy::Dfs || has_rii || config.rm) {
         return Err(ProofError::DeadEndElimination);
     }
-    if config.vac.is_some() && (config.rii || config.rm) {
+    if config.vac.is_some() && (has_rii || config.rm) {
         return Err(ProofError::VirtualArcConsistency);
     }
     let is_depth_first = matches!(config.strategy, exact::Strategy::Dfs | exact::Strategy::LubyDfs { .. });
-    if config.lap && (!is_depth_first || is_dee || config.vac.is_some() || config.rii || config.rm) {
+    if config.lap && (!is_depth_first || is_dee || config.vac.is_some() || has_rii || config.rm) {
         return Err(ProofError::CliqueBound);
     }
     if config.subst {

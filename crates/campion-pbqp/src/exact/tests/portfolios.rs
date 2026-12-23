@@ -863,7 +863,7 @@ fn workers() -> impl Strategy<Value = Worker> {
         (seeds, strategies, orders, consistencies, local_searches),
         (
             branchings,
-            any::<bool>(),
+            prop_oneof![Just(Rii::Off), Just(Rii::Root), Just(Rii::Search)],
             any::<bool>(),
             dees,
             vacs,

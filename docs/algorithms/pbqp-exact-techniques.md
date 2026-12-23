@@ -22,6 +22,7 @@ experimental or benchmark-only configurations built from them:
 - [Deterministic parallel hybrid best-first search](#deterministic-parallel-hybrid-best-first-search)
 - [Restarts](#restarts)
 - [Alternating DAC orders at the root](#alternating-dac-orders-at-the-root)
+- [RII at the root only](#rii-at-the-root-only)
 - [Dead-end elimination](#dead-end-elimination)
 - [Virtual arc consistency](#virtual-arc-consistency)
 - [LAP clique bound](#lap-clique-bound)
@@ -286,6 +287,33 @@ just bench benchmarks/pbqp-gap-edac-alt.toml > target/pbqp-gap-edac-alt.jsonl
 just bench benchmarks/pbqp-gap-fdac-alt.toml > target/pbqp-gap-fdac-alt.jsonl
 just crosscheck-toulbar2 benchmarks/pbqp-gap-edac-alt.toml benchmarks/pbqp-gap-fdac-alt.toml
 ```
+
+## RII at the root only
+
+`exact::Config::DFS_BAB_WDEG_EDAC_RII_ROOT`, with the id
+`pbqp.dfs_bab_wdeg_edac_rii_root` in run records, is `pbqp.dfs_bab_wdeg_edac`
+with RII, the degree-two reduction, in the root's first propagation to its
+fixpoint, after the assumptions (`exact::Rii::Root`). The nodes RII
+eliminates there stay eliminated, and backpropagation chooses their options
+at each leaf. No later propagation runs RII: not the root's later passes and
+no search node. `pbqp.dfs_bab_wdeg_edac_rii` (`exact::Rii::Search`) runs it
+at every search node as well. Chains of degree-two nodes, as in the generated
+layout instances, shrink at the root, while search nodes keep the default's
+per-node cost. The command line runs it with
+`--algorithm dfs-bab-wdeg-edac-rii-root`, and the portfolio text form sets it
+on any configuration with `rii=root`. The bindings do not offer it.
+
+Certificates and proofs follow the `-rii` configurations. An edge that RII
+creates at the root leaves an `i64` result without a Δ-certificate. Proof mode
+logs each root elimination with `red`-introduced literals, as it does for
+RII during search, and refuses RII together with dead-end elimination or
+VAC.
+
+On the pairwise, compiler and generated layout tracks at 60 s, measured under
+load, it proves the same instances as the default. Its PAR2 score is 0.5%
+higher, which the ranking rule counts as a tie, so the default stays
+`pbqp.dfs_bab_wdeg_edac`. Section 12 of
+`.zdev/pbqp/background/toulbar2-gap.md` has the numbers.
 
 ## Dead-end elimination
 

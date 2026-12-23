@@ -66,6 +66,8 @@ pub(crate) struct SolveArgs {
     /// branch and bound with dom/wdeg ordering and EDAC. The branch-and-bound
     /// solvers, of which `dfs-bab-wdeg-edac-alt` also propagates the root in
     /// the reverse DAC order, the `-rii` ones also run RII during search,
+    /// `dfs-bab-wdeg-edac-rii-root` runs it in the root's first propagation
+    /// only,
     /// `dfs-bab-wdeg-edac-dee` adds restricted dead-end elimination and
     /// `dfs-bab-wdeg-edac-dee-sns` soft neighbourhood substitutability at
     /// the root, `dfs-bab-wdeg-vac-root` VACε at the root and
@@ -206,6 +208,7 @@ enum PbqpAlgorithm {
     DfsBabWdegEdac,
     DfsBabRii,
     DfsBabWdegEdacRii,
+    DfsBabWdegEdacRiiRoot,
     HbfsWdegEdac,
     PhbfsWdegEdac,
     DfsBabWdegEdacLuby,
@@ -372,6 +375,7 @@ fn sequential_exact<C>(algorithm: PbqpAlgorithm) -> Option<Exact<C>> {
         PbqpAlgorithm::DfsBabWdegEdac => Exact::DFS_BAB_WDEG_EDAC,
         PbqpAlgorithm::DfsBabRii => Exact::DFS_BAB_RII,
         PbqpAlgorithm::DfsBabWdegEdacRii => Exact::DFS_BAB_WDEG_EDAC_RII,
+        PbqpAlgorithm::DfsBabWdegEdacRiiRoot => Exact::DFS_BAB_WDEG_EDAC_RII_ROOT,
         PbqpAlgorithm::HbfsWdegEdac => Exact::HBFS_WDEG_EDAC,
         PbqpAlgorithm::DfsBabWdegEdacLuby => Exact::DFS_BAB_WDEG_EDAC_LUBY,
         PbqpAlgorithm::DfsBabWdegEdacAlt => Exact::DFS_BAB_WDEG_EDAC_ALT,

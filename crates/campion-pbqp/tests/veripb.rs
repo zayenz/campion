@@ -42,7 +42,7 @@ mod clique_fixtures;
 mod mutation;
 
 use campion_core::{Cost, Lex, Limits, Outcome, SolutionChecker};
-use campion_pbqp::exact::{Branching, Config, Decision, Dee, Inputs, Solved, Strategy, Vac};
+use campion_pbqp::exact::{Branching, Config, Decision, Dee, Inputs, Rii, Solved, Strategy, Vac};
 use campion_pbqp::generators::{Regalloc, Uniform, regalloc, uniform};
 use campion_pbqp::lex::Fold;
 use campion_pbqp::proof::{ProofCost, Variable, solve_exact, solve_fusion, solve_lns, write_opb};
@@ -405,7 +405,7 @@ fn veripb_accepts_the_proofs_of_exact_solves_of_generated_instances() {
         // branches binarily. Every third solve runs without the RN seed, so
         // the root has no upper bound to prune with, every fifth under an
         // assumption, and every seventh stops after three nodes.
-        let config = if seed % 2 == 1 && !config.rii {
+        let config = if seed % 2 == 1 && config.rii == Rii::Off {
             d_way(config)
         } else {
             config
@@ -1341,7 +1341,7 @@ fn veripb_accepts_the_proofs_of_lex_solves() {
                     stopped_triples.push(config);
                 }
             }
-            if config.dee != Dee::Off && !config.rii {
+            if config.dee != Dee::Off && config.rii == Rii::Off {
                 dominance += proof.lines().filter(|line| line.starts_with("red ")).count();
             }
         }

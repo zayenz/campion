@@ -18,7 +18,7 @@ use crate::model::NodeId;
 use crate::search::events::{RecordedSearch, SearchEvent, SearchEventKind, SearchRecorder};
 use crate::search::ordering::{Failure, NodeOrder, WeightedDegree};
 use crate::testing::{finite_assignments, generated};
-use crate::working::{NoObserver, WorkingGraph};
+use crate::working::{EliminationRule, Event, EventKind, NoObserver, WorkingGraph};
 
 const INF: i64 = i64::MAX;
 
@@ -28,7 +28,7 @@ const fn unseeded(branching: Branching, order: Order) -> Config {
         order,
         seed: None,
         local_search: None,
-        rii: false,
+        rii: Rii::Off,
         rm: false,
         consistency: Consistency::AcStar,
         dee: Dee::Off,
@@ -88,9 +88,9 @@ const fn with_luby(config: Config) -> Config {
 /// unit of one failure, so that small instances restart, the alternating
 /// DAC root under DFS and HBFS, and dead-end elimination under AC*, FDAC and
 /// EDAC, with DFS and HBFS, with RII, and with the root's check of every
-/// pair, improving substitutions at the root, and bucket elimination at the
-/// root.
-const CONFIGS: [Config; 41] = [
+/// pair, improving substitutions at the root, bucket elimination at the
+/// root, and RII at the root only.
+const CONFIGS: [Config; 42] = [
     unseeded(Branching::Binary, Order::Rule(Selection::Llvm)),
     unseeded(Branching::Binary, Order::Rule(Selection::Ratio)),
     unseeded(Branching::Binary, Order::Rule(Selection::MaxDegree)),
@@ -132,6 +132,7 @@ const CONFIGS: [Config; 41] = [
     Config::DFS_BAB_WDEG_EDAC_LS,
     Config::DFS_BAB_WDEG_EDAC_SUBST,
     Config::DFS_BAB_WDEG_EDAC_BE,
+    Config::DFS_BAB_WDEG_EDAC_RII_ROOT,
 ];
 
 /// The configurations with dead-end elimination.
@@ -267,7 +268,7 @@ fn root_certificate<'a>(
     config: Config,
 ) -> Result<Option<&'a Certificate>, TestCaseError> {
     let Some(root) = solved.root_bound() else {
-        if !config.rii && !config.rm {
+        if config.rii == Rii::Off && !config.rm {
             prop_assert_eq!(solved.report.statistics.nodes, 1, "{:?}", config);
             let outcome = &solved.report.outcome;
             prop_assert!(
@@ -540,6 +541,33 @@ fn complete_graph(unary: &[Vec<i64>], matrix: &[i64]) -> Instance<i64> {
             builder.add_edge(nodes[first], nodes[second], matrix).unwrap();
         }
     }
+    builder.build().unwrap()
+}
+
+/// [`soft_k4`] with a fifth node joined to nodes 0 and 1 only, which RII can
+/// eliminate at the root, while the clique leaves the optimum to search.
+fn soft_k4_with_a_degree_two_node() -> Instance<i64> {
+    let differ = vec![4, 0, 1, 0, 4, 0, 1, 0, 4];
+    let unary = [
+        vec![0, 2, 1],
+        vec![1, 0, 2],
+        vec![2, 1, 0],
+        vec![0, 1, 1],
+        vec![1, 0, 1],
+    ];
+    let mut builder = Instance::builder();
+    let nodes: Vec<NodeId> = unary
+        .iter()
+        .map(|costs| builder.add_node(costs.clone()).unwrap())
+        .collect();
+    let matrix = builder.add_matrix(3, 3, differ).unwrap();
+    for first in 0..4 {
+        for second in first + 1..4 {
+            builder.add_edge(nodes[first], nodes[second], matrix).unwrap();
+        }
+    }
+    builder.add_edge(nodes[4], nodes[0], matrix).unwrap();
+    builder.add_edge(nodes[4], nodes[1], matrix).unwrap();
     builder.build().unwrap()
 }
 
@@ -927,6 +955,63 @@ fn the_alternating_root_raises_the_root_bound_on_a_potts_grid() {
     }
 }
 
+/// Counts the RII eliminations of a search graph's kernel events, split at
+/// the stable root's history drop, which comes after every pass of the root
+/// and before the first branch.
+#[derive(Debug, Default)]
+struct RiiEliminations {
+    at_root: usize,
+    below_root: usize,
+    is_below_root: bool,
+}
+
+impl<C> working::Observer<C> for &mut RiiEliminations {
+    fn observe(&mut self, event: Event<'_, C>) {
+        match event.kind {
+            EventKind::HistoryDropped { .. } => self.is_below_root = true,
+            EventKind::NodeEliminated { elimination, .. }
+                if matches!(elimination.rule, EliminationRule::DegreeTwo { .. }) =>
+            {
+                if self.is_below_root {
+                    self.below_root += 1;
+                } else {
+                    self.at_root += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn rii_at_the_root_only_eliminates_at_the_root_and_never_below_it() {
+    let instance = soft_k4_with_a_degree_two_node();
+    let solve_counted = |config: Config| {
+        let mut eliminations = RiiEliminations::default();
+        let solved = solve_shared(
+            &instance,
+            config,
+            Stop::AtFixpoint,
+            &Inputs::default(),
+            &Incumbent::new(),
+            &mut SearchRecorder::default(),
+            &mut Unobserved,
+            &mut eliminations,
+        )
+        .unwrap();
+        assert_eq!(proven_optimum(&instance, &solved.report.outcome), optimum(&instance));
+        assert!(solved.report.statistics.nodes > 1, "{config:?} did not search");
+        eliminations
+    };
+    let root_only = solve_counted(Config::DFS_BAB_WDEG_EDAC_RII_ROOT);
+    assert!(root_only.at_root > 0, "{root_only:?}");
+    assert_eq!(root_only.below_root, 0);
+    // The same search with RII at every node eliminates below the root, so
+    // the count above would see it.
+    let during_search = solve_counted(Config::DFS_BAB_WDEG_EDAC_RII);
+    assert!(during_search.below_root > 0, "{during_search:?}");
+}
+
 #[test]
 fn branching_modes_and_orderings_agree() {
     for instance in [soft_k4(), three_colouring_k4()] {
@@ -1218,6 +1303,10 @@ fn each_named_configuration_has_its_id() {
         Some("pbqp.dfs_bab_wdeg_edac_subst")
     );
     assert_eq!(Config::DFS_BAB_WDEG_EDAC_BE.id(), Some("pbqp.dfs_bab_wdeg_edac_be"));
+    assert_eq!(
+        Config::DFS_BAB_WDEG_EDAC_RII_ROOT.id(),
+        Some("pbqp.dfs_bab_wdeg_edac_rii_root")
+    );
     assert_eq!(CONFIGS[34].id(), None);
     for (config, id) in Config::NAMED {
         assert_eq!(Config::from_id(id), Some(config));
@@ -1316,6 +1405,7 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
         settings: Settings::new(search_classes(config)),
         root_dac: root_dac(config.consistency),
         root_checks_every_pair: false,
+        rii_at_root_only: false,
         vac: None,
         lap: false,
         subst: false,

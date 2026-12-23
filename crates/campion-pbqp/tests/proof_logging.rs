@@ -11,7 +11,7 @@ mod mutation;
 mod proof_check;
 
 use campion_core::{Bound, Cost, Lex, Limits, Outcome, SolutionChecker};
-use campion_pbqp::exact::{self, Branching, Config, Decision, Inputs, SolveError, Solved};
+use campion_pbqp::exact::{self, Branching, Config, Decision, Inputs, Rii, SolveError, Solved};
 use campion_pbqp::generators::{Regalloc, Uniform, regalloc, uniform};
 use campion_pbqp::heuristic;
 use campion_pbqp::lex::Fold;
@@ -27,10 +27,11 @@ use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 const FORBIDDEN: i64 = i64::MAX;
 
 /// The exact configurations with RII.
-const RII_CONFIGS: [Config; 3] = [
+const RII_CONFIGS: [Config; 4] = [
     Config::DFS_BAB_RII,
     Config::DFS_BAB_WDEG_FDAC_RII,
     Config::DFS_BAB_WDEG_EDAC_RII,
+    Config::DFS_BAB_WDEG_EDAC_RII_ROOT,
 ];
 
 /// The configurations with RII, with RM on and without the seed, so that
@@ -52,7 +53,7 @@ const fn with_rm(config: Config) -> Config {
 
 /// Every exact configuration, and d-way variants of two configurations
 /// without RII.
-const CONFIGS: [Config; 13] = [
+const CONFIGS: [Config; 14] = [
     Config::DFS_BAB,
     Config::DFS_BAB_WDEG,
     Config::DFS_BAB_FDAC,
@@ -64,6 +65,7 @@ const CONFIGS: [Config; 13] = [
     Config::DFS_BAB_RII,
     Config::DFS_BAB_WDEG_FDAC_RII,
     Config::DFS_BAB_WDEG_EDAC_RII,
+    Config::DFS_BAB_WDEG_EDAC_RII_ROOT,
     d_way(Config::DFS_BAB),
     d_way(Config::DFS_BAB_WDEG_EDAC),
 ];
@@ -443,7 +445,7 @@ fn check_proves_no_more<'c>(
                 let lower = lower.expect("a stopped solve proves a finite lower bound");
                 match solved.root_bound() {
                     Some(root) => prop_assert_eq!(lower, i128::from(root.value), "{:?}", config),
-                    None if config.rii || config.rm => {
+                    None if config.rii != Rii::Off || config.rm => {
                         prop_assert!(offset <= lower, "{:?}: {} below the offset", config, lower)
                     }
                     None => prop_assert_eq!(lower, offset, "{:?}", config),
@@ -1339,7 +1341,7 @@ fn a_root_bound_that_vac_raises_is_divided_by_the_scale() {
 fn vac_with_rii_or_rm_is_refused_before_writing() {
     let refused = [
         Config {
-            rii: true,
+            rii: Rii::Search,
             ..Config::DFS_BAB_WDEG_VAC
         },
         with_rm(Config::DFS_BAB_WDEG_VAC_ROOT),

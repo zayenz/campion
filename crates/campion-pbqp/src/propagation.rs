@@ -412,6 +412,14 @@ impl<C: Cost> Engine<C> {
         }
     }
 
+    /// Stops RII in later runs, if the elimination class runs. The nodes that
+    /// RII eliminated stay eliminated. A fork keeps the change.
+    pub(crate) fn stop_degree_two(&mut self) {
+        if let Some(reductions) = &mut self.reductions {
+            reductions.stop_degree_two();
+        }
+    }
+
     /// Has the next run check every node once over every pair of its live
     /// options for dead-end elimination, rather than only its restricted
     /// pairs: toulbar2's soft neighbourhood substitutability (DEE=2). Later

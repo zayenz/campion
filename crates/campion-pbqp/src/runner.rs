@@ -115,6 +115,7 @@ pub const CONFIGURATION_IDS: &[&str] = &[
     "pbqp.dfs_bab_max_degree_edac_luby",
     "pbqp.hbfs_edac",
     "pbqp.hbfs_max_degree_edac",
+    "pbqp.dfs_bab_wdeg_edac_rii_root",
 ];
 
 /// Runs [`brute_force::solve`] with cost type `C` on every format the crate
@@ -348,6 +349,8 @@ impl<C> Exact<C> {
     pub const DFS_BAB_WDEG_FDAC_RII: Self = Self::named(exact::Config::DFS_BAB_WDEG_FDAC_RII);
     /// [`exact::Config::DFS_BAB_WDEG_EDAC_RII`], `pbqp.dfs_bab_wdeg_edac_rii`.
     pub const DFS_BAB_WDEG_EDAC_RII: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_RII);
+    /// [`exact::Config::DFS_BAB_WDEG_EDAC_RII_ROOT`], `pbqp.dfs_bab_wdeg_edac_rii_root`.
+    pub const DFS_BAB_WDEG_EDAC_RII_ROOT: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_RII_ROOT);
     /// [`exact::Config::HBFS_WDEG_EDAC`], `pbqp.hbfs_wdeg_edac`.
     pub const HBFS_WDEG_EDAC: Self = Self::named(exact::Config::HBFS_WDEG_EDAC);
     /// [`exact::Config::DFS_BAB_WDEG_EDAC_LUBY`], `pbqp.dfs_bab_wdeg_edac_luby`.

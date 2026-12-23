@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-133"
 key = "default-chains"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -29,12 +29,21 @@ Question 13 in `brief.md` kept RII out of the default on 2026-11-10 because it t
 
 ## Done when
 
-- [ ] `pbqp.dfs_bab_wdeg_edac_rii_root` runs RII only in the initial root fixpoint. Tests show it matches brute force on generated instances, and on a fixture where root RII eliminates a node and search continues below the root, no search node below the root runs RII.
-- [ ] `pbqp_study.py` knows the new id's features and its ranking-key test covers it, including the tie order between RII off, at the root and during search.
-- [ ] toulbar2-gap.md gains a section with proved count, PAR2 and nodes for the four configurations on the three tracks and their ranking, with commit, machine, settings and load, measured from a clean snapshot one run at a time.
-- [ ] `brief.md` question 13 records the result and the candidate it ranks first.
+- [x] `pbqp.dfs_bab_wdeg_edac_rii_root` runs RII only in the initial root fixpoint. Tests show it matches brute force on generated instances, and on a fixture where root RII eliminates a node and search continues below the root, no search node below the root runs RII.
+- [x] `pbqp_study.py` knows the new id's features and its ranking-key test covers it, including the tie order between RII off, at the root and during search.
+- [x] toulbar2-gap.md gains a section with proved count, PAR2 and nodes for the four configurations on the three tracks and their ranking, with commit, machine, settings and load, measured from a clean snapshot one run at a time.
+- [x] `brief.md` question 13 records the result and the candidate it ranks first.
 
 ## Validation
 
 - Run `just check`.
 - Run the manifests from a clean checkout, one run at a time, and `zdev check pbqp --format json`.
+
+## Result
+
+RII at the root only is a benchmark configuration. The default ranks first; root-only RII is 0.5% behind and proves nothing more on these tracks. Measured under load.
+
+Validation:
+
+- cargo clippy on the workspace, 'campion-pbqp', CLI, bench and facade tests passed after the rebase
+- Independent verifier: PASS after document corrections; 114,000 solves agreed with brute force

@@ -15,8 +15,8 @@ from pbqp_study import (
 )
 
 # The keys that the id pattern of pbqp-045, pbqp-110 and pbqp-117 gave: consistency, dead-end
-# elimination, RII and ordering. Explicit metadata keeps them and appends strategy, restart and
-# primal component.
+# elimination, RII and ordering. Explicit metadata keeps their order and appends strategy, restart
+# and primal component; RII during search ranks 2 since RII at the root only (pbqp-133) ranks 1.
 PATTERN_KEYS = {
     "pbqp.dfs_bab": (0, 0, 0, 0),
     "pbqp.dfs_bab_ratio": (0, 0, 0, 1),
@@ -26,8 +26,8 @@ PATTERN_KEYS = {
     "pbqp.dfs_bab_edac": (3, 0, 0, 0),
     "pbqp.dfs_bab_wdeg_fdac": (1, 0, 0, 1),
     "pbqp.dfs_bab_wdeg_edac": (3, 0, 0, 1),
-    "pbqp.dfs_bab_wdeg_fdac_rii": (1, 0, 1, 1),
-    "pbqp.dfs_bab_wdeg_edac_rii": (3, 0, 1, 1),
+    "pbqp.dfs_bab_wdeg_fdac_rii": (1, 0, 2, 1),
+    "pbqp.dfs_bab_wdeg_edac_rii": (3, 0, 2, 1),
     "pbqp.dfs_bab_wdeg_fdac_alt": (2, 0, 0, 1),
     "pbqp.dfs_bab_wdeg_edac_alt": (4, 0, 0, 1),
     "pbqp.dfs_bab_wdeg_edac_dee": (3, 1, 0, 1),
@@ -79,6 +79,16 @@ def test_strategy_and_restart_ids_get_their_keys():
     assert features("pbqp.dfs_bab_wdeg_edac_be") == (3, 0, 0, 1, 0, 0, 0, 1)
 
 
+def test_rii_at_the_root_ranks_between_rii_off_and_rii_during_search():
+    assert features("pbqp.dfs_bab_wdeg_edac_rii_root") == (3, 0, 1, 1, 0, 0, 0, 0)
+    tied = ["pbqp.dfs_bab_wdeg_edac_rii", "pbqp.dfs_bab_wdeg_edac_rii_root", "pbqp.dfs_bab_wdeg_edac"]
+    assert sorted(tied, key=features) == [
+        "pbqp.dfs_bab_wdeg_edac",
+        "pbqp.dfs_bab_wdeg_edac_rii_root",
+        "pbqp.dfs_bab_wdeg_edac_rii",
+    ]
+
+
 def test_a_tie_goes_to_dfs_without_restarts_under_the_same_ordering():
     tied = ["pbqp.hbfs_wdeg_edac", "pbqp.dfs_bab_wdeg_edac_luby", "pbqp.dfs_bab_wdeg_edac"]
     assert min(tied, key=features) == "pbqp.dfs_bab_wdeg_edac"
@@ -92,7 +102,7 @@ def test_parallel_ids_get_their_keys_per_thread_count():
     assert features("pbqp.portfolio@1") == (3, 0, 0, 1, 2, 0, 0, 0)
     assert features("pbqp.portfolio@2") == (3, 0, 0, 1, 2, 0, 0, 0)
     assert features("pbqp.portfolio@4") == (3, 0, 0, 1, 2, 1, 0, 0)
-    assert features("pbqp.portfolio@8") == (3, 0, 1, 1, 2, 1, 0, 0)
+    assert features("pbqp.portfolio@8") == (3, 0, 2, 1, 2, 1, 0, 0)
 
 
 def test_a_tie_between_parallel_configurations_follows_the_key():

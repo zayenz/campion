@@ -602,6 +602,14 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
         self.engine.set_pruning_scope(scope);
     }
 
+    /// Stops RII in later propagation ([`Engine::stop_degree_two`]). The
+    /// change is not trailed: it holds whatever is undone. Only a rebuild
+    /// from before the assumptions, which gets a new engine, runs RII again
+    /// as the settings say.
+    pub(crate) fn stop_degree_two(&mut self) {
+        self.engine.stop_degree_two();
+    }
+
     /// Has the next [`propagate`](Self::propagate) check every node over
     /// every pair of its live options for dead-end elimination
     /// ([`Engine::check_every_pair`]).

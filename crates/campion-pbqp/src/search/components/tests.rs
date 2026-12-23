@@ -31,6 +31,7 @@ fn setup() -> Setup {
         settings: Settings::new(Classes::SEARCH),
         root_dac: RootDac::Once,
         root_checks_every_pair: false,
+        rii_at_root_only: false,
         vac: None,
         lap: false,
         subst: false,

@@ -2836,3 +2836,182 @@ accepted, 0 rejected, 0 timeout and 0 error.
 output and the proofs of the small fixtures are in
 `~/projects/campion-evidence/campion/pbqp-137/runs/`. The VeriPB-checked
 hand proofs of the plan's examples are in `hand/` next to it.
+
+## 12. RII at the root only, on the three ranking tracks (pbqp-133)
+
+**Question.** Question 13 was reopened on 2026-11-23, because RII proves a
+12,024-node chain component from an outside layout report at the root while
+the default stops at 60 s with a 45% gap
+([decomposition-during-search.md](decomposition-during-search.md) §1). §5
+kept RII out of the default because it slows the node rate during search.
+Does RII run once at the root, `pbqp.dfs_bab_wdeg_edac_rii_root`, keep the
+chain win without that cost? How does it rank against the default, RII at
+every node and VAC to depth 2 on the pairwise, compiler and generated layout
+tracks?
+
+### The configuration
+
+`pbqp.dfs_bab_wdeg_edac_rii_root` is `pbqp.dfs_bab_wdeg_edac` with
+`Config::rii = Rii::Root`. RII runs in the root's first propagation, to its
+fixpoint after the assumptions. After that the reductions class stops
+running RII, so the root's later passes and every search node apply RI and
+RII is never tried again. A fork keeps the setting, so component searches
+and parallel strategies see the same rule. Certificates and proofs follow
+the `-rii` configurations: an edge that RII creates leaves an i64 result
+without a Δ-certificate, and proof mode logs RII through `red` steps and
+refuses it beside DEE or VAC. A unit test on a soft K4 with a degree-two
+node counts RII eliminations through the kernel event observer. It finds
+them before the root drops its history and none after, while
+`pbqp.dfs_bab_wdeg_edac_rii` also eliminates below the root.
+
+### Provenance
+
+Measured on 23 and 24 December 2026, 23:44–00:09 local time (UTC+1), on the
+Apple M1 Max with 10 cores, rustc 1.98.1, default release profile. The code
+was the change that added `pbqp.dfs_bab_wdeg_edac_rii_root`, on top of
+commit `5e5824e8`, built from a clean tree, so every record says
+`dirty: false`. Each solve was its own `campion-bench` process on a
+one-entry manifest. The four configurations ran back to back on each entry,
+with the order rotated by one per entry, one solve at a time, under the
+shared measurement lock in three sessions of 2, 8 and 13 minutes. The limit
+was 60 s, with no node limit. The comparison rule was written down before
+the first run.
+
+**Load.** Every reading was far above 10, so every time and every node count
+at the limit below is **measured under load**. One-minute load averages:
+
+| Session | Local time | Load before | Load after |
+|---|---|---:|---:|
+| pairwise (43 entries) | 23:44–23:46 | 288.20 | 109.89 |
+| compiler entries 0–24 | 23:46–23:55 | 90.41 | 273.76 |
+| compiler entries 25–29, layout | 23:56–00:09 | 292.57 | 326.02 |
+
+The five open compiler runs used about half a core each: 149–166 CPU
+seconds against about 304 wall seconds for the track. Proved counts, optima
+and the node counts of completed proofs do not depend on load. The default's
+pairwise node count, 357,222, equals pbqp-067's, so its search is unchanged.
+
+**Range refusals.** `pbqp.dfs_bab_wdeg_vac` refuses `layout-3153-full` and
+`layout-17473-feasible`: their costs times K = 1000 leave the range of
+finite i64 costs. It writes no record for them. The primary ranking
+therefore computes the layout track over the three entries every
+configuration ran. A sensitivity ranking counts the two refusals as
+unproved at 120 s.
+
+### Results
+
+Per track. The compiler column "Seconds on the 25" sums over the instances
+that every configuration proved. The layout columns cover all five entries,
+as in the sensitivity ranking: VAC's PAR2 counts its two refusals at 120 s,
+and its nodes are those of the three entries it ran:
+
+| Configuration | Pairwise proved | PAR2 (s) | Nodes | Compiler proved | PAR2 (s) | Seconds on the 25 | Nodes | Layout proved | PAR2 (s) | Nodes |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `pbqp.dfs_bab_wdeg_edac` | 43/43 | 0.521 | 357,222 | 25/30 | 20.13 | 4.02 | 8,291,261 | 5/5 | 0.222 | 164 |
+| `pbqp.dfs_bab_wdeg_edac_rii_root` | 43/43 | 0.526 | 356,975 | 25/30 | 20.17 | 5.22 | 7,699,654 | 5/5 | 0.381 | 5 |
+| `pbqp.dfs_bab_wdeg_edac_rii` | 43/43 | 0.647 | 293,635 | 25/30 | 20.18 | 5.30 | 2,276,994 | 5/5 | 0.386 | 5 |
+| `pbqp.dfs_bab_wdeg_vac` | 43/43 | 0.530 | 329,036 | 25/30 | 20.13 | 3.76 | 6,555,899 | 3/5 | 48.08 | 3 |
+
+CPU seconds per track (user and system time of the process, which includes
+reading the instance):
+
+| Configuration | Pairwise | Compiler | Layout |
+|---|---:|---:|---:|
+| `pbqp.dfs_bab_wdeg_edac` | 25.0 | 165.8 | 1.7 |
+| `pbqp.dfs_bab_wdeg_edac_rii_root` | 25.2 | 154.9 | 2.3 |
+| `pbqp.dfs_bab_wdeg_edac_rii` | 29.6 | 149.2 | 2.2 |
+| `pbqp.dfs_bab_wdeg_vac` | 25.3 | 160.9 | 1.0 (3 entries) |
+
+Ranking, primary rule (layout over its three common entries):
+
+| Rank | Configuration | Proved score | PAR2 score (s) | Above the best |
+|---:|---|---:|---:|---:|
+| 1 | `pbqp.dfs_bab_wdeg_edac` | 0.9444 | 6.91 | 0.0% |
+| 2 | `pbqp.dfs_bab_wdeg_vac` | 0.9444 | 6.93 | 0.2% |
+| 3 | `pbqp.dfs_bab_wdeg_edac_rii_root` | 0.9444 | 6.95 | 0.5% |
+| 4 | `pbqp.dfs_bab_wdeg_edac_rii` | 0.9444 | 6.99 | 1.1% |
+
+Sensitivity, all five layout entries, a refusal counted as unproved:
+
+| Rank | Configuration | Proved score | PAR2 score (s) | Above the best |
+|---:|---|---:|---:|---:|
+| 1 | `pbqp.dfs_bab_wdeg_edac` | 0.9444 | 6.96 | 0.00% |
+| 2 | `pbqp.dfs_bab_wdeg_edac_rii_root` | 0.9444 | 7.03 | 0.98% |
+| 3 | `pbqp.dfs_bab_wdeg_edac_rii` | 0.9444 | 7.07 | 1.60% |
+| 4 | `pbqp.dfs_bab_wdeg_vac` | 0.8111 | 22.91 | 229% |
+
+Per entry, where the configurations differ:
+
+- **Layout.** All four prove every entry they run, at the root except one:
+  the default needs 160 nodes and 0.33 s on `layout-3153-full`, against one
+  node and 0.78 s with RII at the root. On every layout entry RII at the
+  root costs time without saving any: 0.02–0.03 s against 0.01–0.02 s
+  at 470 variables, 0.38 s against 0.23 s on `layout-3153-feasible` and 0.70 s
+  against 0.51 s on `layout-17473-feasible`. The generated layout track does
+  not reproduce the chain component that reopened question 13. The default
+  proves all five entries in under a second.
+- **Compiler.** The same 25 instances are proved. The whole difference in
+  their seconds is `sqlite3VdbeExec.1`, proved at the root by all four: 3.99 s
+  for the default, 5.19 s with RII at the root, 5.27 s with RII throughout and
+  3.72 s with VAC. On the five open instances every configuration ends with
+  the same incumbent and the same root bound (12, 24, 25, 151 and 23). RII at
+  the root changes neither, and its node count at the limit (7.7 million
+  against 8.3 million) depends on load.
+- **Pairwise.** RII at the root changes the pairwise search hardly at all
+  (356,975 nodes against 357,222) and costs 1.0% in PAR2. RII at every node
+  cuts nodes by 18% and costs 24% in time, as in §5.
+
+### Conclusions
+
+- **First place.** The default, `pbqp.dfs_bab_wdeg_edac`, ranks first under
+  both rules. Under the primary rule VAC to depth 2 is 0.2% behind and RII at
+  the root 0.5% behind. Both are ties under the 1% margin, and the tie goes
+  to the default, which has fewer features. RII at every node is 1.1%
+  behind, just outside the margin. In the sensitivity ranking RII at the
+  root is second at 0.98%, at the edge of a tie. VAC falls to last, because
+  it cannot run two of the five layout entries.
+- **Noise.** All four have the same proved score, and the PAR2 margins are
+  0.2–1.1%. That is well inside the 7% that identical work varied under load
+  in pbqp-067, and this run had loads of 90–326 on 10 cores. Two
+  differences repeat across entries and the two RII variants, so they are
+  probably real: RII adds 0.01–0.44 s at the root on the layout entries and
+  about 1.2 s on `sqlite3VdbeExec.1`, and RII at every node costs about a
+  quarter more time on the pairwise track. The order of the first three is
+  not settled, and no task yet reruns them on a quiet machine: pbqp-140 lists
+  other close calls. pbqp-089 ranks them again among its contenders.
+- **Gains and losses of RII at the root.** It keeps the default's search: it
+  proves the same instances, has the same incumbents and almost the same
+  pairwise tree. It also avoids RII's 24% pairwise slowdown during search.
+  It removes the 160-node search on `layout-3153-full`. It costs time at the
+  root on every layout entry and on `sqlite3VdbeExec.1`, and on these tracks
+  it proves nothing the default does not. On the evidence here, its only
+  case is the outside chain component, which these tracks do not contain.
+- **The default stays `pbqp.dfs_bab_wdeg_edac`.** pbqp-089 decides the
+  default with RII at the root as one of its contenders. VAC to depth 2
+  needs a fix for its scaling range before it can run the whole layout
+  track.
+
+### Reproducing
+
+The comparison rule, the drivers, the run records, the session and load
+log and the `just check` log are in `campion/pbqp-133/` of the evidence
+archive (`~/projects/campion-evidence`), which is not tracked.
+`session.sh LABEL MANIFEST START END …` takes the measurement lock, logs
+`uptime`, and runs `interleave.py`. `interleave.py` runs one-entry manifests
+for the four configurations with the order rotated by entry, and records
+CPU seconds and peak RSS. `summarize.py WORKTREE EVIDENCE` applies
+`benchmarks/pbqp_study.py`'s summary with the layout track added and writes
+`summary.md`. From a checkout of the change, with the instance cache in
+`target/bench-cache`:
+
+```sh
+cargo build --release -p campion-bench
+E=~/projects/campion-evidence/campion/pbqp-133
+$E/session.sh pairwise benchmarks/pbqp-gap.toml 0 99 benchmarks/pbqp-dfs-bab.toml 0 99 benchmarks/pbqp-mid.toml 0 99
+$E/session.sh compiler-a benchmarks/pbqp-compiler.toml 0 25
+$E/session.sh compiler-b-layout benchmarks/pbqp-compiler.toml 25 30 benchmarks/pbqp-layout.toml 0 99
+python3 $E/summarize.py "$PWD" $E
+```
+
+The scripts hard-code the worktree and evidence paths at their top. Edit
+them to run elsewhere.

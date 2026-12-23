@@ -150,7 +150,13 @@ fn hard_instance() -> Instance<i64> {
 #[test]
 fn many_full_rounds_agree_across_thread_counts() {
     let instance = hard_instance();
-    for config in [DHBFS, Config { rii: true, ..DHBFS }] {
+    for config in [
+        DHBFS,
+        Config {
+            rii: Rii::Search,
+            ..DHBFS
+        },
+    ] {
         for limit in [1_500, 4_000] {
             let limits = Limits {
                 nodes: Some(limit),

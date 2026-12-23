@@ -38,7 +38,8 @@ then by PAR2 score. Under an equal proved score, a PAR2 score less than 1% above
 counts as a tie, and a tie goes to the solver with fewer non-default features, compared in
 this order: consistency (AC* before FDAC before EDAC, each before its variant with the
 alternating DAC root, then EDAC with VAC at the root, then to a depth limit), dead-end elimination (off before restricted before restricted with the
-root's every-pair pass), RII (off before on), ordering (LLVM's rule before the others, which
+root's every-pair pass), RII (off before the root's first propagation only before every search
+node), ordering (LLVM's rule before the others, which
 rank alike), search strategy (DFS before HBFS before the portfolio before parallel HBFS before
 deterministic parallel HBFS), restart policy (none before Luby) and primal component (none
 before a local-search seed before primal workers). A portfolio has every feature of the workers
@@ -105,7 +106,7 @@ class Configuration:
 
     consistency: str = "ac"
     dee: str = "off"
-    rii: bool = False
+    rii: str = "off"
     bucket_elimination: bool = False
     ordering: str = "llvm"
     strategy: str = "dfs"
@@ -130,6 +131,10 @@ CONSISTENCIES = ["ac", "fdac", "fdac_alt", "edac", "edac_alt", "vac_root", "vac"
 # `subst` is improving-substitution pruning at the root, which removes sets of options that no single
 # DEE witness dominates.
 DEAD_END_ELIMINATIONS = ["off", "dee", "dee_sns", "subst"]
+# RII in the root's first propagation only is a smaller change from the default than RII at every node.
+RIIS = ["off", "root", "search"]
+# How an ordering group's description names each RII setting other than off.
+RII_LABELS = {"root": "rii_root", "search": "rii"}
 ORDERINGS = {"llvm": 0, "ratio": 1, "max_degree": 1, "wdeg": 1}
 STRATEGIES = ["dfs", "hbfs", "portfolio", "phbfs", "dhbfs"]
 PARALLEL_STRATEGIES = {"portfolio", "phbfs", "dhbfs"}
@@ -140,7 +145,7 @@ WDEG_EDAC = Configuration(consistency="edac", ordering="wdeg")
 # The sequential exact configurations the study can rank, by id; see `exact::Config::NAMED`.
 CONFIGURATIONS = {
     "pbqp.dfs_bab": Configuration(),
-    "pbqp.dfs_bab_rii": Configuration(rii=True),
+    "pbqp.dfs_bab_rii": Configuration(rii="search"),
     "pbqp.dfs_bab_ratio": Configuration(ordering="ratio"),
     "pbqp.dfs_bab_max_degree": Configuration(ordering="max_degree"),
     "pbqp.dfs_bab_wdeg": Configuration(ordering="wdeg"),
@@ -149,8 +154,9 @@ CONFIGURATIONS = {
     "pbqp.dfs_bab_max_degree_edac": Configuration(consistency="edac", ordering="max_degree"),
     "pbqp.dfs_bab_wdeg_fdac": Configuration(consistency="fdac", ordering="wdeg"),
     "pbqp.dfs_bab_wdeg_edac": WDEG_EDAC,
-    "pbqp.dfs_bab_wdeg_fdac_rii": Configuration(consistency="fdac", ordering="wdeg", rii=True),
-    "pbqp.dfs_bab_wdeg_edac_rii": replace(WDEG_EDAC, rii=True),
+    "pbqp.dfs_bab_wdeg_fdac_rii": Configuration(consistency="fdac", ordering="wdeg", rii="search"),
+    "pbqp.dfs_bab_wdeg_edac_rii": replace(WDEG_EDAC, rii="search"),
+    "pbqp.dfs_bab_wdeg_edac_rii_root": replace(WDEG_EDAC, rii="root"),
     "pbqp.dfs_bab_wdeg_fdac_alt": Configuration(consistency="fdac_alt", ordering="wdeg"),
     "pbqp.dfs_bab_wdeg_edac_alt": replace(WDEG_EDAC, consistency="edac_alt"),
     "pbqp.dfs_bab_wdeg_edac_dee": replace(WDEG_EDAC, dee="dee"),
@@ -207,7 +213,7 @@ PORTFOLIO_FEATURES = {
     1: WDEG_EDAC,
     2: WDEG_EDAC,
     4: replace(WDEG_EDAC, restart="luby"),
-    8: replace(WDEG_EDAC, restart="luby", rii=True),
+    8: replace(WDEG_EDAC, restart="luby", rii="search"),
 }
 # The workers of `exact::Portfolio::primal`, as campion-bench prints them: one exact worker and
 # three primal workers, each primal worker with seed 0.
@@ -453,7 +459,7 @@ def describe(group: Configuration) -> str:
     """Returns the settings of an ordering group that differ from `pbqp.dfs_bab`, such as `edac, hbfs`."""
     default = Configuration()
     parts = [
-        ("rii" if name == "rii" else str(value))
+        (RII_LABELS[value] if name == "rii" else str(value))
         for name, value in asdict(group).items()
         if name != "ordering" and value != getattr(default, name)
     ]
@@ -560,7 +566,7 @@ def features(solver: str) -> tuple[int, int, int, int, int, int, int, int]:
     return (
         CONSISTENCIES.index(config.consistency),
         DEAD_END_ELIMINATIONS.index(config.dee),
-        int(config.rii),
+        RIIS.index(config.rii),
         ORDERINGS[config.ordering],
         STRATEGIES.index(config.strategy),
         RESTARTS.index(config.restart),

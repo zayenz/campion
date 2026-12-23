@@ -70,7 +70,11 @@ pub(crate) fn repair<C: ExactCost, O: Observer<C> + ?Sized>(
     };
     let config = exact::Config {
         seed: None,
-        rii: repair.rii,
+        rii: if repair.rii {
+            exact::Rii::Search
+        } else {
+            exact::Rii::Off
+        },
         ..exact::Config::DFS_BAB_WDEG_EDAC
     };
     let mut clock = RootClock {

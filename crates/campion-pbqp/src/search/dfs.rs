@@ -119,6 +119,9 @@ pub(crate) struct Setup {
     /// ([`Dee::RootSubstitutability`](crate::exact::Dee::RootSubstitutability)),
     /// which `settings` must run.
     pub(crate) root_checks_every_pair: bool,
+    /// Whether RII, which `settings` must run, stops after the root's first
+    /// propagation ([`Rii::Root`](crate::exact::Rii::Root)).
+    pub(crate) rii_at_root_only: bool,
     /// VACε, if the root and the search nodes down to its depth, once
     /// stable, enforce it on an instance scaled by its K
     /// ([`Vac`](crate::exact::Vac)). The certificate records K.
@@ -756,7 +759,8 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     }
 
     /// Propagates the root to its fixpoint, pruning with `upper_bound`, at
-    /// least the incumbent's bound, with the alternating DAC passes, then
+    /// least the incumbent's bound, then stops RII if the setup runs it at
+    /// the root only, then runs the alternating DAC passes, then
     /// the check of every pair of options, then VAC, then improving
     /// substitutions and then the selection and evaluation of the clique
     /// slot if the setup asks for them, and
@@ -777,6 +781,9 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             .state
             .propagate(upper_bound, Stop::AtFixpoint)
             .expect("a new state takes any bound");
+        if self.setup.rii_at_root_only {
+            self.state.stop_degree_two();
+        }
         if outcome == Outcome::Stable && self.setup.root_dac == RootDac::Alternating {
             outcome = self.alternate_dac_orders(upper_bound);
         }

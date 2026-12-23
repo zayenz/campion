@@ -109,7 +109,7 @@
 //! upper bound can leave a c₀ beyond the optimum, and when RII or RM created
 //! an edge during the root's propagation. The certificate is taken at the
 //! root, so reductions below it leave it valid. Only
-//! [`Config::rii`] runs RII during search, and only [`Config::rm`] runs RM.
+//! [`Config::rii`] runs RII, and only [`Config::rm`] runs RM.
 //! It covers the live options under the assumptions. After VAC it
 //! reparametrises K times the normalised tables and records K as its
 //! [`scale`](Certificate::scale). It certifies the root's bound c₀ and no
@@ -214,8 +214,9 @@
 //!   `dfs`, `hbfs`, `phbfs`, `dhbfs:K` or `luby:UNIT`, `order` is `llvm`, `ratio`, `max_degree`
 //!   or `wdeg`, `consistency` is `ac`, `fdac`, `edac:BUDGET`, or `fdac_alt`
 //!   or `edac_alt:BUDGET` for the same with the alternating root passes of
-//!   [`RootDac::Alternating`], `branching` is `binary` or `dway`, `rii` and
-//!   `rm` are `on` or `off`, `dee` is `off`, `restricted` or `sns` for
+//!   [`RootDac::Alternating`], `branching` is `binary` or `dway`, `rii` is
+//!   `off`, `root` for [`Rii::Root`] or `on` for [`Rii::Search`], `rm` is
+//!   `on` or `off`, `dee` is `off`, `restricted` or `sns` for
 //!   [`Dee::RootSubstitutability`], `vac` is `off`, `root:K` for [`Vac`]
 //!   with scale K at the root only, or `depth:D:K` for scale K down to
 //!   depth D ≥ 1, `lap` is `on` or `off` for [`Config::lap`], `subst` is
@@ -850,6 +851,31 @@ pub enum RootDac {
     Alternating,
 }
 
+/// Where RII, the degree-two reduction, runs ([`Config::rii`]).
+///
+/// - **What it keeps.** RII eliminates a node of degree two and joins its
+///   neighbours by an edge that carries the least cost through it, which
+///   backpropagation reads to choose the node's option at a leaf.
+/// - **Certificates.** An edge that RII creates while the root propagates
+///   leaves an i64 result without a certificate, under
+///   [`Root`](Self::Root) as under [`Search`](Self::Search).
+/// - **Proofs.** [`proof::solve_exact`](crate::proof::solve_exact) logs each
+///   elimination with `red`-introduced literals wherever it runs, and refuses
+///   RII together with dead-end elimination or VAC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rii {
+    /// RII never runs.
+    Off,
+    /// RII runs only in the root's first propagation to its fixpoint, after
+    /// the assumptions. The nodes it eliminates there stay eliminated, with
+    /// their reconstruction data, and no later propagation runs it: not the
+    /// root's later passes, such as alternating DAC rounds or VAC, and no
+    /// search node below the root.
+    Root,
+    /// RII runs at the root and at every search node.
+    Search,
+}
+
 /// Whether and how propagation removes dominated options by dead-end
 /// elimination (DEE; de Givry, Prestwich & O'Sullivan 2013), after the soft
 /// arc consistency.
@@ -1161,10 +1187,9 @@ pub struct Config {
     /// The local search that improves on the RN seed before the search
     /// starts, if any. A warm start replaces it too.
     pub local_search: Option<LocalSearchSeed>,
-    /// Whether RII, the degree-two reduction, runs at every search node. An
-    /// edge it creates while the root propagates leaves an i64 result without
-    /// a certificate.
-    pub rii: bool,
+    /// Where RII, the degree-two reduction, runs. An edge it creates while
+    /// the root propagates leaves an i64 result without a certificate.
+    pub rii: Rii,
     /// Whether RM, the merge reduction, runs at every search node. No named
     /// configuration turns it on. Like RII, an edge it creates while the root
     /// propagates leaves an i64 result without a certificate.
@@ -1305,7 +1330,7 @@ impl Config {
         order: Order::Rule(Selection::Llvm),
         seed: Some(heuristic::Config::RN_LLVM),
         local_search: None,
-        rii: false,
+        rii: Rii::Off,
         rm: false,
         consistency: Consistency::AcStar,
         dee: Dee::Off,
@@ -1320,7 +1345,7 @@ impl Config {
     /// `pbqp.dfs_bab_rii`. It is a benchmark id for measuring RII, not a
     /// registered algorithm.
     pub const DFS_BAB_RII: Self = Self {
-        rii: true,
+        rii: Rii::Search,
         ..Self::DFS_BAB
     };
 
@@ -1389,7 +1414,7 @@ impl Config {
     /// search: `pbqp.dfs_bab_wdeg_fdac_rii`. It is a benchmark id for
     /// measuring the combination, not a registered algorithm.
     pub const DFS_BAB_WDEG_FDAC_RII: Self = Self {
-        rii: true,
+        rii: Rii::Search,
         ..Self::DFS_BAB_WDEG_FDAC
     };
 
@@ -1397,7 +1422,16 @@ impl Config {
     /// search: `pbqp.dfs_bab_wdeg_edac_rii`. It is a benchmark id for
     /// measuring the combination, not a registered algorithm.
     pub const DFS_BAB_WDEG_EDAC_RII: Self = Self {
-        rii: true,
+        rii: Rii::Search,
+        ..Self::DFS_BAB_WDEG_EDAC
+    };
+
+    /// [`DFS_BAB_WDEG_EDAC`](Self::DFS_BAB_WDEG_EDAC) with RII in the
+    /// root's first propagation only ([`Rii::Root`]):
+    /// `pbqp.dfs_bab_wdeg_edac_rii_root`. It is a benchmark id for measuring
+    /// RII as a default candidate, not a registered algorithm.
+    pub const DFS_BAB_WDEG_EDAC_RII_ROOT: Self = Self {
+        rii: Rii::Root,
         ..Self::DFS_BAB_WDEG_EDAC
     };
 
@@ -1595,7 +1629,7 @@ impl Config {
     /// `pbqp.dfs_bab_wdeg_vac` is `pbqp.dfs_bab_wdeg_edac` with
     /// [`Vac::DEFAULT`]; its `vac` part stands in for `edac`. The
     /// benchmark ids follow
-    /// `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_dee|_dee_sns][_rii][_luby][_ls][_lap][_subst][_be]`, each part naming a
+    /// `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_dee|_dee_sns][_rii|_rii_root][_luby][_ls][_lap][_subst][_be]`, each part naming a
     /// change from [`DFS_BAB`](Self::DFS_BAB): `STRATEGY` is `dfs_bab`,
     /// `hbfs` for [`Strategy::Hbfs`], `phbfs` for
     /// [`Strategy::ParallelHbfs`] or `dhbfs` for
@@ -1605,7 +1639,7 @@ impl Config {
     /// the same with [`RootDac::Alternating`], `_dee` turns on
     /// [`Dee::Restricted`] and `_dee_sns` [`Dee::RootSubstitutability`],
     /// `_rii` turns on RII during
-    /// search, `_luby` restarts on the Luby schedule with a unit of 100
+    /// search and `_rii_root` RII in the root's first propagation only, `_luby` restarts on the Luby schedule with a unit of 100
     /// failures, `_ls` improves the seed by 10,000 moves of descent,
     /// `_lap` keeps the LAP clique bound, `_subst` runs
     /// improving-substitution pruning at the root, and `_be` solves a narrow
@@ -1630,7 +1664,7 @@ impl Config {
     /// The registry of named configurations and their ids, in the order
     /// that [`Portfolio`]'s text form prefers them. New entries go at the end,
     /// so that printed portfolios keep their text.
-    pub(crate) const NAMED: [(Self, &'static str); 30] = [
+    pub(crate) const NAMED: [(Self, &'static str); 31] = [
         (Self::DFS_BAB, "pbqp.dfs_bab"),
         (Self::DFS_BAB_RII, "pbqp.dfs_bab_rii"),
         (Self::DFS_BAB_WDEG, "pbqp.dfs_bab_wdeg"),
@@ -1661,6 +1695,7 @@ impl Config {
         (Self::DFS_BAB_WDEG_EDAC_LAP, "pbqp.dfs_bab_wdeg_edac_lap"),
         (Self::DFS_BAB_WDEG_EDAC_SUBST, "pbqp.dfs_bab_wdeg_edac_subst"),
         (Self::DFS_BAB_WDEG_EDAC_BE, "pbqp.dfs_bab_wdeg_edac_be"),
+        (Self::DFS_BAB_WDEG_EDAC_RII_ROOT, "pbqp.dfs_bab_wdeg_edac_rii_root"),
     ];
 }
 
@@ -2199,6 +2234,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
         settings: Settings::new(search_classes(config)),
         root_dac: root_dac(config.consistency),
         root_checks_every_pair: config.dee == Dee::RootSubstitutability,
+        rii_at_root_only: config.rii == Rii::Root,
         vac: config.vac,
         lap: config.lap,
         subst: config.subst,
@@ -2401,7 +2437,7 @@ pub(crate) fn scale_cutoff<C: ExactCost>(upper_bound: C, scale: NonZeroU32) -> C
 fn search_classes(config: Config) -> Classes {
     let mut classes = Classes::SEARCH;
     if let Some(rules) = &mut classes.reductions {
-        rules.degree_two = config.rii;
+        rules.degree_two = config.rii != Rii::Off;
         rules.merge = config.rm;
     }
     (classes.directional_projection, classes.existential_projection) = match config.consistency {

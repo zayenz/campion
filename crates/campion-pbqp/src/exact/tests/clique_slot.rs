@@ -498,7 +498,11 @@ fn frontier_strategies_refuse_the_slot_and_proofs_take_it_only_under_dfs() {
             ..LAP
         },
         VAC_LAP,
-        Config { rii: true, ..LAP },
+        Config {
+            rii: Rii::Search,
+            ..LAP
+        },
+        Config { rii: Rii::Root, ..LAP },
         Config { rm: true, ..LAP },
         Config {
             strategy: Search::Hbfs,
