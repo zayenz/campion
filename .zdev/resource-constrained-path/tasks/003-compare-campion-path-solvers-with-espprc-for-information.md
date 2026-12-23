@@ -3,7 +3,7 @@ schema_version = 1
 id = "resource-constrained-path-003"
 key = "benchmark"
 area = "resource-constrained-path"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -28,14 +28,24 @@ Comparable runs need the same problem on both sides, as the external review of 2
 
 ## Done when
 
-- [ ] Reproduction instructions pin an ESPPRC revision and record compiler/build options, hardware, threads, repetitions and whether graph conversion is included in timing.
-- [ ] The conversion states how elementarity, cost signs, source and sink, and resources map between the two solvers, and a small case shows both sides solve the same problem.
-- [ ] A shared input set includes compatible bundled ESPPRC fixtures and seeded cases varying graph size/density, resource tightness and signed costs; any unsupported fixtures are identified with their reason.
-- [ ] Measurements compare the simple solver, the bidirectional solver, the bucket-screened variant and ESPPRC on identical supported inputs and pricing sequences, recording runtime, cost, completion or timeout and available search counters.
-- [ ] Solutions pass the independent checker, small-instance optima agree with enumeration, and larger cost disagreements are investigated rather than silently included as comparable timings. External timeouts are reported as incomplete runs, not infeasibility.
-- [ ] A concise report records observed algorithm trade-offs and limitations without a speed threshold, with commands and inputs sufficient to reproduce the comparison.
+- [x] Reproduction instructions pin an ESPPRC revision and record compiler/build options, hardware, threads, repetitions and whether graph conversion is included in timing.
+- [x] The conversion states how elementarity, cost signs, source and sink, and resources map between the two solvers, and a small case shows both sides solve the same problem.
+- [x] A shared input set includes compatible bundled ESPPRC fixtures and seeded cases varying graph size/density, resource tightness and signed costs; any unsupported fixtures are identified with their reason.
+- [x] Measurements compare the simple solver, the bidirectional solver, the bucket-screened variant and ESPPRC on identical supported inputs and pricing sequences, recording runtime, cost, completion or timeout and available search counters.
+- [x] Solutions pass the independent checker, small-instance optima agree with enumeration, and larger cost disagreements are investigated rather than silently included as comparable timings. External timeouts are reported as incomplete runs, not infeasibility.
+- [x] A concise report records observed algorithm trade-offs and limitations without a speed threshold, with commands and inputs sufficient to reproduce the comparison.
 
 ## Validation
 
 - Run a small end-to-end comparison and the chosen informational measurements; retain raw results outside tracked files.
 - Run git diff --check; run just check if repository code changes.
+
+## Result
+
+Added a benchmark-only ESPPRC comparison (just espprc-reference) over its bundled fixtures and 32 generated pricing sequences, with a report of times, counters, incomplete runs and limitations. No two solvers disagreed on any cost. ESPPRC won on sri14, sri20 and wide40_deep; forward labelling won on the 27 generated instances that all finished.
+
+Validation:
+
+- crate tests, clippy and docs passed on main 47647dd2; just check passed before the rebase
+- just espprc-reference rerun on truck and the eight 10-node instances: all costs agree
+- independent verifier PASS after two corrections: tables recomputed from raw records, 3,088 returned paths rechecked

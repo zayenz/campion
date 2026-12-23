@@ -38,6 +38,7 @@ tool it needs:
 | `just crosscheck-stable-matching` | Python `matching` (`stable-matching` group) | Gale-Shapley and stable roommates manifests (incomplete-list roommates live in a separate manifest because `matching` rejects them) |
 | `just crosscheck-emeans` | Faiss `NumpyEmeans` (`emeans` group) | Experimental e-means on SIFT and DEEP subsets by median nearest-final-centroid SSE over seeds |
 | `just flow-reference` | OR-Tools `SimpleMinCostFlow` (`crosscheck` group) | Times OR-Tools against `campion flow min-cost` with SSP and network simplex on every network of the two min-cost flow manifests, requiring the same cost, and prints medians and paired ratios |
+| `just espprc-reference` | ESPPRC at a pinned revision (cloned and built in `target/espprc`) | Solves ESPPRC's bundled fixtures and seeded instances, each with a pricing sequence of repriced costs, with the three resource-constrained path solvers and ESPPRC; checks every path, compares costs with each other and with enumeration, and prints medians and paired ratios |
 | `just veripb` | VeriPB 3.0.2 (installed to `target/tools`) | OPB encodings of PBQP fixtures and the proof tests of `campion-proof`, `campion-clique` and `campion-machine-scheduling` |
 | `just proof-check` | VeriPB 3.0.2 | Runs the proof-logging PBQP solvers on `benchmarks/pbqp-proof.toml` (with and without proof mode) and reports solve times, proof sizes, and VeriPB verdicts |
 

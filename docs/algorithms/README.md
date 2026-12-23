@@ -149,3 +149,10 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [Katz centrality by fixed-point iteration](network-katz.md)
 - [Node and edge betweenness by Brandes' algorithm](network-betweenness.md)
 - [PageRank by power iteration](network-pagerank.md)
+
+## Resource-constrained paths
+
+`campion-resource-constrained-path` is a library without registry entries, CLI or bindings
+yet, so it has no algorithm pages.
+
+- [Resource-constrained path solvers compared with ESPPRC](resource-constrained-path-espprc.md) (comparison)

@@ -111,6 +111,21 @@ flow-reference *options:
     cargo build --release --locked -p campion-cli -p campion-bench
     uv run --locked --isolated --only-group crosscheck python benchmarks/flow_reference.py target/release/campion target/release/campion-bench {{ options }}
 
+# Compare the resource-constrained path solvers with ESPPRC, cloned at a pinned revision into target/espprc; raw records go to target/espprc/results.
+[positional-arguments]
+espprc-reference *options:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    revision=163258d14db25129fcfea3ecf1aba3997717218b
+    source=target/espprc/source
+    [ -d "$source" ] || git clone --quiet https://github.com/rezamirjaliliphd/ESPPRC.git "$source"
+    git -C "$source" checkout --quiet "$revision" 2>/dev/null || { git -C "$source" fetch --quiet origin; git -C "$source" checkout --quiet "$revision"; }
+    cmake -S benchmarks/espprc -B target/espprc/build -DCMAKE_BUILD_TYPE=Release -DESPPRC_SOURCE_DIR="$PWD/$source" \
+        -DCMAKE_DISABLE_FIND_PACKAGE_fmt=ON -DCMAKE_DISABLE_FIND_PACKAGE_spdlog=ON
+    cmake --build target/espprc/build
+    cargo build --release --locked -p campion-resource-constrained-path --example espprc_reference
+    uv run --script benchmarks/espprc_reference.py target/release/examples/espprc_reference target/espprc/build/espprc-driver "$source" "$@"
+
 # Solve a manifest's instances with every proof-logging solver, with and without proofs, and check every proof with VeriPB, by default the PBQP proof manifest.
 proof-check manifest="benchmarks/pbqp-proof.toml" timeout="600": veripb-tool
     cargo build --release --locked -p campion-cli -p campion-bench
