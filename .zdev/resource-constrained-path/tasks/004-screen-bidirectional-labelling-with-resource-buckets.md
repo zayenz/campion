@@ -3,7 +3,7 @@ schema_version = 1
 id = "resource-constrained-path-004"
 key = "bucket-screening"
 area = "resource-constrained-path"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -26,12 +26,21 @@ The user's agreed plan for this area (brief.md, 2026-11-13) includes resource bu
 
 ## Done when
 
-- [ ] Bucket screening is a switch on the bidirectional solver; with it off, the solver and its counters behave exactly as before.
-- [ ] The module docs state each screening rule and why it is sound under the model's assumptions, including zero increments and large jumps.
-- [ ] With screening on, completed results agree with the simple solver and the oracle on the brief's testing cases, and returned paths pass the checker.
-- [ ] A short note in the module docs or the task result compares label, dominance and join counts with screening off and on over the shared seeded cases.
+- [x] Bucket screening is a switch on the bidirectional solver; with it off, the solver and its counters behave exactly as before.
+- [x] The module docs state each screening rule and why it is sound under the model's assumptions, including zero increments and large jumps.
+- [x] With screening on, completed results agree with the simple solver and the oracle on the brief's testing cases, and returned paths pass the checker.
+- [x] A short note in the module docs or the task result compares label, dominance and join counts with screening off and on over the shared seeded cases.
 
 ## Validation
 
 - Run `just check`.
 - Run the shared oracle comparisons with screening off and on.
+
+## Result
+
+BidirectionalWorkspace::with_bucket_screening skips label comparisons by resource bucket, off by default, with the same results. On 1,000 seeded small solves it cut dominance and join checks from 689 to 399 for 454 bucket checks; on the verifier's instances of 14 to 32 nodes it saved about 8.3 million comparisons for 0.54 million bucket checks. Resource 0 and the cap of 16 buckets are untuned.
+
+Validation:
+
+- just check: every step passed, the last one (cpp-archive-test) in a separate run after a time limit
+- Independent verifier: PASS, with 24,000 random solves equal with screening on and off and 3,000 optima matching exhaustive search

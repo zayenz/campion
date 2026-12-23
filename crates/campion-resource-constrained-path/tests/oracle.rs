@@ -1,6 +1,6 @@
 //! Compares every solver with the exhaustive oracle on hand-built and seeded instances.
 
-use campion_core::{Limits, Outcome, Status};
+use campion_core::{Limits, Outcome, Report, Status};
 use campion_graph::{Digraph, EdgeId, NodeId};
 use campion_random::SplitMix64;
 use campion_resource_constrained_path::bidirectional::{self, BidirectionalWorkspace};
@@ -11,8 +11,16 @@ use campion_testkit::{assert_claims_hold, best_accepted_cost, proven_optimum};
 
 type Solve = fn(&Instance, Limits) -> PathReport;
 
-fn solvers() -> [(&'static str, Solve); 2] {
-    [("labelling", labelling::solve), ("bidirectional", bidirectional::solve)]
+fn solvers() -> [(&'static str, Solve); 3] {
+    [
+        ("labelling", labelling::solve),
+        ("bidirectional", bidirectional::solve),
+        ("bucket-screened", bucket_screened),
+    ]
+}
+
+fn bucket_screened(instance: &Instance, limits: Limits) -> PathReport {
+    BidirectionalWorkspace::with_bucket_screening().solve(instance, limits)
 }
 
 /// Builds an instance from node 0 to `sink` with one `(tail, head)` pair and cost per edge,
@@ -210,6 +218,24 @@ fn a_path_through_every_node_is_joined_at_the_edge_caps() {
     }
 }
 
+/// One resource with a budget near `u64::MAX`, so that each bucket spans about 2^60.
+/// Two equal parallel edges lead to node 1 and consume nothing. The cheapest feasible
+/// path, 0-1-3-4, joins halves that both consume about half the budget and together
+/// exactly the budget. Edge 3 jumps from 0 to exactly the budget in one step. Through
+/// node 3 from the source, every way on overflows.
+fn large_jumps() -> Instance {
+    let budget = u64::MAX - 1;
+    let arcs = [(0, 1), (0, 1), (1, 2), (2, 4), (0, 3), (3, 4), (3, 2), (1, 3)];
+    let costs = [1, 1, 1, 1, -10, -10, -10, -1];
+    let consumption = [0, 0, 0, budget, budget, budget / 2 + 1, 0, budget / 2 - 1];
+    instance(5, &arcs, &costs, &consumption, &[budget], 4)
+}
+
+#[test]
+fn large_jumps_and_overflowing_sums_stay_within_the_budget() {
+    assert_eq!(assert_solvers_agree(&large_jumps()), Some(-10));
+}
+
 #[test]
 fn workspaces_count_labels_dominance_and_joins() {
     let instance = competing_visited_sets();
@@ -217,12 +243,13 @@ fn workspaces_count_labels_dominance_and_joins() {
     forward.solve(&instance, Limits::default());
     let counts = forward.counts();
     assert!(counts.labels > 0 && counts.dominance_checks > 0);
-    assert_eq!(counts.join_checks, 0);
+    assert_eq!((counts.join_checks, counts.bucket_checks), (0, 0));
 
     let mut bidirectional = BidirectionalWorkspace::default();
     bidirectional.solve(&instance, Limits::default());
     let counts = bidirectional.counts();
     assert!(counts.labels > 0 && counts.join_checks > 0);
+    assert_eq!(counts.bucket_checks, 0);
     bidirectional.solve(&instance, Limits::default());
     assert_eq!(bidirectional.counts(), counts);
 }
@@ -298,6 +325,7 @@ fn random_instances(seed: u64) -> [Instance; 2] {
 fn seeded_instances_agree_with_the_oracle_before_and_after_repricing() {
     let mut labelling = LabellingWorkspace::default();
     let mut bidirectional = BidirectionalWorkspace::default();
+    let mut screened = BidirectionalWorkspace::with_bucket_screening();
     for seed in 0..500 {
         let [mut instance, repriced] = random_instances(seed);
         for round in 0..2 {
@@ -310,6 +338,31 @@ fn seeded_instances_agree_with_the_oracle_before_and_after_repricing() {
             assert_eq!(proven_optimum(&instance, &report.outcome), optimum, "seed {seed}");
             let report = bidirectional.solve(&instance, Limits::default());
             assert_eq!(proven_optimum(&instance, &report.outcome), optimum, "seed {seed}");
+            let report = screened.solve(&instance, Limits::default());
+            assert_eq!(proven_optimum(&instance, &report.outcome), optimum, "seed {seed}");
         }
     }
+}
+
+/// Screening skips only comparisons that cannot matter, so it changes nothing but the
+/// comparison counts, and on the seeded instances it skips some.
+#[test]
+fn bucket_screening_changes_only_comparison_counts() {
+    let mut plain = BidirectionalWorkspace::default();
+    let mut screened = BidirectionalWorkspace::with_bucket_screening();
+    let (mut plain_comparisons, mut screened_comparisons) = (0, 0);
+    for seed in 0..500 {
+        for instance in random_instances(seed) {
+            let Report { outcome, statistics } = plain.solve(&instance, Limits::default());
+            let screened_report = screened.solve(&instance, Limits::default());
+            assert_eq!(screened_report.outcome, outcome, "seed {seed}");
+            assert_eq!(screened_report.statistics.nodes, statistics.nodes, "seed {seed}");
+            let (plain_counts, screened_counts) = (plain.counts(), screened.counts());
+            assert_eq!(screened_counts.labels, plain_counts.labels, "seed {seed}");
+            assert!(screened_counts.join_checks <= plain_counts.join_checks, "seed {seed}");
+            plain_comparisons += plain_counts.dominance_checks + plain_counts.join_checks;
+            screened_comparisons += screened_counts.dominance_checks + screened_counts.join_checks;
+        }
+    }
+    assert!(screened_comparisons < plain_comparisons);
 }

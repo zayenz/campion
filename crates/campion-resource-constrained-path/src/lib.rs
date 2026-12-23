@@ -12,7 +12,7 @@
 //! - [`labelling`] solves by forward labelling with dominance between paths that end at
 //!   the same node.
 //! - [`bidirectional`] solves by labelling from both ends and joining the labels where
-//!   they meet.
+//!   they meet. Its workspace can screen comparisons with resource buckets.
 //! - [`brute_force`] holds the oracle that tests compare the solvers with.
 //!
 //! Both solvers have a workspace that reuses its storage between solves and reports the

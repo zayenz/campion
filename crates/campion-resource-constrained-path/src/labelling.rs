@@ -65,11 +65,12 @@
 //! costs can be negative.
 //!
 //! [`LabellingWorkspace::counts`] reports the labels stored and the dominance checks of
-//! the last solve; forward labelling joins nothing, so its join count is zero.
+//! the last solve. Forward labelling joins nothing and does not screen, so its join and
+//! bucket counts are zero.
 
 use campion_core::{Limits, Report};
 
-use crate::search::{self, Effort, LabelSearch, Side};
+use crate::search::{self, Effort, LabelSearch, Screening, Side};
 use crate::{Instance, LabelCounts, PathReport};
 
 /// Finds a cheapest elementary path within every budget by forward labelling, as the
@@ -112,7 +113,7 @@ impl LabellingWorkspace {
         // A label not at the sink misses at least the sink, so it has fewer than n - 1
         // edges and this cap never stops it.
         let max_edges = instance.graph().node_count() as usize - 1;
-        self.search.start(instance, Side::Forward, max_edges);
+        self.search.start(instance, Side::Forward, max_edges, Screening::Off);
         let end = self.search.run(instance, None, &mut effort);
         let solution = self.search.best().map(|best| {
             let mut path: Vec<_> = self.search.edges_to_root(best).collect();

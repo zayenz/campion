@@ -112,15 +112,89 @@
 //! infeasible after a complete solve, and feasible or unknown with no bound after a
 //! stopped one.
 //!
+//! # Bucket screening
+//!
+//! A workspace made by [`BidirectionalWorkspace::with_bucket_screening`] screens the
+//! comparisons between labels with resource buckets. The idea of grouping labels by
+//! intervals of resource consumption comes from Sadykov, Uchoa and Pessoa, "A bucket
+//! graph-based labeling algorithm with application to vehicle routing", Transportation
+//! Science 55(1), 2021. This crate takes only that idea. The layout and the rules below
+//! are its own, stated and argued here. The searches keep their order, oldest label
+//! first, and screening only skips comparisons.
+//!
+//! Each search splits the labels listed at a node into buckets by their consumption of
+//! resource 0, so a caller should put the most binding resource first. With a budget B
+//! on resource 0, each node has M = min(B + 1, 16) buckets of width w = ⌊B / M⌋ + 1, and
+//! bucket i holds the labels whose consumption u of resource 0 has ⌊u / w⌋ = i. Every
+//! listed label consumes at most B, and M·w > B, so it falls in one of the M buckets.
+//! Each bucket records the lower end i·w of its interval and the least cost of its
+//! labels. Without screening, or without resources, each node has one bucket.
+//!
+//! Four rules skip comparisons. Let h be the bucket of a label L.
+//!
+//! - **R1.** A listed label K can dominate a new label L only if K consumes no more of
+//!   resource 0 and costs no more. Division rounding down is monotone, so K is in a
+//!   bucket up to h, and that bucket's least cost is at most L's. The test of whether a
+//!   listed label dominates L skips the buckets after h, and the buckets whose least
+//!   cost exceeds L's.
+//! - **R2.** L can dominate a listed label K only if K consumes at least as much of
+//!   resource 0, so K is in a bucket from h onwards. The removal of the labels L
+//!   dominates skips the buckets before h. They lose no label, so their least costs stay
+//!   exact.
+//! - **R3.** A forward label f and a backward label b join within the budgets only if
+//!   f's consumption of resource 0 plus b's is at most B. Every label in a backward
+//!   bucket consumes at least its lower end, and the lower ends ascend, so the join of f
+//!   stops at the first backward bucket whose lower end plus f's consumption exceeds B or
+//!   overflows.
+//! - **R4.** The join of f skips a backward bucket when f's cost plus the bucket's least
+//!   cost exceeds the cost of the cheapest path held so far, either from before this
+//!   node or from this node's earlier pairs. Every pair it skips then costs more than a
+//!   path already held.
+//!
+//! Each rule compares only the stored consumption and cost of the labels involved with
+//! the fixed interval of a bucket. None depends on how a label reached its consumption,
+//! on the order in which labels are processed, or on a resource that grows along every
+//! edge. So the rules hold for the whole model:
+//!
+//! - An edge that consumes nothing leaves a label in its parent's bucket, which the
+//!   rules treat like any other.
+//! - An edge that consumes much in one step can move a label to any bucket, or skip
+//!   buckets, and the rules still compare actual consumptions.
+//! - A consumption that overflows is never stored, since it exceeds every budget, and
+//!   R3 treats an overflowing sum as over the budget.
+//! - Two equal labels share a bucket whose least cost is at most their cost, so R1 tests
+//!   that bucket and the older label still wins.
+//!
+//! Every comparison that R1 or R2 skips is a dominance test that would have failed. So
+//! the searches store the same labels in the same order, mark the same labels
+//! dominated, extend the same labels and stop at the same node limit as without
+//! screening, and the [argument](self#why-dominance-loses-no-path) that dominance loses
+//! no path holds unchanged. Every pair that R3 or R4 skips is over a budget or costs
+//! more than a path already held, so it could not change the path the join takes.
+//!
+//! The join keeps, at each node, the pair with the least cost, then the least forward
+//! label, then the least backward label, by their order of storage. It takes that pair
+//! when it is cheaper than the path held from earlier nodes. Without screening the join
+//! visits each node's pairs in that order, so this is the first cheapest pair. With
+//! screening it visits them in another order and skips only pairs that could not be
+//! taken, so a solve that no time limit stops returns the same path either way.
+//!
+//! Extending a label compares it only with the instance's bounds, never with other
+//! labels, so screening has nothing to skip there.
+//!
 //! # Counts
 //!
 //! [`BidirectionalWorkspace::counts`] adds the [`LabelCounts`] of the two searches and
-//! counts every pair the join examined.
+//! counts every pair the join examined. With screening it also counts every bucket test
+//! of R1, R3 and R4. Screening never adds a pair to the join, so the join count can only
+//! fall. The dominance count can rise as well as fall: the test of whether a listed label
+//! dominates a new one stops at the first that does, and the buckets visit the listed
+//! labels in another order.
 
 use campion_core::{Limits, Report, Solution};
 use campion_graph::{EdgeId, NodeId};
 
-use crate::search::{self, Effort, LabelSearch, SearchEnd, Side};
+use crate::search::{self, Bucket, Effort, LabelSearch, Screening, SearchEnd, Side};
 use crate::{Instance, LabelCounts, PathReport};
 
 /// Finds a cheapest elementary path within every budget by bidirectional labelling, as
@@ -153,14 +227,49 @@ pub fn solve(instance: &Instance, limits: Limits) -> PathReport {
 ///
 /// A pricing loop can reuse one workspace, so that its buffers grow to the largest
 /// search and stay. Each solve clears it first, so earlier solves never change a result.
+/// The default workspace does not screen; [`with_bucket_screening`](Self::with_bucket_screening)
+/// makes one that does.
 #[derive(Debug, Clone, Default)]
 pub struct BidirectionalWorkspace {
     forward: LabelSearch,
     backward: LabelSearch,
+    screening: Screening,
     join_checks: u64,
+    bucket_checks: u64,
 }
 
 impl BidirectionalWorkspace {
+    /// Returns an empty workspace whose solves use
+    /// [bucket screening](self#bucket-screening). Unless a time limit stops
+    /// them, they return the same outcome, search nodes and labels as a default
+    /// workspace's, and join no more pairs.
+    ///
+    /// ```
+    /// use campion_core::{Limits, SolutionChecker};
+    /// use campion_graph::{Digraph, NodeId};
+    /// use campion_resource_constrained_path::{Instance, bidirectional};
+    ///
+    /// // Node 0 reaches node 3 through node 1 or node 2, and both reach node 3 directly
+    /// // or through each other. One resource, with a budget of 6.
+    /// let graph = Digraph::from_edges(4, &[0, 0, 1, 2, 1, 2], &[1, 2, 3, 3, 2, 1])?;
+    /// let consumption = vec![1, 3, 3, 1, 1, 1];
+    /// let instance = Instance::new(graph, NodeId::new(0), NodeId::new(3), consumption, vec![6], vec![2, 1, 2, 2, 1, -1])?;
+    ///
+    /// let mut workspace = bidirectional::BidirectionalWorkspace::with_bucket_screening();
+    /// let report = workspace.solve(&instance, Limits::default());
+    /// let solution = report.outcome.solution().unwrap();
+    /// assert_eq!(instance.check(solution), Ok(()));
+    /// assert_eq!(report.outcome, bidirectional::solve(&instance, Limits::default()).outcome);
+    /// assert!(workspace.counts().bucket_checks > 0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn with_bucket_screening() -> Self {
+        Self {
+            screening: Screening::Buckets,
+            ..Self::default()
+        }
+    }
+
     /// Solves as [`solve`] does, reusing this workspace's buffers.
     pub fn solve(&mut self, instance: &Instance, limits: Limits) -> PathReport {
         let mut effort = Effort::new(limits);
@@ -179,6 +288,7 @@ impl BidirectionalWorkspace {
             labels: forward.labels + backward.labels,
             dominance_checks: forward.dominance_checks + backward.dominance_checks,
             join_checks: self.join_checks,
+            bucket_checks: forward.bucket_checks + backward.bucket_checks + self.bucket_checks,
         }
     }
 
@@ -187,9 +297,12 @@ impl BidirectionalWorkspace {
     /// steps after it.
     fn find_cheapest(&mut self, instance: &Instance, best: &mut Option<Join>, effort: &mut Effort) -> SearchEnd {
         let max_edges = instance.graph().node_count() as usize - 1;
-        self.forward.start(instance, Side::Forward, max_edges.div_ceil(2));
-        self.backward.start(instance, Side::Backward, max_edges / 2);
+        self.forward
+            .start(instance, Side::Forward, max_edges.div_ceil(2), self.screening);
+        self.backward
+            .start(instance, Side::Backward, max_edges / 2, self.screening);
         self.join_checks = 0;
+        self.bucket_checks = 0;
 
         let forward_end = self.forward.run(instance, None, effort);
         if let Some(label) = self.forward.best() {
@@ -226,23 +339,84 @@ impl BidirectionalWorkspace {
     }
 
     /// Examines every pair of a forward and a backward label listed at the same node,
-    /// counts the pairs, and keeps in `best` the cheapest path a pair forms. Before the
-    /// pairs of each forward label it stops if the solve has reached its time limit.
+    /// except those that screening skips, counts the pairs, and keeps in `best` the
+    /// cheapest path a pair forms, by the tie-break of the
+    /// [module documentation](self#bucket-screening). Before the pairs of each forward
+    /// label it stops if the solve has reached its time limit.
     fn join_lists(&mut self, instance: &Instance, best: &mut Option<Join>, effort: &mut Effort) -> SearchEnd {
         for node in (0..instance.graph().node_count()).map(NodeId::new) {
-            for &forward in self.forward.listed(node) {
-                if effort.is_out_of_time() {
-                    return SearchEnd::Interrupted;
+            let mut node_best = None;
+            let end = self.join_at(instance, node, *best, &mut node_best, effort);
+            if let Some(join) = node_best {
+                keep_cheaper(best, join);
+            }
+            if end == SearchEnd::Interrupted {
+                return end;
+            }
+        }
+        SearchEnd::Exhausted
+    }
+
+    /// Joins the labels listed at `node`, and keeps in `node_best` the least pair by cost,
+    /// forward label and backward label. `best` is the cheapest path from earlier nodes,
+    /// which R4 screens against.
+    fn join_at(
+        &mut self,
+        instance: &Instance,
+        node: NodeId,
+        best: Option<Join>,
+        node_best: &mut Option<Join>,
+        effort: &mut Effort,
+    ) -> SearchEnd {
+        let forward_labels = self.forward.buckets(node).iter().flat_map(Bucket::labels);
+        for &forward in forward_labels {
+            if effort.is_out_of_time() {
+                return SearchEnd::Interrupted;
+            }
+            for bucket in self.backward.buckets(node) {
+                if self.screening == Screening::Buckets {
+                    let Some(least_cost) = bucket.least_cost() else {
+                        continue;
+                    };
+                    self.bucket_checks += 1;
+                    if !self.may_fit(instance, forward, bucket) {
+                        break;
+                    }
+                    let cost_to_beat = [best, *node_best].into_iter().flatten().map(|join| join.cost).min();
+                    if !self.may_beat(forward, least_cost, cost_to_beat) {
+                        continue;
+                    }
                 }
-                for &backward in self.backward.listed(node) {
+                for &backward in bucket.labels() {
                     self.join_checks += 1;
                     if let Some(join) = self.join(instance, node, forward, backward) {
-                        keep_cheaper(best, join);
+                        keep_least(node_best, join);
                     }
                 }
             }
         }
         SearchEnd::Exhausted
+    }
+
+    /// Returns whether `forward` may join a label of the backward `bucket` within the
+    /// budget of resource 0 (R3). Every label in the bucket consumes at least the lower
+    /// end of its interval.
+    fn may_fit(&self, instance: &Instance, forward: usize, bucket: &Bucket) -> bool {
+        match (self.forward.uses(forward).first(), instance.budgets().first()) {
+            (Some(&used), Some(&budget)) => used
+                .checked_add(bucket.least_use())
+                .is_some_and(|total| total <= budget),
+            _ => true,
+        }
+    }
+
+    /// Returns whether `forward` may join a backward label of cost at least `least_cost`
+    /// into a path that costs at most `cost_to_beat` (R4). A tie is not skipped, so the
+    /// tie-break sees every pair that may cost as little as the cheapest.
+    fn may_beat(&self, forward: usize, least_cost: i64, cost_to_beat: Option<i64>) -> bool {
+        cost_to_beat.is_none_or(|cost_to_beat| {
+            i128::from(self.forward.cost(forward)) + i128::from(least_cost) <= i128::from(cost_to_beat)
+        })
     }
 
     /// Returns the path that the `forward` and `backward` labels at `node` form by the
@@ -294,9 +468,24 @@ struct Join {
     cost: i64,
 }
 
+impl Join {
+    /// Returns the order in which the join prefers paths: by cost, then by forward label,
+    /// then by backward label.
+    fn preference(self) -> (i64, usize, usize) {
+        (self.cost, self.forward, self.backward)
+    }
+}
+
 /// Replaces `best` by `join` if `join` is cheaper.
 fn keep_cheaper(best: &mut Option<Join>, join: Join) {
     if best.is_none_or(|best| join.cost < best.cost) {
+        *best = Some(join);
+    }
+}
+
+/// Replaces `best` by `join` if `join` comes first in the join's preference.
+fn keep_least(best: &mut Option<Join>, join: Join) {
+    if best.is_none_or(|best| join.preference() < best.preference()) {
         *best = Some(join);
     }
 }

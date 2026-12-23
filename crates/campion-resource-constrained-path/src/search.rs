@@ -6,6 +6,12 @@
 //! source and extend along the edges leaving their last node. Backward labels are paths
 //! to the sink and extend along the edges entering their first node. A search can cap
 //! the edges of the labels it extends, which the bidirectional join needs.
+//!
+//! Each node's nondominated labels sit in buckets. Without screening a node has one
+//! bucket, in arena order. With [`Screening::Buckets`] the labels are split by their
+//! consumption of resource 0, and the dominance tests of a new label skip buckets by
+//! the rules R1 and R2 of the
+//! [bidirectional documentation](crate::bidirectional#bucket-screening).
 
 use std::collections::VecDeque;
 use std::time::Instant;
@@ -31,6 +37,52 @@ pub struct LabelCounts {
     /// The pairs of a forward and a backward label at the same node that the join
     /// examined. Forward labelling has no join, so it reports zero.
     pub join_checks: u64,
+    /// The tests of one nonempty bucket's bounds against one label, made by
+    /// [bucket screening](crate::bidirectional#bucket-screening) for dominance or the
+    /// join. Zero without screening.
+    pub bucket_checks: u64,
+}
+
+/// Whether a [`LabelSearch`] screens dominance tests with resource buckets.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Screening {
+    /// One bucket per node, and every listed label is compared.
+    #[default]
+    Off,
+    /// Up to [`BUCKETS_PER_NODE`] buckets per node by consumption of resource 0, and
+    /// buckets that cannot hold a dominating label are skipped.
+    Buckets,
+}
+
+/// The most buckets a node gets with [`Screening::Buckets`].
+const BUCKETS_PER_NODE: u64 = 16;
+
+/// The labels listed at one node whose consumption of resource 0 lies in one interval.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Bucket {
+    /// The labels, in arena order.
+    labels: Vec<usize>,
+    /// The lower end of the bucket's interval of consumption of resource 0.
+    least_use: u64,
+    /// The least cost among `labels`, or `None` when the bucket is empty.
+    least_cost: Option<i64>,
+}
+
+impl Bucket {
+    pub(crate) fn labels(&self) -> &[usize] {
+        &self.labels
+    }
+
+    /// Returns the lower end of the bucket's interval of consumption of resource 0. Every
+    /// label in the bucket consumes at least this much of it.
+    pub(crate) fn least_use(&self) -> u64 {
+        self.least_use
+    }
+
+    /// Returns the least cost of a label in the bucket, or `None` if it is empty.
+    pub(crate) fn least_cost(&self) -> Option<i64> {
+        self.least_cost
+    }
 }
 
 /// The direction a [`LabelSearch`] grows paths in.
@@ -153,8 +205,14 @@ pub(crate) struct LabelSearch {
     labels: Vec<Label>,
     /// The consumption of each label, one value per resource, in label order.
     uses: Vec<u64>,
-    /// The labels at each node that no other label there dominates.
-    nondominated: Vec<Vec<usize>>,
+    /// The labels at each node that no other label there dominates, in
+    /// `buckets_per_node` buckets per node, node by node.
+    buckets: Vec<Bucket>,
+    buckets_per_node: usize,
+    /// The width of each bucket's interval of consumption of resource 0, or `None` when
+    /// each node has a single bucket.
+    bucket_width: Option<u64>,
+    screening: Screening,
     /// The labels waiting to be extended, oldest first.
     queue: VecDeque<usize>,
     /// The consumption of the label being built.
@@ -177,23 +235,20 @@ impl LabelSearch {
     pub(crate) const ROOT: usize = 0;
 
     /// Clears the search and stores the empty path at `side`'s root. A label with
-    /// `max_edges` edges is never extended.
+    /// `max_edges` edges is never extended. `screening` decides the buckets of each node.
     ///
     /// When the root is the end, the empty path is complete and becomes the best path.
     /// Otherwise it is listed, and queued if `max_edges` is positive, unless the cached
     /// minima show that no path from it fits the budgets.
-    pub(crate) fn start(&mut self, instance: &Instance, side: Side, max_edges: usize) {
-        let nodes = instance.graph().node_count() as usize;
+    pub(crate) fn start(&mut self, instance: &Instance, side: Side, max_edges: usize, screening: Screening) {
         self.side = side;
         self.max_edges = max_edges;
         self.resources = instance.resource_count();
+        self.screening = screening;
         self.labels.clear();
         self.uses.clear();
         self.queue.clear();
-        self.nondominated.resize_with(nodes, Vec::new);
-        for list in &mut self.nondominated {
-            list.clear();
-        }
+        self.clear_buckets(instance);
         self.child_uses.clear();
         self.child_uses.resize(self.resources, 0);
         self.best = None;
@@ -211,7 +266,7 @@ impl LabelSearch {
         if root == side.end(instance) {
             self.best = Some(label);
         } else if instance.can_complete(side, root, &self.child_uses) {
-            self.nondominated[root.index()].push(label);
+            self.add_to_bucket(label);
             if max_edges > 0 {
                 self.queue.push_back(label);
             }
@@ -247,9 +302,10 @@ impl LabelSearch {
         self.counts
     }
 
-    /// Returns the labels at `node` that no other label there dominates.
-    pub(crate) fn listed(&self, node: NodeId) -> &[usize] {
-        &self.nondominated[node.index()]
+    /// Returns the buckets that hold the labels at `node` that no other label there
+    /// dominates, in ascending order of their intervals.
+    pub(crate) fn buckets(&self, node: NodeId) -> &[Bucket] {
+        &self.buckets[node.index() * self.buckets_per_node..][..self.buckets_per_node]
     }
 
     pub(crate) fn cost(&self, label: usize) -> i64 {
@@ -385,37 +441,113 @@ impl LabelSearch {
     /// listed label dominates it, and removes the listed labels it dominates. Queues it
     /// if it has fewer than `max_edges` edges.
     fn insert_nondominated(&mut self, child: Label) {
-        let resources = self.resources;
-        let counts = &mut self.counts;
-        let list = &mut self.nondominated[child.node.index()];
-        let is_dominated = list.iter().any(|&kept| {
-            counts.dominance_checks += 1;
-            dominates(
-                &self.labels[kept],
-                uses_of(&self.uses, kept, resources),
-                &child,
-                &self.child_uses,
-            )
-        });
-        if is_dominated {
+        let home = self.bucket_index(&self.child_uses);
+        if self.is_dominated_by_listed(&child, home) {
             return;
         }
-        let labels = &mut self.labels;
-        list.retain(|&kept| {
-            counts.dominance_checks += 1;
-            let is_dominated = dominates(
-                &child,
-                &self.child_uses,
-                &labels[kept],
-                uses_of(&self.uses, kept, resources),
-            );
-            labels[kept].is_dominated |= is_dominated;
-            !is_dominated
-        });
+        self.remove_dominated_by(&child, home);
         let label = self.push(child);
-        self.nondominated[child.node.index()].push(label);
+        self.add_to_bucket(label);
         if child.edge_count() < self.max_edges {
             self.queue.push_back(label);
+        }
+    }
+
+    /// Returns whether a label listed at `child`'s node dominates it, and counts the
+    /// tests. `home` is the bucket of `child`'s consumption. Only buckets up to `home` can
+    /// hold a label that uses no more of resource 0 (R1), and with screening a bucket
+    /// whose least cost exceeds `child`'s holds none that costs no more.
+    fn is_dominated_by_listed(&mut self, child: &Label, home: usize) -> bool {
+        let first = child.node.index() * self.buckets_per_node;
+        let counts = &mut self.counts;
+        self.buckets[first..=first + home].iter().any(|bucket| {
+            if self.screening == Screening::Buckets {
+                let Some(least_cost) = bucket.least_cost else {
+                    return false;
+                };
+                counts.bucket_checks += 1;
+                if least_cost > child.cost {
+                    return false;
+                }
+            }
+            bucket.labels.iter().any(|&kept| {
+                counts.dominance_checks += 1;
+                dominates(
+                    &self.labels[kept],
+                    uses_of(&self.uses, kept, self.resources),
+                    child,
+                    &self.child_uses,
+                )
+            })
+        })
+    }
+
+    /// Removes the labels listed at `child`'s node that `child` dominates, and marks them
+    /// dominated. Only buckets from `home`, the bucket of `child`'s consumption, onwards
+    /// can hold a label that uses at least as much of resource 0 (R2).
+    fn remove_dominated_by(&mut self, child: &Label, home: usize) {
+        let first = child.node.index() * self.buckets_per_node;
+        let (labels, counts) = (&mut self.labels, &mut self.counts);
+        for bucket in &mut self.buckets[first + home..first + self.buckets_per_node] {
+            let before = bucket.labels.len();
+            bucket.labels.retain(|&kept| {
+                counts.dominance_checks += 1;
+                let is_dominated = dominates(
+                    child,
+                    &self.child_uses,
+                    &labels[kept],
+                    uses_of(&self.uses, kept, self.resources),
+                );
+                labels[kept].is_dominated |= is_dominated;
+                !is_dominated
+            });
+            if bucket.labels.len() < before {
+                bucket.least_cost = bucket.labels.iter().map(|&kept| labels[kept].cost).min();
+            }
+        }
+    }
+
+    /// Lists `label`, the newest in the arena, in the bucket of its node and consumption.
+    fn add_to_bucket(&mut self, label: usize) {
+        let Label { node, cost, .. } = self.labels[label];
+        let index = node.index() * self.buckets_per_node + self.bucket_index(self.uses(label));
+        let bucket = &mut self.buckets[index];
+        bucket.labels.push(label);
+        bucket.least_cost = Some(bucket.least_cost.map_or(cost, |least| least.min(cost)));
+    }
+
+    /// Returns the bucket, among those of one node, that holds a label with consumption
+    /// `uses`.
+    fn bucket_index(&self, uses: &[u64]) -> usize {
+        match (self.bucket_width, uses.first()) {
+            (Some(width), Some(&used)) => (used / width) as usize,
+            _ => 0,
+        }
+    }
+
+    /// Empties every bucket and lays them out for `instance` and the screening. Without
+    /// screening, or without resources, each node has one bucket. With screening and a
+    /// budget B on resource 0, each node has M = min(B + 1, 16) buckets of width
+    /// w = ⌊B / M⌋ + 1, so that bucket i holds the consumptions from i·w to i·w + w - 1.
+    /// Since M·w > B and every listed label consumes at most B, every listed label falls
+    /// in one of the M buckets.
+    fn clear_buckets(&mut self, instance: &Instance) {
+        let (per_node, width) = match (self.screening, instance.budgets().first()) {
+            (Screening::Buckets, Some(&budget)) => {
+                let per_node = budget.min(BUCKETS_PER_NODE - 1) + 1;
+                (per_node as usize, Some(budget / per_node + 1))
+            }
+            _ => (1, None),
+        };
+        self.buckets_per_node = per_node;
+        self.bucket_width = width;
+        let nodes = instance.graph().node_count() as usize;
+        self.buckets.resize_with(nodes * per_node, Bucket::default);
+        for (index, bucket) in self.buckets.iter_mut().enumerate() {
+            bucket.labels.clear();
+            bucket.least_cost = None;
+            // At most (M - 1)·w ≤ 15·(⌊B / 16⌋ + 1), which fits in u64 for every B.
+            bucket.least_use = width.map_or(0, |width| (index % per_node) as u64 * width);
         }
     }
 
