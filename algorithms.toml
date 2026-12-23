@@ -922,3 +922,11 @@ module = "campion_shop_scheduling::shifting_bottleneck"
 maturity = "experimental"
 class = "J||Cmax"
 source = "Adams, Balas and Zawack, The shifting bottleneck procedure for job shop scheduling, Management Science 34(3), 1988; Carlier, The one-machine sequencing problem, European Journal of Operational Research 11(1), 1982: one machine at a time by Carlier's branch and bound, with reoptimisation, from a Giffler-Thompson schedule"
+
+[[algorithm]]
+id = "shop.tabu_search"
+family = "shop-scheduling"
+module = "campion_shop_scheduling::tabu_search"
+maturity = "experimental"
+class = "J||Cmax"
+source = "Nowicki and Smutnicki, A fast taboo search algorithm for the job shop problem, Management Science 42(6), 1996: the tabu-search core of TSAB with the N5 neighbourhood, without its back-jump list, started from Giffler and Thompson's algorithm"

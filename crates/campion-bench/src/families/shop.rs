@@ -63,10 +63,12 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::process;
 
-    use campion_core::{Solution, SolutionChecker, Status, StopReason};
+    use campion_core::{Limits, Solution, SolutionChecker, Status, StopReason};
     use campion_runner::{Adapter, CostValue, run};
     use campion_shop_scheduling::giffler_thompson::{self, Rule};
-    use campion_shop_scheduling::runner::{GifflerThompson, Johnson, Neh, SelectionCertificate, ShiftingBottleneck};
+    use campion_shop_scheduling::runner::{
+        GifflerThompson, Johnson, Neh, SelectionCertificate, ShiftingBottleneck, TabuSearch,
+    };
     use campion_shop_scheduling::{OperationId, Selection, johnson, makespan_lower_bound, neh};
 
     use crate::cache::Cache;
@@ -150,6 +152,62 @@ mod tests {
                 entry.name
             );
             assert_eq!(solution.certificate, certificate, "{}", entry.name);
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Without the time limit, the node limit alone stops each run, so a slow debug build
+    /// does the same work as a release one.
+    #[test]
+    fn the_tabu_search_manifest_holds_checked_schedules() {
+        let name = "shop-tabu-search";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        let adapter = TabuSearch::default();
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let limits = Limits {
+            time: None,
+            ..manifest.limits()
+        };
+        let node_limit = limits.nodes.unwrap();
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+
+        assert!(manifest.instances.len() >= 3);
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, limits).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.disagreement(&record), None, "{}", entry.name);
+            assert_eq!(record.statistics.nodes, node_limit, "{}", entry.name);
+
+            let Source::Shop(generator) = &entry.source else {
+                panic!("{} is not a generated shop", entry.name);
+            };
+            let instance = generator.instance().unwrap();
+            let start = giffler_thompson::solve(&instance, Rule::default()).unwrap();
+            assert_eq!(
+                record.bound,
+                Some(CostValue::Integer(start.lower_bound.into())),
+                "{}",
+                entry.name
+            );
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(makespan) = solution.cost else {
+                panic!("{} has a makespan that is not an integer", entry.name);
+            };
+            assert!(makespan <= start.makespan.into(), "{}", entry.name);
+            let selection = Selection {
+                machine_orders: solution
+                    .certificate
+                    .machine_orders
+                    .iter()
+                    .map(|order| order.iter().copied().map(OperationId::new).collect())
+                    .collect(),
+                job_orders: None,
+            };
+            let checked = Solution::new(selection, makespan.try_into().unwrap()).unwrap();
+            assert_eq!(instance.check(&checked), Ok(()), "{}", entry.name);
         }
         fs::remove_dir_all(directory).unwrap();
     }

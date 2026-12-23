@@ -102,6 +102,41 @@ fn giffler_thompson_records_its_rule() {
     assert_eq!(record["bound"], 7);
 }
 
+/// The start of 8 is optimal, but the lower bound is 7, so the search runs until its
+/// iteration cap.
+#[test]
+fn tabu_search_prints_a_feasible_schedule_with_its_lower_bound() {
+    let output = solve(&fixture("three-routes.shop"), "tabu-search", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Feasible\ncost: 8\nmachine orders: 0 4 8; 3 1 7; 6 2 5\nlower bound: 7\n"
+    );
+}
+
+#[test]
+fn tabu_search_counts_iterations_against_the_node_limit() {
+    let output = solve(
+        &fixture("three-routes.shop"),
+        "tabu-search",
+        &["--node-limit", "5", "--json"],
+    );
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "shop.tabu_search");
+    assert_eq!(
+        record["solver"]["configuration"],
+        json!({ "tenure": "8", "max_iterations": "10000" })
+    );
+    assert_eq!(record["statistics"]["nodes"], 5);
+    assert_eq!(record["stop"], json!({ "reason": "node_limit" }));
+    assert_eq!(record["status"], "feasible");
+    assert_eq!(record["solution"]["cost"], 8);
+    assert_eq!(record["bound"], 7);
+}
+
 #[test]
 fn a_file_with_two_instances_is_an_error() {
     let output = solve(&fixture("two-flow-shops.taillard"), "johnson", &[]);

@@ -1,11 +1,12 @@
-//! Runs the brute-force, NEH and shifting-bottleneck adapters on shop files.
+//! Runs the brute-force, NEH, shifting-bottleneck and tabu-search
+//! adapters on shop files.
 
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status, StopReason};
 use campion_runner::{CostValue, RunError, run};
 use campion_shop_scheduling::formats::{ReadError, ReadErrorKind};
-use campion_shop_scheduling::runner::{BruteForce, Neh, ShiftingBottleneck};
+use campion_shop_scheduling::runner::{BruteForce, Neh, ShiftingBottleneck, TabuSearch};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
@@ -68,5 +69,22 @@ fn shifting_bottleneck_records_why_a_node_limit_stopped_it() {
     assert_eq!(record.status, Status::Feasible);
     assert_eq!(record.solution.unwrap().cost, CostValue::Integer(16));
     assert_eq!(record.statistics.nodes, 0);
+    assert_eq!(record.stop, Some(StopReason::NodeLimit));
+}
+
+/// Giffler-Thompson's 8 is optimal, but the lower bound is 7, so the search
+/// runs until the node limit stops it.
+#[test]
+fn tabu_search_records_its_iterations_and_why_it_stopped() {
+    let limits = Limits {
+        nodes: Some(5),
+        ..Limits::default()
+    };
+    let record = run(&TabuSearch::default(), &fixture("three-routes.shop"), limits).unwrap();
+
+    assert_eq!(record.status, Status::Feasible);
+    assert_eq!(record.solution.unwrap().cost, CostValue::Integer(8));
+    assert_eq!(record.bound, Some(CostValue::Integer(7)));
+    assert_eq!(record.statistics.nodes, 5);
     assert_eq!(record.stop, Some(StopReason::NodeLimit));
 }

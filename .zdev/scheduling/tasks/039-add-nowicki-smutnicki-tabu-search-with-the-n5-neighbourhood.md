@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-039"
 key = "tabu-search"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -21,15 +21,24 @@ Read Nowicki and Smutnicki, Management Science 42(6), 1996 (TSAB). Implement the
 
 ## Done when
 
-- [ ] Results pass the checker, are no longer than the start, and on small generated job shops are never shorter than the oracle's optimum.
-- [ ] On a hand-worked fixture, the N5 moves are exactly the swaps that the paper's neighbourhood allows.
-- [ ] A traceable fixture shows a move refused as tabu and, later, a tabu move taken by aspiration because it beats the best makespan.
-- [ ] Two runs with the same node budget and no time limit give the same schedule and the same node count, which the statistics report.
-- [ ] A separate test shows that a time limit ends the search.
-- [ ] The page states the measured share of time in graph evaluation, and if a dirty-cone update was added, a test shows it equals the whole recomputation after random accepted swaps and a rejected cyclic swap leaves the previous result intact.
-- [ ] It runs from `campion shop`, `benchmarks/shop-tabu-search.toml` holds generated instances and runs through `campion-bench`, and it has a page.
+- [x] Results pass the checker, are no longer than the start, and on small generated job shops are never shorter than the oracle's optimum.
+- [x] On a hand-worked fixture, the N5 moves are exactly the swaps that the paper's neighbourhood allows.
+- [x] A traceable fixture shows a move refused as tabu and, later, a tabu move taken by aspiration because it beats the best makespan.
+- [x] Two runs with the same node budget and no time limit give the same schedule and the same node count, which the statistics report.
+- [x] A separate test shows that a time limit ends the search.
+- [x] The page states the measured share of time in graph evaluation, and if a dirty-cone update was added, a test shows it equals the whole recomputation after random accepted swaps and a rejected cyclic swap leaves the previous result intact.
+- [x] It runs from `campion shop`, `benchmarks/shop-tabu-search.toml` holds generated instances and runs through `campion-bench`, and it has a page.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on `benchmarks/shop-tabu-search.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to scheduling-057.
+
+## Result
+
+shop.tabu_search runs from the crate, runner, CLI and manifest, with a page that records why the dirty-cone update was left out.
+
+Validation:
+
+- cargo clippy, cargo doc and the shop, facade, CLI and bench tests passed after the rebase
+- Independent verifier: PASS after one page correction; about 200,000 comparisons with a separate implementation agreed

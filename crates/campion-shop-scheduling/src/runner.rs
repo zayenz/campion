@@ -46,6 +46,12 @@
 //! starts from Giffler and Thompson's schedule, so every limit leaves a
 //! feasible schedule, and its run record gives the reason it stopped. An open
 //! shop is a [`ClassError`](crate::ClassError).
+//!
+//! [`TabuSearch`] honours [`Limits`] and counts each tabu iteration as a
+//! node. Its configuration records `tenure` and `max_iterations`, and the
+//! record's `stop` says whether a limit or the search itself ended the run.
+//! It reports its best schedule as [`GifflerThompson`] reports its own. An
+//! open shop is a [`ClassError`](crate::ClassError).
 
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -56,7 +62,9 @@ use serde::Serialize;
 
 use crate::formats::{jobshop, shop, taillard};
 use crate::giffler_thompson::{self, Rule};
-use crate::{Instance, OperationId, Selection, brute_force, johnson, makespan_lower_bound, neh, shifting_bottleneck};
+use crate::{
+    Instance, OperationId, Selection, brute_force, johnson, makespan_lower_bound, neh, shifting_bottleneck, tabu_search,
+};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
@@ -66,6 +74,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "shop.neh",
     "shop.giffler_thompson",
     "shop.shifting_bottleneck",
+    "shop.tabu_search",
 ];
 
 /// Runs [`brute_force::solve`] on shop files.
@@ -294,6 +303,72 @@ impl Adapter for ShiftingBottleneck {
         limits: Limits,
     ) -> Result<Solved<i64, SelectionCertificate>, FamilyError> {
         let run = shifting_bottleneck::solve(instance, limits)?;
+        Ok(Solved {
+            report: Report {
+                outcome: run
+                    .report
+                    .outcome
+                    .map_assignment(|selection| SelectionCertificate::from(&selection)),
+                statistics: run.report.statistics,
+            },
+            trace: None,
+            stop: Some(run.stop),
+            evidence: None,
+        })
+    }
+}
+
+/// Runs [`tabu_search::solve`] on shop files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TabuSearch {
+    /// The search's settings, [`tabu_search::Options::default`] by default.
+    pub options: tabu_search::Options,
+}
+
+impl Adapter for TabuSearch {
+    type Instance = Instance;
+    type Cost = i64;
+    type Assignment = SelectionCertificate;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        let tabu_search::Options { tenure, max_iterations } = self.options;
+        SolverInfo {
+            configuration: BTreeMap::from([
+                ("tenure".to_owned(), tenure.to_string()),
+                ("max_iterations".to_owned(), max_iterations.to_string()),
+            ]),
+            ..solver_info("shop.tabu_search")
+        }
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Instance, FamilyError> {
+        read_instance(format, bytes)
+    }
+
+    fn digits(&self, _instance: &Instance) -> u32 {
+        0
+    }
+
+    /// Accepts a node limit, which caps the tabu iterations.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn solve(&self, instance: &Instance, limits: Limits) -> Result<Report<i64, SelectionCertificate>, FamilyError> {
+        Ok(self.solve_recorded(instance, limits)?.report)
+    }
+
+    fn solve_recorded(
+        &self,
+        instance: &Instance,
+        limits: Limits,
+    ) -> Result<Solved<i64, SelectionCertificate>, FamilyError> {
+        let run = tabu_search::solve(instance, self.options, limits)?;
         Ok(Solved {
             report: Report {
                 outcome: run
