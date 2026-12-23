@@ -3,7 +3,7 @@
 Maturity: experimental. The module is `campion_shop_scheduling::giffler_thompson`, and its
 id in run records and `algorithms.toml` is `shop.giffler_thompson`. Its α|β|γ class is
 J‖Cmax. The facade reaches it as `campion::shop_scheduling::giffler_thompson` with the
-`shop-scheduling` feature, which is off by default. It has no Python or C++ interface yet.
+default `shop-scheduling` feature. It has no Python or C++ interface yet.
 
 ## What it does
 

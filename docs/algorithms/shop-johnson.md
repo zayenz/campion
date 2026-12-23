@@ -1,9 +1,9 @@
 # Johnson's rule
 
-Maturity: experimental. The module is `campion_shop_scheduling::johnson`, and its id in
-run records and `algorithms.toml` is `shop.johnson`. Its α|β|γ class is F2‖Cmax. The
-facade reaches it as `campion::shop_scheduling::johnson` with the `shop-scheduling`
-feature, which is off by default. It has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_shop_scheduling::johnson`, and its id in run
+records and `algorithms.toml` is `shop.johnson`. Its α|β|γ class is F2‖Cmax. The facade
+reaches it as `campion::shop_scheduling::johnson` with the default `shop-scheduling`
+feature. It has no Python or C++ interface yet.
 
 ## What it does
 
@@ -82,8 +82,8 @@ with code 1. The rule runs to completion: it ignores `--time-limit` and refuses
 
 ## Rust
 
-Depend on `campion-shop-scheduling`, or on the facade with its `shop-scheduling`
-feature, which re-exports it as `campion::shop_scheduling`.
+Depend on `campion-shop-scheduling`, or on the facade, which re-exports it as
+`campion::shop_scheduling` with the default `shop-scheduling` feature.
 
 ```rust
 use campion_core::{Solution, SolutionChecker};
@@ -111,12 +111,30 @@ assert_eq!(instance.check(&solution), Ok(()));
 `campion_shop_scheduling::generators::generate`, two-machine flow shops of 100, 1,000 and
 10,000 jobs with processing times up to 99. Each known value is a regression value, the
 rule's own result. The manifest test solves each instance again, checks the selection and
-compares it with the run record. Results are not committed, and no measured figures are
-recorded yet.
+compares it with the run record. Results are not committed.
+
+These figures were measured at commit `a9894ab` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS, with rustc 1.98.1 and the manifest's 60-second time limit.
+The time is that of the solve alone, from one run of each instance. They were measured under
+load: other work kept the load average near 395 during the runs, so the times show orders of
+magnitude only; the makespans and their checks do not depend on load. To reproduce them, run
+this from a clean checkout:
 
 ```sh
 just bench benchmarks/shop-johnson.toml > target/shop-johnson.jsonl
 ```
+
+| Instance | Jobs | Makespan | Milliseconds |
+|---|---:|---:|---:|
+| `flow-shop-2-100-1.shop` | 100 | 4,935 | 0.013 |
+| `flow-shop-2-1000-1.shop` | 1,000 | 50,643 | 0.072 |
+| `flow-shop-2-10000-1.shop` | 10,000 | 502,330 | 0.656 |
+
+All three runs finished as optimal with no contradiction, and each matched its regression
+value. On all three the makespan also equals a lower bound that needs no exchange argument.
+With a and b a job's times on the first and second machine, no schedule is shorter than
+max(Σa + min b, Σb + min a): the last job on the first machine still needs its b, and the
+second machine waits for the a of the job it takes first.
 
 ## References
 

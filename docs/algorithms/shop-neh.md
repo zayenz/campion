@@ -1,10 +1,9 @@
 # NEH with Taillard's acceleration
 
-Maturity: experimental. The module is `campion_shop_scheduling::neh`, and its id in run
-records and `algorithms.toml` is `shop.neh`. Its α|β|γ class is F‖Cmax, and it builds
+Maturity: preview. The module is `campion_shop_scheduling::neh`, and its id in run
+records and `algorithms.toml` is `shop.neh`. Its α|β|γ class is F|prmu|Cmax: it builds
 permutation schedules only. The facade reaches it as `campion::shop_scheduling::neh` with
-the `shop-scheduling` feature, which is off by default. It has no Python or C++ interface
-yet.
+the default `shop-scheduling` feature. It has no Python or C++ interface yet.
 
 ## What it does
 
@@ -98,8 +97,8 @@ refuses `--node-limit`. `statistics.nodes` is zero.
 
 ## Rust
 
-Depend on `campion-shop-scheduling`, or on the facade with its `shop-scheduling` feature,
-which re-exports it as `campion::shop_scheduling`.
+Depend on `campion-shop-scheduling`, or on the facade, which re-exports it as
+`campion::shop_scheduling` with the default `shop-scheduling` feature.
 
 ```rust
 use campion_core::{Solution, SolutionChecker};
@@ -130,8 +129,7 @@ assert_eq!(instance.check(&solution), Ok(()));
 Taillard's classes, not Taillard's instances. The optima are unknown, so each known value
 is NEH's own makespan, recorded as best known. None meets the lower bound. The manifest
 test solves each instance again, checks the selection, and compares the makespan, the
-machine orders and the bound with the run record. Results are not committed, and no
-measured figures are recorded yet.
+machine orders and the bound with the run record. Results are not committed.
 
 `benchmarks/shop-neh-taillard.toml` holds Taillard's 120 flow shops, ta001 to ta120, which
 `campion_shop_scheduling::generators::taillard` generates from his published seeds. `just
@@ -140,10 +138,51 @@ generated instance equals the published one. The known values come from Taillard
 bounds and two later papers by Gmys and others, which the manifest header cites: 108 proven
 optima and 12 best known makespans. The manifest test checks each schedule as above.
 
+These figures were measured at commit `a9894ab` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS, with rustc 1.98.1 and the manifests' 60-second time limit.
+The time is that of the solve alone, from one run of each instance. They were measured under
+load: other work kept the load average near 395 during the runs, so the times are noisy and
+show orders of magnitude only; the makespans and their checks do not depend on load. To
+reproduce them, run this from a clean checkout:
+
 ```sh
 just bench benchmarks/shop-neh.toml > target/shop-neh.jsonl
 just bench benchmarks/shop-neh-taillard.toml > target/shop-neh-taillard.jsonl
 ```
+
+All 124 runs finished as feasible with no contradiction, each with the record's bound equal
+to `makespan_lower_bound`. None met that bound, so none is reported optimal.
+
+On the generated instances each makespan equals its recorded best known value:
+
+| Instance | Jobs × machines | Makespan | Lower bound | Milliseconds |
+|---|---:|---:|---:|---:|
+| `flow-shop-5-20-1.shop` | 20 × 5 | 1,232 | 1,098 | 0.019 |
+| `flow-shop-10-50-1.shop` | 50 × 10 | 3,191 | 2,900 | 0.106 |
+| `flow-shop-20-100-1.shop` | 100 × 20 | 6,708 | 5,489 | 0.716 |
+| `flow-shop-20-200-1.shop` | 200 × 20 | 11,740 | 10,676 | 2.878 |
+
+On Taillard's instances the gap is NEH's makespan above the known value, as a percentage of
+that value: the optimum where it is proven, and otherwise the best known makespan. The
+column "Optima" counts the instances of each group whose known value is a proven optimum.
+Over all 120 the mean gap is 3.38%, from 0.08% to 8.63%, and NEH matches no known value.
+The times are the median and the range of each group. The largest values of ta071–ta080 and
+ta091–ta100 are single slow runs under load.
+
+| Instances | Jobs × machines | Optima | Mean gap | Gap range | Median ms | Range ms |
+|---|---:|---:|---:|---:|---:|---:|
+| ta001–ta010 | 20 × 5 | 10 | 3.30% | 0.44–7.22% | 0.012 | 0.010–0.193 |
+| ta011–ta020 | 20 × 10 | 10 | 4.60% | 3.39–6.19% | 0.019 | 0.017–0.030 |
+| ta021–ta030 | 20 × 20 | 10 | 3.73% | 1.75–5.53% | 0.037 | 0.034–0.070 |
+| ta031–ta040 | 50 × 5 | 10 | 0.73% | 0.17–1.42% | 0.052 | 0.048–0.093 |
+| ta041–ta050 | 50 × 10 | 10 | 5.07% | 2.83–6.26% | 0.092 | 0.090–0.338 |
+| ta051–ta060 | 50 × 20 | 5 | 6.70% | 5.64–8.63% | 0.184 | 0.180–0.196 |
+| ta061–ta070 | 100 × 5 | 10 | 0.53% | 0.08–1.52% | 0.175 | 0.174–0.180 |
+| ta071–ta080 | 100 × 10 | 10 | 2.21% | 1.25–3.88% | 0.349 | 0.342–84.019 |
+| ta081–ta090 | 100 × 20 | 4 | 5.77% | 4.26–6.88% | 0.714 | 0.705–0.780 |
+| ta091–ta100 | 200 × 10 | 10 | 1.26% | 0.74–2.25% | 1.418 | 1.340–74.652 |
+| ta101–ta110 | 200 × 20 | 9 | 4.58% | 3.78–5.42% | 3.073 | 2.779–5.279 |
+| ta111–ta120 | 500 × 20 | 10 | 2.08% | 1.49–2.76% | 48.214 | 17.562–86.701 |
 
 ## References
 

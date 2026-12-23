@@ -74,7 +74,7 @@ interfaces, assumptions and checks for each solver.
 | `crates/campion-clustering` | k-means (Lloyd, Hamerly, mini-batch, 1-D exact), k-medoids, k-center, DBSCAN, and hierarchical linkage | [Clustering](docs/algorithms/README.md#clustering) |
 | `crates/campion-project-scheduling` | Critical path method (CPM), simple temporal networks (STN), and RCPSP | [Project scheduling](docs/algorithms/README.md#project-scheduling) |
 | `crates/campion-machine-scheduling` | Single-machine, parallel-machine, and fixed-interval scheduling | [Machine scheduling](docs/algorithms/README.md#machine-scheduling) |
-| `crates/campion-shop-scheduling` | Flow-, job- and open-shop model, checker, file formats, disjunctive-graph evaluator, brute-force oracle, Johnson's rule for F2‖Cmax, NEH for F‖Cmax, and Giffler and Thompson's algorithm for J‖Cmax (experimental) | [Shop scheduling](docs/algorithms/README.md#shop-scheduling) |
+| `crates/campion-shop-scheduling` | Flow-, job- and open-shop model, checker, file formats, disjunctive-graph evaluator, Johnson's rule for F2‖Cmax and NEH for F\|prmu\|Cmax, with a brute-force oracle and Giffler and Thompson's algorithm for J‖Cmax (experimental) | [Shop scheduling](docs/algorithms/README.md#shop-scheduling) |
 | `crates/campion-resource-constrained-path` | Elementary resource-constrained shortest paths by forward and bidirectional labelling, with optional bucket screening (experimental) | None yet |
 | `crates/campion-stable-matching` | Stable marriage, hospitals/residents, optimal stable marriage, and stable roommates | [Stable matching](docs/algorithms/README.md#stable-matching) |
 

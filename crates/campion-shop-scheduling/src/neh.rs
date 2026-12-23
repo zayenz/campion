@@ -1,4 +1,4 @@
-//! The NEH heuristic for F‖Cmax, with Taillard's acceleration of the
+//! The NEH heuristic for F|prmu|Cmax, with Taillard's acceleration of the
 //! insertion step.
 //!
 //! ```

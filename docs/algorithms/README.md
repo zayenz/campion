@@ -118,8 +118,8 @@ One page per algorithm, grouped by family. Each page states its maturity;
 ## Shop scheduling
 
 - [Giffler and Thompson's algorithm (experimental)](shop-giffler-thompson.md)
-- [Johnson's rule (experimental)](shop-johnson.md)
-- [NEH with Taillard's acceleration (experimental)](shop-neh.md)
+- [Johnson's rule](shop-johnson.md)
+- [NEH with Taillard's acceleration](shop-neh.md)
 
 ## Stable matching
 

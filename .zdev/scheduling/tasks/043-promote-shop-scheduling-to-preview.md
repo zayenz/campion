@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-043"
 key = "promote-shop"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "normal"
@@ -21,12 +21,21 @@ The first shop milestone is `scheduling-031` to `scheduling-037`: model and chec
 
 ## Done when
 
-- [ ] A clean run of the three manifests gives lines with `dirty` false and no contradiction.
-- [ ] `shop.johnson` and `shop.neh` have preview entries in `algorithms.toml` with their class, their modules are checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
-- [ ] `shop.brute_force` keeps its experimental entry.
-- [ ] `campion-shop-scheduling` is enabled in the facade's default features, `publish = false` is gone from its `Cargo.toml`, the crate table in `docs/architecture.md` marks it publishable, and the Johnson and NEH pages state the measured figures and their commit.
+- [x] A clean run of the three manifests gives lines with `dirty` false and no contradiction.
+- [x] `shop.johnson` and `shop.neh` have preview entries in `algorithms.toml` with their class, their modules are checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
+- [x] `shop.brute_force` keeps its experimental entry.
+- [x] `campion-shop-scheduling` is enabled in the facade's default features, `publish = false` is gone from its `Cargo.toml`, the crate table in `docs/architecture.md` marks it publishable, and the Johnson and NEH pages state the measured figures and their commit.
 
 ## Validation
 
 - Run `just rust`.
 - Run `zdev check scheduling --format json`.
+
+## Result
+
+Johnson's rule and NEH are preview solvers with measured pages; the crate is publishable and in the facade's defaults.
+
+Validation:
+
+- cargo clippy, cargo doc and 284 tests passed for the shop crate, facade, CLI and bench
+- Independent verifier: PASS after one focused recheck
