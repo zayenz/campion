@@ -58,7 +58,9 @@
 //! rules, and [`multipass`] keeps the best schedule of both schemes under every
 //! rule. [`forward_backward`] improves a schedule, by default that of
 //! multipass, by repeated double justification, and [`lower_bounds`] gives the
-//! LB0 and LB1 bounds that the heuristics report beside their schedules.
+//! LB0 and LB1 bounds that the heuristics report beside their schedules, and
+//! an interval-energy bound whose witness [`Project::check_energy_witness`]
+//! replays.
 //! [`Heuristic`] runs any of these heuristics and concludes from the bound and
 //! the deadline whether the project is infeasible or the schedule optimal.
 //! [`sampling`] goes on from the forward-backward schedule with seeded random

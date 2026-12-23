@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-053"
 key = "interval-energy"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "low"
@@ -26,10 +26,19 @@ LB0 and LB1 (`crates/campion-project-scheduling/src/lower_bounds.rs`) leave many
 
 ## Done when
 
-- [ ] On small generated projects the bound never exceeds the oracle's optimum.
-- [ ] Each rejection carries a witness that a checker written independently of the bound replays from the project alone, and the checker rejects a tampered witness.
-- [ ] The task Result and the lower-bounds page report on j30, j60 and j120 how many instances' bounds rose, by how much, and what the bound costs in time, and state whether the code was kept.
+- [x] On small generated projects the bound never exceeds the oracle's optimum.
+- [x] Each rejection carries a witness that a checker written independently of the bound replays from the project alone, and the checker rejects a tampered witness.
+- [x] The task Result and the lower-bounds page report on j30, j60 and j120 how many instances' bounds rose, by how much, and what the bound costs in time, and state whether the code was kept.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+lower_bounds::interval_energy bounds a project's makespan by the energy its activities need inside a window, and returns a witness that Project::check_energy_witness replays. The experiment kept it: it rises above max(LB0, LB1) on 433 of 1,080 j60 and j120 instances and closes 24.9% of the summed gap to the reference values, at 5.5 times the time of forward-backward improvement on j120. No heuristic, command or binding uses it yet.
+
+Validation:
+
+- just rust passed before the rebase; on the current main, workspace clippy, docs and the crate's 169 tests passed
+- Independent verifier: PASS; its own implementation gave the same value and witness on 6,000 random projects and all 1,560 PSPLIB instances

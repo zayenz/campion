@@ -88,6 +88,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 ## Project scheduling
 
 - [Forward-backward improvement](project-forward-backward.md)
+- [Lower bounds for RCPSP: LB0, LB1 and interval energy](project-lower-bounds.md) (guide)
 - [Multipass](project-multipass.md)
 - [Seeded sampling over activity lists (experimental)](project-sampling.md)
 - [Simple temporal networks](project-stn.md)
