@@ -393,10 +393,12 @@ epochs.
 
 The limits of the evidence are these. Only n = 100,000 with k = 4096 was measured, not a
 million points. The seconds come from a heavily loaded machine, although the pass counts
-do not. Campion's e-means takes 5 to 11 times as long as Faiss's on the same settings,
-because of the assignment kernel, not the algorithm. A faster kernel would also speed up
-Lloyd and Hamerly. Preview could state these limits; whether to promote is the
-user's decision.
+do not. Campion's e-means took 5 to 11 times as long as Faiss's on the same settings,
+because of the assignment kernel, not the algorithm. Those times were measured before
+the [assignment kernel](clustering-lloyd.md#assignment-kernel) was tiled, which cut a
+two-iteration Lloyd run on the same SIFT rows at k = 4096 to 0.21 of its time; e-means
+has not been compared with Faiss again since. Preview could state these limits; whether to
+promote is the user's decision.
 
 ## References
 

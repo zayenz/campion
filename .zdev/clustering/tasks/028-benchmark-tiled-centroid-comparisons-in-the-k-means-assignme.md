@@ -3,7 +3,7 @@ schema_version = 1
 id = "clustering-028"
 key = "tiled-assignment-kernel"
 area = "clustering"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "low"
@@ -28,10 +28,20 @@ Tile the comparison over blocks of points and centroids for cache reuse while ke
 
 ## Done when
 
-- [ ] Tests show identical labels, centroids and SSE to the current kernel in `f32` and `f64`, serial and parallel.
-- [ ] A documentation section reports kernel times before and after on a stated workload, and the tiling stays only if it is faster.
+- [x] Tests show identical labels, centroids and SSE to the current kernel in `f32` and `f64`, serial and parallel.
+- [x] A documentation section reports kernel times before and after on a stated workload, and the tiling stays only if it is faster.
 
 ## Validation
 
 - `just rust`
 - `cargo test -p campion-clustering --features parallel --locked`
+
+## Result
+
+The k-means assignment kernel compares points with centroids in tiles of 32 KiB and blocks of 8, with bit-identical results. Serial passes with k of 1024 or 4096 and d of 16 or 128 take 0.18 to 0.46 of the earlier time and the SIFT run at k = 4096 takes 0.21. Three cells at k = 2 are slower and exceeded the limit fixed before measuring; the coordinator kept the kernel for the gains at larger k, and the Lloyd page says so.
+
+Validation:
+
+- independent verifier PASS after two documentation corrections: 2,856 public-API runs and 7,776 kernel comparisons identical to the old kernel; every published ratio recomputed from the logs
+- just rust on ceeaa046: exit 0
+- campion-clustering tests with all features and with parallel, and clippy, on 5fd55a40: passed

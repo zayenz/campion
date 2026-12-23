@@ -251,6 +251,135 @@ ground truth's SSE on Unbalance, DIM032 and DIM064, goes slightly below it on S1
 and stops in a worse local optimum on the other seven sets, by 7% on S4 up to 20% on
 S2.
 
+## Assignment kernel
+
+The assignment step compares each point with every centroid. The kernel in
+`campion_clustering::kmeans::kernel` does this a chunk of 1,024 points at a time. Before
+each pass it copies the centroids into blocks of 8, each block stored dimension by
+dimension, and groups the blocks into tiles of 32 KiB of coordinates. That is 64
+centroids at d = 128 in `f32` and 32 in `f64`. For each tile, every point of the chunk
+meets the tile's centroids while the tile stays in the level-one cache. A point's
+distances to the 8 centroids of a block are 8 independent sums, which the compiler
+turns into vector instructions on the M1. The centroids after the last full block,
+fewer than 8, are compared one at a time.
+
+The results have the same bits as the earlier kernel, which compared each point with
+the centroids one by one. Each distance still adds the squared coordinate differences
+from zero in ascending dimension order, and Rust does not fuse the multiply and the add.
+Each point meets the labels in ascending order. It keeps its current label unless
+another centroid is strictly nearer, and it takes the lowest label among equally near
+ones. Chunks and their sums are unchanged, so parallel runs still give the same bits as
+serial ones. Tests compare the kernel with a copy of the old scan on inputs with many
+exact ties, in `f32` and `f64`, on one and three threads, and compare whole Lloyd runs.
+The release CLI gave identical records, apart from times, before and after the change:
+Lloyd, Hamerly and mini-batch on the first 100,000 SIFT rows with k = 4096, and Lloyd
+on Birch1 with k = 1024 and on DIM032 with k = 16.
+
+Lloyd's assignment uses the kernel, as do the final labelling pass of mini-batch and
+e-means and the matching of their batches. Hamerly's rescans of single points still
+use the per-point scan, because they also need the second-nearest distance.
+
+**Workload.** The bench `crates/campion-clustering/benches/assignment.rs` times one
+Lloyd iteration from uniform seeds. That includes the seeding, the centroid update and
+the SSE, which take time linear in the points. It covers k in {2, 16, 128, 1024, 4096}
+and d in {2, 16, 128}, in `f32` and `f64`. Points come from a Gaussian mixture of 100
+components, n = clamp(2^28 / (k · d), 4,096, 131,072). Each cell takes the median of
+five samples. A serial pass runs on a rayon pool of one thread, and a parallel pass on
+the global pool of 10 threads. The CLI run clusters the first 100,000 rows of SIFT1M's
+`sift_base.fvecs` with Lloyd, k = 4096, uniform seeding, seed 0 and 2 iterations, on
+all cores.
+
+**Protocol.** The before and after builds are the code before and after the change
+that tiled the kernel, on top of commit `ceeaa046`, with the default release profile
+and rustc 1.98.1. They ran on an Apple M1 Max with 10 cores, on macOS. The machine was
+shared and heavily loaded: the load average was between 395 and 448 throughout, so the
+absolute times are indicative only. The bench ran in three rounds in the orders before
+then after, after then before, and before then after. The ratio for a cell is the
+after median divided by the before median of the same round. The CLI ran three times
+with each build, alternating.
+
+A limit was fixed before measuring. The kernel would be kept only if two conditions
+held. First, the serial cells with k of 1024 or 4096 and d of 16 or 128 had a median
+ratio of at most 0.85 in both types, with every round below 1.0, and so did the SIFT
+run. Second, no other cell had a median ratio above 1.05 with all three rounds above
+1.0.
+
+**Results.** Median ratio over the three rounds, with the lowest and highest round in
+brackets. Below 1 is faster.
+
+| k | d | Serial `f32` | Serial `f64` | Parallel `f32` | Parallel `f64` |
+|---:|---:|---|---|---|---|
+| 2 | 2 | 0.33 (0.26–0.53) | 1.08 (1.07–1.10) | 0.70 (0.43–0.91) | 0.96 (0.48–1.11) |
+| 2 | 16 | 0.91 (0.65–1.16) | 1.10 (1.03–1.42) | 1.63 (1.01–1.74) | 0.74 (0.52–0.78) |
+| 2 | 128 | 0.95 (0.54–1.41) | 0.87 (0.79–2.46) | 1.04 (0.73–1.63) | 0.95 (0.68–1.00) |
+| 16 | 2 | 0.97 (0.93–3.76) | 1.03 (1.00–2.45) | 0.85 (0.49–3.88) | 1.02 (0.70–1.16) |
+| 16 | 16 | 1.07 (0.26–1.35) | 0.57 (0.46–0.98) | 0.95 (0.38–2.05) | 0.72 (0.51–1.18) |
+| 16 | 128 | 0.28 (0.27–0.39) | 0.33 (0.24–0.95) | 0.65 (0.62–0.75) | 0.74 (0.57–0.86) |
+| 128 | 2 | 0.63 (0.13–0.71) | 0.42 (0.25–0.80) | 0.93 (0.72–0.96) | 0.76 (0.59–0.81) |
+| 128 | 16 | 0.62 (0.43–0.70) | 0.64 (0.44–0.76) | 0.74 (0.58–0.89) | 0.82 (0.76–0.84) |
+| 128 | 128 | 0.20 (0.12–0.21) | 0.21 (0.18–0.21) | 0.44 (0.27–0.65) | 0.43 (0.41–0.70) |
+| 1,024 | 2 | 0.45 (0.42–0.60) | 0.48 (0.40–0.51) | 0.73 (0.70–1.11) | 0.69 (0.66–0.74) |
+| 1,024 | 16 | 0.41 (0.29–0.56) | 0.46 (0.43–0.64) | 0.67 (0.58–1.19) | 0.51 (0.44–0.73) |
+| 1,024 | 128 | 0.18 (0.17–0.22) | 0.19 (0.15–0.22) | 0.15 (0.08–0.18) | 0.20 (0.10–0.26) |
+| 4,096 | 2 | 0.41 (0.38–0.84) | 0.36 (0.31–0.47) | 0.51 (0.43–0.76) | 0.51 (0.41–0.82) |
+| 4,096 | 16 | 0.37 (0.26–0.47) | 0.44 (0.39–0.52) | 0.34 (0.34–0.81) | 0.55 (0.20–0.70) |
+| 4,096 | 128 | 0.19 (0.16–0.33) | 0.20 (0.14–0.25) | 0.18 (0.13–0.25) | 0.21 (0.19–0.32) |
+
+The serial cells that the first condition names took these times, in milliseconds. Each
+figure is the median of the three rounds' medians, with the lowest and highest round in
+brackets.
+
+| Type | k | d | Before | After |
+|---|---:|---:|---:|---:|
+| `f32` | 1,024 | 16 | 539 (230–602) | 158 (128–244) |
+| `f32` | 1,024 | 128 | 2,074 (1,167–2,665) | 364 (262–456) |
+| `f32` | 4,096 | 16 | 545 (256–651) | 166 (121–203) |
+| `f32` | 4,096 | 128 | 9,857 (4,184–10,500) | 1,650 (1,382–1,871) |
+| `f64` | 1,024 | 16 | 692 (647–712) | 321 (275–454) |
+| `f64` | 1,024 | 128 | 2,933 (1,758–3,172) | 484 (389–567) |
+| `f64` | 4,096 | 16 | 619 (456–658) | 260 (237–269) |
+| `f64` | 4,096 | 128 | 11,120 (7,493–12,860) | 1,892 (1,862–2,250) |
+
+The SIFT run took a median 44.7 s before (42.6–46.2 s) and 9.1 s after (8.8–10.0 s).
+The ratios of the three rounds were 0.213, 0.217 and 0.198, a median of 0.213.
+
+The first condition held: those cells' median ratios were 0.18 to 0.46, every round was
+below 1.0, and the SIFT ratio was 0.213. The second condition did not hold, because
+three cells with k = 2 were slower in all three rounds:
+
+- serial `f64`, d = 2: rounds 1.08, 1.07 and 1.10, median 1.08, on passes of 13 to
+  14 ms;
+- serial `f64`, d = 16: rounds 1.42, 1.03 and 1.10, median 1.10, on passes of 14 to
+  15 ms;
+- parallel `f32`, d = 16: rounds 1.63, 1.74 and 1.01, median 1.63. In the first
+  version's measurement this cell's rounds were 4.84, 0.40 and 1.25.
+
+At k = 2 every centroid is outside a full block, so the kernel does the same arithmetic
+as before. What it adds there is a record of each point's scan and a second walk over
+each chunk's points. The kernel was kept despite these three cells because of the gains
+at larger k, where an assignment pass costs most.
+
+This is the second version measured. The first used blocks of 16 centroids and padded
+the last block with zeros. It was measured in the same way, at load averages between
+371 and 404, without the SIFT run. Its serial cells with k of 1024 or 4096 and d of 16
+or 128 had median ratios of 0.11 to 0.73. It was slower at k = 2, with serial medians
+of 1.10 to 1.71 in `f64` and 1.37 in `f32` at d = 16, and in the serial `f64` cell with
+k = 16 and d = 2, with a median of 1.10. The second version leaves the last partial
+block out of the blocks and uses blocks of 8.
+
+To reproduce, build both versions and run, in each checkout:
+
+```sh
+cargo bench -p campion-clustering --bench assignment
+cargo build --release -p campion-cli
+target/release/campion clustering kmeans sift_base.fvecs --rows 100000 -k 4096 \
+    --algorithm lloyd --seeding uniform --seed 0 --max-iterations 2 --json
+```
+
+For the before version, take `crates/campion-clustering/src/kmeans/kernel.rs` from
+commit `ceeaa046` and delete `crates/campion-clustering/src/kmeans/kernel/tests.rs`.
+The SIFT time is `statistics.elapsed_seconds` in the JSON record.
+
 ## Restarts
 
 Best-of-r runs Lloyd from r seeds and keeps the lowest partition SSE. It was measured on

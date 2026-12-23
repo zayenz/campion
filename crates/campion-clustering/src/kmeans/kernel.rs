@@ -7,9 +7,22 @@
 //! order, so a parallel run gives the same bits as a serial one. The building of
 //! [`Dissimilarity`](crate::Dissimilarity) matrices from points uses [`map_chunks`] too,
 //! with a row of the matrix as a chunk.
+//!
+//! [`assign`] and [`nearest_labels`] compare a chunk's points with the centroids tile
+//! by tile, where a tile is as many centroids as fit in [`TILE_BYTES`], so that a tile
+//! stays in the level-one cache while every point of the chunk meets it. Within a
+//! tile, a point meets [`BLOCK_CENTROIDS`] centroids at once, one per vector lane, from
+//! a copy of the centroids stored block by block and dimension by dimension. Each lane
+//! adds the squares of the coordinate differences from zero in ascending dimension
+//! order, as [`squared_distance`] does. The centroids after the last full block, fewer
+//! than a block, are then compared one at a time by [`squared_distance`]. The labels
+//! are compared in ascending order, so the tiling changes neither a distance's bits nor
+//! the tie rule.
 
+use std::array;
 use std::convert::Infallible;
 use std::iter::zip;
+use std::ops::Range;
 
 use super::NumericRangeError;
 use crate::points::{Coordinate, PointsView};
@@ -86,13 +99,14 @@ pub(crate) fn assign<T: Coordinate>(
     let mut distances = vec![T::ZERO; labels.len()];
     let mut labels_changed = false;
     let mut sums = ClusterSums::zero(clusters, dimension);
+    let blocks = CentroidBlocks::new(centroids, dimension);
     let points_and_labels = zip(
         points.coordinates().chunks(CHUNK_POINTS * dimension),
         labels.chunks_mut(CHUNK_POINTS),
     );
     map_chunks(
         zip(points_and_labels, distances.chunks_mut(CHUNK_POINTS)),
-        |((chunk, labels), distances)| assign_chunk(chunk, centroids, labels, distances),
+        |((chunk, labels), distances)| assign_chunk(chunk, &blocks, labels, distances),
         |chunk_pass| {
             let chunk_pass = chunk_pass?;
             labels_changed |= chunk_pass.labels_changed;
@@ -117,26 +131,13 @@ struct ChunkPass {
 /// new centroid in `distances`, and sums the chunk's clusters.
 fn assign_chunk<T: Coordinate>(
     chunk: &[T],
-    centroids: &[T],
+    centroids: &CentroidBlocks<'_, T>,
     labels: &mut [usize],
     distances: &mut [T],
 ) -> Result<ChunkPass, NumericRangeError> {
-    let dimension = chunk.len() / labels.len();
-    let mut labels_changed = false;
-    for ((point, label), distance) in zip(
-        zip(chunk.chunks_exact(dimension), labels.iter_mut()),
-        distances.iter_mut(),
-    ) {
-        let nearest = nearest_centroid(point, centroids, *label);
-        if !nearest.distance.is_finite() {
-            return Err(NumericRangeError);
-        }
-        labels_changed |= nearest.label != *label;
-        *label = nearest.label;
-        *distance = nearest.distance;
-    }
+    let labels_changed = move_to_nearest(chunk, centroids, labels, distances)?;
     Ok(ChunkPass {
-        sums: ClusterSums::of_chunk(chunk, labels, centroids.len() / dimension, dimension),
+        sums: ClusterSums::of_chunk(chunk, labels, centroids.clusters, centroids.dimension),
         labels_changed,
     })
 }
@@ -149,22 +150,207 @@ pub(crate) fn nearest_labels<T: Coordinate>(
     rows: &[usize],
     centroids: &[T],
 ) -> Result<Vec<usize>, NumericRangeError> {
+    let blocks = CentroidBlocks::new(centroids, points.dimension());
     let mut labels = vec![0; rows.len()];
     map_chunks(
         zip(rows.chunks(CHUNK_POINTS), labels.chunks_mut(CHUNK_POINTS)),
         |(rows, labels)| {
-            for (&row, label) in zip(rows, labels) {
-                let nearest = nearest_centroid(points.point(row), centroids, 0);
-                if !nearest.distance.is_finite() {
-                    return Err(NumericRangeError);
-                }
-                *label = nearest.label;
-            }
-            Ok(())
+            let chunk: Vec<T> = rows.iter().flat_map(|&row| points.point(row)).copied().collect();
+            let mut distances = vec![T::ZERO; rows.len()];
+            move_to_nearest(&chunk, &blocks, labels, &mut distances).map(|_| ())
         },
         |chunk| chunk,
     )?;
     Ok(labels)
+}
+
+/// The number of centroids whose distances to a point [`block_distances`] computes at
+/// once, one per vector lane: two 128-bit vector registers in `f32` and four in `f64`.
+const BLOCK_CENTROIDS: usize = 8;
+
+/// The bytes of centroid coordinates in a tile, which [`move_to_nearest`] compares with
+/// every point of a chunk before it takes the next tile. The level-one data cache holds
+/// 32 to 48 KiB on current x86 cores and 64 to 128 KiB on Apple's M1.
+const TILE_BYTES: usize = 32 * 1024;
+
+/// The centroids of an assignment: a copy of each full block of [`BLOCK_CENTROIDS`]
+/// centroids, stored dimension by dimension, and the remaining centroids, fewer than a
+/// block, as they were.
+///
+/// Element i of a block holds coordinate i of each of the block's centroids. The
+/// remainder stays out of the blocks so that no lane computes a padding distance; at
+/// k = 2, six of eight lanes would.
+struct CentroidBlocks<'a, T> {
+    /// The blocks' elements, `dimension` per block, block by block.
+    coordinates: Vec<[T; BLOCK_CENTROIDS]>,
+    /// The centroids after the last full block, row-major.
+    remainder_rows: &'a [T],
+    clusters: usize,
+    dimension: usize,
+}
+
+/// A block of [`CentroidBlocks`].
+struct Block<'a, T> {
+    /// The labels of the block's centroids.
+    labels: Range<usize>,
+    /// The block's elements, dimension by dimension.
+    coordinates: &'a [[T; BLOCK_CENTROIDS]],
+}
+
+impl<'a, T: Coordinate> CentroidBlocks<'a, T> {
+    /// Copies the full blocks of `centroids`, k × `dimension` coordinates row-major.
+    fn new(centroids: &'a [T], dimension: usize) -> Self {
+        let clusters = centroids.len() / dimension;
+        let blocked_len = clusters / BLOCK_CENTROIDS * BLOCK_CENTROIDS * dimension;
+        let (blocked, remainder_rows) = centroids.split_at(blocked_len);
+        let mut coordinates = Vec::with_capacity(blocked.len() / BLOCK_CENTROIDS);
+        for block in blocked.chunks_exact(BLOCK_CENTROIDS * dimension) {
+            coordinates.extend((0..dimension).map(|i| array::from_fn(|lane| block[lane * dimension + i])));
+        }
+        Self {
+            coordinates,
+            remainder_rows,
+            clusters,
+            dimension,
+        }
+    }
+
+    /// Returns the blocks in label order, grouped in tiles of as many blocks as fit in
+    /// [`TILE_BYTES`], or of one block when none fits.
+    fn tiles(&self) -> impl Iterator<Item = impl Iterator<Item = Block<'_, T>> + Clone> {
+        let dimension = self.dimension;
+        let tile_blocks = (TILE_BYTES / (dimension * size_of::<[T; BLOCK_CENTROIDS]>())).max(1);
+        let tiles = self.coordinates.chunks(tile_blocks * dimension).enumerate();
+        tiles.map(move |(tile, coordinates)| {
+            let blocks = coordinates.chunks_exact(dimension).enumerate();
+            blocks.map(move |(block, coordinates)| {
+                let first = (tile * tile_blocks + block) * BLOCK_CENTROIDS;
+                Block {
+                    labels: first..first + BLOCK_CENTROIDS,
+                    coordinates,
+                }
+            })
+        })
+    }
+
+    /// Returns the labels and coordinates of the centroids after the last full block.
+    fn remainder(&self) -> impl Iterator<Item = (usize, &'a [T])> {
+        let first = self.clusters - self.remainder_rows.len() / self.dimension;
+        (first..).zip(self.remainder_rows.chunks_exact(self.dimension))
+    }
+}
+
+/// A centroid and its squared distance to a point.
+#[derive(Clone, Copy)]
+struct Candidate<T> {
+    label: usize,
+    distance: T,
+}
+
+/// A point's scan of the centroids in ascending label order: the distance to its
+/// current centroid, and the first other centroid of least distance, which is the
+/// current one at an infinite distance until the scan meets another.
+#[derive(Clone, Copy)]
+struct Scan<T> {
+    current: Candidate<T>,
+    nearest_other: Candidate<T>,
+}
+
+impl<T: Coordinate> Scan<T> {
+    fn new(current: usize) -> Self {
+        let infinity = T::from_f64(f64::INFINITY);
+        Self {
+            current: Candidate {
+                label: current,
+                distance: infinity,
+            },
+            nearest_other: Candidate {
+                label: current,
+                distance: infinity,
+            },
+        }
+    }
+
+    /// Takes in the squared distance to the centroid `label`, the next in label order.
+    fn meet(&mut self, label: usize, distance: T) {
+        if label == self.current.label {
+            self.current.distance = distance;
+        } else if distance < self.nearest_other.distance {
+            self.nearest_other = Candidate { label, distance };
+        }
+    }
+
+    /// Returns the nearest centroid by the rule of [`assign`], once the scan has met
+    /// every centroid.
+    fn nearest(&self) -> Candidate<T> {
+        if self.nearest_other.distance < self.current.distance {
+            self.nearest_other
+        } else {
+            self.current
+        }
+    }
+}
+
+/// Moves each point of `chunk` to its nearest centroid among `centroids` by the rule of
+/// [`assign`], and writes its squared distance to its new centroid in `distances`.
+/// Returns whether any point moved, or [`NumericRangeError`] if a point's nearest
+/// squared distance is not finite.
+///
+/// Each point meets the blocked centroids tile by tile and then the remainder, so it
+/// meets the labels in ascending order. Its [`Scan`] keeps its distance to its current
+/// label and the first other label of least distance, and the point moves only if that
+/// distance is smaller. This is the rule of [`nearest_centroid`], which starts from the
+/// current label and takes each other label on a strictly smaller distance: if the
+/// least other distance is below the current one, that scan ends on the first label at
+/// it, and otherwise nothing displaces the current label. A NaN distance never wins,
+/// an infinite one never displaces the scan's infinite start, and no sum of squares
+/// from +0 is −0.
+fn move_to_nearest<T: Coordinate>(
+    chunk: &[T],
+    centroids: &CentroidBlocks<'_, T>,
+    labels: &mut [usize],
+    distances: &mut [T],
+) -> Result<bool, NumericRangeError> {
+    let points = chunk.chunks_exact(centroids.dimension);
+    let mut scans: Vec<Scan<T>> = labels.iter().map(|&label| Scan::new(label)).collect();
+    for tile in centroids.tiles() {
+        for (point, scan) in zip(points.clone(), &mut scans) {
+            for block in tile.clone() {
+                for (label, distance) in zip(block.labels, block_distances(point, block.coordinates)) {
+                    scan.meet(label, distance);
+                }
+            }
+        }
+    }
+    for (point, scan) in zip(points, &mut scans) {
+        for (label, centroid) in centroids.remainder() {
+            scan.meet(label, squared_distance(point, centroid));
+        }
+    }
+    let mut labels_changed = false;
+    for ((label, distance), scan) in zip(zip(labels, distances), scans) {
+        let nearest = scan.nearest();
+        if !nearest.distance.is_finite() {
+            return Err(NumericRangeError);
+        }
+        labels_changed |= nearest.label != *label;
+        *label = nearest.label;
+        *distance = nearest.distance;
+    }
+    Ok(labels_changed)
+}
+
+/// Returns the squared distances from `point` to the centroids of a block, given
+/// dimension by dimension, each computed exactly as [`squared_distance`] computes it.
+fn block_distances<T: Coordinate>(point: &[T], block: &[[T; BLOCK_CENTROIDS]]) -> [T; BLOCK_CENTROIDS] {
+    let mut sums = [T::ZERO; BLOCK_CENTROIDS];
+    for (&coordinate, centroids) in zip(point, block) {
+        for (sum, &centroid) in zip(&mut sums, centroids) {
+            let difference = coordinate - centroid;
+            *sum = *sum + difference * difference;
+        }
+    }
+    sums
 }
 
 /// Gives each empty cluster a point, and returns whether it moved any.
@@ -337,7 +523,8 @@ pub(crate) fn label_distances<T: Coordinate>(points: PointsView<'_, T>, centroid
         .collect()
 }
 
-/// The nearest centroid to a point, and how near the others come.
+/// The nearest centroid to a point, and how near the others come, as
+/// [`nearest_centroid`] finds them.
 pub(crate) struct Nearest<T> {
     /// The label of the nearest centroid.
     pub(crate) label: usize,
@@ -349,6 +536,9 @@ pub(crate) struct Nearest<T> {
 
 /// Returns the nearest centroid to `point`, with the tie rule of [`assign`], after
 /// computing exactly one squared distance per centroid.
+///
+/// Hamerly's rescans of single points use it, since they need the runner-up;
+/// [`assign`] compares whole chunks of points with the centroids instead.
 pub(crate) fn nearest_centroid<T: Coordinate>(point: &[T], centroids: &[T], current: usize) -> Nearest<T> {
     let dimension = point.len();
     let mut nearest = Nearest {
@@ -377,25 +567,4 @@ pub(crate) fn nearest_centroid<T: Coordinate>(point: &[T], centroids: &[T], curr
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn repair_gives_empty_clusters_the_farthest_spare_points_in_order() {
-        // Cluster 0 holds points 0 to 2, cluster 1 is empty, cluster 2 holds only
-        // point 3, the farthest, and cluster 3 is empty. Points 1 and 2 tie.
-        let mut labels = vec![0, 0, 0, 2];
-        let distances = [1.0, 4.0, 4.0, 9.0];
-        assert!(repair_empty(&mut labels, &distances, &[3, 0, 1, 0]));
-        // Point 3 is a singleton, so cluster 1 takes point 1, the lower of the tie,
-        // and cluster 3 takes point 2. Point 1 is now alone and stays.
-        assert_eq!(labels, [0, 1, 3, 2]);
-    }
-
-    #[test]
-    fn repair_leaves_labels_alone_without_empty_clusters() {
-        let mut labels = vec![0, 1, 1];
-        assert!(!repair_empty(&mut labels, &[0.0_f32, 1.0, 2.0], &[1, 2]));
-        assert_eq!(labels, [0, 1, 1]);
-    }
-}
+mod tests;
