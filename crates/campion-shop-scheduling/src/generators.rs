@@ -3,8 +3,9 @@
 //! [`generate`] draws flow, job and open shops in which every job visits every
 //! machine once, with processing times uniform from 1 to a maximum. This is
 //! the distribution of Taillard's benchmarks (European Journal of Operational
-//! Research 64, 1993), not his generator: his instances come from his own
-//! random number generator and published seeds.
+//! Research 64, 1993), not his generator. [`taillard`] generates his
+//! instances themselves, from his random number generator and published
+//! seeds.
 //!
 //! The same parameters and seed give the same instance on every platform and
 //! in every release, because the generator draws from `campion-random`'s seeded
@@ -34,6 +35,8 @@ use campion_random::SplitMix64;
 
 use crate::builder::BuildError;
 use crate::model::{Instance, MachineId, Shop, Visit};
+
+pub mod taillard;
 
 /// The parameters of [`generate`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

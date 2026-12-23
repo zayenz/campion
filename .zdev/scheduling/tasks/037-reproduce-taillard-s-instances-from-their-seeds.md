@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-037"
 key = "taillard-generator"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,12 +21,22 @@ Read "Fetch-only sources" in the brief: generating from the seeds avoids redistr
 
 ## Done when
 
-- [ ] An opt-in `just` recipe fetches Taillard's published flow-shop and job-shop files and shows that every generated instance equals the published one.
-- [ ] A unit test pins a digest of several generated instances of each kind.
-- [ ] `benchmarks/shop-neh-taillard.toml` covers the generated flow-shop set with `best_bound` values, or `known.optimum` where proven, cites their source and date, and runs through `campion-bench` with no contradiction.
+- [x] An opt-in `just` recipe fetches Taillard's published flow-shop and job-shop files and shows that every generated instance equals the published one.
+- [x] A unit test pins a digest of several generated instances of each kind.
+- [x] `benchmarks/shop-neh-taillard.toml` covers the generated flow-shop set with `best_bound` values, or `known.optimum` where proven, cites their source and date, and runs through `campion-bench` with no contradiction.
 
 ## Validation
 
 - Run `just rust`.
 - Run the opt-in comparison recipe.
 - Run `just bench` on `benchmarks/shop-neh-taillard.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-shop`.
+
+## Result
+
+generators::taillard rebuilds Taillard's 120 flow shops and 80 job shops from their seeds, and just crosscheck-taillard compares them with his published files, which are fetched and never committed. benchmarks/shop-neh-taillard.toml runs NEH on the flow shops against 108 proven optima and 12 best known values.
+
+Validation:
+
+- just rust passed before the rebase; on the current main, workspace clippy, docs and 267 shop and bench tests passed
+- just crosscheck-taillard: 120 of 120 flow shops and 80 of 80 job shops equal the published ones
+- Independent verifier: PASS; its own generator matched all 200, and it checked all 120 known values against their sources

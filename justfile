@@ -86,6 +86,32 @@ crosscheck-stable-matching:
     cargo build --release --locked -p campion-cli -p campion-bench
     uv run --locked --isolated --only-group stable-matching python benchmarks/stable_matching_crosscheck.py target/release/campion target/release/campion-bench
 
+# Fetch Taillard's flow-shop and job-shop files of benchmarks/taillard-published.txt, check their checksums, and compare every instance with the one generated from its seeds.
+crosscheck-taillard:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir=target/taillard
+    mkdir -p "$dir"
+    files=()
+    while read -r name sha256 urls; do
+        if [ ! -f "$dir/$name" ]; then
+            for url in $urls; do
+                if curl --fail --silent --show-error --location --connect-timeout 20 --retry 3 --retry-delay 10 --output "$dir/$name.part" "$url" \
+                    && [ "$(shasum -a 256 "$dir/$name.part" | cut -d' ' -f1)" = "$sha256" ]; then
+                    mv "$dir/$name.part" "$dir/$name"
+                    echo "fetched $name from $url" >&2
+                    break
+                fi
+                echo "no $name with the pinned checksum at $url" >&2
+            done
+            rm -f "$dir/$name.part"
+        fi
+        [ -f "$dir/$name" ] || { echo "no URL gave $name with the pinned checksum" >&2; exit 1; }
+        [ "$(shasum -a 256 "$dir/$name" | cut -d' ' -f1)" = "$sha256" ] || { echo "$name: checksum mismatch" >&2; exit 1; }
+        files+=("$dir/$name")
+    done < <(grep -v -e '^#' -e '^$' benchmarks/taillard-published.txt)
+    cargo run --release --locked -p campion-shop-scheduling --features generators --example taillard_crosscheck -- "${files[@]}"
+
 # Compare the exact PBQP solver with toulbar2 on the manifests' instances, by default the dfs-bab and public ones.
 crosscheck-toulbar2 *manifests="benchmarks/pbqp-dfs-bab.toml benchmarks/pbqp-public.toml":
     cargo build --release --locked -p campion-cli -p campion-bench

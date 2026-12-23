@@ -237,6 +237,9 @@ reach the bindings. For records, run `git diff --check` and
 - Demirović et al., CP 2024 (https://doi.org/10.4230/LIPIcs.CP.2024.9):
   pseudo-Boolean proof logging that certifies dynamic programs.
 - Nawaz, Enscore and Ham 1983, with Taillard's 1990 acceleration.
+- Taillard, Benchmarks for basic scheduling problems, EJOR 64 (1993),
+  278–285: the random number generator, the generation procedures and the
+  seeds of the flow-shop and job-shop benchmarks.
 - Nowicki and Smutnicki, Management Science 42(6), 1996: TSAB with N5.
 - Adams, Balas and Zawack 1988: shifting bottleneck (*Unverified* details).
 - cpkb on the vallmo boundary: `2025-hebrard-disjunctive-scheduling-in-tempo`,

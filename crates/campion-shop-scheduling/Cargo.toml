@@ -32,3 +32,7 @@ proptest = "1"
 
 [lints]
 workspace = true
+
+[[example]]
+name = "taillard_crosscheck"
+required-features = ["generators"]

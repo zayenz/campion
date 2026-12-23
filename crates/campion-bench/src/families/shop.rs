@@ -7,6 +7,8 @@ use campion_shop_scheduling::generators::{self, Parameters};
 use campion_shop_scheduling::{Instance, Shop};
 use serde::Deserialize;
 
+pub mod taillard;
+
 /// The seed and parameters of a [`generators::generate`] instance, in which every job
 /// visits every machine once.
 #[derive(Debug, Deserialize)]

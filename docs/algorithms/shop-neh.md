@@ -133,8 +133,16 @@ test solves each instance again, checks the selection, and compares the makespan
 machine orders and the bound with the run record. Results are not committed, and no
 measured figures are recorded yet.
 
+`benchmarks/shop-neh-taillard.toml` holds Taillard's 120 flow shops, ta001 to ta120, which
+`campion_shop_scheduling::generators::taillard` generates from his published seeds. `just
+crosscheck-taillard` fetches his files, which are not committed, and checks that every
+generated instance equals the published one. The known values come from Taillard's table of
+bounds and two later papers by Gmys and others, which the manifest header cites: 108 proven
+optima and 12 best known makespans. The manifest test checks each schedule as above.
+
 ```sh
 just bench benchmarks/shop-neh.toml > target/shop-neh.jsonl
+just bench benchmarks/shop-neh-taillard.toml > target/shop-neh-taillard.jsonl
 ```
 
 ## References
@@ -146,3 +154,5 @@ just bench benchmarks/shop-neh.toml > target/shop-neh.jsonl
   acceleration are as commonly reported; this page's description was not checked against
   the paper. The tests check that the accelerated insertion agrees with direct
   evaluation).
+- E. Taillard, Benchmarks for basic scheduling problems, European Journal of Operational
+  Research 64, 278–285, 1993: the generator and seeds of the benchmark instances.

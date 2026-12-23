@@ -367,6 +367,9 @@ pub enum Source {
     /// The output of [`generators::generate`](campion_shop_scheduling::generators::generate), a flow, job or
     /// open shop in which every job visits every machine once.
     Shop(shop::GeneratedShop),
+    /// One of Taillard's flow or job shops, which
+    /// [`generators::taillard`](campion_shop_scheduling::generators::taillard) generates from his seeds.
+    Taillard(shop::taillard::GeneratedTaillard),
     /// The output of [`UniformTwoSided::generate`](campion_stable_matching::generators::UniformTwoSided::generate).
     UniformTwoSided(stable_matching::GeneratedUniformTwoSided),
     /// The output of
