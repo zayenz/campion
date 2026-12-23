@@ -59,6 +59,7 @@ Related guides:
 | `campion-network` | family | Distances, centralities, and Louvain/Leiden community detection | yes |
 | `campion-project-scheduling` | family | CPM, simple temporal networks, and RCPSP | yes |
 | `campion-machine-scheduling` | family | Single-machine, parallel-machine, and fixed-interval scheduling | yes |
+| `campion-shop-scheduling` | family | Flow, job, and open shops | no (experimental) |
 | `campion-resource-constrained-path` | family | Elementary resource-constrained shortest paths on `campion-graph` | no (experimental) |
 | `campion-stable-matching` | family | Stable marriage, hospitals/residents, and stable roommates | yes |
 | `campion-clique` | family | Maximum clique, independent set, and minimum vertex cover | yes |
@@ -264,8 +265,8 @@ crates/
   campion-linear/       foundation: fraction-free integer Gauss-Jordan elimination
   campion-<family>/     problem families (pbqp, path-search, flow, network,
                         project-scheduling, machine-scheduling,
-                        resource-constrained-path, stable-matching,
-                        clique, clustering)
+                        shop-scheduling, resource-constrained-path,
+                        stable-matching, clique, clustering)
   campion/              feature-gated facade
   campion-runner/       uniform solver runner and JSON run record
   campion-cli/          `campion` binary

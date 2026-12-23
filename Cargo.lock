@@ -438,6 +438,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "campion-shop-scheduling"
+version = "0.0.0"
+dependencies = [
+ "campion-core",
+ "campion-random",
+ "campion-shop-scheduling",
+]
+
+[[package]]
 name = "campion-stable-matching"
 version = "0.0.0"
 dependencies = [

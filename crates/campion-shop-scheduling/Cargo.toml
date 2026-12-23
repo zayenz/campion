@@ -1,0 +1,25 @@
+[package]
+name = "campion-shop-scheduling"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Flow-, job- and open-shop scheduling for Campion"
+readme = "../../README.md"
+# Unpublished until its first algorithm reaches preview.
+publish = false
+
+[features]
+generators = ["dep:campion-random"]
+
+[dependencies]
+campion-core = { path = "../campion-core" }
+campion-random = { path = "../campion-random", optional = true }
+
+[dev-dependencies]
+# Turns on `generators` for every test run, so that `just rust` covers it.
+campion-shop-scheduling = { path = ".", features = ["generators"] }
+
+[lints]
+workspace = true

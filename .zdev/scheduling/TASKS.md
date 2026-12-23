@@ -3,9 +3,9 @@
 # Tasks: scheduling
 
 - Total: 59
-- Ready: 2
-- Blocked: 18
-- Done: 39
+- Ready: 3
+- Blocked: 16
+- Done: 40
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -39,9 +39,9 @@
 | [scheduling-028](tasks/028-promote-machine-scheduling-to-preview.md) | Promote machine scheduling to preview by completed group | done | scheduling-018, scheduling-019, scheduling-020, scheduling-021, scheduling-022, scheduling-023, scheduling-024, scheduling-025, scheduling-026, scheduling-050 |
 | [scheduling-029](tasks/029-reach-machine-scheduling-from-python.md) | Reach machine scheduling from Python | done | scheduling-028 |
 | [scheduling-030](tasks/030-reach-machine-scheduling-from-c.md) | Reach machine scheduling from C++ | done | scheduling-028 |
-| [scheduling-031](tasks/031-add-campion-shop-scheduling-with-its-model-checker-and-gener.md) | Add campion-shop-scheduling with its model, checker and generator | ready | scheduling-047 |
-| [scheduling-032](tasks/032-add-the-incremental-disjunctive-graph-evaluator.md) | Add the disjunctive-graph evaluator | blocked | scheduling-031 |
-| [scheduling-033](tasks/033-read-job-shop-taillard-and-native-shop-files.md) | Read job-shop, Taillard and native shop files | blocked | scheduling-031 |
+| [scheduling-031](tasks/031-add-campion-shop-scheduling-with-its-model-checker-and-gener.md) | Add campion-shop-scheduling with its model, checker and generator | done | scheduling-047 |
+| [scheduling-032](tasks/032-add-the-incremental-disjunctive-graph-evaluator.md) | Add the disjunctive-graph evaluator | ready | scheduling-031 |
+| [scheduling-033](tasks/033-read-job-shop-taillard-and-native-shop-files.md) | Read job-shop, Taillard and native shop files | ready | scheduling-031 |
 | [scheduling-034](tasks/034-add-the-brute-force-oracle-for-shop-scheduling.md) | Add the brute-force oracle for shop scheduling | blocked | scheduling-033 |
 | [scheduling-035](tasks/035-add-johnson-s-rule-with-the-shop-command.md) | Add Johnson's rule with the shop command | blocked | scheduling-034 |
 | [scheduling-036](tasks/036-add-neh-with-taillard-s-acceleration.md) | Add NEH with Taillard's acceleration | blocked | scheduling-035 |
