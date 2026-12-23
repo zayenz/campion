@@ -213,3 +213,27 @@ fn rcpsp_runs_forward_backward() {
     assert_eq!(record["solution"]["cost"], 8);
     assert_eq!(record["bound"], 6);
 }
+
+#[test]
+fn rcpsp_runs_sampling_with_its_seed_and_budget() {
+    let output = project(
+        "rcpsp",
+        &fixture("rcpsp.project"),
+        &[
+            "--algorithm",
+            "sampling",
+            "--seed",
+            "1",
+            "--max-schedules",
+            "10",
+            "--json",
+        ],
+    );
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "project.sampling");
+    assert_eq!(record["solver"]["seed"], 1);
+    assert_eq!(record["solver"]["configuration"]["max_schedules"], "10");
+    assert!(record["statistics"]["nodes"].as_u64().unwrap() <= 10);
+}

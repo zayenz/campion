@@ -52,6 +52,13 @@
 //! forward-backward have no configuration, and the run record has no place for
 //! the scheme and rule of multipass's best pass, which the library returns.
 //!
+//! [`Sampling`] reads the same formats as [`SerialSgs`] and records the
+//! makespan of [`sampling::solve`] as its cost, with the same evidence. Its
+//! configuration records the rule and `max_schedules`, and the record's seed
+//! the seed. It counts each serial decode as a search node, and a node limit
+//! caps the decodes, as `max_schedules` does. A time limit stops the sampling,
+//! and the schedule found by then is reported as usual.
+//!
 //! [`BruteForce`] reads the same formats as [`SerialSgs`], and records the
 //! least makespan of [`brute_force::solve`] as its cost and the starts, in
 //! activity order, as its certificate. It honours [`Limits`], counts each activity list it decodes
@@ -75,6 +82,7 @@ use serde::Serialize;
 use crate::brute_force;
 use crate::cpm::{self, CpmError};
 use crate::formats::{project, psplib, rcpsp_max};
+use crate::sampling;
 use crate::serial_sgs::Rule;
 use crate::stn::{self, Consistency, MinimalNetwork, Options, StnError};
 use crate::{Heuristic, Project};
@@ -90,6 +98,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "project.parallel_sgs",
     "project.multipass",
     "project.forward_backward",
+    "project.sampling",
     "project.brute_force",
 ];
 
@@ -383,6 +392,53 @@ impl Adapter for ForwardBackward {
 
     fn solve(&self, project: &Project, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
         Ok(Heuristic::ForwardBackward.solve(project)?)
+    }
+}
+
+/// Runs [`sampling::solve`] on native project and PSPLIB `.sm` files. Its id
+/// is the same for every rule, budget and seed.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Sampling {
+    /// The rule, budget and seed of the search.
+    pub options: sampling::Options,
+}
+
+impl Adapter for Sampling {
+    type Instance = Project;
+    type Cost = i64;
+    type Assignment = Vec<i64>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        SolverInfo {
+            id: "project.sampling".to_owned(),
+            configuration: BTreeMap::from([
+                ("rule".to_owned(), self.options.rule.name().to_owned()),
+                ("max_schedules".to_owned(), self.options.max_schedules.to_string()),
+            ]),
+            seed: Some(self.options.seed),
+        }
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Project, FamilyError> {
+        read_rcpsp(format, bytes)
+    }
+
+    fn digits(&self, _project: &Project) -> u32 {
+        0
+    }
+
+    /// Accepts a node limit, which caps the decoded schedules.
+    fn check_limits(&self, _limits: Limits) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn solve(&self, project: &Project, limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
+        Ok(sampling::solve(project, self.options, limits)?)
     }
 }
 

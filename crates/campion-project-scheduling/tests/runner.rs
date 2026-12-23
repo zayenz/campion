@@ -7,8 +7,9 @@ use campion_core::{Limits, Outcome, Status};
 use campion_project_scheduling::cpm::CpmError;
 use campion_project_scheduling::formats::project;
 use campion_project_scheduling::runner::{
-    BruteForce, Cpm, ForwardBackward, Multipass, ParallelSgs, SerialSgs, Stn, StnCertificate,
+    BruteForce, Cpm, ForwardBackward, Multipass, ParallelSgs, Sampling, SerialSgs, Stn, StnCertificate,
 };
+use campion_project_scheduling::sampling;
 use campion_project_scheduling::serial_sgs::{Rule, SgsError};
 use campion_runner::{Adapter, CostValue, RecordedSolution, RunError, run};
 
@@ -142,9 +143,9 @@ fn serial_sgs_refuses_a_node_limit_and_runs_under_a_time_limit() {
     assert_eq!(record.statistics.nodes, 0);
 }
 
-/// Returns the outcomes of the serial scheme, the parallel scheme, multipass
-/// and forward-backward on the native project `input`.
-fn heuristic_outcomes(input: &str) -> [Outcome<i64, Vec<i64>>; 4] {
+/// Returns the outcomes of the serial scheme, the parallel scheme, multipass,
+/// forward-backward and sampling on the native project `input`.
+fn heuristic_outcomes(input: &str) -> [Outcome<i64, Vec<i64>>; 5] {
     let project = project::read(input.as_bytes()).unwrap();
     let limits = Limits::default();
     [
@@ -152,6 +153,7 @@ fn heuristic_outcomes(input: &str) -> [Outcome<i64, Vec<i64>>; 4] {
         ParallelSgs::default().solve(&project, limits).unwrap().outcome,
         Multipass.solve(&project, limits).unwrap().outcome,
         ForwardBackward.solve(&project, limits).unwrap().outcome,
+        Sampling::default().solve(&project, limits).unwrap().outcome,
     ]
 }
 
@@ -320,6 +322,50 @@ fn forward_backward_reports_a_deadline_below_the_duration_as_infeasible() {
     let record = run(&ForwardBackward, &fixture("late-deadline.project"), Limits::default()).unwrap();
 
     assert_eq!(record.status, Status::Infeasible);
+}
+
+#[test]
+fn sampling_records_its_rule_budget_and_seed() {
+    let adapter = Sampling {
+        options: sampling::Options {
+            rule: Rule::Mts,
+            max_schedules: 20,
+            seed: 3,
+        },
+    };
+    let record = run(&adapter, &fixture("rcpsp.project"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "project.sampling");
+    assert_eq!(record.solver.configuration["rule"], "mts");
+    assert_eq!(record.solver.configuration["max_schedules"], "20");
+    assert_eq!(record.solver.seed, Some(3));
+    assert_eq!(record.status, Status::Feasible);
+    assert_eq!(record.solution.unwrap().cost, CostValue::Integer(8));
+}
+
+#[test]
+fn sampling_accepts_a_node_limit_on_its_decodes() {
+    let record = run(&Sampling::default(), &fixture("rcpsp.project"), node_limit(5)).unwrap();
+
+    assert_eq!(record.status, Status::Feasible);
+    assert!(record.statistics.nodes <= 5);
+}
+
+#[test]
+fn sampling_decodes_nothing_when_the_bound_proves_infeasibility() {
+    let project = project::read(competing_pair(4).as_bytes()).unwrap();
+
+    let report = Sampling::default().solve(&project, Limits::default()).unwrap();
+
+    assert_eq!(report.outcome, Outcome::Infeasible);
+    assert_eq!(report.statistics.nodes, 0);
+}
+
+fn node_limit(nodes: u64) -> Limits {
+    Limits {
+        nodes: Some(nodes),
+        ..Limits::default()
+    }
 }
 
 #[test]

@@ -151,6 +151,7 @@ checked_modules!(
     campion_project_scheduling::forward_backward,
     campion_project_scheduling::multipass,
     campion_project_scheduling::parallel_sgs,
+    campion_project_scheduling::sampling,
     campion_project_scheduling::serial_sgs,
     campion_project_scheduling::stn,
     campion_shop_scheduling::brute_force,

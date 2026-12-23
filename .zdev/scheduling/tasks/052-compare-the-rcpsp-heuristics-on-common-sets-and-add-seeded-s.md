@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-052"
 key = "rcpsp-sampling"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -28,13 +28,23 @@ Then add the sampling search following Kolisch, "Serial and parallel resource-co
 
 ## Done when
 
-- [ ] Multipass and forward-backward have manifests for j30, j60 and j120, and each page has one table comparing both on the same sets.
-- [ ] `project.sampling` has a runner adapter, an experimental `algorithms.toml` entry with class `PS|prec|Cmax`, a `campion project` command and a page that defines its budget in decoded schedules.
-- [ ] Its schedules pass the checker, are never longer than the deterministic first incumbent, and on small generated projects are never shorter than the oracle's optimum.
-- [ ] Two runs with the same seed and budget give the same schedule and node count, and the node count equals the number of decoded schedules.
-- [ ] The page reports mean deviation and mean time on j30, j60 and j120 for budgets of 1, 10 and 100 schedules over several shared seeds.
+- [x] Multipass and forward-backward have manifests for j30, j60 and j120, and each page has one table comparing both on the same sets.
+- [x] `project.sampling` has a runner adapter, an experimental `algorithms.toml` entry with class `PS|prec|Cmax`, a `campion project` command and a page that defines its budget in decoded schedules.
+- [x] Its schedules pass the checker, are never longer than the deterministic first incumbent, and on small generated projects are never shorter than the oracle's optimum.
+- [x] Two runs with the same seed and budget give the same schedule and node count, and the node count equals the number of decoded schedules.
+- [x] The page reports mean deviation and mean time on j30, j60 and j120 for budgets of 1, 10 and 100 schedules over several shared seeds.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on the new manifests; a dirty-checkout warning is expected here.
+
+## Result
+
+Added project.sampling, a seeded regret-based sampling heuristic for RCPSP that improves every sampled list by one forward-backward round within a budget of decoded schedules, with its runner adapter, experimental registry entry, bench arm and campion project rcpsp options. Added six PSPLIB manifests and one comparison table shared by the multipass, forward-backward and sampling pages. The deterministic start is outside the budget.
+
+Validation:
+
+- independent verifier PASS: 97,920 checks on random projects with 0 problems, multipass and forward-backward byte-identical to main, published tables recomputed exactly
+- campion-project-scheduling tests, CLI project tests, facade registry test and clippy on b0d55c12: passed
+- campion-bench runs of all six manifests: 0 contradictions (implementer)

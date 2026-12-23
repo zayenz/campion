@@ -10,7 +10,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 | [Path search](#path-search) | `campion-path-search` | 11 | `campion path-search` | yes |
 | [Clique, independent set and vertex cover](#clique-independent-set-and-vertex-cover) | `campion-clique` | 3 | `campion clique` | yes |
 | [Minimum-cost flow](#minimum-cost-flow) | `campion-flow` | 3 | `campion flow` | yes |
-| [Project scheduling](#project-scheduling) | `campion-project-scheduling` | 6 | `campion project` | yes |
+| [Project scheduling](#project-scheduling) | `campion-project-scheduling` | 7 | `campion project` | yes |
 | [Machine scheduling](#machine-scheduling) | `campion-machine-scheduling` | 15 | `campion machine` | yes |
 | [Shop scheduling](#shop-scheduling) | `campion-shop-scheduling` | 1 | `campion shop` | no |
 | [Stable matching](#stable-matching) | `campion-stable-matching` | 3 | `campion stable-matching` | yes |
@@ -89,6 +89,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 
 - [Forward-backward improvement](project-forward-backward.md)
 - [Multipass](project-multipass.md)
+- [Seeded sampling over activity lists (experimental)](project-sampling.md)
 - [Simple temporal networks](project-stn.md)
 - [The critical path method](project-cpm.md)
 - [The parallel schedule-generation scheme](project-parallel-sgs.md)

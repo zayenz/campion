@@ -3,9 +3,11 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use campion_project_scheduling::runner::Sampling;
 use campion_project_scheduling::runner::{
     Cpm, ForwardBackward, Multipass, ParallelSgs, SerialSgs, Stn, StnCertificate,
 };
+use campion_project_scheduling::sampling;
 use campion_project_scheduling::serial_sgs::Rule;
 use clap::{Args, Subcommand, ValueEnum};
 
@@ -27,9 +29,9 @@ pub(crate) enum Command {
     /// Schedule a classical resource-constrained project with the chosen heuristic, which
     /// reports a feasible schedule and the larger of the critical path and resource energy
     /// lower bounds. A lag below its first activity's duration, as every
-    /// maximum lag is, is an error. The deadline is ignored while scheduling: one below the
-    /// critical path duration makes the project infeasible, and a schedule that misses it
-    /// leaves the status unknown
+    /// maximum lag is, is an error. The deadline is ignored while scheduling: one below that
+    /// lower bound makes the project infeasible, a schedule that meets the bound is optimal,
+    /// and a schedule that misses the deadline leaves the status unknown
     #[command(after_help = EXIT_CODES)]
     Rcpsp(RcpspArgs),
 }
@@ -50,6 +52,14 @@ pub(crate) fn run(command: Command) -> ExitCode {
             RcpspAlgorithm::ParallelSgs => solve(&ParallelSgs { rule: args.rule.into() }, &args.instance, args.json),
             RcpspAlgorithm::Multipass => solve(&Multipass, &args.instance, args.json),
             RcpspAlgorithm::ForwardBackward => solve(&ForwardBackward, &args.instance, args.json),
+            RcpspAlgorithm::Sampling => {
+                let options = sampling::Options {
+                    rule: args.rule.into(),
+                    max_schedules: args.max_schedules,
+                    seed: args.seed,
+                };
+                solve(&Sampling { options }, &args.instance, args.json)
+            }
         },
     }
 }
@@ -91,15 +101,27 @@ pub(crate) struct RcpspArgs {
     /// resources allow. The parallel scheme moves forward in time and starts, in priority
     /// order, every activity that can start at each time. Multipass runs both schemes under
     /// every rule and keeps the shortest schedule. Forward-backward improves the multipass
-    /// schedule by justifying it to the right and back to the left while that shortens it
+    /// schedule by justifying it to the right and back to the left while that shortens it.
+    /// Sampling starts from the forward-backward schedule, decodes activity lists drawn at
+    /// random with a bias towards the priority rule, and justifies each one
     #[arg(long, value_enum, default_value_t = RcpspAlgorithm::SerialSgs)]
     algorithm: RcpspAlgorithm,
 
     /// The priority rule: latest finish time, latest start time, most total successors or
     /// greatest rank positional weight. Multipass and forward-backward try every rule and
-    /// ignore this one
+    /// ignore this one. Sampling biases its random choices by it
     #[arg(long, value_enum, default_value_t = RuleArg::Lft)]
     rule: RuleArg,
+
+    /// The most serial decodes that sampling makes, counting each sampled list and each
+    /// direction of each justification; the forward-backward start is not counted. Only
+    /// sampling reads it
+    #[arg(long, default_value_t = sampling::Options::default().max_schedules)]
+    max_schedules: u64,
+
+    /// The seed of sampling's random choices. Only sampling reads it
+    #[arg(long, default_value_t = sampling::Options::default().seed)]
+    seed: u64,
 
     /// Print the JSON run record instead of a summary
     #[arg(long)]
@@ -112,6 +134,7 @@ enum RcpspAlgorithm {
     ParallelSgs,
     Multipass,
     ForwardBackward,
+    Sampling,
 }
 
 /// The command line's names of the priority rules.

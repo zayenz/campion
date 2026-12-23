@@ -869,6 +869,14 @@ source = "Forward-backward improvement by repeated double justification of the m
 class = "PS|prec|Cmax"
 
 [[algorithm]]
+id = "project.sampling"
+family = "project-scheduling"
+module = "campion_project_scheduling::sampling"
+maturity = "experimental"
+source = "Regret-based biased random sampling with the serial scheme, after Kolisch, Serial and parallel resource-constrained project scheduling methods revisited, 1996, from the forward-backward schedule, with each sample improved by the double justification of Valls, Ballestín and Quintanilla, 2005"
+class = "PS|prec|Cmax"
+
+[[algorithm]]
 id = "project.brute_force"
 family = "project-scheduling"
 module = "campion_project_scheduling::brute_force"

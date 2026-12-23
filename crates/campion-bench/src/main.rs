@@ -58,7 +58,9 @@ use campion_pbqp::exact::{self, ExactCost};
 use campion_pbqp::formats::{FileCost, pbqp};
 use campion_pbqp::heuristic::beam;
 use campion_pbqp::runner::{Beam, BruteForce, Exact, Fusion, Heuristic, Lns, LocalSearch, ParallelExact, Portfolio};
+use campion_project_scheduling::runner::Sampling;
 use campion_project_scheduling::runner::{Cpm, ForwardBackward, Multipass, ParallelSgs, SerialSgs, Stn};
+use campion_project_scheduling::sampling;
 use campion_project_scheduling::serial_sgs::Rule;
 use campion_runner::{Adapter, RecordedCost, RunError, run};
 use campion_shop_scheduling::runner::Johnson as ShopJohnson;
@@ -244,6 +246,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "project.parallel_sgs" => run_entries(parallel_sgs_adapter, &manifest, &cache, out),
         "project.multipass" => run_fixed(Multipass, &manifest, &cache, out),
         "project.forward_backward" => run_fixed(ForwardBackward, &manifest, &cache, out),
+        "project.sampling" => run_entries(sampling_adapter, &manifest, &cache, out),
         "machine.smith" => run_fixed(Smith, &manifest, &cache, out),
         "machine.edd" => run_fixed(Edd, &manifest, &cache, out),
         "machine.moore_hodgson" => run_fixed(MooreHodgson, &manifest, &cache, out),
@@ -794,13 +797,42 @@ fn rule_option(options: &Options) -> Result<Rule, String> {
     }
 
     let parsed: RuleOptions = options.parse()?;
-    let Some(name) = parsed.rule else {
+    rule_named(parsed.rule)
+}
+
+/// Returns the priority rule of `name`, `lft`, `lst`, `mts` or `grpw`, or `lft`
+/// without a name.
+fn rule_named(name: Option<String>) -> Result<Rule, String> {
+    let Some(name) = name else {
         return Ok(Rule::Lft);
     };
     Rule::ALL
         .into_iter()
         .find(|rule| rule.name() == name)
         .ok_or_else(|| format!("the rule '{name}' is not lft, lst, mts or grpw"))
+}
+
+/// Builds the `project.sampling` adapter of an entry from its options: `rule`,
+/// as [`rule_named`] reads it, and `max_schedules` and `seed`, each by default
+/// that of [`sampling::Options::default`].
+fn sampling_adapter(options: &Options) -> Result<Sampling, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct SamplingOptions {
+        rule: Option<String>,
+        max_schedules: Option<u64>,
+        seed: Option<u64>,
+    }
+
+    let parsed: SamplingOptions = options.parse()?;
+    let defaults = sampling::Options::default();
+    Ok(Sampling {
+        options: sampling::Options {
+            rule: rule_named(parsed.rule)?,
+            max_schedules: parsed.max_schedules.unwrap_or(defaults.max_schedules),
+            seed: parsed.seed.unwrap_or(defaults.seed),
+        },
+    })
 }
 
 /// Builds the `clustering.lloyd` adapter of an entry from its options, as

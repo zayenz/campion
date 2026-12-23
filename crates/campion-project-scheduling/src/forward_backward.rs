@@ -96,25 +96,85 @@ pub fn improve(project: &Project, starts: &[i64]) -> Result<SgsSchedule, SgsErro
             found: starts.len(),
         });
     }
-    let reversed = reversed(project);
-    let mut right = Justification::new(&reversed);
-    let mut left = Justification::new(project);
-    let mut double_justify = |starts: &[i64]| -> Result<SgsSchedule, SgsError> {
-        right.decode_latest_finish_first(starts)?;
-        left.decode_latest_finish_first(right.workspace.starts())?;
-        Ok(SgsSchedule {
-            starts: left.workspace.starts().to_vec(),
-            makespan: left.workspace.makespan(),
-        })
-    };
+    let improved = Justifier::new(project).improve(starts, 0, || true)?;
+    Ok(improved.expect("without a budget, the first round decodes both directions"))
+}
 
-    let mut best = double_justify(starts)?;
-    loop {
-        let next = double_justify(&best.starts)?;
-        if next.makespan >= best.makespan {
-            return Ok(best);
+/// Double justification of one classical RCPSP project, reusable across
+/// schedules and with a budget on its decodes. Each direction owns its
+/// project, so the justifier borrows nothing.
+pub(crate) struct Justifier {
+    /// The serial scheme on the reversed project.
+    right: Justification,
+    /// The serial scheme on the project itself.
+    left: Justification,
+}
+
+impl Justifier {
+    pub(crate) fn new(project: &Project) -> Self {
+        Self {
+            right: Justification::new(reversed(project)),
+            left: Justification::new(project.clone()),
         }
-        best = next;
+    }
+
+    /// Justifies the schedule of `starts`, one start per activity, to the
+    /// right and to the left, round after round, and returns the best result,
+    /// or `None` if it decoded nothing. The first round's result is always
+    /// taken, and a later round's only when it is shorter. It stops when a
+    /// round does not shorten the schedule, when the schedule reaches `floor`,
+    /// or when `may_decode`, asked before each serial decode, refuses. A right
+    /// step whose left step is refused still gives a schedule, the right
+    /// step's mirrored back into forward time.
+    ///
+    /// # Errors
+    ///
+    /// [`SgsError::PrecedenceCycle`] if the precedences form a cycle.
+    pub(crate) fn improve(
+        &mut self,
+        starts: &[i64],
+        floor: i64,
+        mut may_decode: impl FnMut() -> bool,
+    ) -> Result<Option<SgsSchedule>, SgsError> {
+        let mut best: Option<SgsSchedule> = None;
+        while may_decode() {
+            let from = best.as_ref().map_or(starts, |best| &best.starts);
+            self.right.decode_latest_finish_first(from)?;
+            let is_left_allowed = may_decode();
+            let next = if is_left_allowed {
+                self.left.decode_latest_finish_first(self.right.workspace.starts())?;
+                SgsSchedule {
+                    starts: self.left.workspace.starts().to_vec(),
+                    makespan: self.left.workspace.makespan(),
+                }
+            } else {
+                self.right_schedule_forward()
+            };
+            if best.as_ref().is_some_and(|best| next.makespan >= best.makespan) {
+                break;
+            }
+            let has_reached_floor = next.makespan <= floor;
+            best = Some(next);
+            if has_reached_floor || !is_left_allowed {
+                break;
+            }
+        }
+        Ok(best)
+    }
+
+    /// Returns the last right step's schedule in forward time: an activity
+    /// that finishes at f in reversed time starts at the makespan minus f.
+    fn right_schedule_forward(&self) -> SgsSchedule {
+        let makespan = self.right.workspace.makespan();
+        let starts = self
+            .right
+            .workspace
+            .starts()
+            .iter()
+            .enumerate()
+            .map(|(index, start)| makespan - (start + self.right.project.duration(ActivityId(index))))
+            .collect();
+        SgsSchedule { starts, makespan }
     }
 }
 
@@ -139,17 +199,17 @@ fn reversed(project: &Project) -> Project {
 
 /// One direction of double justification: the serial scheme on one project,
 /// with the project's successor lists for building activity lists.
-struct Justification<'p> {
-    project: &'p Project,
+struct Justification {
+    project: Project,
     successors: Vec<Vec<usize>>,
     workspace: serial_sgs::Workspace,
 }
 
-impl<'p> Justification<'p> {
-    fn new(project: &'p Project) -> Self {
+impl Justification {
+    fn new(project: Project) -> Self {
         Self {
+            successors: priority::successor_lists(&project),
             project,
-            successors: priority::successor_lists(project),
             workspace: serial_sgs::Workspace::new(),
         }
     }
@@ -170,6 +230,6 @@ impl<'p> Justification<'p> {
         if list.len() < self.project.activity_count() {
             return Err(SgsError::PrecedenceCycle);
         }
-        self.workspace.decode(self.project, &list)
+        self.workspace.decode(&self.project, &list)
     }
 }

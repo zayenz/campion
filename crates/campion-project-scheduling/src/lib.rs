@@ -61,6 +61,9 @@
 //! LB0 and LB1 bounds that the heuristics report beside their schedules.
 //! [`Heuristic`] runs any of these heuristics and concludes from the bound and
 //! the deadline whether the project is infeasible or the schedule optimal.
+//! [`sampling`] goes on from the forward-backward schedule with seeded random
+//! activity lists, biased by a priority rule and each justified in turn, within
+//! a budget of decoded schedules, and draws the same conclusions.
 //! [`brute_force`] finds an optimal makespan for small classical RCPSP projects
 //! by decoding every precedence-feasible activity list with the serial scheme.
 //!
@@ -89,6 +92,7 @@ pub mod parallel_sgs;
 mod precedence_groups;
 #[cfg(feature = "runner")]
 pub mod runner;
+pub mod sampling;
 pub mod serial_sgs;
 pub mod stn;
 
