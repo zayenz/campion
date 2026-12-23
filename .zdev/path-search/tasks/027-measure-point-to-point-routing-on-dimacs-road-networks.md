@@ -3,7 +3,7 @@ schema_version = 1
 id = "path-search-027"
 key = "road-benchmark"
 area = "path-search"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -27,12 +27,22 @@ The only routing figures are on generated grids: `docs/algorithms/path-search-co
 
 ## Done when
 
-- [ ] A reproducible command fetches the two graphs with pinned checksums and runs the measurements.
-- [ ] The recorded figures separate build time, hierarchy bytes and shortcut count from query latency, and report local pairs (targets among the first few hundred nodes a Dijkstra search from the source settles) apart from long random pairs, for the hierarchy, bidirectional Dijkstra, A* (with the heuristic named) and Dijkstra stopped at the target.
-- [ ] For a batch of sources to one target, one reverse Dijkstra plus lookups is timed against per-pair queries.
-- [ ] Every answer timed is first checked to agree with Dijkstra, and the documentation records the figures with commit, machine, compiler and the break-even query counts.
+- [x] A reproducible command fetches the two graphs with pinned checksums and runs the measurements.
+- [x] The recorded figures separate build time, hierarchy bytes and shortcut count from query latency, and report local pairs (targets among the first few hundred nodes a Dijkstra search from the source settles) apart from long random pairs, for the hierarchy, bidirectional Dijkstra, A* (with the heuristic named) and Dijkstra stopped at the target.
+- [x] For a batch of sources to one target, one reverse Dijkstra plus lookups is timed against per-pair queries.
+- [x] Every answer timed is first checked to agree with Dijkstra, and the documentation records the figures with commit, machine, compiler and the break-even query counts.
 
 ## Validation
 
 - Run the measurement command once end to end.
 - Run `just check` if repository code changes, otherwise `git diff --check`.
+
+## Result
+
+Added just road-benchmark, which fetches Rome99 and USA-road-d.NY with pinned checksums and times contraction hierarchies, bidirectional Dijkstra, A* and stopped Dijkstra on local pairs, long pairs and batches, plus ContractionHierarchy::heap_bytes and the documented figures with break-even counts.
+
+Validation:
+
+- just check passed before the final rebase
+- cargo test and clippy for campion-path-search and cargo fmt --check passed on current main
+- Independent verifier: PASS after one docs correction; figures recomputed from the raw output

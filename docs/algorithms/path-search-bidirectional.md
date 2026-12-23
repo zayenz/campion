@@ -260,6 +260,9 @@ to the last. The manifest test checks every result with `check_query` and compar
 brute-force oracle where the oracle fits. Where it does not, the test asserts that the path
 has more edges than the fewest possible, which a search counting arcs would miss.
 
+The contraction hierarchy's page reports [road network figures](path-search-contraction-hierarchy.md#road-networks)
+that include bidirectional Dijkstra on the DIMACS Rome99 and New York graphs.
+
 ## References
 
 - I. Pohl, Bi-directional search, Machine Intelligence 6, 1971.

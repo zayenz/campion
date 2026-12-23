@@ -1,0 +1,14 @@
+# The node coordinates of the 9th DIMACS Challenge on shortest paths, the `.co` files that
+# come with its road networks. Each node has an x and a y, the longitude and latitude in
+# millionths of a degree for the US graphs.
+#
+# Ids are 1-based. The bench requires them in order, one line per node.
+format dimacs-co
+
+comment "c"
+
+line "p aux sp co {node_count:0..268435456}"
+
+repeat until eof {
+  line "v {node:1..node_count} {x:int} {y:int}"
+}

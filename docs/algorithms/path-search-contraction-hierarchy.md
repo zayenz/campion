@@ -185,6 +185,9 @@ let instance = Instance::directed(&graph, &weights, NodeId::new(0))?;
 assert_eq!(check_query(&instance, NodeId::new(3), workspace.distance(), workspace.path()), Ok(()));
 ```
 
+`shortcut_count()` gives the hierarchy's shortcuts and `heap_bytes()` the bytes its arrays
+reserve on the heap. Python and C++ have `shortcut_count` only.
+
 ## Python
 
 `campion.path_search.ContractionHierarchy` builds a hierarchy from a `campion.graph.Digraph`
@@ -332,6 +335,101 @@ about 32 times faster than Dijkstra's algorithm stopped at the target, so the bu
 itself after roughly 5,100 queries. These figures come from one run of
 `cargo bench -p campion-path-search` at commit `e1adbaf5` on the same machine, with rustc
 1.98.1, in the bench profile.
+
+### Road networks
+
+`just road-benchmark` measures routing on two road networks of the 9th DIMACS Implementation
+Challenge on shortest paths:
+Rome99, 3,353 nodes and 8,870 arcs, and USA-road-d.NY, 264,346 nodes and 733,846 arcs, both
+with distances as weights. The recipe fetches the files listed in `benchmarks/road-networks.txt`
+into `target/road-networks`, checks each against its pinned sha256, and runs the bench in
+`crates/campion-path-search/benches/road_networks`. The challenge's own URLs answered 404 in
+December 2026, so the bytes came from the Internet Archive's copies of those URLs. The files
+are not committed.
+
+The bench times each contender on 1,000 local pairs and 1,000 long pairs from the same seeded
+sources. A local pair's target is among the first 300 nodes that Dijkstra's algorithm from the
+source settles. A long pair's target is drawn from all nodes. The contenders are a query through
+the hierarchy, bidirectional Dijkstra, A* and Dijkstra's algorithm stopped when it settles the
+target. A* runs twice. Once with the coordinate heuristic, on NY only, because Rome99 has no
+`.co` file: the straight-line distance between the nodes' coordinates, with longitude scaled by
+the cosine of the mean latitude, times the least weight per unit of that distance over all
+arcs, rounded down. The A* query accepted it as consistent on every arc. And once with a
+heuristic of zero, which is Dijkstra's algorithm plus the arc check, not A*. Each A* query
+checks every arc's consistency, about 1 ms on NY, and the coordinate heuristic's table for the
+target is filled inside the timed query, about 0.8 ms more. For batches, 100 sources to each of
+10 targets, it times one Dijkstra solve on the reversed graph plus a lookup per source against
+a query per source.
+
+Before anything is timed, every answer of every contender, and of each reverse solve, is
+compared with the library's full Dijkstra solve from its source, and all agreed. Each timed
+answer is compared with the checked one after its timer stops. The contenders take turns, and
+their order rotates from one pair, or batch, to the next.
+
+The figures come from one run of `just road-benchmark` with the change that added it, on top of
+commit `261e875e`, on an Apple M1 Max with 10 logical cores and 64 GiB of memory, running
+macOS, with rustc 1.98.1 in the bench profile. They were measured under load: other jobs held
+the load average at 293 when the run started and 297 when it ended, on 10 cores. Preemption
+inflates the means and maxima most, so the tables and the comparisons use medians. It also
+inflates long timed intervals more than short ones: a random query by Dijkstra or bidirectional
+Dijkstra took 1.6 to 2.8 times as long inside a timed batch of 100 as when timed alone. Ratios
+between intervals of similar length are therefore firmer than the absolute times, while the
+break-even counts below, which divide a build of seconds by savings of microseconds to
+milliseconds, may be off by a factor of about 2 to 3. A re-run on a quiet machine could refine
+both. The raw output is kept outside the repository.
+
+| Build | Rome99 | USA-road-d.NY |
+| --- | ---: | ---: |
+| Build time, median (range) | 0.86 s (0.68–0.99 s), 5 builds | 54.49 s (46.78–57.64 s), 3 builds |
+| Shortcuts | 11,391 | 874,922 |
+| Heap bytes, from `heap_bytes()` | 1,399,408 (417 per node) | 94,903,960 (359 per node) |
+
+Median query time in µs, with the range over the 1,000 pairs:
+
+| Contender | Rome99 local | Rome99 long | NY local | NY long |
+| --- | ---: | ---: | ---: | ---: |
+| Contraction hierarchy | 4.4 (0.5–1,514) | 16.2 (1.1–43,432) | 9.4 (1.5–1,978) | 281.7 (22.3–35,802) |
+| Bidirectional Dijkstra | 7.3 (0.2–291) | 110.5 (1.3–45,818) | 9.7 (0.7–3,391) | 17,639 (51–395,866) |
+| A*, coordinate heuristic | – | – | 1,794 (1,612–82,807) | 11,562 (1,649–283,703) |
+| A*, zero heuristic (Dijkstra baseline) | 25.1 (11.1–2,122) | 171.5 (13.5–105,666) | 1,021 (907–49,460) | 28,788 (993–279,040) |
+| Dijkstra stopped at the target | 11.5 (0.1–11,418) | 154.4 (1.9–62,625) | 13.0 (0.4–3,396) | 24,829 (75–312,652) |
+
+On long NY pairs a query through the hierarchy takes a median 88 times less time than Dijkstra
+stopped at the target, 63 times less than bidirectional Dijkstra and 41 times less than A*
+with coordinates. On Rome99 the factor over Dijkstra is 9.5. On local pairs the hierarchy and
+bidirectional Dijkstra take about the same time on NY, 9.4 and 9.7 µs, and A* costs far more
+than either, because its arc check and heuristic table cover the whole graph on every query.
+
+The build pays for itself after the number of queries below: the median build time over the
+contender's median time per query less the hierarchy's.
+
+| Compared with | Rome99 local | Rome99 long | NY local | NY long |
+| --- | ---: | ---: | ---: | ---: |
+| Bidirectional Dijkstra | 291,449 | 9,143 | 187,244,494 | 3,139 |
+| A*, coordinate heuristic | – | – | 30,526 | 4,830 |
+| A*, zero heuristic | 41,632 | 5,549 | 53,886 | 1,911 |
+| Dijkstra stopped at the target | 121,715 | 6,236 | 14,859,053 | 2,220 |
+
+So on NY the hierarchy repays its build after about 2,200 long queries against Dijkstra, and
+after about 3,100 against bidirectional Dijkstra. On local traffic alone it hardly ever repays
+it.
+
+Median time for a batch of 100 sources to one target, over the 10 targets, in µs:
+
+| Method | Rome99 | NY |
+| --- | ---: | ---: |
+| One reverse Dijkstra solve plus lookups | 303.9 (277–515) | 85,519 (33,503–175,528) |
+| Contraction hierarchy per source | 1,112 (822–39,549) | 23,889 (10,504–161,936) |
+| Bidirectional Dijkstra per source | 17,666 (8,135–132,004) | 4,878,095 (2,022,457–6,094,578) |
+| Dijkstra stopped at the target per source | 41,809 (6,460–181,326) | 6,720,620 (2,066,739–11,829,738) |
+
+The reverse solve costs as much as about 27 queries through the hierarchy on Rome99 and 358 on
+NY, so with a hierarchy built, a batch of fewer sources than that is cheaper by queries. The
+last two rows time the longest intervals and are inflated the most, so the comparison with them
+uses the medians of the long pairs, timed one query at a time. By those, the reverse solve costs
+as much as 2.0 queries by Dijkstra stopped at the target on Rome99 and 3.4 on NY, and as much as
+2.8 and 4.8 by bidirectional Dijkstra. Without a hierarchy, the reverse solve therefore wins
+once a batch has more than about 5 sources on these networks.
 
 ## References
 

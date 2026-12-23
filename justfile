@@ -46,6 +46,36 @@ msrv:
 bench manifest="benchmarks/pbqp-generated.toml" *options:
     cargo run --release --locked -p campion-bench -- {{ manifest }} {{ options }}
 
+# Fetch the DIMACS road networks of benchmarks/road-networks.txt, check their checksums, and time point-to-point routing on them.
+road-benchmark:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir=target/road-networks
+    mkdir -p "$dir"
+    grep -v '^#' benchmarks/road-networks.txt | while read -r name sha256 urls; do
+        [ -n "$name" ] || continue
+        if [ ! -f "$dir/$name" ]; then
+            for url in $urls; do
+                if curl --fail --silent --show-error --location --retry 4 --retry-delay 15 --output "$dir/$name.part" "$url" \
+                    && [ "$(shasum -a 256 "$dir/$name.part" | cut -d' ' -f1)" = "$sha256" ]; then
+                    mv "$dir/$name.part" "$dir/$name"
+                    echo "fetched $name from $url" >&2
+                    break
+                fi
+                echo "no $name with the pinned checksum at $url" >&2
+            done
+            rm -f "$dir/$name.part"
+        fi
+        [ -f "$dir/$name" ] || { echo "no URL gave $name with the pinned checksum" >&2; exit 1; }
+        [ "$(shasum -a 256 "$dir/$name" | cut -d' ' -f1)" = "$sha256" ] || { echo "$name: checksum mismatch" >&2; exit 1; }
+        case "$name" in *.gz) gunzip --stdout "$dir/$name" > "$dir/${name%.gz}" ;; esac
+    done
+    cargo bench --locked -p campion-path-search --bench road_networks --no-run
+    echo "commit $(git describe --always --dirty --abbrev=8), $(rustc --version), $(sysctl -n machdep.cpu.brand_string 2>/dev/null || uname -m)"
+    echo "before: $(uptime)"
+    cargo bench --locked -p campion-path-search --bench road_networks -- "$PWD/$dir"
+    echo "after: $(uptime)"
+
 # Compare every graph and network command with NetworkX or SciPy, and min-cost flow with NetworkX and OR-tools, on their manifests' instances.
 crosscheck:
     cargo build --release --locked -p campion-cli -p campion-bench

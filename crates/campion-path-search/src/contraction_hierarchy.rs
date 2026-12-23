@@ -236,6 +236,13 @@ impl ContractionHierarchy {
             .filter(|arc| matches!(arc.origin, Origin::Shortcut { .. }))
             .count()
     }
+
+    /// Returns how many bytes the hierarchy's arrays reserve on the heap, by their
+    /// capacity. The build's working overlay is freed by the time it returns, so this is
+    /// what a built hierarchy keeps.
+    pub fn heap_bytes(&self) -> usize {
+        self.arcs.capacity() * size_of::<HierarchyArc>() + self.upward.heap_bytes() + self.downward.heap_bytes()
+    }
 }
 
 /// An arc of the hierarchy, from `tail` to `head`.
@@ -274,6 +281,10 @@ impl SearchGraph {
         let start = self.starts[node.index()] as usize;
         let end = self.starts[node.index() + 1] as usize;
         &self.arcs[start..end]
+    }
+
+    fn heap_bytes(&self) -> usize {
+        self.starts.capacity() * size_of::<u32>() + self.arcs.capacity() * size_of::<SearchArc>()
     }
 }
 

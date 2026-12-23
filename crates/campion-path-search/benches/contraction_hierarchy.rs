@@ -6,12 +6,16 @@
 //! searches are confirmed to agree on every pair, before anything is timed. Each query
 //! is one sample, so each pair is timed once.
 
+#[path = "support/dijkstra_to_target.rs"]
+mod dijkstra_to_target;
+
 use std::hint::black_box;
 use std::sync::LazyLock;
 
 use campion_graph::generators::{fill_weights, grid_digraph};
-use campion_graph::{Digraph, FourAryHeap, NodeId};
+use campion_graph::{Digraph, NodeId};
 use campion_path_search::contraction_hierarchy::{ContractionHierarchy, QueryWorkspace};
+use dijkstra_to_target::DijkstraToTarget;
 use divan::Bencher;
 
 const SIDE: u32 = 317;
@@ -96,57 +100,4 @@ fn dijkstra(bencher: Bencher) {
 fn preprocessing(bencher: Bencher) {
     let fixture = &*FIXTURE;
     bencher.bench_local(|| ContractionHierarchy::build(&fixture.graph, &fixture.weights).unwrap());
-}
-
-/// Dijkstra's algorithm from a source that stops when it settles the target, reusing its
-/// buffers as the library's `DijkstraWorkspace` does. The library has no such search,
-/// so the baseline lives here.
-struct DijkstraToTarget<'a> {
-    graph: &'a Digraph,
-    weights: &'a [i64],
-    distances: Vec<i64>,
-    touched: Vec<NodeId>,
-    heap: FourAryHeap<(i64, NodeId)>,
-}
-
-impl<'a> DijkstraToTarget<'a> {
-    fn new(graph: &'a Digraph, weights: &'a [i64]) -> Self {
-        Self {
-            graph,
-            weights,
-            distances: vec![i64::MAX; graph.node_count() as usize],
-            touched: Vec::new(),
-            heap: FourAryHeap::new(),
-        }
-    }
-
-    fn distance(&mut self, source: NodeId, target: NodeId) -> Option<i64> {
-        for node in self.touched.drain(..) {
-            self.distances[node.index()] = i64::MAX;
-        }
-        self.heap.clear();
-        self.distances[source.index()] = 0;
-        self.touched.push(source);
-        self.heap.push((0, source));
-        while let Some((distance, node)) = self.heap.pop() {
-            if node == target {
-                return Some(distance);
-            }
-            if distance > self.distances[node.index()] {
-                continue;
-            }
-            for &arc in self.graph.out_arcs(node) {
-                let head = self.graph.head(arc);
-                let candidate = distance + self.weights[arc.edge().index()];
-                if candidate < self.distances[head.index()] {
-                    if self.distances[head.index()] == i64::MAX {
-                        self.touched.push(head);
-                    }
-                    self.distances[head.index()] = candidate;
-                    self.heap.push((candidate, head));
-                }
-            }
-        }
-        None
-    }
 }

@@ -274,6 +274,9 @@ compares it with the brute-force oracle where the oracle fits. Where it does not
 asserts that the path has more edges than the fewest possible, which a search counting arcs
 would miss.
 
+The contraction hierarchy's page reports [road network figures](path-search-contraction-hierarchy.md#road-networks)
+that include A* on the DIMACS Rome99 and New York graphs.
+
 ## References
 
 - P. E. Hart, N. J. Nilsson and B. Raphael, A formal basis for the heuristic determination of

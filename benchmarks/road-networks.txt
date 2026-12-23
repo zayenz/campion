@@ -1,0 +1,14 @@
+# Road networks of the 9th DIMACS Implementation Challenge on shortest paths, which
+# `just road-benchmark` fetches into target/road-networks and times point-to-point routing on.
+#
+# Each line is a file name, the sha256 of the fetched bytes, and the URLs to try in order. The
+# first URL is the challenge's own. In December 2026 it answered 404 and its mirror on
+# users.diag.uniroma1.it did not connect, so the second URL is the Internet Archive's copy of
+# the same file, taken in 2026 from www.diag.uniroma1.it. The NY coordinates were archived only
+# from the earlier www.dis.uniroma1.it address. The Archive's 2016 copy of USA-road-d.NY.gr.gz
+# has the same checksum as its 2026 one.
+#
+# The files are not committed. A `.gz` file is unpacked next to itself after its check.
+rome99.gr cbc914b1d02327c2ea788b6f68a332995feadbdc97c1c7890c5e6272152f099d http://www.diag.uniroma1.it/challenge9/data/rome/rome99.gr https://web.archive.org/web/20260422210704id_/http://www.diag.uniroma1.it/challenge9/data/rome/rome99.gr
+USA-road-d.NY.gr.gz 7b2446c7ffe6179efbc42af6812448e8cb782f12968ca2bb1d50d979343056d4 http://www.diag.uniroma1.it/challenge9/data/USA-road-d/USA-road-d.NY.gr.gz https://web.archive.org/web/20260505164342id_/https://www.diag.uniroma1.it/challenge9/data/USA-road-d/USA-road-d.NY.gr.gz
+USA-road-d.NY.co.gz 02547a628742164e02bd73f59e33a65d23dfac8fc54c09275c8b9169c38eafdf http://www.diag.uniroma1.it/challenge9/data/USA-road-d/USA-road-d.NY.co.gz https://web.archive.org/web/20161221090215id_/http://www.dis.uniroma1.it/challenge9/data/USA-road-d/USA-road-d.NY.co.gz

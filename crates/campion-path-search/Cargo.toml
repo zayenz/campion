@@ -33,6 +33,10 @@ name = "contraction_hierarchy"
 harness = false
 
 [[bench]]
+name = "road_networks"
+harness = false
+
+[[bench]]
 name = "difference_constraints"
 harness = false
 
