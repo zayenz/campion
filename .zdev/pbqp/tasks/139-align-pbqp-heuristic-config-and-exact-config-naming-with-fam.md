@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-139"
 key = "pbqp-config-to-options"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "low"
@@ -26,9 +26,18 @@ blocked_by = []
 
 ## Done when
 
-- [ ] `docs/conventions.md` states the rule: a family whose settings values are named preset configurations with registry ids may call the type `Config`, as `campion-pbqp`'s `Config` types do; other settings types use `Options`.
-- [ ] The "Known deviations" list no longer names PBQP's `Config`.
+- [x] `docs/conventions.md` states the rule: a family whose settings values are named preset configurations with registry ids may call the type `Config`, as `campion-pbqp`'s `Config` types do; other settings types use `Options`.
+- [x] The "Known deviations" list no longer names PBQP's `Config`.
 
 ## Validation
 
 - Run `git diff --check`.
+
+## Result
+
+docs/conventions.md states when a family may call its settings type Config and covers every campion-pbqp Config type. The task context said that beam RN has no id; it is registered as pbqp.rn_beam, so the rule covers it and no deviation remains.
+
+Validation:
+
+- independent verifier PASS after one correction (beam RN's id)
+- git diff --check: clean

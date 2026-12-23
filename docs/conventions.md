@@ -54,7 +54,12 @@ New family crates and solvers follow these rules:
   summaries such as scores, a diameter or a residual, not an assignment with an
   objective. Its checks are the methods on `distance::Instance` and
   `pagerank::Links` that the workspace table below names.
-- **Settings** live in a struct named `Options`.
+- **Settings** live in a struct named `Options`. A family whose settings
+  values are named preset configurations with registry ids may call the type
+  `Config` instead, as `campion-pbqp` does: `heuristic::Config` and
+  `exact::Config` map named constants to ids with `Config::id` and
+  `Config::from_id`, and the `heuristic::beam`, `local_search`, `lns` and
+  `fusion` `Config` types configure registered solver ids.
 - **Solver ids** follow `<family>.<algorithm>` (for example `flow.ssp`), where
   `<family>` is the crate name without `campion-`. Four families use a shorter
   slug, and these slugs are stable: `stable` for `campion-stable-matching`,
@@ -150,8 +155,6 @@ or independent checker.
 Early families were written before these conventions were recorded. These
 deviations remain in the codebase:
 
-- **Settings naming:** `campion-pbqp::heuristic` and `campion-pbqp::exact` name
-  their settings `Config`.
 - **Free check functions:** `contraction_hierarchy::check_query` in
   `campion-path-search`, a Dijkstra cross-check, is a free function rather than
   a method on the instance or model.
