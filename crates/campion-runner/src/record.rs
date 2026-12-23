@@ -16,11 +16,13 @@ use crate::Solved;
 /// [`RefusalRecord`](crate::RefusalRecord) carries. It changes whenever the
 /// JSON changes in a way that a reader of the old schema would misunderstand.
 ///
-/// Version 4 added `cost_role`; a reader of version 3 would take a summary
-/// for an objective. Version 3 added `stop` and the refusal record, whose
+/// Version 5 added `evidence`; a reader of version 4 would take an unbounded
+/// flow network, whose status is `unknown`, for a run that stopped without a
+/// proof. Version 4 added `cost_role`; a reader of version 3 would take a
+/// summary for an objective. Version 3 added `stop` and the refusal record, whose
 /// `status` is `null`, which a reader of version 2 would misread. Version 2
 /// added `bound`, `direction` and `witness`.
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
 
 /// What a run's cost means, as its adapter declares it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -42,7 +44,7 @@ pub enum CostRole {
 ///
 /// ```json
 /// {
-///   "schema_version": 4,
+///   "schema_version": 5,
 ///   "instance": {
 ///     "path": "tests/fixtures/tiny.pbqp.gz",
 ///     "format": "pbqp",
@@ -57,6 +59,7 @@ pub enum CostRole {
 ///   "solution": { "cost": 1750000, "certificate": [1, 1] },
 ///   "bound": 1750000,
 ///   "witness": null,
+///   "evidence": null,
 ///   "statistics": { "nodes": 4, "elapsed_seconds": 0.00001 },
 ///   "trace": null,
 ///   "stop": { "reason": "completed" }
@@ -112,6 +115,18 @@ pub enum CostRole {
 ///   states the bound it proves. The form can also carry the evidence itself,
 ///   such as the certificate that a PBQP exact adapter keeps beside its root
 ///   bound when it is asked to.
+/// - `evidence` is the family's evidence for the outcome, which no other key
+///   has a place for, or `null` when the family has none for this run.
+///   Otherwise it is an object such as
+///   `{ "kind": "unbounded_cycle", "payload": null }`. The `kind`, a string
+///   that the family names and documents, says what the evidence shows. The
+///   `payload` is the evidence itself, in the form the family documents for
+///   that kind, or `null` when the run was not asked to keep it, so that a
+///   default record stays small and still says what the run proved. The flow
+///   adapters of `campion-flow` have the kinds `infeasible_cut`, beside the
+///   status `infeasible`, and `unbounded_cycle`, beside the status `unknown`,
+///   because an unbounded network has no optimum and the status has no case
+///   for it.
 /// - `statistics` has the search `nodes` visited and `elapsed_seconds`, the
 ///   wall-clock time of the solve alone.
 /// - `trace` is the anytime progress of the solve, or `null` when the adapter
@@ -143,8 +158,8 @@ pub enum CostRole {
 /// # Missing and infinite values
 ///
 /// A missing value is always JSON `null`, and no key is ever left out. That
-/// covers `seed`, each limit, `solution`, `bound`, `witness`, `trace` and
-/// `stop`.
+/// covers `seed`, each limit, `solution`, `bound`, `witness`, `evidence`,
+/// evidence's `payload`, `trace` and `stop`.
 /// A solver that gives no evidence has the witness `null` even with a bound.
 ///
 /// An infinite cost is the string `"inf"`, as in the `.pbqp` format, because
@@ -156,13 +171,13 @@ pub enum CostRole {
 ///
 /// # Family evidence
 ///
-/// Some families have evidence that this record has no place for, such as the
-/// positive cycle that makes a simple temporal network infeasible, a flow
-/// network's infeasible cut or a cycle that makes a problem unbounded. When a
-/// task first needs to read such evidence from a record, that task adds it:
-/// the adapter returns it beside the report in [`Solved`], marked with an
-/// explicit `kind`, and the record serialises it under its own key at a new
-/// schema version. `Outcome` and `Status` do not grow to carry it.
+/// Some families have evidence that the other keys have no place for, such as
+/// a flow network's infeasible cut, or the feasible flow and negative cycle
+/// that make it unbounded. The adapter returns it beside the report in
+/// [`Solved`] as an [`Evidence`] with an explicit `kind`, and the record keeps
+/// it under `evidence`. `Outcome` and `Status` do not grow to carry it. A
+/// family that needs a new kind documents it with its adapters; a change to
+/// this key's own shape needs a new schema version.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RunRecord<A, W = ()> {
     /// The version of this schema.
@@ -191,6 +206,8 @@ pub struct RunRecord<A, W = ()> {
     pub bound: Option<CostValue>,
     /// The solver's evidence for `bound`, if the run has a bound.
     pub witness: Option<W>,
+    /// The family's evidence for the outcome, if it has any.
+    pub evidence: Option<Evidence>,
     /// The effort the solve spent.
     #[serde(serialize_with = "serialize_statistics")]
     pub statistics: Statistics,
@@ -214,7 +231,12 @@ impl<A, W> RunRecord<A, W> {
         costs: CostScale,
         solved: Solved<C, A, W>,
     ) -> Self {
-        let Solved { report, trace, stop } = solved;
+        let Solved {
+            report,
+            trace,
+            stop,
+            evidence,
+        } = solved;
         let Report { outcome, statistics } = report;
         let status = outcome.status();
         let bound = outcome.bound().map(RecordedCost::to_value);
@@ -239,11 +261,24 @@ impl<A, W> RunRecord<A, W> {
             }),
             bound,
             witness,
+            evidence,
             statistics,
             trace,
             stop,
         }
     }
+}
+
+/// A family's evidence for a run's outcome, which a [`RunRecord`] keeps under
+/// `evidence`, as its documentation describes.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Evidence {
+    /// What the evidence shows, as the family names it, such as
+    /// `unbounded_cycle`.
+    pub kind: &'static str,
+    /// The evidence itself, in the form the family documents for `kind`, or
+    /// `None` when the run was not asked to keep it.
+    pub payload: Option<serde_json::Value>,
 }
 
 /// The anytime progress of a solve, as a [`Tracer`] recorded it: each

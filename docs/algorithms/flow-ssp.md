@@ -86,11 +86,23 @@ are broken by node id and the graph's arc order.
 ## Unbounded networks on the command line and in benchmarks
 
 The library returns an unbounded network as its own outcome, with its certificate.
-`campion_core::Status` has no place for it and the run record none for its cycle, so the
-runner adapter, `campion_flow::runner::Ssp`, reports it as a failed solve with the error
-`campion_flow::runner::Unbounded`. `campion flow min-cost` then exits with code 1 and prints
-one error line, just as for a file it cannot read, and `--json` prints nothing on standard
-output. Manifests hold no unbounded instances.
+`campion_core::Status` has no case for it, so the runner adapter, `campion_flow::runner::Ssp`,
+records the status `unknown`, because the network has no optimum, and evidence of the kind
+`unbounded_cycle`, which tells it apart from a run that stopped without a proof.
+`campion flow min-cost` exits with code 5 for it, apart from code 1 for a file it cannot read:
+
+```sh
+cargo run --release -p campion-cli -- flow min-cost crates/campion-flow/tests/fixtures/unbounded.dimacs
+```
+
+```text
+status: Unknown
+evidence: unbounded_cycle
+```
+
+campion-bench reports an unbounded run as a contradiction of an entry's `optimum` or
+`best_known` value, and as a change of a `regression` value, since it finds no flow.
+Manifests hold no unbounded instances.
 
 ## The workspace and warm starts
 
@@ -280,15 +292,36 @@ line the total cost of the flow. Supplies, bounds, capacities and costs are `i64
 capacity of 9223372036854775807, which is `i64::MAX`, is infinite.
 
 `--json` prints the run record instead of the summary, and `--help` lists the exit codes. An
-infeasible network exits with code 3. A file that cannot be read, a network that
-`Network::new` refuses, a total cost that overflows `i64` and an unbounded network print an
-error and exit with code 1. `statistics.nodes` is zero, because the solve counts no search
-nodes. By default the run record's witness is `null`, and the record has no place for the
-cut, which the library returns. `--record-potentials` keeps the potentials of an optimal flow
-as the witness, one per node in node order, and adds `record_potentials = "true"` to the
-solver configuration. With the record's flows they make an `OptimalFlow` that
-`Network::check_optimal` confirms. The runner adapter selects this with
-`Ssp::default().record_potentials(true)`.
+infeasible network exits with code 3 and an
+[unbounded network](#unbounded-networks-on-the-command-line-and-in-benchmarks) with code 5.
+A file that cannot be read, a network that `Network::new` refuses and a total cost that
+overflows `i64` print an error and exit with code 1. `statistics.nodes` is zero, because the
+solve counts no search nodes.
+
+The run record's `evidence` names what an infeasible or unbounded run proved, as the kind
+`infeasible_cut` or `unbounded_cycle`, and the summary prints it on an `evidence` line. An
+optimal flow has no evidence. By default the witness and the evidence's payload are `null`.
+`--record-evidence` keeps the proof of each outcome and adds `record_evidence = "true"` to the
+solver configuration:
+
+- An optimal flow keeps its potentials as the witness, one per node in node order. With the
+  record's flows they make an `OptimalFlow` that `Network::check_optimal` confirms.
+- An infeasible network keeps the cut as the payload `{"inside": [...]}`, whether each node is
+  in it, in node order: an `InfeasibleCut` that `Network::check_infeasible` confirms.
+- An unbounded network keeps the payload `{"cycle": [...], "flows": [...]}`, the edge ids of
+  a negative cycle of infinite edges in cycle order and a feasible flow per edge in file
+  order: an `UnboundedCycle` that `Network::check_unbounded` confirms. The cycle needs the
+  flow, because a network with such a cycle may still be infeasible.
+
+```sh
+cargo run --release -p campion-cli -- flow min-cost crates/campion-flow/tests/fixtures/unbounded.dimacs --record-evidence --json
+```
+
+```text
+{"schema_version":5,"instance":{"path":"crates/campion-flow/tests/fixtures/unbounded.dimacs","format":"dimacs","sha256":"6ede9615b0dddc64fe47b12b22cb6d27e94fed584160cde43e9fcb875b72df90"},"solver":{"id":"flow.ssp","configuration":{"record_evidence":"true"},"seed":null},"limits":{"time_seconds":null,"nodes":null},"costs":{"type":"i64","digits":0},"direction":"minimise","cost_role":"objective","status":"unknown","solution":null,"bound":null,"witness":null,"evidence":{"kind":"unbounded_cycle","payload":{"cycle":[1,2],"flows":[1,0,0]}},"statistics":{"nodes":0,"elapsed_seconds":0.000041042},"trace":null,"stop":null}
+```
+
+The runner adapter selects this with `Ssp::default().record_evidence(true)`.
 
 ## Rust
 

@@ -29,8 +29,8 @@ mod refusal;
 
 pub use input::{InstanceFile, instance_format, open};
 pub use record::{
-    CostRole, CostScale, CostValue, InstanceIdentity, RecordedCost, RecordedSolution, RunRecord, SCHEMA_VERSION,
-    SolverInfo, Trace, TracePoint, Tracer, sha256_hex,
+    CostRole, CostScale, CostValue, Evidence, InstanceIdentity, RecordedCost, RecordedSolution, RunRecord,
+    SCHEMA_VERSION, SolverInfo, Trace, TracePoint, Tracer, sha256_hex,
 };
 pub use refusal::{RefusalRecord, RefusedInstance};
 
@@ -47,6 +47,9 @@ pub struct Solved<C, A, W = ()> {
     pub trace: Option<Trace>,
     /// Why the solver stopped, if the adapter knows it from the solver.
     pub stop: Option<StopReason>,
+    /// The family's evidence for the outcome, if the family has any that the
+    /// record's other keys have no place for.
+    pub evidence: Option<Evidence>,
 }
 
 /// The report of an adapter's solve, in the adapter's cost, assignment and
@@ -117,15 +120,17 @@ pub trait Adapter {
     fn solve(&self, instance: &Self::Instance, limits: Limits) -> Result<AdapterReport<Self>, FamilyError>;
 
     /// Solves as [`solve`](Self::solve) does and also returns the [`Trace`]
-    /// of the solve's progress and why the solver stopped, which [`run`] puts
-    /// in the record. An adapter whose solver reports its progress records it
-    /// with a [`Tracer`], and one whose solver says why it stopped passes that
-    /// on; the default calls `solve` and returns neither.
+    /// of the solve's progress, why the solver stopped and the family's
+    /// [`Evidence`], which [`run`] puts in the record. An adapter whose solver
+    /// reports its progress records it with a [`Tracer`], one whose solver
+    /// says why it stopped passes that on, and one whose family has evidence
+    /// returns it; the default calls `solve` and returns none of them.
     fn solve_recorded(&self, instance: &Self::Instance, limits: Limits) -> Result<AdapterSolved<Self>, FamilyError> {
         Ok(Solved {
             report: self.solve(instance, limits)?,
             trace: None,
             stop: None,
+            evidence: None,
         })
     }
 }

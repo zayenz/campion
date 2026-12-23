@@ -3,7 +3,7 @@ schema_version = 1
 id = "flow-015"
 key = "record-flow-evidence"
 area = "flow"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -31,12 +31,21 @@ The checks already exist: `Network::check_infeasible` and `check_unbounded` (`ne
 
 ## Done when
 
-- [ ] An infeasible flow run records its status as infeasible and, when asked, the cut, which a test confirms with `Network::check_infeasible`.
-- [ ] An unbounded flow run is reported as unbounded, distinct from malformed input in the record and in the `campion flow` exit code and JSON, and when asked carries the base flow and cycle, which a test confirms with `Network::check_unbounded`.
-- [ ] Malformed DIMACS input still fails as a read error.
-- [ ] The flow brief, the runner module docs and the CLI documentation describe the new reporting.
+- [x] An infeasible flow run records its status as infeasible and, when asked, the cut, which a test confirms with `Network::check_infeasible`.
+- [x] An unbounded flow run is reported as unbounded, distinct from malformed input in the record and in the `campion flow` exit code and JSON, and when asked carries the base flow and cycle, which a test confirms with `Network::check_unbounded`.
+- [x] Malformed DIMACS input still fails as a read error.
+- [x] The flow brief, the runner module docs and the CLI documentation describe the new reporting.
 
 ## Validation
 
 - cargo test -p campion-flow -p campion-cli -p campion-runner --locked
 - just check
+
+## Result
+
+Run records gain an evidence field at schema version 5. An infeasible minimum-cost flow run records its cut, and an unbounded one its flow and negative cycle, with the payload written only under --record-evidence. An unbounded network now exits with code 5 instead of as a read error, and the bench treats it as a contradiction.
+
+Validation:
+
+- just check passed before the rebase; on the current main, workspace clippy, docs and 780 tests of flow, cli, runner, bench and shop scheduling passed
+- Independent verifier: PASS; a separate checker confirmed every cut and cycle on 800 random networks solved by both algorithms

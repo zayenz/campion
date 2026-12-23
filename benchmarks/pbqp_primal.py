@@ -60,8 +60,9 @@ def time_to_reference(solutions: Iterable[Point], reference: Decimal, limit: flo
 
 # The run record schema versions that the readers know. Version 3 adds the `stop` reason, which
 # they do not read, so its records read as those of version 2. Version 4 adds `cost_role`; the
-# records of earlier versions have none and are all PBQP, so they read as `objective`.
-RUN_SCHEMA_VERSIONS = (2, 3, 4)
+# records of earlier versions have none and are all PBQP, so they read as `objective`. Version 5
+# adds `evidence`, which only flow records fill, so PBQP records read as those of version 4.
+RUN_SCHEMA_VERSIONS = (2, 3, 4, 5)
 
 
 def run_record(record: dict[str, Any]) -> dict[str, Any]:

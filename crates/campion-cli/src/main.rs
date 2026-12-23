@@ -11,9 +11,26 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use campion_core::{Direction, Limits, Status};
+use campion_flow::runner::proves_unbounded;
 use campion_runner::{Adapter, CostRole, CostValue, RefusalRecord, RunError, RunRecord, run};
 use clap::{Args, Parser, Subcommand};
 use serde::Serialize;
+
+/// Returns the exit codes that `--help` lists after a command, with the lines of codes
+/// that only some commands use after the shared ones.
+macro_rules! exit_codes {
+    ($($line:literal),*) => {
+        concat!(
+            "Exit codes:\n",
+            "  0  A solution was found\n",
+            "  1  The instance could not be read or solved\n",
+            "  2  The command line is invalid\n",
+            "  3  The instance is infeasible\n",
+            "  4  The solver stopped without a solution or a proof"
+            $(, "\n", $line)*
+        )
+    };
+}
 
 mod clique;
 mod clustering;
@@ -30,14 +47,9 @@ mod stable_matching;
 const ERROR_EXIT: u8 = 1;
 const INFEASIBLE_EXIT: u8 = 3;
 const UNKNOWN_EXIT: u8 = 4;
+const UNBOUNDED_EXIT: u8 = 5;
 
-const EXIT_CODES: &str = "\
-Exit codes:
-  0  A solution was found
-  1  The instance could not be read or solved
-  2  The command line is invalid
-  3  The instance is infeasible
-  4  The solver stopped without a solution or a proof";
+const EXIT_CODES: &str = exit_codes!();
 
 #[derive(Parser)]
 #[command(name = "campion", version, about = "Run Campion's solvers on instance files")]
@@ -209,7 +221,7 @@ fn print_run<A: Certificate + Serialize, W: Serialize>(
     } else {
         print_summary(&record);
     }
-    exit_code(record.status)
+    exit_code(&record)
 }
 
 /// Prints `record` as one line of JSON.
@@ -241,6 +253,9 @@ fn spaced<T: Display>(values: &[T]) -> String {
 
 fn print_summary<A: Certificate, W>(record: &RunRecord<A, W>) {
     println!("status: {:?}", record.status);
+    if let Some(evidence) = &record.evidence {
+        println!("evidence: {}", evidence.kind);
+    }
     if let Some(solution) = &record.solution {
         let label = match record.cost_role {
             CostRole::Objective => "cost",
@@ -261,8 +276,13 @@ fn print_summary<A: Certificate, W>(record: &RunRecord<A, W>) {
     }
 }
 
-fn exit_code(status: Status) -> ExitCode {
-    match status {
+/// Returns the exit code of a run, which `--help` lists. A flow network whose evidence
+/// proves it unbounded has its own code, because its status is only `unknown`.
+fn exit_code<A, W>(record: &RunRecord<A, W>) -> ExitCode {
+    if proves_unbounded(record) {
+        return ExitCode::from(UNBOUNDED_EXIT);
+    }
+    match record.status {
         Status::Optimal | Status::Feasible => ExitCode::SUCCESS,
         Status::Infeasible => ExitCode::from(INFEASIBLE_EXIT),
         Status::Unknown => ExitCode::from(UNKNOWN_EXIT),

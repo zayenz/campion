@@ -113,8 +113,12 @@ schemas, or binding code.
 
 Library APIs stay concrete. Harnesses drive solvers uniformly through
 `campion-runner`, which defines an `Adapter` trait and a versioned JSON
-`RunRecord` carrying the direction, cost role, bound, witness, certificate, and
-statistics ([ADR 0002](adr/0002-concrete-apis-and-a-uniform-runner.md)). The
+`RunRecord` carrying the direction, cost role, bound, witness, certificate,
+family evidence, and statistics
+([ADR 0002](adr/0002-concrete-apis-and-a-uniform-runner.md)). Family evidence
+has an explicit kind and holds what `Status` and `Outcome` have no place for,
+such as the cut of an infeasible flow network or the flow and cycle that make
+one unbounded; its payload is kept only on request. The
 cost role is `objective` by default, and `summary` for an adapter whose cost
 condenses a result without an objective, such as a count; a summary record is
 never `optimal` and has no bound. Each family implements its adapter behind its
@@ -136,6 +140,7 @@ codes are:
 | 2 | Invalid command-line arguments |
 | 3 | The instance is infeasible |
 | 4 | The solver stopped without a solution or proof |
+| 5 | The flow network is unbounded (`campion flow min-cost` only) |
 
 A summary run that finds its result exits 0 with the status `feasible`. The
 text summary then labels its cost `summary` rather than `cost`.

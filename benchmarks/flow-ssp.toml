@@ -32,9 +32,10 @@
 # update this file in the same commit, and earlier results are then not comparable.
 #
 # Every instance is feasible, because the skeleton, the grid or the supply chosen makes it so,
-# and bounded, because no capacity is infinite. An unbounded network is an error of the solver
-# adapter, not an outcome a run record holds, so no manifest has one. The recorded run belongs
-# to the task that promotes the minimum-cost flow algorithms.
+# and bounded, because no capacity is infinite. A run record holds an unbounded network as
+# `unknown` with `unbounded_cycle` evidence, and the bench reports a contradiction with the
+# expected value, so no manifest has one. The recorded run belongs to the task that promotes
+# the minimum-cost flow algorithms.
 
 solver = "flow.ssp"
 time_limit_seconds = 60

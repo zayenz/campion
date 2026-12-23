@@ -1387,12 +1387,13 @@ def agree(ours: Any, theirs: Any) -> bool:
 def campion(binary: str, command: str, path: Path, *flags: str, family: str = "graph") -> dict[str, Any]:
     """Runs a command of `family`, `graph`, `network`, `path-search` or `flow`, with `--json`
     and returns what it
-    prints: a run record, which is infeasible on exit code 3, or the values of
+    prints: a run record, which is infeasible on exit code 3 and an unbounded flow network on
+    exit code 5, with the evidence kind `unbounded_cycle` and no solution, or the values of
     `statistics`."""
     result = subprocess.run(
         [binary, family, command, str(path), "--json", *flags], check=False, capture_output=True, text=True
     )
-    if result.returncode not in (0, 3):
+    if result.returncode not in (0, 3, 5):
         raise RuntimeError(f"campion {family} {command} {path} failed: {result.stderr.strip()}")
     return json.loads(result.stdout)
 

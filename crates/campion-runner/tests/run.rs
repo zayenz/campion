@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use campion_core::{Bound, Direction, Lex, Limits, Outcome, Report, Solution, Statistics, StopReason};
 use campion_runner::{
-    Adapter, CostRole, CostValue, FamilyError, RecordedCost, RefusalRecord, RunError, RunRecord, Solved, SolverInfo,
-    Trace, TracePoint, open, run,
+    Adapter, CostRole, CostValue, Evidence, FamilyError, RecordedCost, RefusalRecord, RunError, RunRecord, Solved,
+    SolverInfo, Trace, TracePoint, open, run,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -17,8 +17,8 @@ use serde_json::{Value, json};
 const NOTE_SHA256: &str = "a3bbdff3261ca1df96d2bb91a0a7e3d62a6973a3190e51d85e5545d7bae8a0f5";
 
 /// An adapter that takes any file and answers with a fixed direction, cost
-/// role, report, trace and stop reason, or refuses every node limit or every
-/// solve.
+/// role, report, trace, stop reason and evidence, or refuses every node limit
+/// or every solve.
 struct Stub<C, W = ()> {
     solver: SolverInfo,
     direction: Direction,
@@ -27,6 +27,7 @@ struct Stub<C, W = ()> {
     report: Report<C, Vec<usize>, W>,
     trace: Option<Trace>,
     stop: Option<StopReason>,
+    evidence: Option<Evidence>,
     refuses_node_limits: bool,
     refuses_to_solve: bool,
 }
@@ -76,6 +77,7 @@ impl<C: RecordedCost, W: Serialize + Clone> Adapter for Stub<C, W> {
             report: self.solve(instance, limits)?,
             trace: self.trace.clone(),
             stop: self.stop,
+            evidence: self.evidence.clone(),
         })
     }
 }
@@ -99,6 +101,7 @@ fn stub<C, W>(outcome: Outcome<C, Vec<usize>, W>) -> Stub<C, W> {
         },
         trace: None,
         stop: None,
+        evidence: None,
         refuses_node_limits: false,
         refuses_to_solve: false,
     }
@@ -158,7 +161,7 @@ fn record_has_the_documented_schema() {
     assert_eq!(
         serde_json::to_value(record).unwrap(),
         json!({
-            "schema_version": 4,
+            "schema_version": 5,
             "instance": {
                 "path": path.to_str().unwrap(),
                 "format": "txt",
@@ -177,6 +180,7 @@ fn record_has_the_documented_schema() {
             "solution": { "cost": 1_750_000, "certificate": [1, 0] },
             "bound": 1_250_000,
             "witness": null,
+            "evidence": null,
             "statistics": { "nodes": 12, "elapsed_seconds": 1.5 },
             "trace": null,
             "stop": { "reason": "node_limit" },
@@ -192,7 +196,7 @@ fn missing_values_are_null_and_keep_their_keys() {
     assert_eq!(
         serde_json::to_value(record).unwrap(),
         json!({
-            "schema_version": 4,
+            "schema_version": 5,
             "instance": {
                 "path": path.to_str().unwrap(),
                 "format": "txt",
@@ -207,6 +211,7 @@ fn missing_values_are_null_and_keep_their_keys() {
             "solution": null,
             "bound": null,
             "witness": null,
+            "evidence": null,
             "statistics": { "nodes": 12, "elapsed_seconds": 1.5 },
             "trace": null,
             "stop": null,
@@ -249,7 +254,7 @@ fn refusal_before_reading_has_the_documented_schema() {
     assert_eq!(
         serde_json::to_value(RefusalRecord::new(&adapter, &path, limits, &error)).unwrap(),
         json!({
-            "schema_version": 4,
+            "schema_version": 5,
             "instance": { "path": path.to_str().unwrap(), "format": "txt", "sha256": null },
             "solver": { "id": "stub", "configuration": {}, "seed": null },
             "limits": { "time_seconds": null, "nodes": 10 },
@@ -260,6 +265,7 @@ fn refusal_before_reading_has_the_documented_schema() {
             "solution": null,
             "bound": null,
             "witness": null,
+            "evidence": null,
             "statistics": null,
             "trace": null,
             "stop": {
@@ -315,6 +321,27 @@ fn trace_lists_solutions_and_bounds_with_their_times() {
 }
 
 #[test]
+fn evidence_keeps_its_kind_with_or_without_its_payload() {
+    let with_payload = |payload| Stub {
+        evidence: Some(Evidence {
+            kind: "unbounded_cycle",
+            payload,
+        }),
+        ..stub::<i64, ()>(Outcome::Unknown { bound: None })
+    };
+
+    assert_eq!(
+        json_of(&with_payload(None))["evidence"],
+        json!({ "kind": "unbounded_cycle", "payload": null })
+    );
+    let cycle = json!({ "flows": [0, 1], "cycle": [1] });
+    assert_eq!(
+        json_of(&with_payload(Some(cycle.clone())))["evidence"],
+        json!({ "kind": "unbounded_cycle", "payload": cycle })
+    );
+}
+
+#[test]
 fn unknown_without_a_bound_has_no_solution_or_bound() {
     let record = json_of(&stub::<i64, ()>(Outcome::Unknown { bound: None }));
     assert_eq!(record["status"], "unknown");
@@ -350,7 +377,7 @@ fn record_keeps_the_direction_and_the_witness_of_its_bound() {
         })
     };
     let record = json_of(&feasible);
-    assert_eq!(record["schema_version"], 4);
+    assert_eq!(record["schema_version"], 5);
     assert_eq!(record["direction"], "maximise");
     assert_eq!(record["bound"], 3);
     assert_eq!(record["witness"], json!({ "colours": [0, 1, 0] }));

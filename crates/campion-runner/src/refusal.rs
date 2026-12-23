@@ -14,7 +14,7 @@ use crate::{Adapter, CostRole, CostScale, RunError, SCHEMA_VERSION, SolverInfo, 
 ///
 /// ```json
 /// {
-///   "schema_version": 4,
+///   "schema_version": 5,
 ///   "instance": { "path": "tiny.pbqp", "format": "pbqp", "sha256": null },
 ///   "solver": { "id": "pbqp.rn_llvm", "configuration": {}, "seed": null },
 ///   "limits": { "time_seconds": null, "nodes": 10 },
@@ -25,6 +25,7 @@ use crate::{Adapter, CostRole, CostScale, RunError, SCHEMA_VERSION, SolverInfo, 
 ///   "solution": null,
 ///   "bound": null,
 ///   "witness": null,
+///   "evidence": null,
 ///   "statistics": null,
 ///   "trace": null,
 ///   "stop": {
@@ -45,8 +46,8 @@ use crate::{Adapter, CostRole, CostScale, RunError, SCHEMA_VERSION, SolverInfo, 
 ///   was read, which only a `solve` refusal implies.
 /// - `costs` is `null` unless the instance was read, since the cost scale
 ///   comes from the instance.
-/// - `status`, `solution`, `bound`, `witness`, `statistics` and `trace` are
-///   always `null`: nothing was solved.
+/// - `status`, `solution`, `bound`, `witness`, `evidence`, `statistics` and
+///   `trace` are always `null`: nothing was solved.
 /// - `stop` has the `reason` `refused`, the `kind` of refusal and the
 ///   `message` that explains it. The kind is `unsupported_option` when the
 ///   solver cannot honour a limit of the run, `open`, `decompress` or
@@ -144,6 +145,7 @@ impl Serialize for RefusalRecord {
             solution: Option<()>,
             bound: Option<()>,
             witness: Option<()>,
+            evidence: Option<()>,
             statistics: Option<()>,
             trace: Option<()>,
             stop: Refused<'r>,
@@ -166,6 +168,7 @@ impl Serialize for RefusalRecord {
             solution: None,
             bound: None,
             witness: None,
+            evidence: None,
             statistics: None,
             trace: None,
             stop: Refused {

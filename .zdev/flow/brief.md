@@ -78,20 +78,28 @@ Observable success:
   it finds initial potentials or a negative cycle of infinite-capacity arcs
   only, which with a feasible base flow certifies unboundedness.
 - **Unbounded networks** (decided 2026-11-11, revised 2026-12-12 after the
-  external review). The library returns a distinct unbounded outcome with its
-  certificate, and `FlowOutcome` stays the library API.
-  `campion_core::Status` and `Outcome` are not extended, so no finite-domain
-  search gains an unbounded case. Until the next run-record schema version the
-  runner adapter and the `campion flow` command report an unbounded network as
-  an error, with the exit code and JSON error shape of invalid input. At that
-  version the record and the CLI distinguish unbounded from malformed input,
-  and keep an infeasible network's Hoffman cut distinct from a bare
-  infeasible status, carrying the cut or the base flow and cycle as
-  family-owned evidence on request. Manifests hold no unbounded instances.
-- **Run-record evidence** (decided 2026-12-12 after the external review). The
-  optimal potentials are the witness of an optimal run, recorded only when the
-  solver configuration has `record_potentials = "true"`, following the PBQP
-  adapters' `record_certificate`. Default records stay small.
+  external review, carried out 2026-12-23). The library returns a distinct
+  unbounded outcome with its certificate, and `FlowOutcome` stays the library
+  API. `campion_core::Status` and `Outcome` are not extended, so no
+  finite-domain search gains an unbounded case. Since run-record schema
+  version 5, the runner adapters record an unbounded network with the status
+  `unknown`, because it has no optimum, and the record's family-owned
+  `evidence` of the kind `unbounded_cycle`; an infeasible network has the
+  status `infeasible` and the evidence kind `infeasible_cut`. Every record of
+  either names the kind, so that a reader tells an unbounded network from a run
+  that stopped without a proof. `campion flow min-cost` exits with code 5 for
+  an unbounded network, while malformed input stays a read error with code 1.
+  campion-bench reports an unbounded run as a contradiction of an optimum or a
+  best known value. Manifests hold no unbounded instances.
+- **Run-record evidence** (decided 2026-12-12 after the external review,
+  extended 2026-12-23). One option asks for the proof of every outcome:
+  `record_evidence = "true"` in the solver configuration, selected by
+  `record_evidence(true)` on `Ssp` and `NetworkSimplex` and by
+  `--record-evidence` on `campion flow min-cost`, following the PBQP adapters'
+  `record_certificate`. An optimal run then keeps its potentials as the
+  witness, an infeasible run the Hoffman cut as the evidence's payload, and an
+  unbounded run the feasible base flow and the cycle together, since the cycle
+  alone proves nothing. Default records keep no potentials, cut or cycle.
 - **Builders.** Transportation is balanced and met exactly (unbalanced input is
   an error). b-matching is perfect: each node's degree is exactly b(v).
   Semi-assignment assigns each row exactly once, within column quotas.
@@ -151,7 +159,8 @@ Decided 2026-12-12 after the external review:
    `reoptimise` to Python and C++.
 3. Compare SSP and network simplex on the same networks.
 4. Carry the infeasible cut and unboundedness through the run record, after
-   the structure area's run-record schema change (structure-033).
+   the structure area's run-record schema change (structure-033). Done at
+   schema version 5.
 
 `flow-012` (`BipartiteOutcome`) is opportunistic, low priority.
 

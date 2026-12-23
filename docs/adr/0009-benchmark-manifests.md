@@ -37,7 +37,8 @@ establishes:
 
 - `optimum` is a proven optimum from a source independent of the manifest's
   solver, such as a publication, an oracle or another solver. A run
-  contradicts it by proving infeasibility, proving optimal a worse cost,
+  contradicts it by proving infeasibility, proving the cost unbounded (the
+  evidence of an unbounded flow network), proving optimal a worse cost,
   finding a better cost, or proving a bound on the wrong side of it.
 - `best_known` is the best known feasible cost: the cost of the best solution
   known, an upper bound on the optimum of a minimising problem and a lower

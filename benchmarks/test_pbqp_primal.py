@@ -122,7 +122,7 @@ def test_a_summary_or_a_regression_value_gives_no_reference():
     assert (result.instances, result.excluded) == (0, ["summary", "regression"])
 
 
-@pytest.mark.parametrize("version", [3, 4])
+@pytest.mark.parametrize("version", [3, 4, 5])
 def test_a_record_reads_a_cost_above_2_to_the_53_exactly(version):
     cost = 2**53 + 1
     line = (
@@ -137,7 +137,7 @@ def test_a_record_reads_a_cost_above_2_to_the_53_exactly(version):
     assert trace_solutions(record) == [(0.5, Decimal("90071992547409.93"))]
 
 
-@pytest.mark.parametrize("version", [1, 5, None])
+@pytest.mark.parametrize("version", [1, 6, None])
 def test_an_unknown_run_record_version_is_refused(version):
     run = {"costs": {"type": "i64", "digits": 0}}
     if version is not None:

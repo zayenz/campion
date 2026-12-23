@@ -4,6 +4,7 @@ use std::cmp::Ordering;
 use std::fmt::{self, Display, Formatter};
 
 use campion_core::{Direction, Status};
+use campion_flow::runner::proves_unbounded;
 use campion_runner::{CostRole, CostValue, RunRecord};
 use serde::{Deserialize, Serialize};
 
@@ -88,9 +89,10 @@ impl Known {
     /// minimises and an upper bound when it maximises. A proven optimum is its
     /// own bound either way.
     ///
-    /// A run contradicts the value if it proves infeasibility, proves optimal a
-    /// cost worse than the value, finds a cost better than an optimum, or proves
-    /// a bound worse than the value. A solution better than a best known
+    /// A run contradicts the value if it proves infeasibility, proves the cost
+    /// unbounded, as a flow network's evidence does, proves optimal a cost worse
+    /// than the value, finds a cost better than an optimum, or proves a bound
+    /// worse than the value. A solution better than a best known
     /// feasible cost is a new best, and a run that stopped with a worse solution
     /// has only failed to reach the value. Neither is a contradiction.
     ///
@@ -114,6 +116,11 @@ impl Known {
 
         if record.status == Status::Infeasible {
             return Some(format!("the run proved infeasibility, but the manifest gives {self}"));
+        }
+        if proves_unbounded(record) {
+            return Some(format!(
+                "the run proved the cost unbounded, but the manifest gives {self}"
+            ));
         }
         if let Some(solution) = &record.solution {
             let cost = real_cost(&solution.cost, digits);
@@ -556,6 +563,16 @@ mod tests {
         for known in [OPTIMUM, BEST_FEASIBLE] {
             let message = known.contradiction(&run).unwrap();
             assert!(message.contains("infeasibility"), "{message}");
+        }
+    }
+
+    #[test]
+    fn an_unbounded_flow_network_contradicts_either_kind() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-flow/tests/fixtures/unbounded.dimacs");
+        let run = run(&campion_flow::runner::Ssp::default(), &path, Limits::default()).unwrap();
+        for known in [OPTIMUM, BEST_FEASIBLE] {
+            let message = known.contradiction(&run).unwrap();
+            assert!(message.contains("unbounded"), "{message}");
         }
     }
 

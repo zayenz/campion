@@ -121,12 +121,12 @@ edges in id order.
 
 ## Unbounded networks on the command line and in benchmarks
 
-The library returns an unbounded network as its own outcome, with its certificate.
-`campion_core::Status` has no place for it and the run record none for its cycle, so the runner
-adapter, `campion_flow::runner::NetworkSimplex`, reports it as a failed solve with the error
-`campion_flow::runner::Unbounded`. `campion flow min-cost --algorithm network-simplex` then
-exits with code 1 and prints one error line, just as for a file it cannot read, and `--json`
-prints nothing on standard output. Manifests hold no unbounded instances.
+The library returns an unbounded network as its own outcome, with its certificate. The runner
+adapter, `campion_flow::runner::NetworkSimplex`, records it as
+[successive shortest paths](flow-ssp.md#unbounded-networks-on-the-command-line-and-in-benchmarks)
+does: the status `unknown` and evidence of the kind `unbounded_cycle`.
+`campion flow min-cost --algorithm network-simplex` exits with code 5 for it, apart from code 1
+for a file it cannot read. Manifests hold no unbounded instances.
 
 ## Checking a result
 
@@ -175,9 +175,9 @@ assignment: 3 3 1
 ```
 
 `--algorithm` chooses the solver of `campion flow min-cost`: `ssp`, the default, or
-`network-simplex`. The file, the output, `--json`, `--record-potentials` and the exit codes are
+`network-simplex`. The file, the output, `--json`, `--record-evidence` and the exit codes are
 those of [successive shortest paths](flow-ssp.md#command-line). The runner adapter keeps the
-potentials with `NetworkSimplex::default().record_potentials(true)`.
+proof of each outcome with `NetworkSimplex::default().record_evidence(true)`.
 
 ## Rust
 

@@ -170,6 +170,7 @@ impl<C: FileCost + RecordedCost> Adapter for BruteForce<C> {
             report,
             trace: None,
             stop: Some(stop),
+            evidence: None,
         })
     }
 }
@@ -310,6 +311,7 @@ fn traced_at_end<C: RecordedCost>(solve: impl FnOnce() -> Report<C, Assignment>)
         report,
         trace: Some(tracer.finish()),
         stop: Some(StopReason::Completed),
+        evidence: None,
     }
 }
 
@@ -527,6 +529,7 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for LocalSearch<C> {
             report,
             trace: Some(tracer.finish()),
             stop: Some(stop),
+            evidence: None,
         })
     }
 }
@@ -593,6 +596,7 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Lns<C> {
             report: solved.report,
             trace: Some(tracer.finish()),
             stop: None,
+            evidence: None,
         })
     }
 }
@@ -659,6 +663,7 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Fusion<C> {
             report: solved.report,
             trace: Some(tracer.finish()),
             stop: Some(solved.stop),
+            evidence: None,
         })
     }
 }
@@ -1008,6 +1013,7 @@ fn traced<C: RecordedCost, E: Into<FamilyError>>(
         report: Report { outcome, statistics },
         trace: Some(tracer.finish()),
         stop: Some(stop),
+        evidence: None,
     })
 }
 

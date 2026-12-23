@@ -12,7 +12,7 @@ readme = "../../README.md"
 default = ["formats"]
 formats = ["campion-graph/formats"]
 generators = ["dep:campion-random"]
-runner = ["dep:campion-runner", "formats"]
+runner = ["dep:campion-runner", "dep:serde_json", "formats"]
 
 [dependencies]
 campion-core = { path = "../campion-core" }
@@ -20,6 +20,7 @@ campion-graph = { path = "../campion-graph", default-features = false }
 campion-path-search = { path = "../campion-path-search" }
 campion-random = { path = "../campion-random", optional = true }
 campion-runner = { path = "../campion-runner", optional = true }
+serde_json = { version = "1", optional = true }
 
 [dev-dependencies]
 # Turns on `generators` and `runner` for every test run, so that `just rust`
@@ -28,6 +29,7 @@ campion-flow = { path = ".", features = ["generators", "runner"] }
 campion-random = { path = "../campion-random" }
 campion-testkit = { path = "../campion-testkit" }
 proptest = "1"
+serde_json = "1"
 
 [lints]
 workspace = true

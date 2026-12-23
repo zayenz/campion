@@ -3,9 +3,9 @@
 # Tasks: flow
 
 - Total: 17
-- Ready: 1
+- Ready: 0
 - Blocked: 0
-- Done: 16
+- Done: 17
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -23,6 +23,6 @@
 | [flow-012](tasks/012-rename-campion-flow-bipartite-outcome-to-avoid-shadowing-cam.md) | Rename campion_flow::bipartite::Outcome to BipartiteOutcome | done | — |
 | [flow-013](tasks/013-sum-the-integer-flow-objective-in-i128-and-narrow-it-once.md) | Sum the integer flow objective in i128 and narrow it once | done | — |
 | [flow-014](tasks/014-record-the-optimal-potentials-as-an-opt-in-witness-in-flow-r.md) | Record the optimal potentials as an opt-in witness in flow run records | done | — |
-| [flow-015](tasks/015-keep-the-infeasible-cut-and-unboundedness-distinct-in-flow-r.md) | Keep the infeasible cut and unboundedness distinct in flow run records and the CLI | ready | flow-014, structure-033 (structure: done) |
+| [flow-015](tasks/015-keep-the-infeasible-cut-and-unboundedness-distinct-in-flow-r.md) | Keep the infeasible cut and unboundedness distinct in flow run records and the CLI | done | flow-014, structure-033 (structure: done) |
 | [flow-016](tasks/016-compare-ssp-and-network-simplex-on-the-same-networks-cold-an.md) | Compare SSP and network simplex on the same networks, cold and repeated | done | flow-013 |
 | [flow-017](tasks/017-expose-ssp-reoptimise-to-python-and-c.md) | Expose SSP reoptimise to Python and C++ | done | — |

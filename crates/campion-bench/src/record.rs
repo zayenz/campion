@@ -35,7 +35,7 @@ const SCHEMA_VERSION: u32 = 2;
 ///   "options": {},
 ///   "contradiction": null,
 ///   "changed_regression": null,
-///   "run": { "schema_version": 4, "instance": { "...": "..." } }
+///   "run": { "schema_version": 5, "instance": { "...": "..." } }
 /// }
 /// ```
 ///
