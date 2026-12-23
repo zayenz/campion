@@ -120,8 +120,8 @@ cargo run --release -p campion-cli -- network hits crates/campion-network/tests/
 ```
 
 ```text
-status: Optimal
-cost: 14
+status: Feasible
+summary: 14
 hubs: 0.8090169943748241 0 0 0.19098300562517595 0
 authorities: 0 0.3819660112503519 0 0.6180339887496482 0
 eigenvalue: 5.23606797749979
@@ -134,15 +134,15 @@ authority residual: 1.518466280888582e-12
 `campion network diameter`, a graph whose edges link both ways. Files may be compressed
 as `.gz`, `.xz` or `.zst`, and the command ignores any weights.
 
-The `cost` line is the iteration count, then come the hubs and the authorities on one
+The `summary` line is the iteration count, then come the hubs and the authorities on one
 line each, counted from zero, their eigenvalue and both residuals. Here page 1 links to
 page 2 once and to page 4 twice, and page 4 links to page 2. Pages 2 and 4 form the
 principal block of authorities, with pages 1 and 4 as their hubs, so every other score
 is zero.
 
 `--json` prints the run record instead, whose certificate holds `hubs`, `authorities`,
-`eigenvalue`, `hub_residual` and `authority_residual`. The status is optimal, with exit
-code 0. An instance that cannot be read, a graph whose hubs and authorities are not
+`eigenvalue`, `hub_residual` and `authority_residual`. The iteration count is a summary,
+so the status is feasible, with exit code 0. An instance that cannot be read, a graph whose hubs and authorities are not
 unique, a graph without arcs and an iteration that does not converge print an error and
 exit with code 1. `statistics.nodes` is zero, and `--help` lists the exit codes.
 

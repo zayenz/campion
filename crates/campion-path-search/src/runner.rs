@@ -60,7 +60,7 @@
 //! path in [order](crate::yen#order), as its number of edges and then its edge ids,
 //! counting from zero in file order, so the paths 0 3 and 1 give 2 0 3 1 1. The cost is
 //! the sum of the lengths, a summary, and its overflow is an error. Fewer than k paths are
-//! optimal too, and an unreachable target makes the instance infeasible.
+//! a complete result too, and an unreachable target makes the instance infeasible.
 //!
 //! [`MinMeanCycle`] finds a cycle of least mean weight. Its certificate is the cycle's edge
 //! ids, counting from zero in file order, from its start back to it. The library keeps the
@@ -89,6 +89,11 @@
 //! solver configuration, numbered from one as in the file, and so is the mode of
 //! [`DagPaths`], `shortest` or `longest`. The run record has no place for the parents either. No adapter
 //! counts search nodes, so `statistics.nodes` is zero.
+//!
+//! The adapters whose cost is a sum of distances or lengths, [`Dijkstra`], [`BellmanFord`],
+//! [`DagPaths`], [`BruteForce`], [`FloydWarshall`], [`Johnson`] and [`Yen`], declare the
+//! [`CostRole::Summary`] role. Their records show an optimal outcome as feasible, without
+//! a bound, and an infeasible one as infeasible.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -97,7 +102,7 @@ use std::time::Instant;
 use campion_core::{Direction, Limits, Outcome, Report, Solution, Statistics};
 use campion_graph::formats::sp;
 use campion_graph::{EdgeId, NodeId};
-use campion_runner::{Adapter, CostValue, FamilyError, RecordedCost, SolverInfo};
+use campion_runner::{Adapter, CostRole, CostValue, FamilyError, RecordedCost, SolverInfo};
 
 use crate::all_pairs::{self, AllPairsError};
 use crate::astar::AStarWorkspace;
@@ -152,6 +157,10 @@ impl Adapter for Dijkstra {
         Direction::Minimise
     }
 
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
+    }
+
     fn solver(&self) -> SolverInfo {
         solver_info("path-search.dijkstra", self.source)
     }
@@ -192,6 +201,10 @@ impl Adapter for BellmanFord {
 
     fn direction(&self) -> Direction {
         Direction::Minimise
+    }
+
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
     }
 
     fn solver(&self) -> SolverInfo {
@@ -243,6 +256,10 @@ impl Adapter for DagPaths {
 
     fn direction(&self) -> Direction {
         Direction::Minimise
+    }
+
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
     }
 
     fn solver(&self) -> SolverInfo {
@@ -301,6 +318,10 @@ impl Adapter for BruteForce {
         Direction::Minimise
     }
 
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
+    }
+
     fn solver(&self) -> SolverInfo {
         solver_info("path-search.brute_force", self.source)
     }
@@ -338,6 +359,10 @@ impl Adapter for FloydWarshall {
         Direction::Minimise
     }
 
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
+    }
+
     fn solver(&self) -> SolverInfo {
         sourceless_solver_info("path-search.floyd_warshall")
     }
@@ -367,6 +392,10 @@ impl Adapter for Johnson {
 
     fn direction(&self) -> Direction {
         Direction::Minimise
+    }
+
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
     }
 
     fn solver(&self) -> SolverInfo {
@@ -625,6 +654,10 @@ impl Adapter for Yen {
 
     fn direction(&self) -> Direction {
         Direction::Minimise
+    }
+
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
     }
 
     fn solver(&self) -> SolverInfo {

@@ -151,8 +151,8 @@ cargo run --release -p campion-cli -- network betweenness crates/campion-network
 ```
 
 ```text
-status: Optimal
-cost: 7.000
+status: Feasible
+summary: 7.000
 nodes: 2.5 2 2.5 3.5 7 3.5 0
 ```
 
@@ -161,7 +161,7 @@ nodes: 2.5 2 2.5 3.5 7 3.5 0
 Market coordinate file or a METIS graph as a graph, any of them possibly compressed as
 `.gz`, `.xz` or `.zst`.
 
-The `cost` line is the largest node betweenness with three decimal digits, and the `nodes`
+The `summary` line is the largest node betweenness with three decimal digits, and the `nodes`
 line each node's unnormalised betweenness, counted from zero. Here node 4 of a six-cycle
 with a pendant node 6 on node 4 lies on every path from node 6 to the five others, and on
 its share of the paths around the cycle.
@@ -174,8 +174,8 @@ cargo run --release -p campion-cli -- network betweenness --edges crates/campion
 ```
 
 ```text
-status: Optimal
-cost: 3.000
+status: Feasible
+summary: 3.000
 nodes: 3 0 3 3
 edges: 3 3 6 6 3
 ```
@@ -190,8 +190,8 @@ cargo run --release -p campion-cli -- network betweenness --weighted --edges cra
 ```
 
 ```text
-status: Optimal
-cost: 2.000
+status: Feasible
+summary: 2.000
 nodes: 0 2 2 0
 edges: 3 0 4 0 3
 ```
@@ -200,8 +200,9 @@ edges: 3 0 4 0 3
 solver configuration, and the cost as the integer times 1000 with `digits` 3. Its
 certificate holds `nodes` and, with `--edges`, `edges`. `--help` lists the exit codes. An
 instance that cannot be read, a refused weight, a path count beyond 128 bits and a cost
-that does not fit a finite `i64` print an error and exit with code 1. The outcome is always
-optimal, and `statistics.nodes` is zero, because it does not count search nodes. The
+that does not fit a finite `i64` print an error and exit with code 1. The largest
+betweenness is a summary, so the status is always feasible, without a bound, and
+`statistics.nodes` is zero, because it does not count search nodes. The
 command counts paths exactly and does not normalise; the library offers both options.
 
 ## Rust

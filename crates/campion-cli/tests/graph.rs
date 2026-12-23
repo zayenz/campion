@@ -176,7 +176,7 @@ fn json_option_prints_the_run_record() {
 
     assert_eq!(output.status.code(), Some(0));
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(record["schema_version"], 3);
+    assert_eq!(record["schema_version"], 4);
     assert_eq!(record["solver"]["id"], "graph.kruskal");
     assert_eq!(record["status"], "optimal");
     assert_eq!(record["instance"]["format"], "dimacs");
@@ -508,7 +508,7 @@ fn a_k_best_assignment_reports_the_sum_of_the_costs_and_every_assignment() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         text(&output.stdout),
-        "status: Optimal\ncost: 15\nassignment: 2 0 2 2 1 2 2 3 4\n"
+        "status: Feasible\nsummary: 15\nassignment: 2 0 2 2 1 2 2 3 4\n"
     );
 }
 
@@ -751,7 +751,7 @@ fn a_cut_tree_reports_its_total_and_tree() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         text(&output.stdout),
-        "status: Optimal\ncost: 41\nassignment: 0 10 0 10 2 1 3 10 3 10\n"
+        "status: Feasible\nsummary: 41\nassignment: 0 10 0 10 2 1 3 10 3 10\n"
     );
 }
 
@@ -762,7 +762,7 @@ fn a_cut_tree_json_option_prints_the_run_record() {
     assert_eq!(output.status.code(), Some(0));
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(record["solver"]["id"], "graph.cut_tree");
-    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["status"], "feasible");
     assert_eq!(record["solution"]["certificate"].as_array().unwrap().len(), 14);
 }
 
@@ -800,7 +800,10 @@ fn scc_reports_the_component_count_and_labels() {
     let output = scc(&fixture("../campion-graph/tests/fixtures/tiny-sp.dimacs"), &[]);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 2\nassignment: 1 1 0\n");
+    assert_eq!(
+        text(&output.stdout),
+        "status: Feasible\nsummary: 2\nassignment: 1 1 0\n"
+    );
 }
 
 #[test]
@@ -810,7 +813,7 @@ fn an_scc_json_option_prints_the_run_record() {
     assert_eq!(output.status.code(), Some(0));
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(record["solver"]["id"], "graph.scc");
-    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["status"], "feasible");
     assert_eq!(record["solution"]["certificate"], json!([1, 1, 0]));
 }
 
@@ -833,7 +836,7 @@ fn degeneracy_reports_the_core_numbers_and_the_order() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         text(&output.stdout),
-        "status: Optimal\ncost: 2\nassignment: 2 2 0 2 2 3 1 0\n"
+        "status: Feasible\nsummary: 2\nassignment: 2 2 0 2 2 3 1 0\n"
     );
 }
 
@@ -844,7 +847,7 @@ fn a_degeneracy_json_option_prints_the_run_record() {
     assert_eq!(output.status.code(), Some(0));
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(record["solver"]["id"], "graph.degeneracy");
-    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["status"], "feasible");
     assert_eq!(record["solution"]["certificate"], json!([2, 2, 0, 2, 2, 3, 1, 0]));
 }
 
@@ -906,7 +909,10 @@ fn triangles_reports_the_count_and_each_node_s_triangles() {
     let output = triangles(&tiny(), &[]);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 1\nassignment: 1 1 0 1\n");
+    assert_eq!(
+        text(&output.stdout),
+        "status: Feasible\nsummary: 1\nassignment: 1 1 0 1\n"
+    );
 }
 
 #[test]
@@ -916,7 +922,7 @@ fn a_triangles_json_option_prints_the_run_record() {
     assert_eq!(output.status.code(), Some(0));
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(record["solver"]["id"], "graph.triangles");
-    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["status"], "feasible");
     assert_eq!(record["solution"]["cost"], 4);
     assert_eq!(record["solution"]["certificate"], json!([1, 2, 1, 2, 2, 1, 2, 1]));
 }
@@ -940,7 +946,7 @@ fn k_truss_reports_the_largest_truss_and_each_edge_s_number() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         text(&output.stdout),
-        "status: Optimal\ncost: 3\nassignment: 3 3 0 3 3 1 3 0 3 0 1\n"
+        "status: Feasible\nsummary: 3\nassignment: 3 3 0 3 3 1 3 0 3 0 1\n"
     );
 }
 
@@ -951,7 +957,7 @@ fn a_k_truss_json_option_prints_the_run_record() {
     assert_eq!(output.status.code(), Some(0));
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(record["solver"]["id"], "graph.k_truss");
-    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["status"], "feasible");
     assert_eq!(record["solution"]["cost"], 3);
     // Four triangles hold every edge but 2-3 and 6-7, counting nodes from one. The
     // peeling order follows as pairs of nodes counted from zero, which the Python and C++
@@ -981,7 +987,10 @@ fn maximal_cliques_reports_the_count_and_the_cliques_of_each_size() {
     let output = maximal_cliques(&tiny(), &[]);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 2\nassignment: 0 1 0 1\n");
+    assert_eq!(
+        text(&output.stdout),
+        "status: Feasible\nsummary: 2\nassignment: 0 1 0 1\n"
+    );
 }
 
 /// Stoer and Wagner's graph has four triangles, and its edges 2-3 and 6-7, counting nodes
@@ -993,7 +1002,7 @@ fn a_maximal_cliques_json_option_prints_the_run_record() {
     assert_eq!(output.status.code(), Some(0));
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(record["solver"]["id"], "graph.maximal_cliques");
-    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["status"], "feasible");
     assert_eq!(record["solution"]["cost"], 6);
     assert_eq!(record["solution"]["certificate"], json!([0, 0, 2, 4]));
 }
@@ -1059,7 +1068,7 @@ fn triangles_reads_every_graph_layout() {
         assert_eq!(output.status.code(), Some(0), "{name}");
         assert_eq!(
             text(&output.stdout),
-            "status: Optimal\ncost: 1\nassignment: 1 1 0 1\n",
+            "status: Feasible\nsummary: 1\nassignment: 1 1 0 1\n",
             "{name}"
         );
     }
@@ -1272,7 +1281,7 @@ fn dominators_start_from_the_first_node_by_default() {
     assert_eq!(output.status.code(), Some(0));
     let stdout = text(&output.stdout);
     assert!(
-        stdout.starts_with("status: Optimal\ncost: 7\nassignment: -1 2 0 2 2 0 "),
+        stdout.starts_with("status: Feasible\nsummary: 7\nassignment: -1 2 0 2 2 0 "),
         "{stdout}"
     );
 }
@@ -1284,7 +1293,7 @@ fn a_dominators_root_counts_nodes_from_one() {
     assert_eq!(output.status.code(), Some(0));
     let stdout = text(&output.stdout);
     assert!(
-        stdout.starts_with("status: Optimal\ncost: 5\nassignment: 3 2 -1 2 2 2 "),
+        stdout.starts_with("status: Feasible\nsummary: 5\nassignment: 3 2 -1 2 2 2 "),
         "{stdout}"
     );
 }
@@ -1297,7 +1306,7 @@ fn a_dominators_json_option_prints_the_run_record() {
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(record["solver"]["id"], "graph.dominators");
     assert_eq!(record["solver"]["configuration"]["root"], "1");
-    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["status"], "feasible");
     assert_eq!(record["solution"]["cost"], 1);
     assert_eq!(record["solution"]["certificate"], json!([-1, 0, -1, 0, 1]));
 }
@@ -1345,7 +1354,7 @@ fn two_sat_prints_the_only_satisfying_assignment() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         text(&output.stdout),
-        "status: Optimal\ncost: 0\nassignment: false true false\n"
+        "status: Feasible\nsummary: 0\nassignment: false true false\n"
     );
 }
 
@@ -1356,7 +1365,7 @@ fn a_two_sat_json_option_prints_the_run_record() {
     assert_eq!(output.status.code(), Some(0));
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(record["solver"]["id"], "graph.two_sat");
-    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["status"], "feasible");
     assert_eq!(record["solution"]["cost"], 0);
     assert_eq!(record["solution"]["certificate"], json!([false, true, false]));
 }
@@ -1397,7 +1406,7 @@ fn euler_prints_a_trail_of_a_p_edge_graph() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         text(&output.stdout),
-        "status: Optimal\ncost: 7\nassignment: 4 0 2 12 6 8 10\n"
+        "status: Feasible\nsummary: 7\nassignment: 4 0 2 12 6 8 10\n"
     );
 }
 
@@ -1408,7 +1417,7 @@ fn euler_prints_a_trail_of_a_p_sp_digraph_as_its_json_run_record() {
     assert_eq!(output.status.code(), Some(0));
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(record["solver"]["id"], "graph.euler");
-    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["status"], "feasible");
     assert_eq!(record["solution"]["cost"], 5);
     assert_eq!(record["solution"]["certificate"], json!([0, 8, 2, 4, 6]));
 }
@@ -1446,7 +1455,10 @@ fn circulation_prints_a_flow_within_the_bounds() {
     let output = circulation("tiny-min.dimacs", &[]);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 0\nassignment: 1 1 0 2\n");
+    assert_eq!(
+        text(&output.stdout),
+        "status: Feasible\nsummary: 0\nassignment: 1 1 0 2\n"
+    );
 }
 
 #[test]
@@ -1456,7 +1468,7 @@ fn a_circulation_json_option_prints_the_run_record() {
     assert_eq!(output.status.code(), Some(0));
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(record["solver"]["id"], "graph.circulation");
-    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["status"], "feasible");
     assert_eq!(record["solution"]["cost"], 0);
     assert_eq!(record["solution"]["certificate"], json!([1, 1, 0, 2]));
 }

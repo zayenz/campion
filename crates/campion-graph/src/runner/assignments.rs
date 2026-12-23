@@ -4,7 +4,7 @@ use std::iter;
 use std::time::Instant;
 
 use campion_core::{Direction, Limits, Report};
-use campion_runner::{Adapter, FamilyError, SolverInfo};
+use campion_runner::{Adapter, CostRole, FamilyError, SolverInfo};
 
 use super::{infeasible_report, optimal_report, solver_info};
 use crate::assignment::{self, AssignmentOutcome, CostedAssignment};
@@ -119,6 +119,10 @@ impl Adapter for Murty {
 
     fn direction(&self) -> Direction {
         Direction::Minimise
+    }
+
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
     }
 
     fn solver(&self) -> SolverInfo {

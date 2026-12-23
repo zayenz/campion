@@ -11,7 +11,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use campion_core::{Direction, Limits, Status};
-use campion_runner::{Adapter, CostValue, RefusalRecord, RunError, RunRecord, run};
+use campion_runner::{Adapter, CostRole, CostValue, RefusalRecord, RunError, RunRecord, run};
 use clap::{Args, Parser, Subcommand};
 use serde::Serialize;
 
@@ -242,7 +242,11 @@ fn spaced<T: Display>(values: &[T]) -> String {
 fn print_summary<A: Certificate, W>(record: &RunRecord<A, W>) {
     println!("status: {:?}", record.status);
     if let Some(solution) = &record.solution {
-        println!("cost: {}", real_cost(&solution.cost, record.costs.digits));
+        let label = match record.cost_role {
+            CostRole::Objective => "cost",
+            CostRole::Summary => "summary",
+        };
+        println!("{label}: {}", real_cost(&solution.cost, record.costs.digits));
         println!("{}", solution.certificate.summary());
     }
     // An optimum is its own bound, so only an unproven result shows one.

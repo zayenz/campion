@@ -85,14 +85,14 @@ cargo run --release -p campion-cli -- graph dominators crates/campion-graph/test
 ```
 
 ```text
-status: Optimal
-cost: 7
+status: Feasible
+summary: 7
 assignment: -1 2 0 2 2 0 2 3 1 4
 ```
 
 `campion graph dominators` reads a DIMACS `p sp` file, which may be compressed as `.gz`,
 `.xz` or `.zst`, and ignores each arc's weight. The file needs an extension, but any
-extension will do. The `cost` line is the depth sum, a summary, because the problem has no
+extension will do. The `summary` line is the depth sum, a summary, because the problem has no
 objective. The `assignment` line gives each node's immediate dominator, with -1 for the
 root and for each node the root cannot reach, and then the low-high order of the reachable
 nodes, root first. Both count nodes from zero. Here node 0 dominates node 2, which
@@ -105,8 +105,9 @@ dominates nodes 1, 3 and 4, and node 3 dominates node 0, which only it enters.
 `--json` prints the run record instead of the summary, with the root in
 `solver.configuration.root`, and `--help` lists the exit codes. A file that cannot be read
 and a root beyond the file print an error and exit with code 1, and `--root 0` exits with
-code 2. The outcome is always optimal, never infeasible, and `statistics.nodes` is zero,
-because it does not search.
+code 2. The cost is a summary, so the status is always feasible, never optimal or
+infeasible, and the record has no bound. `statistics.nodes` is zero, because it does not
+search.
 
 ## Rust
 

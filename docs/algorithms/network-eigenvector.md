@@ -102,11 +102,12 @@ cargo run --release -p campion-cli -- network eigenvector crates/campion-network
 ```
 
 ```text
-status: Optimal
-cost: 21
+status: Feasible
+summary: 21
 scores: 0.7071067811867323 0.4082482904637563 0.4082482904637563 0.4082482904637563
 eigenvalue: 1.7320508075688772
 residual: 9.053150870280118e-13
+converged: true
 ```
 
 `campion network eigenvector` reads a graph in the layouts of
@@ -115,14 +116,16 @@ Market coordinate file or a METIS graph, which may be compressed as `.gz`, `.xz`
 `.zst`. The command ignores any weights. A DIMACS `p sp` file is a digraph, which it
 refuses.
 
-The `cost` line is the iteration count, the `scores` line each node's centrality,
-counted from zero, and then come the eigenvalue and the residual. Here a star with three
+The `summary` line is the iteration count, the `scores` line each node's centrality,
+counted from zero, and then come the eigenvalue, the residual and whether the centrality
+converged. Here a star with three
 leaves, which is bipartite, has the exact centrality 1/√2 at its centre and 1/√6 at each
 leaf, with eigenvalue √3.
 
 `--json` prints the run record instead, whose certificate holds `scores`, `eigenvalue`,
-`residual` and `converged`. The status is optimal when the vector converged and feasible
-when the iteration limit stopped it, and both exit with code 0. An instance that cannot
+`residual` and `converged`. The iteration count is a summary, so the record's `cost_role`
+is `summary` and its status is feasible whether the vector converged or the iteration
+limit stopped it; `converged` tells the two apart, and both exit with code 0. An instance that cannot
 be read, a digraph, an empty graph and a disconnected graph print an error and exit with
 code 1. `statistics.nodes` is zero, and `--help` lists the exit codes.
 

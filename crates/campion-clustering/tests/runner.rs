@@ -455,7 +455,8 @@ fn dbscan_records_its_labels_and_noise_count_on_a_pmed_file() {
     assert_eq!(record.solver.id, "clustering.dbscan");
     assert_eq!(record.solver.configuration["eps"], "1.5");
     assert_eq!(record.solver.configuration["min_points"], "2");
-    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.status, Status::Feasible);
+    assert_eq!(record.bound, None);
     assert_eq!(record.costs.cost_type, "i64");
     // Nodes 2, 3 and 4 are 1 apart, within eps's floor, and node 1 is 5 from node 2.
     assert_eq!(
@@ -555,7 +556,7 @@ fn linkage_records_its_dendrogram_and_cut_on_a_points_file() {
 }
 
 #[test]
-fn single_linkage_without_a_cut_is_optimal() {
+fn single_linkage_without_a_cut_is_a_feasible_summary() {
     let adapter = Linkage {
         method: Method::Single,
         clusters: None,
@@ -564,7 +565,8 @@ fn single_linkage_without_a_cut_is_optimal() {
     let record = run(&adapter, &two_pairs(), Limits::default()).unwrap();
 
     assert_eq!(record.solver.configuration["clusters"], "none");
-    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.status, Status::Feasible);
+    assert_eq!(record.bound, None);
     let certificate = record.solution.unwrap().certificate;
     // The nearest points of the two pairs, (0, 1) and (10, 10), are sqrt(181) apart.
     assert_eq!(certificate.dendrogram.merges[2].height, 181.0_f64.sqrt());

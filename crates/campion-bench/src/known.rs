@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 use std::fmt::{self, Display, Formatter};
 
 use campion_core::{Direction, Status};
-use campion_runner::{CostValue, RunRecord};
+use campion_runner::{CostRole, CostValue, RunRecord};
 use serde::{Deserialize, Serialize};
 
 /// The most fraction digits of a [`Decimal`], which is also the most digits an
@@ -36,7 +36,8 @@ pub enum Known {
     /// that of a maximising one. Older manifests write it as `best_bound`.
     #[serde(rename = "best_known", alias = "best_bound")]
     BestFeasible(Value),
-    /// A cost that the manifest's own solver produced at an earlier commit. It
+    /// A cost that the manifest's own solver produced at an earlier commit, or
+    /// any known value of a summary cost, such as a count from another tool. It
     /// establishes nothing about the optimum, so a run is compared with it for
     /// equality only, to catch a change in the solver's result.
     Regression(Value),
@@ -53,10 +54,25 @@ pub enum Disagreement {
 }
 
 impl Known {
+    /// Returns whether this value can describe a cost of `role`. A summary has
+    /// no optimum, so only a regression value applies to it.
+    pub fn applies_to(&self, role: CostRole) -> bool {
+        matches!((self, role), (Self::Regression(_), _) | (_, CostRole::Objective))
+    }
+
     /// Describes how `record` disagrees with this value, if it does: a
     /// contradiction of an optimum or a best known feasible cost, as defined
     /// below, or a cost other than a regression value.
+    ///
+    /// # Panics
+    ///
+    /// Panics if this value does not [apply](Self::applies_to) to the record's
+    /// cost role, which a manifest check refuses before anything runs.
     pub fn disagreement<A, W>(&self, record: &RunRecord<A, W>) -> Option<Disagreement> {
+        assert!(
+            self.applies_to(record.cost_role),
+            "the {self} does not apply to a summary cost"
+        );
         match self {
             Self::Regression(value) => regression_change(value, record).map(Disagreement::ChangedRegression),
             Self::Optimum(_) | Self::BestFeasible(_) => self.contradiction(record).map(Disagreement::Contradiction),

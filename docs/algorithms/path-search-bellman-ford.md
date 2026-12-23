@@ -177,8 +177,8 @@ cargo run --release -p campion-cli -- path-search shortest-paths --algorithm bel
 ```
 
 ```text
-status: Optimal
-cost: 0
+status: Feasible
+summary: 0
 assignment: 0 -1 1 inf
 ```
 
@@ -324,8 +324,9 @@ just bench benchmarks/path-search-bellman-ford.toml > target/path-search-bellman
 | `rooted-gnm-potentials-20000-2.dimacs` | 20,000 | 99,999 | 26071827 | 4,767.625 |
 
 All three runs finished with an optimal outcome and no contradiction. The first entry's
-optimum comes from the oracle. The other two are too large for it, so their known values
-are regression values, the solver's own results accepted by its checker.
+known value comes from the oracle. The other two are too large for it, so their known
+values are the solver's own results accepted by its checker. Every known value is a
+regression value, because the cost is a summary.
 
 `benchmarks/path-search-bellman-ford.toml` holds three generated digraphs from `rooted_gnm`,
 a random tree from node 0 with extra random arcs, with weights from 0 to 1000. A potential

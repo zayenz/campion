@@ -72,8 +72,8 @@ fn every_adapter_finds_the_known_distances() {
         assert_eq!(record.solver.id, id);
         assert_eq!(record.solver.configuration["source"], "1");
         assert_eq!(record.costs.digits, 0);
-        assert_eq!(record.status, Status::Optimal);
-        assert_eq!(record.bound, Some(CostValue::Integer(5)));
+        assert_eq!(record.status, Status::Feasible);
+        assert_eq!(record.bound, None);
         assert_eq!(record.statistics.nodes, 0);
         assert_eq!(record.solution, solution([Some(0), Some(2), Some(3), None], 5));
     }
@@ -109,7 +109,7 @@ fn bellman_ford_and_the_oracle_take_negative_weights_that_dijkstra_refuses() {
     let brute_force = run(&BruteForce::default(), &path, Limits::default()).unwrap();
 
     for record in [bellman_ford, brute_force] {
-        assert_eq!(record.status, Status::Optimal);
+        assert_eq!(record.status, Status::Feasible);
         assert_eq!(record.solution, solution([Some(0), Some(-1), Some(1), None], 0));
     }
     let refused = run(&Dijkstra::default(), &path, Limits::default()).unwrap_err();
@@ -144,7 +144,7 @@ fn dag_paths_find_shortest_and_longest_paths() {
 
     assert_eq!(shortest.solver.id, "path-search.dag_paths");
     assert_eq!(shortest.solver.configuration["mode"], "shortest");
-    assert_eq!(shortest.status, Status::Optimal);
+    assert_eq!(shortest.status, Status::Feasible);
     assert_eq!(
         shortest.solution,
         solution([Some(0), Some(-1), Some(1), Some(0), None], 0)
@@ -152,7 +152,7 @@ fn dag_paths_find_shortest_and_longest_paths() {
     assert_eq!(longest.solver.id, "path-search.dag_paths");
     assert_eq!(longest.solver.configuration["mode"], "longest");
     assert_eq!(longest.solver.configuration["source"], "1");
-    assert_eq!(longest.status, Status::Optimal);
+    assert_eq!(longest.status, Status::Feasible);
     assert_eq!(
         longest.solution,
         solution([Some(0), Some(5), Some(1), Some(6), None], 12)
@@ -196,7 +196,7 @@ fn all_pairs_adapters_find_the_distance_matrix() {
     ] {
         assert_eq!(record.solver.id, id);
         assert!(record.solver.configuration.is_empty());
-        assert_eq!(record.status, Status::Optimal);
+        assert_eq!(record.status, Status::Feasible);
         #[rustfmt::skip]
         let expected = [
             Some(0), Some(-1), Some(1), None,
@@ -339,7 +339,7 @@ fn yen_lists_the_simple_paths_to_a_given_target_by_length() {
     assert_eq!(record.solver.configuration["source"], "1");
     assert_eq!(record.solver.configuration["target"], "3");
     assert_eq!(record.solver.configuration["k"], "10");
-    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.status, Status::Feasible);
     assert_eq!(
         record.solution,
         Some(RecordedSolution {

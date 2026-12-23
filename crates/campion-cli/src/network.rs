@@ -47,16 +47,16 @@ pub(crate) enum Command {
     #[command(after_help = EXIT_CODES)]
     Betweenness(BetweennessArgs),
     /// Find each node's PageRank score by power iteration, with the residual that bounds
-    /// the scores' error. The cost is the iteration count, and the status is feasible if
-    /// the iteration limit stopped the scores before they converged. Every link counts,
-    /// self-loops and parallel edges included
+    /// the scores' error. The cost is the iteration count, a summary, so the status is
+    /// feasible, and the output says whether the scores converged before the iteration
+    /// limit. Every link counts, self-loops and parallel edges included
     #[command(after_help = EXIT_CODES)]
     Pagerank(PageRankArgs),
     /// Find each node's eigenvector centrality in a connected graph by power iteration on
     /// A + I, which converges on bipartite graphs too, with its eigenvalue and the residual
-    /// of the pair. The cost is the iteration count, and the status is feasible if the
-    /// iteration limit stopped the centrality before it converged. Every link counts,
-    /// self-loops and parallel edges included
+    /// of the pair. The cost is the iteration count, a summary, so the status is feasible,
+    /// and the output says whether the centrality converged before the iteration limit.
+    /// Every link counts, self-loops and parallel edges included
     #[command(after_help = EXIT_CODES)]
     Eigenvector(GraphFileArgs),
     /// Find each node's unnormalised Katz centrality x = αAᵀx + β1 by fixed-point
@@ -378,26 +378,30 @@ impl Certificate for BetweennessCertificate {
     }
 }
 
-/// The scores on one `scores` line, then the residual and the error bound it gives.
+/// The scores on one `scores` line, then the residual, the error bound it gives and
+/// whether the scores converged.
 impl Certificate for PageRankCertificate {
     fn summary(&self) -> String {
         format!(
-            "scores: {}\nresidual: {:e}\nerror bound: {:e}",
+            "scores: {}\nresidual: {:e}\nerror bound: {:e}\nconverged: {}",
             spaced(&self.scores),
             self.residual,
-            self.error_bound
+            self.error_bound,
+            self.converged
         )
     }
 }
 
-/// The centrality on one `scores` line, then its eigenvalue and residual.
+/// The centrality on one `scores` line, then its eigenvalue, its residual and whether it
+/// converged.
 impl Certificate for EigenvectorCertificate {
     fn summary(&self) -> String {
         format!(
-            "scores: {}\neigenvalue: {}\nresidual: {:e}",
+            "scores: {}\neigenvalue: {}\nresidual: {:e}\nconverged: {}",
             spaced(&self.scores),
             self.eigenvalue,
-            self.residual
+            self.residual,
+            self.converged
         )
     }
 }

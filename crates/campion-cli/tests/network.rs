@@ -178,7 +178,7 @@ fn the_closeness_of_an_edge_list_is_exact() {
     let scores = vec![(1.0_f64 / 3.0).to_string(); 4].join(" ");
     assert_eq!(
         text(&output.stdout),
-        format!("status: Optimal\ncost: 4\nscores: {scores}\nexact: 1/3 1/3 1/3 1/3\n")
+        format!("status: Feasible\nsummary: 4\nscores: {scores}\nexact: 1/3 1/3 1/3 1/3\n")
     );
 }
 
@@ -186,7 +186,7 @@ fn the_closeness_of_an_edge_list_is_exact() {
 fn the_harmonic_and_weighted_options_choose_the_variant_and_the_distances() {
     let output = closeness("multigraph-path.dimacs", &["--weighted", "--harmonic"]);
     assert_eq!(output.status.code(), Some(0));
-    assert!(text(&output.stdout).starts_with("status: Optimal\ncost: 62\nscores: "));
+    assert!(text(&output.stdout).starts_with("status: Feasible\nsummary: 62\nscores: "));
 
     let output = closeness("multigraph-path.dimacs", &["--weighted", "--harmonic", "--json"]);
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -221,7 +221,7 @@ fn the_betweenness_of_an_edge_list_records_the_largest_with_three_digits() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         text(&output.stdout),
-        "status: Optimal\ncost: 7.000\nnodes: 2.5 2 2.5 3.5 7 3.5 0\n"
+        "status: Feasible\nsummary: 7.000\nnodes: 2.5 2 2.5 3.5 7 3.5 0\n"
     );
 }
 
@@ -231,7 +231,7 @@ fn the_weighted_and_edges_options_choose_the_distances_and_add_the_edges() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         text(&output.stdout),
-        "status: Optimal\ncost: 2.000\nnodes: 0 2 2 0\nedges: 3 4 4 0 3\n"
+        "status: Feasible\nsummary: 2.000\nnodes: 0 2 2 0\nedges: 3 4 4 0 3\n"
     );
 
     let output = betweenness("multigraph-path.dimacs", &["--weighted", "--edges", "--json"]);
@@ -280,10 +280,11 @@ fn pagerank_prints_the_scores_with_their_residual() {
 
     assert_eq!(output.status.code(), Some(0));
     let lines: Vec<&str> = text(&output.stdout).lines().collect();
-    assert_eq!(lines[0], "status: Optimal");
-    assert!(lines[1].starts_with("cost: "), "{}", lines[1]);
+    assert_eq!(lines[0], "status: Feasible");
+    assert!(lines[1].starts_with("summary: "), "{}", lines[1]);
     assert_eq!(lines[2].split_whitespace().count(), 6, "{}", lines[2]);
     assert!(lines[3].starts_with("residual: ") && lines[4].starts_with("error bound: "));
+    assert_eq!(lines[5], "converged: true");
 }
 
 #[test]
@@ -298,7 +299,8 @@ fn pagerank_takes_alpha_and_the_dangling_policy() {
     let record = record(&output);
     assert_eq!(record["solver"]["id"], "network.pagerank");
     assert_eq!(record["solver"]["configuration"]["alpha"], "0.5");
-    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["cost_role"], "summary");
+    assert_eq!(record["status"], "feasible");
     let bound = record["solution"]["certificate"]["error_bound"].as_f64().unwrap();
     let exact = [3.0, 4.0, 4.0, 3.0, 3.0].map(|count| count / 17.0);
     let error: f64 = scores(&record)
@@ -354,8 +356,8 @@ fn eigenvector_prints_the_centrality_with_its_eigenvalue_and_residual() {
 
     assert_eq!(output.status.code(), Some(0));
     let lines: Vec<&str> = text(&output.stdout).lines().collect();
-    assert_eq!(lines[0], "status: Optimal");
-    assert!(lines[1].starts_with("cost: "), "{}", lines[1]);
+    assert_eq!(lines[0], "status: Feasible");
+    assert!(lines[1].starts_with("summary: "), "{}", lines[1]);
     assert_eq!(lines[2].split_whitespace().count(), 5, "{}", lines[2]);
     assert!(lines[3].starts_with("eigenvalue: ") && lines[4].starts_with("residual: "));
 }
@@ -366,7 +368,7 @@ fn eigenvector_of_a_star_is_exact_within_tolerance() {
     let record = record(&eigenvector("star.txt", &["--json"]));
 
     assert_eq!(record["solver"]["id"], "network.eigenvector");
-    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["status"], "feasible");
     let exact = [
         0.5_f64.sqrt(),
         6_f64.sqrt().recip(),
@@ -402,8 +404,8 @@ fn katz_prints_the_centrality_with_its_residual_and_error_bound() {
 
     assert_eq!(output.status.code(), Some(0));
     let lines: Vec<&str> = text(&output.stdout).lines().collect();
-    assert_eq!(lines[0], "status: Optimal");
-    assert!(lines[1].starts_with("cost: "), "{}", lines[1]);
+    assert_eq!(lines[0], "status: Feasible");
+    assert!(lines[1].starts_with("summary: "), "{}", lines[1]);
     assert_eq!(lines[2].split_whitespace().count(), 6, "{}", lines[2]);
     assert!(lines[3].starts_with("residual: ") && lines[4].starts_with("error bound: "));
 }
@@ -417,7 +419,7 @@ fn katz_takes_alpha_and_beta() {
 
     assert_eq!(record["solver"]["id"], "network.katz");
     assert_eq!(record["solver"]["configuration"]["beta"], "2");
-    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["status"], "feasible");
     assert_eq!(record["solution"]["certificate"]["error_bound"], Value::Null);
     for (score, exact) in scores(&record).iter().zip([20.0, 12.0, 12.0, 12.0]) {
         assert!((score - exact).abs() <= 1e-9, "{score} != {exact}");
@@ -449,8 +451,8 @@ fn hits_prints_the_hubs_and_authorities_with_their_residuals() {
 
     assert_eq!(output.status.code(), Some(0));
     let lines: Vec<&str> = text(&output.stdout).lines().collect();
-    assert_eq!(lines[0], "status: Optimal");
-    assert!(lines[1].starts_with("cost: "), "{}", lines[1]);
+    assert_eq!(lines[0], "status: Feasible");
+    assert!(lines[1].starts_with("summary: "), "{}", lines[1]);
     assert!(lines[2].starts_with("hubs: ") && lines[3].starts_with("authorities: "));
     assert_eq!(lines[2].split_whitespace().count(), 6, "{}", lines[2]);
     assert_eq!(lines[3].split_whitespace().count(), 6, "{}", lines[3]);
@@ -464,7 +466,7 @@ fn hits_of_a_graph_gives_equal_hubs_and_authorities() {
     let record = record(&hits("multigraph-path.dimacs", &["--json"]));
 
     assert_eq!(record["solver"]["id"], "network.hits");
-    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["status"], "feasible");
     let certificate = &record["solution"]["certificate"];
     let vector = |name: &str| -> Vec<f64> {
         let scores = certificate[name].as_array().unwrap();

@@ -16,10 +16,24 @@ use crate::Solved;
 /// [`RefusalRecord`](crate::RefusalRecord) carries. It changes whenever the
 /// JSON changes in a way that a reader of the old schema would misunderstand.
 ///
-/// Version 3 added `stop` and the refusal record, whose `status` is `null`,
-/// which a reader of version 2 would misread. Version 2 added `bound`,
-/// `direction` and `witness`.
-pub const SCHEMA_VERSION: u32 = 3;
+/// Version 4 added `cost_role`; a reader of version 3 would take a summary
+/// for an objective. Version 3 added `stop` and the refusal record, whose
+/// `status` is `null`, which a reader of version 2 would misread. Version 2
+/// added `bound`, `direction` and `witness`.
+pub const SCHEMA_VERSION: u32 = 4;
+
+/// What a run's cost means, as its adapter declares it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CostRole {
+    /// The cost is the objective that the solver optimises or bounds.
+    Objective,
+    /// The cost condenses a result that has no objective, such as a count, a
+    /// sum of distances or an iteration count. It orders no results and has
+    /// no optimum, so a record with this role is never `optimal` and has no
+    /// bound.
+    Summary,
+}
 
 /// How a run went, and the schema of its JSON form.
 ///
@@ -28,7 +42,7 @@ pub const SCHEMA_VERSION: u32 = 3;
 ///
 /// ```json
 /// {
-///   "schema_version": 3,
+///   "schema_version": 4,
 ///   "instance": {
 ///     "path": "tests/fixtures/tiny.pbqp.gz",
 ///     "format": "pbqp",
@@ -38,6 +52,7 @@ pub const SCHEMA_VERSION: u32 = 3;
 ///   "limits": { "time_seconds": null, "nodes": null },
 ///   "costs": { "type": "i64", "digits": 6 },
 ///   "direction": "minimise",
+///   "cost_role": "objective",
 ///   "status": "optimal",
 ///   "solution": { "cost": 1750000, "certificate": [1, 1] },
 ///   "bound": 1750000,
@@ -68,9 +83,21 @@ pub const SCHEMA_VERSION: u32 = 3;
 ///   lexicographically; a reader of the older types fails on it rather than
 ///   misreading it.
 /// - `direction` is `minimise` or `maximise`, the way the problem's objective
-///   runs. A problem without an objective, whose cost is a summary such as a
-///   count, records `minimise`.
-/// - `status` is `optimal`, `feasible`, `infeasible` or `unknown`.
+///   runs. A summary cost orders nothing, so its direction means nothing;
+///   summary adapters declare `minimise`.
+/// - `cost_role` is `objective` when the cost is what the solver optimises or
+///   bounds, and `summary` when it condenses a result that has no objective,
+///   such as a DBSCAN noise count, a PageRank iteration count or a sum of
+///   shortest distances. A summary is never compared with an optimum or ranked
+///   by a primal gap. A run whose solver proved its result records the status
+///   `feasible` for a summary, never `optimal`, and its `bound` and `witness`
+///   are always `null`; the certificate keeps the whole result. No summary
+///   adapter has a witness to lose.
+/// - `status` is `optimal`, `feasible`, `infeasible` or `unknown`. A summary
+///   is `feasible` both when its solver completed and when a limit cut it
+///   short, so a reader tells the two apart by `stop`. Every summary adapter
+///   today runs to completion and leaves `stop` `null`; an iteration limit
+///   from a solver's own options shows in its certificate.
 /// - `solution` has the `cost`, which is the problem's objective value in either
 ///   direction, and the `certificate`, which is the family's assignment. A run
 ///   without a solution has neither.
@@ -126,6 +153,16 @@ pub const SCHEMA_VERSION: u32 = 3;
 /// infinite upper bound of a maximising problem is trivially valid.
 /// Finite scalar costs are JSON numbers, and an `i64` or `i128` cost is
 /// written exactly.
+///
+/// # Family evidence
+///
+/// Some families have evidence that this record has no place for, such as the
+/// positive cycle that makes a simple temporal network infeasible, a flow
+/// network's infeasible cut or a cycle that makes a problem unbounded. When a
+/// task first needs to read such evidence from a record, that task adds it:
+/// the adapter returns it beside the report in [`Solved`], marked with an
+/// explicit `kind`, and the record serialises it under its own key at a new
+/// schema version. `Outcome` and `Status` do not grow to carry it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RunRecord<A, W = ()> {
     /// The version of this schema.
@@ -142,6 +179,8 @@ pub struct RunRecord<A, W = ()> {
     /// The way the problem's objective runs.
     #[serde(serialize_with = "serialize_direction")]
     pub direction: Direction,
+    /// Whether the cost is an objective or a summary.
+    pub cost_role: CostRole,
     /// The kind of result the solve reached.
     #[serde(serialize_with = "serialize_status")]
     pub status: Status,
@@ -163,10 +202,14 @@ pub struct RunRecord<A, W = ()> {
 }
 
 impl<A, W> RunRecord<A, W> {
+    /// Records `solved`. A summary claims no optimum and proves no bound, so
+    /// an optimal summary is recorded as feasible, and a summary keeps no
+    /// bound or witness.
     pub(crate) fn new<C: RecordedCost>(
         instance: InstanceIdentity,
         solver: SolverInfo,
         direction: Direction,
+        cost_role: CostRole,
         limits: Limits,
         costs: CostScale,
         solved: Solved<C, A, W>,
@@ -176,6 +219,11 @@ impl<A, W> RunRecord<A, W> {
         let status = outcome.status();
         let bound = outcome.bound().map(RecordedCost::to_value);
         let (solution, witness) = outcome.into_solution_and_witness();
+        let (status, bound, witness) = match cost_role {
+            CostRole::Objective => (status, bound, witness),
+            CostRole::Summary if status == Status::Optimal => (Status::Feasible, None, None),
+            CostRole::Summary => (status, None, None),
+        };
         Self {
             schema_version: SCHEMA_VERSION,
             instance,
@@ -183,6 +231,7 @@ impl<A, W> RunRecord<A, W> {
             limits,
             costs,
             direction,
+            cost_role,
             status,
             solution: solution.map(|solution| RecordedSolution {
                 cost: solution.cost().to_value(),

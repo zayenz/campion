@@ -535,7 +535,8 @@ fn run_compared_entries<A: Adapter>(
 
 /// Returns each entry's adapter, as [`build_adapters`] does. Unless the
 /// solver's runs are `compared` with ground truth, an entry with ground truth
-/// is refused. Nothing is fetched.
+/// is refused, and so is a known value that does not apply to the adapter's
+/// cost role. Nothing is fetched.
 fn checked_adapters<A: Adapter>(
     build: impl Fn(&Options) -> Result<A, String>,
     compared: bool,
@@ -547,6 +548,19 @@ fn checked_adapters<A: Adapter>(
             name: entry.name.clone(),
             reason: format!("{} records no k-means labels to compare with it", manifest.solver),
         });
+    }
+    for (entry, adapter) in zip(&manifest.instances, &adapters) {
+        if let Some(known) = &entry.known
+            && !known.applies_to(adapter.cost_role())
+        {
+            return Err(BenchError::Known {
+                name: entry.name.clone(),
+                reason: format!(
+                    "the {known} does not apply to the summary cost of {}; record it as a regression value",
+                    manifest.solver
+                ),
+            });
+        }
     }
     Ok(adapters)
 }
@@ -1170,6 +1184,8 @@ enum BenchError {
     },
     /// The ground truth of an entry cannot be compared with its runs.
     GroundTruth { name: String, reason: String },
+    /// The known value of an entry cannot describe its solver's cost.
+    Known { name: String, reason: String },
     /// An entry's lexicographic costs are wider than every shipped `Lex<K>`.
     Width { name: String, width: usize },
     /// An entry gave no run record.
@@ -1240,6 +1256,7 @@ impl Display for BenchError {
                 path.display()
             ),
             Self::GroundTruth { name, reason } => write!(formatter, "invalid ground truth for {name}: {reason}"),
+            Self::Known { name, reason } => write!(formatter, "invalid known value for {name}: {reason}"),
             Self::Width { name, width } => write!(
                 formatter,
                 "the lexicographic width {width} of {name} exceeds the largest shipped size, 8"
@@ -1261,6 +1278,7 @@ impl Error for BenchError {
             | Self::Extract { .. }
             | Self::Generate { .. }
             | Self::GroundTruth { .. }
+            | Self::Known { .. }
             | Self::Width { .. }
             | Self::Checksum { .. }
             | Self::CachedChecksum { .. } => None,
@@ -1274,20 +1292,22 @@ mod tests {
     use std::{env, fs, process};
 
     use campion_core::{Direction, Limits, Outcome, Report, Solution, Statistics};
-    use campion_runner::{FamilyError, SolverInfo};
+    use campion_runner::{CostRole, FamilyError, SolverInfo};
     use serde_json::{Value, json};
 
     use super::*;
 
     const TINY_GZ_DIGEST: &str = "bf9ab5d802ad4b834ed9da78dad79c18c8bbf0bb6e597131e93e762207aa2f3f";
 
-    /// An adapter with `f64` costs that solves any file to the cost and status
-    /// its options give.
+    /// An adapter with `f64` costs that solves any file to the cost, status
+    /// and cost role its options give.
     #[derive(Clone, Copy, Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Echo {
         cost: f64,
         optimal: bool,
+        #[serde(default)]
+        summary: bool,
     }
 
     impl Adapter for Echo {
@@ -1298,6 +1318,14 @@ mod tests {
 
         fn direction(&self) -> Direction {
             Direction::Minimise
+        }
+
+        fn cost_role(&self) -> CostRole {
+            if self.summary {
+                CostRole::Summary
+            } else {
+                CostRole::Objective
+            }
         }
 
         fn solver(&self) -> SolverInfo {
@@ -1426,6 +1454,56 @@ mod tests {
         assert_eq!(name, "missing.pbqp.gz");
         assert!(reason.contains("unknown field `k`"), "{reason}");
         assert!(lines.is_empty());
+    }
+
+    #[test]
+    fn an_optimum_or_best_known_cost_of_a_summary_stops_the_run_before_any_fetch() {
+        for known in ["optimum", "best_known"] {
+            let manifest = echo_manifest(&entry(
+                "missing.pbqp.gz",
+                "file:///nonexistent/missing.pbqp.gz",
+                &format!("known = {{ {known} = \"2\" }}\noptions = {{ cost = 2, optimal = true, summary = true }}"),
+            ));
+
+            let (result, lines) = run_echo("summary-known", &manifest);
+
+            let Err(BenchError::Known { name, reason }) = result else {
+                panic!("expected a known-value error for {known}, got {result:?}");
+            };
+            assert_eq!(name, "missing.pbqp.gz");
+            assert!(reason.contains("record it as a regression value"), "{reason}");
+            assert!(lines.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_summary_is_checked_against_a_regression_value_only() {
+        let url = tiny_url();
+        let entries = [
+            entry(
+                "same.pbqp.gz",
+                &url,
+                "known = { regression = \"2\" }\noptions = { cost = 2, optimal = true, summary = true }",
+            ),
+            entry(
+                "changed.pbqp.gz",
+                &url,
+                "known = { regression = \"2\" }\noptions = { cost = 3, optimal = true, summary = true }",
+            ),
+        ];
+        let manifest = echo_manifest(&entries.concat());
+
+        let (result, lines) = run_echo("summary-regression", &manifest);
+
+        assert_eq!(result.unwrap(), 1);
+        let run = &lines[0]["run"];
+        assert_eq!(
+            (&run["cost_role"], &run["status"], &run["bound"]),
+            (&json!("summary"), &json!("feasible"), &Value::Null)
+        );
+        assert_eq!(lines[0]["changed_regression"], Value::Null);
+        let message = lines[1]["changed_regression"].as_str().unwrap();
+        assert!(message.contains("not the regression value 2"), "{message}");
     }
 
     fn portfolio_manifest(url: &str, options: &str) -> Manifest {

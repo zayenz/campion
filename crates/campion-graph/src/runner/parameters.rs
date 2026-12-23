@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use campion_core::{Direction, Limits, Report};
-use campion_runner::{Adapter, FamilyError, SolverInfo};
+use campion_runner::{Adapter, CostRole, FamilyError, SolverInfo};
 
 use super::{bounded_report, infeasible_report, optimal_report, solver_info};
 use crate::chordal;
@@ -24,6 +24,10 @@ impl Adapter for BatageljZaversnik {
 
     fn direction(&self) -> Direction {
         Direction::Minimise
+    }
+
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
     }
 
     fn solver(&self) -> SolverInfo {

@@ -56,7 +56,9 @@ weights of a minimum spanning tree as its heights, so its cost is fixed, and `so
 reports single linkage as optimal. For the other methods a tie between closest pairs can
 change later heights: complete linkage on the points 0, 1, 2 and 3.5 has height sums 6
 or 6.5, depending on which of the pairs at distance 1 merges first. So `solve` reports
-complete, average and Ward dendrograms as feasible, with no bound.
+complete, average and Ward dendrograms as feasible, with no bound. The runner adapter
+declares the height sum a summary for every method, so its run record shows every
+dendrogram as feasible, without a bound.
 
 ## The algorithm
 
@@ -121,7 +123,7 @@ cargo run --release -p campion-cli -- clustering linkage crates/campion-clusteri
 
 ```text
 status: Feasible
-cost: 22
+summary: 22
 merges: 0 1 1 2; 2 3 1 2; 4 5 20 4
 labels: 0 0 1 1
 ```
@@ -240,7 +242,7 @@ the method and, for some, the k of a cut, for example `options = { method = "war
 }`. The known values are regression values, the height sums of the solver's own runs,
 whose dendrograms the checker accepted, and they agree with
 `scipy.cluster.hierarchy.linkage` on the same points to within 1e-15 relative. The
-single-linkage height sum is an optimum, and ties can change the others. The manifest test
+single-linkage height sum is fixed, and ties can change the others. The manifest test
 checks every entry's dendrogram with the checker again and its labels against the cut.
 Results are not committed.
 

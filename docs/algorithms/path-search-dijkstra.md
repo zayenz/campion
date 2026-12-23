@@ -171,15 +171,15 @@ cargo run --release -p campion-cli -- path-search shortest-paths crates/campion-
 ```
 
 ```text
-status: Optimal
-cost: 5
+status: Feasible
+summary: 5
 assignment: 0 2 3 inf
 ```
 
 `campion path-search shortest-paths` reads a DIMACS `p sp` file, which may be compressed as
 `.gz`, `.xz` or `.zst`. The file needs an extension, but any extension will do. The
 `assignment` line gives each node's distance in file order, and `inf` for a node the source
-cannot reach. The `cost` line is the sum of the finite distances, which is a summary,
+cannot reach. The `summary` line is the sum of the finite distances, which is a summary,
 because the problem has no single objective.
 
 `--source` names the source, numbered from one as in the file, and defaults to the first
@@ -188,8 +188,8 @@ node. With `--source 3` the same file gives cost 2 and the distances 0 2 0 inf.
 
 `--json` prints the run record instead of the summary, with the source in
 `solver.configuration.source` and `"inf"` in the certificate for an unreachable node, and
-`--help` lists the exit codes. The outcome is always optimal, because distances always
-exist. A file that cannot be read, a negative weight, weights out of range, a sum of
+`--help` lists the exit codes. The status is always feasible, because distances always
+exist and their sum is a summary, so the record has no bound. A file that cannot be read, a negative weight, weights out of range, a sum of
 distances that overflows and a source beyond the file print an error and exit with code 1,
 and `--source 0` exits with code 2. `statistics.nodes` is zero, because it does not count
 search nodes. The run record has no place for the parents, which the library returns.
@@ -331,8 +331,9 @@ just bench benchmarks/path-search-dijkstra.toml > target/path-search-dijkstra.js
 | `rooted-gnm-20000-1.dimacs` | 20,000 | 99,999 | 30376278 | 4,561.917 |
 
 All three runs finished with an optimal outcome and no contradiction. The first entry's
-optimum comes from the oracle. The other two are too large for it, so their known values
-are regression values, the solver's own results accepted by its checker.
+known value comes from the oracle. The other two are too large for it, so their known
+values are the solver's own results accepted by its checker. Every known value is a
+regression value, because the cost is a summary.
 
 `benchmarks/path-search-dijkstra.toml` holds three generated digraphs from `rooted_gnm`, a
 random tree from node 0 with extra random arcs, with weights from 0 to 1000. The manifest

@@ -20,9 +20,11 @@ def trace(*points: tuple[float, int]) -> list[tuple[float, Decimal]]:
     return [(elapsed, Decimal(cost)) for elapsed, cost in points]
 
 
-def record(name: str, known: dict[str, str] | None, solutions: list[dict] | None, digits: int = 0) -> dict:
+def record(
+    name: str, known: dict[str, str] | None, solutions: list[dict] | None, digits: int = 0, role: str = "objective"
+) -> dict:
     """Returns a campion-bench record with the fields the metrics read."""
-    run = {"costs": {"type": "i64", "digits": digits}}
+    run = {"costs": {"type": "i64", "digits": digits}, "cost_role": role}
     if solutions is not None:
         run["trace"] = {"solutions": solutions, "bounds": []}
     return {"name": name, "known": known, "run": run}
@@ -109,10 +111,23 @@ def test_a_track_with_an_untraced_run_has_no_means():
     assert (result.primal_integral, result.time_to_reference) == (None, None)
 
 
-def test_a_version_3_record_reads_a_cost_above_2_to_the_53_exactly():
+def test_a_summary_or_a_regression_value_gives_no_reference():
+    records = [
+        record("summary", {"optimum": "3"}, [point(1.0, 3)], role="summary"),
+        record("regression", {"regression": "3"}, [point(1.0, 3)]),
+    ]
+
+    result = primal_result(records, LIMIT)
+
+    assert (result.instances, result.excluded) == (0, ["summary", "regression"])
+
+
+@pytest.mark.parametrize("version", [3, 4])
+def test_a_record_reads_a_cost_above_2_to_the_53_exactly(version):
     cost = 2**53 + 1
     line = (
-        '{"name": "big", "known": null, "run": {"schema_version": 3, "costs": {"type": "i128", "digits": 2}, '
+        f'{{"name": "big", "known": null, "run": {{"schema_version": {version}, '
+        '"cost_role": "objective", "costs": {"type": "i128", "digits": 2}, '
         f'"trace": {{"solutions": [{{"elapsed_seconds": 0.5, "cost": {cost}}}], "bounds": []}}, '
         '"stop": {"reason": "time_limit"}}}'
     )
@@ -122,7 +137,7 @@ def test_a_version_3_record_reads_a_cost_above_2_to_the_53_exactly():
     assert trace_solutions(record) == [(0.5, Decimal("90071992547409.93"))]
 
 
-@pytest.mark.parametrize("version", [1, 4, None])
+@pytest.mark.parametrize("version", [1, 5, None])
 def test_an_unknown_run_record_version_is_refused(version):
     run = {"costs": {"type": "i64", "digits": 0}}
     if version is not None:

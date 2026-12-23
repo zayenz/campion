@@ -434,7 +434,10 @@ fn dbscan_prints_the_labels_and_noise_count_of_a_pmed_file() {
     let output = dbscan(&repeated_edge(), &["--eps", "1.5", "--min-points", "2"]);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 1\nlabels: noise 0 0 0\n");
+    assert_eq!(
+        text(&output.stdout),
+        "status: Feasible\nsummary: 1\nlabels: noise 0 0 0\n"
+    );
 }
 
 #[test]
@@ -442,7 +445,7 @@ fn dbscan_clusters_a_points_file_by_euclidean_distance() {
     let output = dbscan(&two_pairs(), &["--eps", "1", "--min-points", "2"]);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 0\nlabels: 0 0 1 1\n");
+    assert_eq!(text(&output.stdout), "status: Feasible\nsummary: 0\nlabels: 0 0 1 1\n");
 }
 
 #[test]
@@ -504,7 +507,7 @@ fn linkage_prints_the_merges_and_the_cut() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         text(&output.stdout),
-        "status: Feasible\ncost: 22\nmerges: 0 1 1 2; 2 3 1 2; 4 5 20 4\nlabels: 0 0 1 1\n"
+        "status: Feasible\nsummary: 22\nmerges: 0 1 1 2; 2 3 1 2; 4 5 20 4\nlabels: 0 0 1 1\n"
     );
 }
 

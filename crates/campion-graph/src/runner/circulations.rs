@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use campion_core::{Direction, Limits, Report};
-use campion_runner::{Adapter, FamilyError, SolverInfo};
+use campion_runner::{Adapter, CostRole, FamilyError, SolverInfo};
 
 use super::{infeasible_report, optimal_report, solver_info};
 use crate::circulation::{self, CirculationOutcome, Instance};
@@ -21,6 +21,10 @@ impl Adapter for Circulation {
 
     fn direction(&self) -> Direction {
         Direction::Minimise
+    }
+
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
     }
 
     fn solver(&self) -> SolverInfo {

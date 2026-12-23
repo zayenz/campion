@@ -6,7 +6,7 @@ use campion_core::{Direction, Limits};
 use serde::{Serialize, Serializer};
 
 use crate::record::{serialize_direction, serialize_limits};
-use crate::{Adapter, CostScale, RunError, SCHEMA_VERSION, SolverInfo, instance_format};
+use crate::{Adapter, CostRole, CostScale, RunError, SCHEMA_VERSION, SolverInfo, instance_format};
 
 /// A run that [`run`](crate::run) refused, in the schema of a
 /// [`RunRecord`](crate::RunRecord), so that a reader of run records reads it
@@ -14,12 +14,13 @@ use crate::{Adapter, CostScale, RunError, SCHEMA_VERSION, SolverInfo, instance_f
 ///
 /// ```json
 /// {
-///   "schema_version": 3,
+///   "schema_version": 4,
 ///   "instance": { "path": "tiny.pbqp", "format": "pbqp", "sha256": null },
 ///   "solver": { "id": "pbqp.rn_llvm", "configuration": {}, "seed": null },
 ///   "limits": { "time_seconds": null, "nodes": 10 },
 ///   "costs": null,
 ///   "direction": "minimise",
+///   "cost_role": "objective",
 ///   "status": null,
 ///   "solution": null,
 ///   "bound": null,
@@ -37,7 +38,7 @@ use crate::{Adapter, CostScale, RunError, SCHEMA_VERSION, SolverInfo, instance_f
 /// # Fields
 ///
 /// The keys are those of a run record, and `schema_version`, `solver`,
-/// `limits` and `direction` mean the same. The others differ:
+/// `limits`, `direction` and `cost_role` mean the same. The others differ:
 ///
 /// - `instance` has the `path` as given and the `format` that the path names,
 ///   or `null` if it names none. Its `sha256` is `null` unless the instance
@@ -69,6 +70,8 @@ pub struct RefusalRecord {
     pub costs: Option<CostScale>,
     /// The way the problem's objective runs.
     pub direction: Direction,
+    /// Whether the solver's cost is an objective or a summary.
+    pub cost_role: CostRole,
     /// The kind of refusal, as [`RunError::kind`] names it.
     pub kind: &'static str,
     /// The message that explains the refusal.
@@ -116,6 +119,7 @@ impl RefusalRecord {
             limits,
             costs,
             direction: adapter.direction(),
+            cost_role: adapter.cost_role(),
             kind: error.kind(),
             message: error.to_string(),
         }
@@ -135,6 +139,7 @@ impl Serialize for RefusalRecord {
             costs: Option<CostScale>,
             #[serde(serialize_with = "serialize_direction")]
             direction: Direction,
+            cost_role: CostRole,
             status: Option<()>,
             solution: Option<()>,
             bound: Option<()>,
@@ -156,6 +161,7 @@ impl Serialize for RefusalRecord {
             limits: self.limits,
             costs: self.costs,
             direction: self.direction,
+            cost_role: self.cost_role,
             status: None,
             solution: None,
             bound: None,

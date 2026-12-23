@@ -450,7 +450,7 @@ fn the_k_best_adapter_records_the_sum_of_the_costs_and_every_assignment() {
 
     assert_eq!(record.solver.id, "graph.k_best_assignment");
     assert_eq!(record.solver.configuration["k"], "10");
-    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.status, Status::Feasible);
     let solution = record.solution.unwrap();
     assert_eq!(solution.cost, CostValue::Integer(15));
     assert_eq!(solution.certificate, [2, 0, 2, 2, 1, 2, 2, 3, 4]);
@@ -715,8 +715,8 @@ fn gusfield_records_the_tree_and_its_total() {
     let record = run(&Gusfield, &cut_fixture(), Limits::default()).unwrap();
 
     assert_eq!(record.solver.id, "graph.cut_tree");
-    assert_eq!(record.status, Status::Optimal);
-    assert_eq!(record.bound, Some(CostValue::Integer(CUT_TREE_TOTAL.into())));
+    assert_eq!(record.status, Status::Feasible);
+    assert_eq!(record.bound, None);
     let solution = record.solution.unwrap();
     assert_eq!(solution.cost, CostValue::Integer(CUT_TREE_TOTAL.into()));
     assert_eq!(solution.certificate.len(), 2 * 7);
@@ -787,7 +787,7 @@ fn tarjan_reports_the_component_count_with_a_label_per_node() {
     let record = run(&Tarjan, &fixture, Limits::default()).unwrap();
 
     assert_eq!(record.solver.id, "graph.scc");
-    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.status, Status::Feasible);
     assert_eq!(record.statistics.nodes, 0);
     let solution = record.solution.unwrap();
     assert_eq!(solution.cost, CostValue::Integer(2));
@@ -830,7 +830,7 @@ fn lengauer_tarjan_reports_the_depth_sum_with_the_dominators_and_the_order() {
 
     assert_eq!(record.solver.id, "graph.dominators");
     assert_eq!(record.solver.configuration["root"], "1");
-    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.status, Status::Feasible);
     assert_eq!(record.statistics.nodes, 0);
     let solution = record.solution.unwrap();
     assert_eq!(solution.cost, CostValue::Integer(1));
@@ -885,7 +885,7 @@ fn aspvall_plass_tarjan_records_a_satisfying_assignment_at_cost_zero() {
     .unwrap();
 
     assert_eq!(record.solver.id, "graph.two_sat");
-    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.status, Status::Feasible);
     assert_eq!(record.statistics.nodes, 0);
     let solution = record.solution.unwrap();
     assert_eq!(solution.cost, CostValue::Integer(0));
@@ -926,7 +926,7 @@ fn hierholzer_records_a_trail_of_every_edge_of_a_graph_or_a_digraph() {
         let record = run(&Hierholzer, &path, Limits::default()).unwrap();
 
         assert_eq!(record.solver.id, "graph.euler");
-        assert_eq!(record.status, Status::Optimal);
+        assert_eq!(record.status, Status::Feasible);
         assert_eq!(record.statistics.nodes, 0);
         let solution = record.solution.unwrap();
         assert_eq!(solution.cost, CostValue::Integer(arcs.len() as i128));
@@ -964,7 +964,7 @@ fn circulation_records_a_feasible_flow_at_cost_zero() {
     let record = run(&Circulation, &path, Limits::default()).unwrap();
 
     assert_eq!(record.solver.id, "graph.circulation");
-    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.status, Status::Feasible);
     assert_eq!(record.statistics.nodes, 0);
     let solution = record.solution.unwrap();
     assert_eq!(solution.cost, CostValue::Integer(0));
@@ -1001,7 +1001,7 @@ fn batagelj_zaversnik_reports_the_degeneracy_with_core_numbers_and_an_order() {
     let record = run(&BatageljZaversnik, &fixture(), Limits::default()).unwrap();
 
     assert_eq!(record.solver.id, "graph.degeneracy");
-    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.status, Status::Feasible);
     assert_eq!(record.statistics.nodes, 0);
     let solution = record.solution.unwrap();
     assert_eq!(solution.cost, CostValue::Integer(2));
@@ -1187,7 +1187,7 @@ fn the_edge_iterator_reports_the_triangles_with_each_node_s_count() {
     let record = run(&EdgeIterator, &fixture(), Limits::default()).unwrap();
 
     assert_eq!(record.solver.id, "graph.triangles");
-    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.status, Status::Feasible);
     assert_eq!(record.statistics.nodes, 0);
     let solution = record.solution.unwrap();
     assert_eq!(solution.cost, CostValue::Integer(1));
@@ -1210,7 +1210,7 @@ fn bron_kerbosch_reports_the_number_of_maximal_cliques_of_each_size() {
     let record = run(&BronKerbosch, &fixture(), Limits::default()).unwrap();
 
     assert_eq!(record.solver.id, "graph.maximal_cliques");
-    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.status, Status::Feasible);
     assert_eq!(record.statistics.nodes, 0);
     let solution = record.solution.unwrap();
     assert_eq!(solution.cost, CostValue::Integer(2));
@@ -1222,7 +1222,7 @@ fn wang_cheng_reports_the_largest_truss_with_each_edge_s_number_and_the_order() 
     let record = run(&WangCheng, &fixture(), Limits::default()).unwrap();
 
     assert_eq!(record.solver.id, "graph.k_truss");
-    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.status, Status::Feasible);
     assert_eq!(record.statistics.nodes, 0);
     let solution = record.solution.unwrap();
     assert_eq!(solution.cost, CostValue::Integer(3));

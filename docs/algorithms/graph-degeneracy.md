@@ -75,23 +75,23 @@ cargo run --release -p campion-cli -- graph degeneracy crates/campion-graph/test
 ```
 
 ```text
-status: Optimal
-cost: 2
+status: Feasible
+summary: 2
 assignment: 2 2 0 2 2 3 1 0
 ```
 
 `campion graph degeneracy` reads a DIMACS `p edge` file, which may be compressed as
 `.gz`, `.xz` or `.zst`, and ignores each edge's weight, so an infinite weight is an edge
-like any other. The file needs an extension, but any extension will do. The `cost` line
+like any other. The file needs an extension, but any extension will do. The `summary` line
 is the degeneracy, a summary, because the problem has no objective. The `assignment` line
 gives each node's core number, then the degeneracy order, with nodes counted from zero.
 Here nodes 0, 1 and 3 form a triangle through a parallel edge, and node 2 has only a
 self-loop, so it comes first with core number 0.
 
 `--json` prints the run record instead of the summary, and `--help` lists the exit
-codes. An instance that cannot be read prints an error and exits with code 1. The
-outcome is always optimal, never infeasible, and `statistics.nodes` is zero, because it
-does not search.
+codes. An instance that cannot be read prints an error and exits with code 1. The cost
+is a summary, so the status is always feasible, never optimal or infeasible, and the
+record has no bound. `statistics.nodes` is zero, because it does not search.
 
 ## Rust
 

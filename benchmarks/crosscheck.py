@@ -1501,13 +1501,13 @@ def checks(binary: str, solver: str, path: Path, options: dict[str, Any]) -> Ite
         case "graph.two_sat":
             record = campion(binary, "two-sat", path)
             clauses = cnf_clauses(path)
-            yield "satisfiable", record["status"] == "optimal", satisfiable(clauses)
+            yield "satisfiable", record["solution"] is not None, satisfiable(clauses)
             if record["solution"]:
                 yield "broken clauses", broken_clauses(certificate(record), clauses), 0
         case "graph.euler":
             record = campion(binary, "euler", path)
             has_trail, closed, length = euler_trail(path)
-            yield "has trail", record["status"] == "optimal", has_trail
+            yield "has trail", record["solution"] is not None, has_trail
             if record["solution"]:
                 nodes = walked_nodes(path, certificate(record))
                 yield "valid trail", nodes is not None, True
@@ -1515,7 +1515,7 @@ def checks(binary: str, solver: str, path: Path, options: dict[str, Any]) -> Ite
                 yield "edges", cost(record), length
         case "graph.circulation":
             record = campion(binary, "circulation", path)
-            yield "feasible", record["status"] == "optimal", networkx_feasible(path)
+            yield "feasible", record["solution"] is not None, networkx_feasible(path)
             if record["solution"]:
                 yield "violations", circulation_violations(certificate(record), path), 0
         case "network.diameter":

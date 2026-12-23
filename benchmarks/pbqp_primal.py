@@ -4,7 +4,8 @@ Both read the trace of improving solutions in a campion-bench record (`run.trace
 run record's documentation defines) and the entry's fixed reference, its manifest `known` value:
 an `optimum` or a `best_known`, the best known feasible cost, which older manifests write as
 `best_bound`. The reference is never taken from the runs being compared, so a run can beat a
-`best_known`.
+`best_known`. A `regression` value, and any known value of a run whose `cost_role` is `summary`,
+gives no reference: neither is an optimum or a feasible cost to rank against.
 
 The primal gap of a cost c against the reference r is that of Berthold (2013), with r fixed:
 
@@ -58,8 +59,9 @@ def time_to_reference(solutions: Iterable[Point], reference: Decimal, limit: flo
 
 
 # The run record schema versions that the readers know. Version 3 adds the `stop` reason, which
-# they do not read, so its records read as those of version 2.
-RUN_SCHEMA_VERSIONS = (2, 3)
+# they do not read, so its records read as those of version 2. Version 4 adds `cost_role`; the
+# records of earlier versions have none and are all PBQP, so they read as `objective`.
+RUN_SCHEMA_VERSIONS = (2, 3, 4)
 
 
 def run_record(record: dict[str, Any]) -> dict[str, Any]:
@@ -74,9 +76,12 @@ def run_record(record: dict[str, Any]) -> dict[str, Any]:
 
 
 def reference(record: dict[str, Any]) -> Decimal | None:
-    """Returns the entry's `optimum` or `best_known` from a campion-bench record, or None."""
+    """Returns the entry's `optimum` or `best_known` from a campion-bench record, or None when it
+    has neither or its run's cost is a summary."""
     known = record["known"]
-    return None if known is None else Decimal(next(iter(known.values())))
+    if known is None or "regression" in known or record["run"].get("cost_role") == "summary":
+        return None
+    return Decimal(next(iter(known.values())))
 
 
 def trace_solutions(record: dict[str, Any]) -> list[Point] | None:

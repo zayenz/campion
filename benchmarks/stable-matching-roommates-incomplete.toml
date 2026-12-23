@@ -13,10 +13,10 @@
 # so each seed is the first from 1 whose instance has a stable matching.
 #
 # The recorded cost is the number of matched agents. Every stable matching of a roommates
-# instance matches the same agents, so these optima do not depend on the solver. The first
-# comes from the oracle, campion_stable_matching::brute_force. The second is too large for
-# it, so it is a regression value, the solver's own result accepted by the stability
-# checker. It catches regressions, and the manifest test checks each result again.
+# instance matches the same agents, so these values do not depend on the solver. The count
+# is a summary, so every known value is a regression value. The first comes from the
+# oracle, campion_stable_matching::brute_force. The second is too large for it, so it is the
+# solver's own result accepted by the stability checker. It catches regressions, and the manifest test checks each result again.
 #
 # Each sha256 pins UniformRoommates and the output of the stable matching writer. A change
 # to either must update this file in the same commit, and earlier results are then not
@@ -30,7 +30,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "roommates-8-1.stable"
 sha256 = "9ffd5fde1ae6f137ddc75a1007b6414a567ec33bfd79b968a0dda463e9c018d2"
-known = { optimum = "8" }
+known = { regression = "8" }
 
 [instance.source.uniform_roommates]
 seed = 1

@@ -109,8 +109,8 @@ cargo run --release -p campion-cli -- network closeness crates/campion-network/t
 ```
 
 ```text
-status: Optimal
-cost: 84
+status: Feasible
+summary: 84
 scores: 0.5 0.46153846153846156 0.5 0.5454545454545454 0.6 0.5454545454545454 0.4
 exact: 1/2 6/13 1/2 6/11 3/5 6/11 2/5
 ```
@@ -120,7 +120,7 @@ exact: 1/2 6/13 1/2 6/11 3/5 6/11 2/5
 Market coordinate file or a METIS graph as a graph, any of them possibly compressed as
 `.gz`, `.xz` or `.zst`.
 
-The `cost` line is the distance total, the `scores` line each node's closeness as an
+The `summary` line is the distance total, the `scores` line each node's closeness as an
 `f64`, counted from zero, and the `exact` line each exact value. Here node 4 of a six-cycle
 with a pendant node 6 on node 4 is 1, 1, 1, 2, 2 and 3 from the others, so its closeness is
 6 / 10.
@@ -133,8 +133,8 @@ cargo run --release -p campion-cli -- network closeness --harmonic crates/campio
 ```
 
 ```text
-status: Optimal
-cost: 21
+status: Feasible
+summary: 21
 scores: 1.8333333333333333 1.8333333333333333 2.5 2
 ```
 
@@ -147,8 +147,8 @@ cargo run --release -p campion-cli -- network closeness --weighted crates/campio
 ```
 
 ```text
-status: Optimal
-cost: 62
+status: Feasible
+summary: 62
 scores: 0.15789473684210525 0.23076923076923078 0.23076923076923078 0.17647058823529413
 exact: 3/19 3/13 3/13 3/17
 ```
@@ -157,8 +157,9 @@ exact: 3/19 3/13 3/13 3/17
 the solver configuration. Its certificate holds a `variant`, `closeness` or `harmonic`,
 the `scores` and, for closeness, the `exact` values as strings. `--help` lists the exit
 codes. An instance that cannot be read, a refused weight and a distance total that does
-not fit a finite `i64` print an error and exit with code 1. The outcome is always optimal,
-and `statistics.nodes` is zero, because it does not count search nodes.
+not fit a finite `i64` print an error and exit with code 1. The distance total is a
+summary, so the status is always feasible, without a bound, and `statistics.nodes` is
+zero, because it does not count search nodes.
 
 ## Rust
 

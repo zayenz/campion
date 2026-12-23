@@ -107,8 +107,8 @@ cargo run --release -p campion-cli -- stable-matching roommates crates/campion-s
 ```
 
 ```text
-status: Optimal
-cost: 4
+status: Feasible
+summary: 4
 assignment: 4 3 2 1
 ```
 
@@ -117,7 +117,7 @@ format, which `campion_stable_matching::formats` describes, and which may be com
 `.gz`, `.xz` or `.zst`. The file needs an extension, but any extension will do; instances
 use `.stable`. Weights in the file are read and ignored. The `assignment` line gives each
 agent's partner, counted from one as in the file, or 0 for an unmatched agent, and the
-`cost` line the number of matched agents.
+`summary` line the number of matched agents.
 
 An instance without a stable matching prints `status: Infeasible` and exits with code 3.
 The run record has no room for the stable partition, so only the library returns it.
@@ -264,8 +264,9 @@ complete lists, and the second 8 agents with lists of about 70% and 5,000 agents
 of about 1%. `just crosscheck-stable-matching` compares the first with the Python
 `matching` package, which needs complete lists. A run without a stable matching would be
 infeasible and disagree with the known value, so each seed is the first that gives an
-instance with a stable matching. The optimum of the 8 agents comes from the oracle, and the
-others are regression values, the solver's own results accepted by the checker. The
+instance with a stable matching. The matched count is a summary, so every known value is a
+regression value. That of the 8 agents comes from the oracle, and the others are the
+solver's own results accepted by the checker. The
 manifest test solves each instance again, checks the result, and compares the smallest with
 the oracle.
 

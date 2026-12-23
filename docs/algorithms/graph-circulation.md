@@ -113,8 +113,8 @@ cargo run --release -p campion-cli -- graph circulation crates/campion-graph/tes
 ```
 
 ```text
-status: Optimal
-cost: 0
+status: Feasible
+summary: 0
 assignment: 1 1 0 2
 ```
 
@@ -128,7 +128,7 @@ are an error:
 error: cannot read unbalanced.dimacs: the supplies sum to 1, not zero
 ```
 
-The `cost` line is 0 for a feasible flow, because different feasible flows have different
+The `summary` line is 0 for a feasible flow, because different feasible flows have different
 totals. The `assignment` line gives the flow on each arc, in the file's order. Here node 1
 sends 3 units to node 3: 1 by way of node 2, which that arc's lower bound asks for, and 2
 along the second of two parallel arcs.
@@ -259,8 +259,8 @@ zero, of 4 nodes and 3 arcs, 2,000 nodes and 8,000 arcs, and 20,000 nodes and 80
 from `campion_graph::generators::planted_circulation`: a `directed_gnm` digraph with a
 planted flow of 0 to 100 per arc, a lower bound at or below it, an upper bound up to 100
 above it or, on one arc in eight, none, and the supplies that the flow leaves. A feasible
-flow records cost 0, and an infeasible instance records infeasible, which the benchmark's
-known optimum treats as a contradiction, so every instance is feasible. The oracle
+flow records cost 0, a summary, and an infeasible instance records infeasible, which the
+benchmark's regression value 0 treats as a change, so every instance is feasible. The oracle
 confirms the first one, and the manifest test checks the solver's flow on each.
 
 The figures below come from `benchmarks/graph-circulation.toml`, which has a 60-second time

@@ -127,6 +127,10 @@ would round them. Each has one of three kinds, named by what it establishes
   contradiction. A value that the solver produced is never recorded as an
   optimum; without an independent optimum, an entry has a regression value or
   none.
+- A summary cost, which a run record marks with the cost role `summary`, has no
+  optimum, so every known value for it is a regression value, even a count from
+  an oracle or from NetworkX. `campion-bench` refuses an `optimum` or
+  `best_known` entry for a summary solver before it fetches anything.
 - The run record's objective direction determines how checks run; recorded costs
   always store the objective value itself.
 - `i64` and `i128` costs are compared exactly; `f64` costs match within a

@@ -29,8 +29,8 @@ mod refusal;
 
 pub use input::{InstanceFile, instance_format, open};
 pub use record::{
-    CostScale, CostValue, InstanceIdentity, RecordedCost, RecordedSolution, RunRecord, SCHEMA_VERSION, SolverInfo,
-    Trace, TracePoint, Tracer, sha256_hex,
+    CostRole, CostScale, CostValue, InstanceIdentity, RecordedCost, RecordedSolution, RunRecord, SCHEMA_VERSION,
+    SolverInfo, Trace, TracePoint, Tracer, sha256_hex,
 };
 pub use refusal::{RefusalRecord, RefusedInstance};
 
@@ -73,6 +73,15 @@ pub trait Adapter {
     /// Returns which way the problem's objective runs, as the record will
     /// show it.
     fn direction(&self) -> Direction;
+
+    /// Returns whether the record's cost is the problem's objective or a
+    /// summary of a result that has none, as the record will show it. The
+    /// default is [`CostRole::Objective`]; an adapter whose cost is a count,
+    /// a sum of distances or another summary returns [`CostRole::Summary`]
+    /// and declares [`Direction::Minimise`].
+    fn cost_role(&self) -> CostRole {
+        CostRole::Objective
+    }
 
     /// Describes the solver, as the record will show it.
     fn solver(&self) -> SolverInfo;
@@ -146,6 +155,7 @@ pub fn run<A: Adapter>(
             identity,
             adapter.solver(),
             adapter.direction(),
+            adapter.cost_role(),
             limits,
             costs,
             solved,

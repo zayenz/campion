@@ -4,9 +4,9 @@
 # crates/campion-bench/src/manifest.rs defines the format.
 #
 # The recorded cost is the component count, a summary of the labels, because the
-# problem has no objective. The first optimum comes from the reachability oracle,
-# campion_graph::brute_force. The other two are too large for it, so they are
-# regression values, the solver's own results accepted by its checker. They catch
+# problem has no objective, so every known value is a regression value. The first comes
+# from the reachability oracle, campion_graph::brute_force. The other two are too large
+# for it, so they are the solver's own results accepted by its checker. They catch
 # regressions, and the checker proves each labelling exact when the manifest test
 # solves it again.
 #
@@ -32,7 +32,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "directed-gnm-40-1.dimacs"
 sha256 = "fb177d02987fed1cb39991ad43d862f83c1cb710ab2fa2cabce7384d300755a8"
-known = { optimum = "17" }
+known = { regression = "17" }
 
 [instance.source.directed_gnm]
 seed = 1

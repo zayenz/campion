@@ -25,8 +25,8 @@
 //! network, or times beyond the range of the search, are errors, which the
 //! runner reports as failed solves.
 //!
-//! [`Stn`] records the sum of the earliest starts as its cost, and an
-//! [`StnCertificate`] of the earliest starts, with the minimal network when
+//! [`Stn`] records the sum of the earliest starts as its cost, a summary, so its
+//! record is feasible without a bound, and an [`StnCertificate`] of the earliest starts, with the minimal network when
 //! `minimal_network` is set. The earliest starts meet every lag and the
 //! deadline, but not the resources. Its id is the same in both modes, and the
 //! record's solver configuration holds `minimal_network`, `true` or `false`.
@@ -76,7 +76,7 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use campion_core::{Direction, Limits, Outcome, Report, Solution, Statistics};
-use campion_runner::{Adapter, FamilyError, SolverInfo};
+use campion_runner::{Adapter, CostRole, FamilyError, SolverInfo};
 use serde::Serialize;
 
 use crate::brute_force;
@@ -181,6 +181,10 @@ impl Adapter for Stn {
 
     fn direction(&self) -> Direction {
         Direction::Minimise
+    }
+
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
     }
 
     fn solver(&self) -> SolverInfo {

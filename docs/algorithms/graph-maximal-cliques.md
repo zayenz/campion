@@ -65,15 +65,15 @@ cargo run --release -p campion-cli -- graph maximal-cliques crates/campion-graph
 ```
 
 ```text
-status: Optimal
-cost: 2
+status: Feasible
+summary: 2
 assignment: 0 1 0 1
 ```
 
 `campion graph maximal-cliques` reads a DIMACS `p edge` file, a whitespace edge list, a
 Matrix Market coordinate file or a METIS graph, which may be compressed as `.gz`, `.xz`
 or `.zst`, and ignores each edge's weight, with the layouts of
-[`campion graph triangles`](graph-triangles.md#command-line). The `cost` line is the
+[`campion graph triangles`](graph-triangles.md#command-line). The `summary` line is the
 number of maximal cliques, a summary, because the problem has no objective. The
 `assignment` line gives the number of maximal cliques of each size, from size zero. Here
 nodes 0, 1 and 3 form a triangle through a parallel edge, and node 2 has only a
@@ -82,8 +82,9 @@ self-loop, so there is one clique of one node and one of three.
 The command counts the cliques as they arrive and keeps none of them, so its memory stays
 that of the graph. `--json` prints the run record instead of the summary, and `--help`
 lists the exit codes. An instance that cannot be read prints an error and exits with code
-1, and so does a count too large for a finite 64-bit cost. The outcome is always optimal,
-never infeasible, and `statistics.nodes` is zero.
+1, and so does a count too large for a finite 64-bit cost. The cost is a summary, so the
+status is always feasible, never optimal or infeasible, and the record has no bound.
+`statistics.nodes` is zero.
 
 ## Rust
 

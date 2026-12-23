@@ -115,8 +115,8 @@ cargo run --release -p campion-cli -- project stn crates/campion-project-schedul
 ```
 
 ```text
-status: Optimal
-cost: 19
+status: Feasible
+summary: 19
 assignment: 0 0 4 6 9
 minimal network: 0 0 4 6 9; -inf 0 4 6 9; -inf -6 0 2 5; -inf -inf -inf 0 3; -inf -inf -inf -inf 0
 ```
@@ -124,7 +124,7 @@ minimal network: 0 0 4 6 9; -inf 0 4 6 9; -inf -6 0 2 5; -inf -inf -inf 0 3; -in
 `campion project stn` reads an RCPSP/max file in the ProGen/max layout when the file ends in
 `.sch`, and otherwise Campion's native project format, which
 `crates/campion-project-scheduling/formats/project.md` specifies. Either may be compressed
-as `.gz`, `.xz` or `.zst`. The `cost` line gives the sum of the earliest starts and the
+as `.gz`, `.xz` or `.zst`. The `summary` line gives the sum of the earliest starts and the
 `assignment` line each activity's earliest start in file order. They meet every lag and the
 deadline, but not the resources, which this solver ignores.
 
@@ -135,7 +135,8 @@ where no path of lags joins them. Without it the line is left out.
 `--json` prints the run record instead of the summary. Its certificate is an object with
 `earliest_starts`, and with `minimal_network` as a list of rows when it was asked for, with
 `null` where no lag is implied. The solver configuration holds `minimal_network`, `true` or
-`false`. `--help` lists the exit codes. A positive cycle of lags, or a deadline below the
+`false`. `--help` lists the exit codes. The start sum is a summary, so a consistent network
+records the status feasible, without a bound. A positive cycle of lags, or a deadline below the
 earliest duration, makes the project infeasible, with exit code 3, and the run record has no
 place for the cycle, which the library returns. A file that cannot be read, times beyond the
 range and a start sum that overflows print an error and exit with code 1.

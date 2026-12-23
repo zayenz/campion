@@ -4,7 +4,7 @@ use std::ops::ControlFlow;
 use std::time::Instant;
 
 use campion_core::{Direction, Limits, Report};
-use campion_runner::{Adapter, FamilyError, SolverInfo};
+use campion_runner::{Adapter, CostRole, FamilyError, SolverInfo};
 
 use super::{finite_cost, optimal_report, solver_info};
 use crate::formats;
@@ -23,6 +23,10 @@ impl Adapter for EdgeIterator {
 
     fn direction(&self) -> Direction {
         Direction::Minimise
+    }
+
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
     }
 
     fn solver(&self) -> SolverInfo {
@@ -58,6 +62,10 @@ impl Adapter for WangCheng {
 
     fn direction(&self) -> Direction {
         Direction::Minimise
+    }
+
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
     }
 
     fn solver(&self) -> SolverInfo {
@@ -97,6 +105,10 @@ impl Adapter for BronKerbosch {
 
     fn direction(&self) -> Direction {
         Direction::Minimise
+    }
+
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
     }
 
     fn solver(&self) -> SolverInfo {

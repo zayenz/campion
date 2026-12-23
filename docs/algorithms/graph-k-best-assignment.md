@@ -88,8 +88,9 @@ can in a single solve, so the result is advisory.
 The algorithm runs to completion, so a time limit does not stop it and the runner refuses
 a node limit. Through the runner it finds k = 10 assignments by default, since a manifest
 has no solver parameters, and the record's solver configuration holds k as `k`. Its
-outcome is optimal, also when fewer than k assignments exist, or infeasible. Its recorded
-cost is the sum of the costs of the listed assignments, a summary, and a sum that
+recorded cost is the sum of the costs of the listed assignments, a summary, so the record
+shows a list, also one of fewer than k assignments, as feasible, without a bound, and an
+instance without an assignment as infeasible. A sum that
 overflows `i64` is an error, which the runner reports as a failed solve. Its certificate
 lists each assignment in order, as its number of edges and then its edge ids, and its
 `statistics.nodes` is zero.
@@ -126,15 +127,15 @@ cargo run --release -p campion-cli -- graph k-best-assignment crates/campion-gra
 ```
 
 ```text
-status: Optimal
-cost: 15
+status: Feasible
+summary: 15
 assignment: 2 0 2 2 1 2 2 3 4
 ```
 
 `campion graph k-best-assignment` reads a DIMACS `p asn` file, which may be compressed as
 `.gz`, `.xz` or `.zst`, as `campion graph assignment` does. An `n` line puts a node on the
 left side, and a cost of `9223372036854775807` is infinite. `-k` or `--k` sets k, at least
-one, and is 10 by default. The `cost` line holds the sum of the costs, and the
+one, and is 10 by default. The `summary` line holds the sum of the costs, and the
 `assignment` line each assignment's edge count and then its edge ids, counted from zero in
 file order. In this file arcs 0 and 1 join the same nodes at costs 1 and 4, so the
 assignments are arcs 0 and 2 at 3, arcs 1 and 2 at 6, and arcs 3 and 4 at 6, which sum to
@@ -229,8 +230,9 @@ auto found = graph::k_best_assignments(*bipartite, is_right, costs, 5).ok().valu
 uniform costs from 0 to 1,000,000, of 8 × 8, 110 × 100 and 300 × 300 nodes, and a geometric
 300 × 300 graph whose costs are distances between random points. Each forced-pair
 computation is far dearer than a solve, so these graphs are much smaller than those of the
-other assignment manifests. The 8 × 8 optimum, the sum of the ten costs, comes from the
-oracle, and the others are regression values from the solver's checked results. The
+other assignment manifests. Every known value is a regression value, because the sum of
+the ten costs is a summary. The 8 × 8 value comes from the oracle, and the others are the
+solver's checked results. The
 manifest's test confirms each recorded list with the checker, its first cost with the
 least-cost solver, and the first entry with the oracle. `just crosscheck` compares each
 first cost with SciPy's `min_weight_full_bipartite_matching`. On the 8 × 8 entry it also

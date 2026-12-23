@@ -65,8 +65,8 @@ cargo run --release -p campion-cli -- graph triangles crates/campion-graph/tests
 ```
 
 ```text
-status: Optimal
-cost: 1
+status: Feasible
+summary: 1
 assignment: 1 1 0 1
 ```
 
@@ -76,15 +76,15 @@ Market coordinate file or a METIS graph, which may be compressed as `.gz`, `.xz`
 the layout, whatever the extension. Otherwise the extension does: `.txt`, `.edges`, `.el`
 and `.tsv` are edge lists, `.graph` and `.metis` are METIS and `.mtx` is Matrix Market,
 and any other extension is an error. `campion_graph::formats` documents the layouts. An
-edge list's nodes are its ids in ascending order. The `cost` line is the number of triangles, a summary, because
+edge list's nodes are its ids in ascending order. The `summary` line is the number of triangles, a summary, because
 the problem has no objective. The `assignment` line gives the number of triangles that
 hold each node. Here nodes 0, 1 and 3 form a triangle through a parallel edge, and node
 2 has only a self-loop.
 
 `--json` prints the run record instead of the summary, and `--help` lists the exit
-codes. An instance that cannot be read prints an error and exits with code 1. The
-outcome is always optimal, never infeasible, and `statistics.nodes` is zero, because it
-does not search.
+codes. An instance that cannot be read prints an error and exits with code 1. The cost
+is a summary, so the status is always feasible, never optimal or infeasible, and the
+record has no bound. `statistics.nodes` is zero, because it does not search.
 
 `campion graph statistics` prints each node's clustering, the average clustering and the
 transitivity beside the degree statistics, with `--json` giving each ratio as its

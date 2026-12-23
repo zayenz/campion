@@ -90,8 +90,9 @@
 //! distances between points in any other dimension; both give the labels of the matrix.
 //! On an `i64` matrix, `eps` counts as its floor, which keeps the same neighbours. The configuration holds `eps` and `min_points`. The certificate is the
 //! [`dbscan::Clustering`]: each object's cluster, counted from zero, or `null` for noise.
-//! The cost is the number of noise objects, a summary of the result, which is optimal
-//! because the definitions fix it. DBSCAN runs to completion: a time limit does not
+//! The cost is the number of noise objects, a summary of the result, so the adapter
+//! declares the [`CostRole::Summary`] role and the record shows a feasible outcome
+//! without a bound. DBSCAN runs to completion: a time limit does not
 //! stop it, and the runner refuses a node limit. An `eps` that is NaN or
 //! negative, or a `min_points` of zero, is a failed solve.
 //!
@@ -104,8 +105,8 @@
 //! and `clusters`, the number of flat clusters to cut the dendrogram into, or `none`.
 //! The certificate is a [`LinkageCertificate`]: the dendrogram's merges in SciPy's
 //! linkage-matrix convention and, with a number of clusters, each object's cluster in
-//! the cut. The cost is the sum of the merge heights, optimal for single linkage. Linkage
-//! runs to completion: a time limit does not stop it, and the runner refuses a node
+//! the cut. The cost is the sum of the merge heights, a summary for every method, so
+//! the record shows a feasible outcome without a bound. Linkage runs to completion: a time limit does not stop it, and the runner refuses a node
 //! limit. More clusters than points is a failed solve.
 
 use std::cmp::Ordering;
@@ -115,7 +116,7 @@ use std::fmt::{self, Display, Formatter};
 use std::num::NonZeroUsize;
 
 use campion_core::{Cost, Direction, Limits, Report};
-use campion_runner::{Adapter, FamilyError, SolverInfo};
+use campion_runner::{Adapter, CostRole, FamilyError, SolverInfo};
 use serde::Serialize;
 
 use crate::dissimilarity::{Dissimilarity, Distance};
@@ -1084,6 +1085,10 @@ impl Adapter for Dbscan {
         Direction::Minimise
     }
 
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
+    }
+
     fn solver(&self) -> SolverInfo {
         SolverInfo {
             id: "clustering.dbscan".to_owned(),
@@ -1163,6 +1168,10 @@ impl Adapter for Linkage {
 
     fn direction(&self) -> Direction {
         Direction::Minimise
+    }
+
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
     }
 
     fn solver(&self) -> SolverInfo {

@@ -8,19 +8,21 @@ use std::time::Duration;
 
 use campion_core::{Bound, Direction, Lex, Limits, Outcome, Report, Solution, Statistics, StopReason};
 use campion_runner::{
-    Adapter, CostValue, FamilyError, RecordedCost, RefusalRecord, RunError, RunRecord, Solved, SolverInfo, Trace,
-    TracePoint, open, run,
+    Adapter, CostRole, CostValue, FamilyError, RecordedCost, RefusalRecord, RunError, RunRecord, Solved, SolverInfo,
+    Trace, TracePoint, open, run,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
 
 const NOTE_SHA256: &str = "a3bbdff3261ca1df96d2bb91a0a7e3d62a6973a3190e51d85e5545d7bae8a0f5";
 
-/// An adapter that takes any file and answers with a fixed direction, report,
-/// trace and stop reason, or refuses every node limit or every solve.
+/// An adapter that takes any file and answers with a fixed direction, cost
+/// role, report, trace and stop reason, or refuses every node limit or every
+/// solve.
 struct Stub<C, W = ()> {
     solver: SolverInfo,
     direction: Direction,
+    cost_role: CostRole,
     digits: u32,
     report: Report<C, Vec<usize>, W>,
     trace: Option<Trace>,
@@ -37,6 +39,10 @@ impl<C: RecordedCost, W: Serialize + Clone> Adapter for Stub<C, W> {
 
     fn direction(&self) -> Direction {
         self.direction
+    }
+
+    fn cost_role(&self) -> CostRole {
+        self.cost_role
     }
 
     fn solver(&self) -> SolverInfo {
@@ -82,6 +88,7 @@ fn stub<C, W>(outcome: Outcome<C, Vec<usize>, W>) -> Stub<C, W> {
             seed: None,
         },
         direction: Direction::Minimise,
+        cost_role: CostRole::Objective,
         digits: 0,
         report: Report {
             outcome,
@@ -151,7 +158,7 @@ fn record_has_the_documented_schema() {
     assert_eq!(
         serde_json::to_value(record).unwrap(),
         json!({
-            "schema_version": 3,
+            "schema_version": 4,
             "instance": {
                 "path": path.to_str().unwrap(),
                 "format": "txt",
@@ -165,6 +172,7 @@ fn record_has_the_documented_schema() {
             "limits": { "time_seconds": 2.5, "nodes": 100 },
             "costs": { "type": "i64", "digits": 6 },
             "direction": "minimise",
+            "cost_role": "objective",
             "status": "feasible",
             "solution": { "cost": 1_750_000, "certificate": [1, 0] },
             "bound": 1_250_000,
@@ -184,7 +192,7 @@ fn missing_values_are_null_and_keep_their_keys() {
     assert_eq!(
         serde_json::to_value(record).unwrap(),
         json!({
-            "schema_version": 3,
+            "schema_version": 4,
             "instance": {
                 "path": path.to_str().unwrap(),
                 "format": "txt",
@@ -194,6 +202,7 @@ fn missing_values_are_null_and_keep_their_keys() {
             "limits": { "time_seconds": null, "nodes": null },
             "costs": { "type": "i64", "digits": 0 },
             "direction": "minimise",
+            "cost_role": "objective",
             "status": "infeasible",
             "solution": null,
             "bound": null,
@@ -240,12 +249,13 @@ fn refusal_before_reading_has_the_documented_schema() {
     assert_eq!(
         serde_json::to_value(RefusalRecord::new(&adapter, &path, limits, &error)).unwrap(),
         json!({
-            "schema_version": 3,
+            "schema_version": 4,
             "instance": { "path": path.to_str().unwrap(), "format": "txt", "sha256": null },
             "solver": { "id": "stub", "configuration": {}, "seed": null },
             "limits": { "time_seconds": null, "nodes": 10 },
             "costs": null,
             "direction": "minimise",
+            "cost_role": "objective",
             "status": null,
             "solution": null,
             "bound": null,
@@ -340,7 +350,7 @@ fn record_keeps_the_direction_and_the_witness_of_its_bound() {
         })
     };
     let record = json_of(&feasible);
-    assert_eq!(record["schema_version"], 3);
+    assert_eq!(record["schema_version"], 4);
     assert_eq!(record["direction"], "maximise");
     assert_eq!(record["bound"], 3);
     assert_eq!(record["witness"], json!({ "colours": [0, 1, 0] }));
@@ -356,6 +366,42 @@ fn record_keeps_the_direction_and_the_witness_of_its_bound() {
     assert_eq!(record["status"], "optimal");
     assert_eq!(record["bound"], 2);
     assert_eq!(record["witness"], json!({ "colours": [0, 1, 0] }));
+}
+
+#[test]
+fn summary_is_never_optimal_and_keeps_no_bound_or_witness() {
+    let summary = Stub {
+        cost_role: CostRole::Summary,
+        ..stub(Outcome::Optimal {
+            solution: Solution::new(vec![0, 1], 2_i64).unwrap(),
+            witness: Colouring { colours: vec![0, 1, 0] },
+        })
+    };
+    let record = json_of(&summary);
+    assert_eq!(record["cost_role"], "summary");
+    assert_eq!(record["status"], "feasible");
+    assert_eq!(record["solution"], json!({ "cost": 2, "certificate": [0, 1] }));
+    assert_eq!(record["bound"], Value::Null);
+    assert_eq!(record["witness"], Value::Null);
+}
+
+#[test]
+fn refusal_keeps_the_cost_role() {
+    let adapter = Stub {
+        cost_role: CostRole::Summary,
+        refuses_node_limits: true,
+        ..infeasible()
+    };
+    let limits = Limits {
+        time: None,
+        nodes: Some(10),
+    };
+    let path = fixture("missing.txt");
+
+    let error = run(&adapter, &path, limits).unwrap_err();
+    let record = serde_json::to_value(RefusalRecord::new(&adapter, &path, limits, &error)).unwrap();
+
+    assert_eq!(record["cost_role"], "summary");
 }
 
 #[test]

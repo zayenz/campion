@@ -5,9 +5,9 @@
 #
 # The recorded cost is the sum of the depths of the reachable nodes in the dominator
 # tree from node 1, the root at depth zero. It is a summary of the tree, because the
-# problem has no objective. The first optimum comes from the node-deletion oracle,
-# campion_graph::brute_force. The other two are too large for it, so they are
-# regression values, the solver's own results accepted by its checker. They catch
+# problem has no objective, so every known value is a regression value. The first comes
+# from the node-deletion oracle, campion_graph::brute_force. The other two are too large
+# for it, so they are the solver's own results accepted by its checker. They catch
 # regressions, and the checker proves each tree from its low-high order when the
 # manifest test solves it again.
 #
@@ -30,7 +30,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "directed-gnm-40-2.dimacs"
 sha256 = "f6575135d9981822ea98af1a8672acbbc0f9f51e5a01141dceba5bdbb0f58df3"
-known = { optimum = "60" }
+known = { regression = "60" }
 
 [instance.source.directed_gnm]
 seed = 2

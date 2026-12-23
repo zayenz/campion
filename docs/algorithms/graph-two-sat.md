@@ -65,8 +65,8 @@ cargo run --release -p campion-cli -- graph two-sat crates/campion-graph/tests/f
 ```
 
 ```text
-status: Optimal
-cost: 0
+status: Feasible
+summary: 0
 assignment: false true false
 ```
 
@@ -82,7 +82,7 @@ clause by its number, counted from one:
 error: cannot read three.cnf: clause 2, `1 2 3 0`, has 3 literals, but 2-SAT takes one or two
 ```
 
-The `cost` line is 0 for a satisfying assignment, because the problem has no objective.
+The `summary` line is 0 for a satisfying assignment, because the problem has no objective.
 The `assignment` line gives each variable's value, counting variables from zero. Here the
 unit clause `-3` makes x3 false, `-1 3` then makes x1 false and `1 2` makes x2 true.
 
@@ -221,14 +221,14 @@ just bench benchmarks/graph-two-sat.toml > target/graph-two-sat.jsonl
 | `planted-two-sat-20000-40000-1.dimacs` | 20,000 | 40,000 | 0 | 3,986 |
 | `planted-two-sat-200000-400000-1.dimacs` | 200,000 | 400,000 | 0 | 81,463 |
 
-All three runs finished with an optimal outcome, matching the known optimum, and no
+All three runs finished with an optimal outcome, matching the known value, and no
 contradiction.
 
 `benchmarks/graph-two-sat.toml` holds three formulas of 20, 20,000 and 200,000 variables
 with two clauses per variable, from `campion_graph::generators::planted_two_sat`, which
 draws each clause among those that a random planted assignment satisfies. A satisfying
-assignment records cost 0 and an unsatisfiable formula infeasible, which the benchmark's
-known optimum treats as a contradiction, so every instance is satisfiable. The oracle
+assignment records cost 0, a summary, and an unsatisfiable formula infeasible, which the
+benchmark's regression value 0 treats as a change, so every instance is satisfiable. The oracle
 confirms the first one, and the manifest test checks the solver's assignment against
 every clause of each.
 

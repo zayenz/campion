@@ -63,6 +63,12 @@ New family crates and solvers follow these rules:
   record and comparison script without changing a result. A solver gets a new
   id when its algorithm or its result contract changes, not when its family
   slug would.
+- **Cost roles.** A runner adapter whose recorded cost condenses a result that
+  has no objective, such as a count, a sum of distances or an iteration count,
+  returns `CostRole::Summary` from `Adapter::cost_role` and declares
+  `Direction::Minimise`. Its library function keeps its own outcome; the run
+  record shows an optimal summary as feasible, without a bound, and its
+  manifests hold regression values only.
 
 ## Work limits
 

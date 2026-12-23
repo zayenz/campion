@@ -4,9 +4,10 @@
 # crates/campion-bench/src/manifest.rs defines the format.
 #
 # The recorded cost is the number of triangles, a summary of the per-node counts in the
-# certificate, because the problem has no objective. The first optimum comes from the
-# oracle over node triples, campion_graph::brute_force. The other two are too large for
-# it, so they are regression values, the solver's own results, which the manifest test
+# certificate, because the problem has no objective, so every known value is a
+# regression value. The first comes from the oracle over node triples,
+# campion_graph::brute_force. The other two are too large for it, so they are the
+# solver's own results, which the manifest test
 # confirms with the node iterator, the crate's second algorithm, on every node. They
 # catch regressions.
 #
@@ -28,7 +29,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "gnm-16-1.dimacs"
 sha256 = "26a0c1c6f39097bcbebbdfdb9f4d53be90dfcace5b4a0c221a756cc3033b4e6f"
-known = { optimum = "93" }
+known = { regression = "93" }
 
 [instance.source.gnm]
 seed = 1

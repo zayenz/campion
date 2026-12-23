@@ -86,8 +86,8 @@ cargo run --release -p campion-cli -- path-search yen crates/campion-path-search
 ```
 
 ```text
-status: Optimal
-cost: 17
+status: Feasible
+summary: 17
 assignment: 2 0 3 2 0 2 1 1
 ```
 
@@ -97,8 +97,8 @@ the first node and `--target` to the last, both counted from one, and the run re
 configuration holds both and `k`. The assignment lists each path in order as its number of
 edges and then its edge ids, counted from zero in file order, so here the paths are edges 0
 and 3, edges 0 and 2, and edge 1. The cost is the sum of their lengths, 3 + 5 + 9, a summary
-whose overflow is an error. Fewer than k paths are `Optimal` too. An unreachable target is
-`Infeasible`, as is the default target here, node 4, which nothing reaches. A target the file
+whose overflow is an error, so the status is `Feasible`, also for fewer than k paths. An
+unreachable target is `Infeasible`, as is the default target here, node 4, which nothing reaches. A target the file
 does not have, a negative weight and weights out of range are errors.
 
 ## Rust
@@ -210,8 +210,8 @@ just bench benchmarks/path-search-yen.toml > target/path-search-yen.jsonl
 | `grid-digraph-50x50-1.dimacs` | 2,500 | 230,915 | 152,593.792 |
 
 All three runs finished with an optimal outcome and no contradiction, and each matched its
-known value: the oracle's optimum for the smallest and regression values, Yen's own
-results, for the other two.
+known value: the oracle's result for the smallest and Yen's own results for the other two.
+Every known value is a regression value, because the cost is a summary.
 
 `benchmarks/path-search-yen.toml` holds three generated grids of 4 × 4, 20 × 20 and 50 × 50
 nodes whose arcs run both ways, with weights from 1 to 1000. Each run finds ten paths from the

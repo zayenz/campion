@@ -89,8 +89,8 @@ cargo run --release -p campion-cli -- network katz crates/campion-network/tests/
 ```
 
 ```text
-status: Optimal
-cost: 25
+status: Feasible
+summary: 25
 scores: 1.3286004056784193 1.5720081135888948 1.6430020283956788 1.5314401622705374 1.3144016227172592
 residual: 1.2359002710127243e-12
 error bound: 2.0598337850212074e-12
@@ -102,13 +102,14 @@ error bound: 2.0598337850212074e-12
 as `.gz`, `.xz` or `.zst`, and the command ignores any weights. `--alpha` sets α, by
 default 0.1, and `--beta` sets β, by default 1.
 
-The `cost` line is the iteration count, the `scores` line each node's centrality,
+The `summary` line is the iteration count, the `scores` line each node's centrality,
 counted from zero, and then come the residual and the error bound, or `none` when α times
 the largest in-degree is at least 1. Here the largest in-degree is 2, so α = 0.2 gives
 the bound r/0.6.
 
 `--json` prints the run record instead, whose certificate holds `scores`, `residual` and
-`error_bound`, which is `null` without a bound. The status is optimal, with exit code 0.
+`error_bound`, which is `null` without a bound. The iteration count is a summary, so the
+status is feasible, with exit code 0.
 An instance that cannot be read, an invalid α or β and an iteration that does not
 converge print an error and exit with code 1. `statistics.nodes` is zero, and `--help`
 lists the exit codes.

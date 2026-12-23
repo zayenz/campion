@@ -9,10 +9,10 @@
 # stable marriage with complete lists.
 #
 # The recorded cost is the number of matched agents, counting a receiver once per pair,
-# which is the same in every stable matching of an instance, so these optima do not depend
-# on the solver. The first comes from the oracle, campion_stable_matching::brute_force. The
-# other two are too large for it, so they are regression values, the solver's own results
-# accepted by the stability checker. They catch regressions, and the manifest test checks
+# which is the same in every stable matching of an instance, so these values do not depend
+# on the solver. The count is a summary, so every known value is a regression value. The
+# first comes from the oracle, campion_stable_matching::brute_force. The other two are too
+# large for it, so they are the solver's own results accepted by the stability checker. They catch regressions, and the manifest test checks
 # each result again.
 #
 # Each sha256 pins UniformTwoSided and the output of the stable matching writer. A change to
@@ -28,7 +28,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "hospitals-7-3-1.stable"
 sha256 = "683f5eccdb18aa0fd7359a11df658acf2a3778a46c4250799a3a654889571f6b"
-known = { optimum = "12" }
+known = { regression = "12" }
 
 [instance.source.uniform_two_sided]
 seed = 1

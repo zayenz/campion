@@ -53,7 +53,7 @@ fn shortest_paths_start_from_the_first_node_by_default() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         text(&output.stdout),
-        "status: Optimal\ncost: 5\nassignment: 0 2 3 inf\n"
+        "status: Feasible\nsummary: 5\nassignment: 0 2 3 inf\n"
     );
 }
 
@@ -64,7 +64,7 @@ fn a_source_counts_nodes_from_one() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         text(&output.stdout),
-        "status: Optimal\ncost: 2\nassignment: 0 2 0 inf\n"
+        "status: Feasible\nsummary: 2\nassignment: 0 2 0 inf\n"
     );
 }
 
@@ -76,7 +76,7 @@ fn the_json_option_prints_the_run_record() {
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(record["solver"]["id"], "path-search.dijkstra");
     assert_eq!(record["solver"]["configuration"]["source"], "3");
-    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["status"], "feasible");
     assert_eq!(record["solution"]["certificate"], json!([0, 2, 0, "inf"]));
 }
 
@@ -120,7 +120,7 @@ fn bellman_ford_takes_negative_weights() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         text(&output.stdout),
-        "status: Optimal\ncost: 0\nassignment: 0 -1 1 inf\n"
+        "status: Feasible\nsummary: 0\nassignment: 0 -1 1 inf\n"
     );
 }
 
@@ -176,7 +176,7 @@ fn dag_paths_find_shortest_paths_by_default() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         text(&output.stdout),
-        "status: Optimal\ncost: 0\nassignment: 0 -1 1 0 inf\n"
+        "status: Feasible\nsummary: 0\nassignment: 0 -1 1 0 inf\n"
     );
 }
 
@@ -187,7 +187,7 @@ fn the_longest_option_finds_longest_paths() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         text(&output.stdout),
-        "status: Optimal\ncost: 12\nassignment: 0 5 1 6 inf\n"
+        "status: Feasible\nsummary: 12\nassignment: 0 5 1 6 inf\n"
     );
 }
 
@@ -239,7 +239,7 @@ fn all_pairs(instance: &Path, options: &[&str]) -> Output {
 
 #[test]
 fn all_pairs_print_the_distance_matrix_with_either_algorithm() {
-    let expected = "status: Optimal\ncost: 1\nassignment: 0 -1 1 inf inf 0 inf inf inf -2 0 inf 1 0 2 0\n";
+    let expected = "status: Feasible\nsummary: 1\nassignment: 0 -1 1 inf inf 0 inf inf inf -2 0 inf 1 0 2 0\n";
     for options in [&[][..], &["--algorithm", "johnson"], &["--algorithm", "floyd-warshall"]] {
         let output = all_pairs(&path_search_fixture("negative-sp"), options);
 
@@ -446,7 +446,7 @@ fn yen_prints_the_paths_and_the_sum_of_their_lengths() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         text(&output.stdout),
-        "status: Optimal\ncost: 8\nassignment: 2 0 3 2 0 2\n"
+        "status: Feasible\nsummary: 8\nassignment: 2 0 3 2 0 2\n"
     );
 }
 

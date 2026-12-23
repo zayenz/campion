@@ -76,14 +76,14 @@ cargo run --release -p campion-cli -- graph euler crates/campion-graph/tests/fix
 ```
 
 ```text
-status: Optimal
-cost: 7
+status: Feasible
+summary: 7
 assignment: 4 0 2 12 6 8 10
 ```
 
 `campion graph euler` reads a DIMACS `p edge` file as a graph and a `p sp` file as a
 digraph, which may be compressed as `.gz`, `.xz` or `.zst`, and ignores their weights. The
-file needs an extension, but any extension will do. The `cost` line is the number of edges
+file needs an extension, but any extension will do. The `summary` line is the number of edges
 in the trail, which is every edge of the file, as a summary, because the problem has no
 objective. The `assignment` line gives the trail's arcs in order: arc `2e` traverses edge
 `e`, counting the file's edges from zero, from its first end to its second, and arc
@@ -213,7 +213,7 @@ just bench benchmarks/graph-euler.toml > target/graph-euler.jsonl
 | `walk-50000-200000-closed-1.dimacs` | 50,000 | 200,000 | 200,000 | 28,130 |
 | `directed-walk-100000-400000-open-1.dimacs` | 100,000 | 400,000 | 400,000 | 62,967 |
 
-All four runs finished with an optimal outcome, matching the known optimum, and no
+All four runs finished with an optimal outcome, matching the known value, and no
 contradiction.
 
 `benchmarks/graph-euler.toml` holds two graphs in `p edge` files and two digraphs in
@@ -221,8 +221,8 @@ contradiction.
 `campion_graph::generators::random_walk` and `directed_random_walk`: walks of uniformly
 drawn steps from node 0, so their edges in input order are an Euler trail, with self-loops
 and parallel edges, and a closed walk returns to node 0. The recorded cost is the edge
-count, and a graph without a trail records infeasible, which the benchmark's known optimum
-treats as a contradiction, so every instance is a walk. The oracle confirms the first
+count, a summary, and a graph without a trail records infeasible, which the benchmark's
+regression value treats as a change, so every instance is a walk. The oracle confirms the first
 one, and the manifest test checks the solver's trail on each.
 
 ## References

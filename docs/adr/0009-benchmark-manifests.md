@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-11-04. Amended 2026-12-12.
+Accepted, 2026-11-04. Amended 2026-12-12 and 2026-12-23.
 
 ## Context
 
@@ -46,7 +46,8 @@ establishes:
   better cost is a new best. Manifests written before this kind was named use
   the key `best_bound`, which `campion-bench` still reads as `best_known`.
 - `regression` is a cost that the manifest's own solver produced at an earlier
-  commit. It establishes nothing about the optimum, so a run is compared with
+  commit, or any known value of a summary cost (amended 2026-12-23). It
+  establishes nothing about the optimum, so a run is compared with
   it for equality only, and a difference is reported as a changed regression
   value, not as a contradiction.
 
@@ -64,6 +65,19 @@ contradiction, any changed regression value, the commit and the hardware.
 changes a regression value. Results are evidence and are not committed either, because a
 certificate per line makes them large: a documentation page states the measured
 figures and their commit. Benchmarks are not part of ordinary CI.
+
+### Amendment, 2026-12-23
+
+A run record now says whether its cost is the problem's objective or a summary
+of a result that has none, such as a component count, a sum of shortest
+distances or an iteration count. A summary orders nothing, so it has no optimum
+and no best known feasible cost. Every known value of a summary cost is
+therefore a regression value, whatever its source: an oracle's result, a count
+from NetworkX or SNAP, or the solver's own earlier result. `campion-bench`
+refuses an `optimum` or `best_known` entry for a solver whose adapter declares
+a summary cost, before it fetches anything. A summary record is never
+`optimal`. A run that finds no solution still shows as a changed regression
+value.
 
 ## Consequences
 

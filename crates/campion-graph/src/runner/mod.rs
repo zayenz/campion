@@ -70,7 +70,7 @@
 //! sum of the costs of its k assignments, a summary, whose overflow is an error, which
 //! the runner reports as a failed solve. For all three an arc with an infinite cost is
 //! absent. Murty's k is 10 by default, since a manifest has no solver parameters, and is
-//! in the record's solver configuration. Fewer than k assignments are optimal too. [`Dinic`] and
+//! in the record's solver configuration. Fewer than k assignments are a complete result too. [`Dinic`] and
 //! [`PushRelabel`] report the flow's value, and an arc with an infinite capacity may not
 //! be cut. The selection rule of [`PushRelabel`] is in the record's solver configuration. [`StoerWagner`]
 //! and [`HaoOrlin`] report the cut's value, and an edge with an infinite cost may not be
@@ -135,6 +135,13 @@
 //! edges, the unreachable nodes, the duals, the chordless cycle, the cycle of
 //! implications, the Euler obstruction or the circulation's barrier, which the library
 //! returns. None counts search nodes, so `statistics.nodes` is zero.
+//!
+//! The adapters whose cost is a summary or the constant 0 declare the
+//! [`CostRole::Summary`](campion_runner::CostRole::Summary) role: [`Murty`], [`Gusfield`],
+//! [`Tarjan`], [`LengauerTarjan`], [`BatageljZaversnik`], [`EdgeIterator`], [`WangCheng`],
+//! [`BronKerbosch`], [`AspvallPlassTarjan`], [`Hierholzer`] and [`Circulation`]. Their
+//! records show an optimal outcome as feasible, without a bound, and an infeasible one as
+//! infeasible.
 
 use std::collections::BTreeMap;
 use std::error::Error;

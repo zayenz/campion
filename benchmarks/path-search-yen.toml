@@ -11,17 +11,17 @@
 #
 # A manifest has no solver parameters, so the command finds its default k = 10 paths, from the
 # first node, the default source, to the last node, the default target, at opposite corners.
-# The recorded cost is a summary: the sum of the ten lengths. The certificate lists each path
-# as its edge count and then its edge ids. The first optimum comes from the oracle,
+# The recorded cost is a summary: the sum of the ten lengths, so every known value is a
+# regression value. The certificate lists each path as its edge count and then its edge ids.
+# The first known value comes from the oracle,
 # campion_path_search::brute_force::shortest_simple_paths, which enumerates every simple path.
-# The other two are too large for it, so they are regression values from Yen's algorithm
-# itself, and the manifest test checks from the input that every recorded path is simple, runs
+# The other two are too large for it, so they come from Yen's algorithm itself, and the manifest test checks from the input that every recorded path is simple, runs
 # between the corners, has its length, is not repeated and comes in order, and that the first
 # is as short as a checked Dijkstra solve gives.
 #
 # Every arc has a finite weight and runs both ways, so each grid has far more than ten simple
-# paths between the corners. A run that reports the instance infeasible contradicts the
-# optimum, as does a different sum.
+# paths between the corners. A run that reports the instance infeasible changes the
+# regression value, as does a different sum.
 #
 # Each sha256 pins grid_digraph, fill_weights and the output of the `p sp` writer. A change to
 # any of them must update this file in the same commit, and earlier results are then not
@@ -35,7 +35,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "grid-digraph-4x4-1.dimacs"
 sha256 = "bf9f2cf1ec44d4f9170c8ceb55ef3288b680d307ffab0c6575509e94a6300260"
-known = { optimum = "22756" }
+known = { regression = "22756" }
 
 [instance.source.grid_digraph]
 seed = 1

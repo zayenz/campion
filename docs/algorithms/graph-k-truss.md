@@ -74,24 +74,24 @@ cargo run --release -p campion-cli -- graph k-truss crates/campion-graph/tests/f
 ```
 
 ```text
-status: Optimal
-cost: 3
+status: Feasible
+summary: 3
 assignment: 3 3 0 3 3 1 3 0 3 0 1
 ```
 
 `campion graph k-truss` reads the same layouts as `campion graph triangles`: a DIMACS
 `p edge` file, a whitespace edge list, a Matrix Market coordinate file or a METIS graph,
 which may be compressed as `.gz`, `.xz` or `.zst`, and ignores each edge's weight. The
-`cost` line is the largest truss number, a summary, because the problem has no
+`summary` line is the largest truss number, a summary, because the problem has no
 objective. The `assignment` line gives each edge's truss number in the file's order,
 with 0 for a self-loop, and then the peeling order, two numbers for each pair, its lower
 and its higher node, counting nodes from zero. Here nodes 0, 1 and 3 form a triangle
 through a parallel edge, and node 2 has only a self-loop.
 
 `--json` prints the run record instead of the summary, and `--help` lists the exit
-codes. An instance that cannot be read prints an error and exits with code 1. The
-outcome is always optimal, never infeasible, and `statistics.nodes` is zero, because it
-does not search.
+codes. An instance that cannot be read prints an error and exits with code 1. The cost
+is a summary, so the status is always feasible, never optimal or infeasible, and the
+record has no bound. `statistics.nodes` is zero, because it does not search.
 
 ## Rust
 

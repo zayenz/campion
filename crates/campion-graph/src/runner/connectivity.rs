@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use campion_core::{Direction, Limits, Report};
-use campion_runner::{Adapter, FamilyError, SolverInfo};
+use campion_runner::{Adapter, CostRole, FamilyError, SolverInfo};
 
 use super::{finite_cost, infeasible_report, optimal_report, solver_info};
 use crate::cut::{self, CutOutcome};
@@ -221,6 +221,10 @@ impl Adapter for Gusfield {
         Direction::Minimise
     }
 
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
+    }
+
     fn solver(&self) -> SolverInfo {
         solver_info("graph.cut_tree")
     }
@@ -259,6 +263,10 @@ impl Adapter for Tarjan {
 
     fn direction(&self) -> Direction {
         Direction::Minimise
+    }
+
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
     }
 
     fn solver(&self) -> SolverInfo {
@@ -302,6 +310,10 @@ impl Adapter for LengauerTarjan {
 
     fn direction(&self) -> Direction {
         Direction::Minimise
+    }
+
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
     }
 
     fn solver(&self) -> SolverInfo {

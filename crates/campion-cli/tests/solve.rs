@@ -46,7 +46,7 @@ fn json_option_prints_the_run_record() {
 
     assert_eq!(output.status.code(), Some(0));
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(record["schema_version"], 3);
+    assert_eq!(record["schema_version"], 4);
     assert_eq!(record["solver"]["id"], "pbqp.dfs_bab_wdeg_edac");
     assert_eq!(record["status"], "optimal");
     assert_eq!(record["costs"], json!({ "type": "i64", "digits": 6 }));
@@ -686,7 +686,7 @@ fn rn_refuses_a_node_limit_with_a_refusal_record() {
 
     assert_eq!(output.status.code(), Some(ERROR_EXIT));
     let record = record_of(&output);
-    assert_eq!(record["schema_version"], 3);
+    assert_eq!(record["schema_version"], 4);
     assert_eq!(record["solver"]["id"], "pbqp.rn_llvm");
     assert_eq!(record["limits"]["nodes"], 5);
     assert_eq!(record["status"], Value::Null);

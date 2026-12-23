@@ -61,9 +61,12 @@
 //! graph, a disconnected graph and a digraph that is not strongly connected are errors
 //! for the diameter and the eccentricities, and a refused weight and a cost that does
 //! not fit a finite `i64` for every distance adapter, which the runner reports as failed
-//! solves. These algorithms run to completion, and their outcome is optimal. None counts
-//! work, so `statistics.nodes` is zero: a time limit does not stop them, and the runner
-//! refuses a node limit.
+//! solves. These algorithms run to completion. The diameter of [`Ifub`], [`TakesKosters`]
+//! and [`BruteForce`] is an objective, and their outcome is optimal. The costs of
+//! [`ClosenessSearch`] and [`Brandes`] are summaries, which declare the
+//! [`CostRole::Summary`] role, so their records are feasible, without a bound. None
+//! counts work, so `statistics.nodes` is zero: a time limit does not stop them, and the
+//! runner refuses a node limit.
 //!
 //! # PageRank
 //!
@@ -75,9 +78,10 @@
 //!
 //! Its certificate, a [`PageRankCertificate`], holds the scores, their residual and error
 //! bound, and whether they converged. Its cost is the iteration count, narrowed to `i64` by
-//! a checked conversion. The outcome is optimal when the scores converged, and feasible
-//! when the iteration limit stopped them. A time limit does not stop it, the runner
-//! refuses a node limit, and `statistics.nodes` is zero.
+//! a checked conversion. The count is a summary, so the outcome is feasible whether the
+//! scores converged or the iteration limit stopped them; the certificate tells the two
+//! apart. A time limit does not stop it, the runner refuses a node limit, and
+//! `statistics.nodes` is zero.
 //!
 //! # Eigenvector centrality
 //!
@@ -88,8 +92,9 @@
 //!
 //! Its certificate, an [`EigenvectorCertificate`], holds the centrality, its eigenvalue
 //! and residual, and whether it converged. Its cost is the iteration count, narrowed to
-//! `i64` by a checked conversion. The outcome is optimal when the centrality converged,
-//! and feasible when the iteration limit stopped it. An empty or disconnected graph and a
+//! `i64` by a checked conversion. The count is a summary, so the outcome is feasible
+//! whether the centrality converged or the iteration limit stopped it; the certificate
+//! tells the two apart. An empty or disconnected graph and a
 //! digraph are errors, which the runner reports as failed solves. A time limit does not
 //! stop it, the runner refuses a node limit, and `statistics.nodes` is zero.
 //!
@@ -102,10 +107,10 @@
 //!
 //! Its certificate, a [`KatzCertificate`], holds the centrality, its residual and the
 //! error bound, if alpha times the largest in-degree is below one. Its cost is the
-//! iteration count, narrowed to `i64` by a checked conversion, and the outcome is optimal.
-//! Invalid options and an iteration that does not converge are errors, which the runner
-//! reports as failed solves. A time limit does not stop it, the runner refuses a node
-//! limit, and `statistics.nodes` is zero.
+//! iteration count, narrowed to `i64` by a checked conversion. The count is a summary, so
+//! the outcome is feasible. Invalid options and an iteration that does not converge are
+//! errors, which the runner reports as failed solves. A time limit does not stop it, the
+//! runner refuses a node limit, and `statistics.nodes` is zero.
 //!
 //! # HITS
 //!
@@ -115,10 +120,11 @@
 //!
 //! Its certificate, a [`HitsCertificate`], holds the hubs, the authorities, their
 //! eigenvalue and both residuals. Its cost is the iteration count, narrowed to `i64` by a
-//! checked conversion, and the outcome is optimal. A graph whose hubs and authorities are
-//! not unique, a graph with nodes but no arcs and an iteration that does not converge are
-//! errors, which the runner reports as failed solves. A time limit does not stop it, the
-//! runner refuses a node limit, and `statistics.nodes` is zero.
+//! checked conversion. The count is a summary, so the outcome is feasible. A graph whose
+//! hubs and authorities are not unique, a graph with nodes but no arcs and an iteration
+//! that does not converge are errors, which the runner reports as failed solves. A time
+//! limit does not stop it, the runner refuses a node limit, and `statistics.nodes` is
+//! zero.
 //!
 //! # Louvain communities
 //!
@@ -162,7 +168,7 @@ use std::time::{Duration, Instant};
 use campion_core::{Cost, Direction, Limits, Outcome, Report, Solution, Statistics};
 use campion_graph::formats::{self, edge::WeightedGraph, sp::WeightedDigraph};
 use campion_graph::{Digraph, Graph, NodeId, Ratio};
-use campion_runner::{Adapter, FamilyError, SolverInfo};
+use campion_runner::{Adapter, CostRole, FamilyError, SolverInfo};
 use serde::Serialize;
 
 use crate::betweenness;
@@ -376,6 +382,10 @@ impl Adapter for ClosenessSearch {
         Direction::Minimise
     }
 
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
+    }
+
     fn solver(&self) -> SolverInfo {
         let mut info = distance_solver_info("network.closeness", self.weighted);
         (info.configuration).insert("harmonic".to_owned(), self.harmonic.to_string());
@@ -439,7 +449,11 @@ impl Adapter for Brandes {
     type Witness = ();
 
     fn direction(&self) -> Direction {
-        Direction::Maximise
+        Direction::Minimise
+    }
+
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
     }
 
     fn solver(&self) -> SolverInfo {
@@ -615,6 +629,10 @@ impl Adapter for PowerIteration {
         Direction::Minimise
     }
 
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
+    }
+
     fn solver(&self) -> SolverInfo {
         let dangling = match self.dangling {
             Dangling::Personalisation => "personalisation",
@@ -653,14 +671,13 @@ impl Adapter for PowerIteration {
         };
         let found = pagerank::solve(links, &options)?;
         let cost = finite_cost(found.iterations, "iteration count")?;
-        let converged = found.converged;
         let certificate = PageRankCertificate {
             scores: found.scores,
             residual: found.residual,
             error_bound: found.error_bound,
-            converged,
+            converged: found.converged,
         };
-        Ok(iterated_report(certificate, cost, converged, start.elapsed()))
+        Ok(summary_report(certificate, cost, start.elapsed()))
     }
 }
 
@@ -691,6 +708,10 @@ impl Adapter for ShiftedPowerIteration {
         Direction::Minimise
     }
 
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
+    }
+
     fn solver(&self) -> SolverInfo {
         solver_info("network.eigenvector")
     }
@@ -707,14 +728,13 @@ impl Adapter for ShiftedPowerIteration {
         let start = Instant::now();
         let found = eigenvector::solve(file.links(), &eigenvector::Options::default())?;
         let cost = finite_cost(found.iterations, "iteration count")?;
-        let converged = found.converged;
         let certificate = EigenvectorCertificate {
             scores: found.scores,
             eigenvalue: found.eigenvalue,
             residual: found.residual,
-            converged,
+            converged: found.converged,
         };
-        Ok(iterated_report(certificate, cost, converged, start.elapsed()))
+        Ok(summary_report(certificate, cost, start.elapsed()))
     }
 }
 
@@ -759,6 +779,10 @@ impl Adapter for KatzIteration {
         Direction::Minimise
     }
 
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
+    }
+
     fn solver(&self) -> SolverInfo {
         let configuration = BTreeMap::from([
             ("alpha".to_owned(), self.alpha.to_string()),
@@ -793,7 +817,7 @@ impl Adapter for KatzIteration {
             residual: found.residual,
             error_bound: found.error_bound,
         };
-        Ok(optimal_report(certificate, cost, start.elapsed()))
+        Ok(summary_report(certificate, cost, start.elapsed()))
     }
 }
 
@@ -826,6 +850,10 @@ impl Adapter for HitsIteration {
         Direction::Minimise
     }
 
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
+    }
+
     fn solver(&self) -> SolverInfo {
         solver_info("network.hits")
     }
@@ -849,7 +877,7 @@ impl Adapter for HitsIteration {
             hub_residual: found.hub_residual,
             authority_residual: found.authority_residual,
         };
-        Ok(optimal_report(certificate, cost, start.elapsed()))
+        Ok(summary_report(certificate, cost, start.elapsed()))
     }
 }
 
@@ -1038,17 +1066,15 @@ fn scaled_cost(value: f64, digits: u32, what: &str) -> Result<i64, FamilyError> 
         .ok_or_else(|| format!("the {what} {value} does not fit in a finite 64-bit cost").into())
 }
 
-/// Reports the `certificate` of an iteration that took `cost` steps: optimal when it
-/// `converged`, and otherwise feasible.
-fn iterated_report<A>(certificate: A, cost: i64, converged: bool, elapsed: Duration) -> Report<i64, A> {
-    let solution = Solution::new(certificate, cost).expect("a narrowed iteration count is finite");
-    let outcome = if converged {
-        Outcome::Optimal { solution, witness: () }
-    } else {
-        Outcome::Feasible { solution, bound: None }
-    };
+/// Reports the `certificate` of an iteration that took `cost` steps as feasible, since the
+/// count summarises the run and proves nothing. The certificate keeps the residual, and
+/// whether the iteration converged where that can fail.
+fn summary_report<A>(certificate: A, cost: i64, elapsed: Duration) -> Report<i64, A> {
     Report {
-        outcome,
+        outcome: Outcome::Feasible {
+            solution: Solution::new(certificate, cost).expect("a narrowed iteration count is finite"),
+            bound: None,
+        },
         statistics: Statistics { nodes: 0, elapsed },
     }
 }

@@ -75,8 +75,9 @@ its child. The children are distinct and each edge has two ends, so the total is
 - `Overflow`: the weights are past the range above.
 
 The algorithm runs to completion, so a time limit does not stop it and the runner refuses
-a node limit. Through the runner its outcome is always optimal, and its `statistics.nodes`
-is zero, because it counts no search nodes.
+a node limit. Through the runner its cost, the sum of the tree's values, is a summary, so
+the record's status is always feasible, without a bound, and its `statistics.nodes` is
+zero, because it counts no search nodes.
 
 ## `f64`
 
@@ -122,13 +123,13 @@ cargo run --release -p campion-cli -- graph cut-tree crates/campion-graph/tests/
 ```
 
 ```text
-status: Optimal
-cost: 41
+status: Feasible
+summary: 41
 assignment: 0 10 0 10 2 1 3 10 3 10
 ```
 
 `campion graph cut-tree` reads a DIMACS `p edge` file, which may be compressed as `.gz`,
-`.xz` or `.zst`. The file needs an extension, but any extension will do. The `cost` line
+`.xz` or `.zst`. The file needs an extension, but any extension will do. The `summary` line
 gives the sum of the tree's values. The `assignment` line holds two numbers for each node
 after the first, in file order: its parent in the tree, counting nodes from zero, and the
 value of the tree edge to that parent. An edge with no cost has weight 1.
@@ -328,11 +329,12 @@ cut tree took less time than Stoer-Wagner, and on the smallest it took more.
 
 The light edges of such a tree join cliques and its heavy edges lie within them, so nodes
 move between parents all through a solve. A search that never moves them returns a star
-around the first node, and the manifest's test asserts that each optimum is above that
+around the first node, and the manifest's test asserts that each known value is above that
 star's total.
 
-The first entry's optimum comes from the oracle, by way of the test, which compares every
-pair of nodes with `brute_force::minimum_cut`. The other two are too large for it, so their
-known values are regression values, the solver's own results accepted by its checks. The
+Every known value is a regression value, because the cost is a summary. The first entry's
+comes from the oracle, by way of the test, which compares every pair of nodes with
+`brute_force::minimum_cut`. The other two are too large for it, so their known values are
+the solver's own results accepted by its checks. The
 test also runs `check_minimum` on each tree, and compares its lightest edge with
 Stoer-Wagner.

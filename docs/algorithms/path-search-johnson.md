@@ -87,8 +87,8 @@ cargo run --release -p campion-cli -- path-search all-pairs crates/campion-path-
 ```
 
 ```text
-status: Optimal
-cost: 1
+status: Feasible
+summary: 1
 assignment: 0 -1 1 inf inf 0 inf inf inf -2 0 inf 1 0 2 0
 ```
 
@@ -192,8 +192,9 @@ just bench benchmarks/path-search-johnson.toml > target/path-search-johnson.json
 | `rooted-gnm-potentials-1000-4000-2.dimacs` | 1,000 | 4,999 | 1464986681 | 214,488.084 |
 
 All three runs finished with an optimal outcome and no contradiction. The first entry's
-optimum comes from the oracle. The other two are too large for it, so their known values
-are regression values, the solver's own results accepted by its checker.
+known value comes from the oracle. The other two are too large for it, so their known
+values are the solver's own results accepted by its checker. Every known value is a
+regression value, because the cost is a summary.
 
 `benchmarks/path-search-johnson.toml` holds three generated sparse digraphs from `rooted_gnm`
 with four extra arcs per node, or two on the smallest, with weights from 0 to 1000 shifted by

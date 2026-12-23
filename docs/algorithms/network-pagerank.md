@@ -95,11 +95,12 @@ cargo run --release -p campion-cli -- network pagerank crates/campion-network/te
 ```
 
 ```text
-status: Optimal
-cost: 21
+status: Feasible
+summary: 21
 scores: 0.17647058823549217 0.23529411764804198 0.23529411764603228 0.17647058823649703 0.17647058823393663
 residual: 4.694994393261709e-12
 error bound: 9.389988786523418e-12
+converged: true
 ```
 
 `campion network pagerank` reads a DIMACS `p sp` file as a digraph. Any other file is a
@@ -113,14 +114,15 @@ edge list, a Matrix Market coordinate file or a METIS graph, which may be compre
 - `--personalise NODES` jumps only to these nodes, numbered from one and separated by
   commas, with equal shares. An edge list's nodes are its ids in ascending order.
 
-The `cost` line is the iteration count, the `scores` line each node's score, counted from
-zero, and then come the residual and the error bound. Here five pages with a self-loop, a
+The `summary` line is the iteration count, the `scores` line each node's score, counted from
+zero, and then come the residual, the error bound and whether the scores converged. Here five pages with a self-loop, a
 doubled link and a page without out-links have the exact scores 3/17, 4/17, 4/17, 3/17
 and 3/17, within the error bound.
 
 `--json` prints the run record instead, whose certificate holds `scores`, `residual`,
-`error_bound` and `converged`. The status is optimal when the scores converged and
-feasible when the iteration limit stopped them, and both exit with code 0. An instance that
+`error_bound` and `converged`. The iteration count is a summary, so the record's
+`cost_role` is `summary` and its status is feasible whether the scores converged or the
+iteration limit stopped them; `converged` tells the two apart, and both exit with code 0. An instance that
 cannot be read, invalid options and a personalised node outside the graph print an error
 and exit with code 1. `statistics.nodes` is zero, and `--help` lists the exit codes.
 

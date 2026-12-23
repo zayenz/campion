@@ -6,9 +6,9 @@
 # The recorded cost is the sum of the finite distances over every ordered pair of nodes, a
 # node with itself at zero and a pair whose target its source cannot reach left out. It is a
 # summary, because the problem has no single objective, and the certificate is the whole
-# row-major distance matrix. The first optimum comes from the oracle,
-# campion_path_search::brute_force, run from every node. The other two are too large for it,
-# so they are regression values, the solver's own results accepted by its checker. They
+# row-major distance matrix. Every known value is therefore a regression value. The first
+# comes from the oracle, campion_path_search::brute_force, run from every node. The other two
+# are too large for it, so they are the solver's own results accepted by its checker. They
 # catch regressions, and the manifest test also compares the two smaller instances with
 # Floyd-Warshall.
 #
@@ -33,7 +33,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "rooted-gnm-potentials-10-20-2.dimacs"
 sha256 = "f1832a8437c338a906101a664c05960ea356608d0b0391f01cc86ce3e0d84666"
-known = { optimum = "71066" }
+known = { regression = "71066" }
 
 [instance.source.rooted_gnm]
 seed = 2

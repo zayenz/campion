@@ -19,7 +19,9 @@
 //! roommates instance, its partner counted from one as in the file, or 0 if it is
 //! unmatched. Except for [`Optimal`], the cost is the number of matched agents,
 //! which the [checker](crate::check) recomputes, so every stable matching of an
-//! instance has the same cost. A roommates instance without a stable matching is
+//! instance has the same cost. That count is a summary, so these adapters declare
+//! the [`CostRole::Summary`] role and their records show a stable matching as
+//! feasible, without a bound. A roommates instance without a stable matching is
 //! infeasible.
 //!
 //! [`GaleShapley`] reports the proposer-optimal matching of a two-sided
@@ -53,7 +55,7 @@ use std::fmt::{self, Display, Formatter};
 use std::time::Instant;
 
 use campion_core::{Direction, Limits, Outcome, Report, Solution, SolutionChecker, Statistics};
-use campion_runner::{Adapter, FamilyError, SolverInfo};
+use campion_runner::{Adapter, CostRole, FamilyError, SolverInfo};
 
 use crate::check::{Pair, Violation};
 use crate::formats::{self, Instance};
@@ -83,6 +85,10 @@ impl Adapter for GaleShapley {
 
     fn direction(&self) -> Direction {
         Direction::Minimise
+    }
+
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
     }
 
     fn solver(&self) -> SolverInfo {
@@ -200,6 +206,10 @@ impl Adapter for Irving {
         Direction::Minimise
     }
 
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
+    }
+
     fn solver(&self) -> SolverInfo {
         SolverInfo {
             id: "stable.roommates".to_owned(),
@@ -270,6 +280,10 @@ impl Adapter for BruteForce {
 
     fn direction(&self) -> Direction {
         Direction::Minimise
+    }
+
+    fn cost_role(&self) -> CostRole {
+        CostRole::Summary
     }
 
     fn solver(&self) -> SolverInfo {

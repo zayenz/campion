@@ -4,17 +4,17 @@
 # crates/campion-bench/src/manifest.rs defines the format.
 #
 # A manifest has no solver parameters, so every run finds the solver's default of
-# k = 10 assignments, and each optimum is the sum of their ten costs, the summary that
-# the run records. Three entries have uniform costs from 0 to 1,000,000: 8 x 8,
+# k = 10 assignments, and each known value is the sum of their ten costs, the summary
+# that the run records, so every known value is a regression value. Three entries have uniform costs from 0 to 1,000,000: 8 x 8,
 # 110 x 100 and 300 x 300. The second has more left nodes than right, so its smaller
 # side is the right side. The fourth is a geometric 300 x 300 entry, whose costs are
 # the rounded distances between random points in a square. Each solve computes
 # forced-pair costs once per listed assignment, so the graphs are far smaller than
 # those of graph-assignment.toml, to keep the manifest's debug test quick.
 #
-# The 8 x 8 optimum comes from the oracle, campion_graph::brute_force, which tries
-# every assignment. The others are too large for it, so they are regression values,
-# the solver's own results accepted by its checker, which confirms complete,
+# The 8 x 8 value comes from the oracle, campion_graph::brute_force, which tries
+# every assignment. The others are too large for it, so they are the solver's own
+# results accepted by its checker, which confirms complete,
 # distinct assignments in order of cost, and the manifest test confirms that the
 # first costs as much as the least-cost solver's result. They catch regressions.
 #
@@ -22,8 +22,8 @@
 # change to either must update this file in the same commit, and earlier results
 # are then not comparable.
 #
-# Every instance is feasible, because a known optimum treats infeasible as a
-# contradiction. A new seed must keep it so: the geometric graph's seed is 6
+# Every instance is feasible, because a regression value treats infeasible as a
+# change. A new seed must keep it so: the geometric graph's seed is 6
 # because seed 5 gives no complete assignment at this size.
 # docs/algorithms/graph-k-best-assignment.md records a clean run.
 
@@ -33,7 +33,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "k-best-8-1.dimacs"
 sha256 = "c2ba881d8e23e5ec391adf64abdda90116b337b42b6dfb65c922b57b82ffda0c"
-known = { optimum = "31205958" }
+known = { regression = "31205958" }
 
 [instance.source.random_assignment]
 seed = 1

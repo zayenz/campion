@@ -37,7 +37,8 @@ the same labels:
 
 The cost is the number of noise objects. DBSCAN has no objective, so this is a summary
 of the result, as the sum of distances is for shortest paths. The definitions fix the
-clusters and the noise, so the result is reported as optimal.
+clusters and the noise, so `solve` returns the one result. The runner adapter declares the
+cost a summary, so its run record shows the status feasible, without a bound.
 
 ## The algorithm
 
@@ -126,8 +127,8 @@ cargo run --release -p campion-cli -- clustering dbscan crates/campion-clusterin
 ```
 
 ```text
-status: Optimal
-cost: 1
+status: Feasible
+summary: 1
 labels: noise 0 0 0
 ```
 

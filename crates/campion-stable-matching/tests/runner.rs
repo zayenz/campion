@@ -16,7 +16,7 @@ fn brute_force_finds_the_stable_hospital_assignment() {
     let record = run(&BruteForce, &fixture("hospitals.stable"), Limits::default()).unwrap();
 
     assert_eq!(record.solver.id, "stable.brute_force");
-    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.status, Status::Feasible);
     assert_eq!(
         record.solution,
         Some(RecordedSolution {
@@ -30,7 +30,7 @@ fn brute_force_finds_the_stable_hospital_assignment() {
 fn brute_force_finds_a_stable_roommates_matching() {
     let record = run(&BruteForce, &fixture("roommates.stable"), Limits::default()).unwrap();
 
-    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.status, Status::Feasible);
     assert_eq!(
         record.solution,
         Some(RecordedSolution {
@@ -53,7 +53,7 @@ fn gale_shapley_finds_the_stable_hospital_assignment() {
     let record = run(&GaleShapley, &fixture("hospitals.stable"), Limits::default()).unwrap();
 
     assert_eq!(record.solver.id, "stable.gale_shapley");
-    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.status, Status::Feasible);
     assert_eq!(
         record.solution,
         Some(RecordedSolution {
@@ -75,7 +75,7 @@ fn irving_finds_a_stable_roommates_matching() {
     let record = run(&Irving, &fixture("roommates.stable"), Limits::default()).unwrap();
 
     assert_eq!(record.solver.id, "stable.roommates");
-    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.status, Status::Feasible);
     assert_eq!(
         record.solution,
         Some(RecordedSolution {

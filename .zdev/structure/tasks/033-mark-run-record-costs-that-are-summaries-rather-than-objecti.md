@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-033"
 key = "summary-role"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -33,12 +33,23 @@ Family-owned infeasibility evidence (for example the STN's positive cycle, which
 
 ## Done when
 
-- [ ] The run record carries the cost's role, documented in `record.rs` with a schema version bump, and every adapter whose cost is a summary declares it.
-- [ ] PageRank, Katz, eigenvector and HITS no longer report `Optimal` because they converged, and a test shows that a summary-role record is never checked against an optimum or best known feasible cost by `campion-bench`.
-- [ ] The scripts in `benchmarks/` that read run records accept the new schema version, and a test reads a record of that version with an `i128` cost above 2^53 through the actual reader and gets it exactly (extending `pbqp-130`'s test if it already exists).
-- [ ] `record.rs` states where family-owned infeasibility evidence will go when a consumer needs it.
+- [x] The run record carries the cost's role, documented in `record.rs` with a schema version bump, and every adapter whose cost is a summary declares it.
+- [x] PageRank, Katz, eigenvector and HITS no longer report `Optimal` because they converged, and a test shows that a summary-role record is never checked against an optimum or best known feasible cost by `campion-bench`.
+- [x] The scripts in `benchmarks/` that read run records accept the new schema version, and a test reads a record of that version with an `i128` cost above 2^53 through the actual reader and gets it exactly (extending `pbqp-130`'s test if it already exists).
+- [x] `record.rs` states where family-owned infeasibility evidence will go when a consumer needs it.
 
 ## Validation
 
 - `cargo test --workspace --locked`
 - `just check`
+
+## Result
+
+Run records are now schema version 4 with a cost_role of objective or summary. Thirty adapters whose cost is a count or another summary report it as such, no manifest may claim an optimum for one, and 29 optimum entries in 20 manifests became regression values. The CLI prints summary: N for them, and ADR 0009 states the rule.
+
+Validation:
+
+- independent verifier PASS with no findings: every adapter's cost role judged independently and all agreed; 33 documentation examples reproduced exactly
+- just check on the branch: passed (896 Python tests, 18 C++ tests); just rust after the first rebase: 4,433 tests passed
+- workspace tests without campion-pbqp and campion-python on a67dec08, benchmarks pytest, then workspace clippy and PBQP runner tests on db6013ff: passed
+- just crosscheck stopped at 30 minutes with 111 ok and 0 mismatches; it had run every changed check

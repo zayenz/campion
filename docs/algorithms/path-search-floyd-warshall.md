@@ -144,8 +144,8 @@ cargo run --release -p campion-cli -- path-search all-pairs --algorithm floyd-wa
 ```
 
 ```text
-status: Optimal
-cost: 1
+status: Feasible
+summary: 1
 assignment: 0 -1 1 inf inf 0 inf inf inf -2 0 inf 1 0 2 0
 ```
 
@@ -299,8 +299,9 @@ just bench benchmarks/path-search-floyd-warshall.toml > target/path-search-floyd
 | `rooted-gnm-potentials-300-22500-2.dimacs` | 300 | 22,799 | 7646608 | 48,803.75 |
 
 All three runs finished with an optimal outcome and no contradiction. The first entry's
-optimum comes from the oracle. The other two are too large for it, so their known values
-are regression values, the solver's own results accepted by its checker.
+known value comes from the oracle. The other two are too large for it, so their known
+values are the solver's own results accepted by its checker. Every known value is a
+regression value, because the cost is a summary.
 
 `benchmarks/path-search-floyd-warshall.toml` holds three generated dense digraphs from
 `rooted_gnm`, a random tree from node 0 with extra random arcs, a quarter of the ordered

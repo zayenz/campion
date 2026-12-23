@@ -41,6 +41,15 @@ fn solved<A: Adapter>(adapter: &A, name: &str) -> (CostValue, A::Assignment) {
     (solution.cost, solution.certificate)
 }
 
+/// Returns the recorded cost and certificate of a run of `adapter` on `name`, whose cost
+/// is a summary, so that the record is feasible and has no bound.
+fn summarised<A: Adapter>(adapter: &A, name: &str) -> (CostValue, A::Assignment) {
+    let record = run(adapter, &fixture(name), Limits::default()).unwrap();
+    assert_eq!((record.status, record.bound), (Status::Feasible, None));
+    let solution = record.solution.unwrap();
+    (solution.cost, solution.certificate)
+}
+
 /// Returns the error that refused a run of `adapter` on `name`.
 fn refusal<A: Adapter>(adapter: &A, name: &str) -> RunError {
     match run(adapter, &fixture(name), Limits::default()) {
@@ -136,7 +145,7 @@ fn closeness_search_records_the_distance_total_and_every_score() {
     let exact = ["3/19", "3/13", "3/13", "3/17"].map(str::to_owned).to_vec();
     let scores = [19.0, 13.0, 13.0, 17.0].map(|sum| 3.0 / sum).to_vec();
     assert_eq!(
-        solved(&weighted, "multigraph-path.dimacs"),
+        summarised(&weighted, "multigraph-path.dimacs"),
         (
             CostValue::Integer(62),
             ClosenessCertificate::Closeness { scores, exact }
@@ -152,21 +161,21 @@ fn closeness_search_records_the_distance_total_and_every_score() {
         harmonic: true,
     };
     assert_eq!(
-        solved(&harmonic, "disconnected.txt"),
+        summarised(&harmonic, "disconnected.txt"),
         (
             CostValue::Integer(4),
             ClosenessCertificate::Harmonic { scores: vec![1.0; 4] }
         )
     );
     assert_eq!(
-        solved(&ClosenessSearch::default(), "disconnected.txt").1,
+        summarised(&ClosenessSearch::default(), "disconnected.txt").1,
         ClosenessCertificate::Closeness {
             scores: vec![1.0 / 3.0; 4],
             exact: vec!["1/3".to_owned(); 4],
         }
     );
     // Node 0 is reached from nodes 1, 2 and 3 at distances 3, 2 and 1.
-    let (cost, certificate) = solved(&harmonic, "chorded-cycle.dimacs");
+    let (cost, certificate) = summarised(&harmonic, "chorded-cycle.dimacs");
     assert_eq!(cost, CostValue::Integer(21));
     let ClosenessCertificate::Harmonic { scores } = certificate else {
         panic!("the harmonic variant records harmonic scores");
@@ -177,7 +186,7 @@ fn closeness_search_records_the_distance_total_and_every_score() {
 #[test]
 fn closeness_search_accepts_an_empty_graph_and_refuses_a_zero_weight() {
     assert_eq!(
-        solved(&ClosenessSearch::default(), "empty.dimacs"),
+        summarised(&ClosenessSearch::default(), "empty.dimacs"),
         (
             CostValue::Integer(0),
             ClosenessCertificate::Closeness {
@@ -203,7 +212,7 @@ fn brandes_records_the_largest_betweenness_with_three_digits() {
     // Node 4 of the six-cycle carries the pendant node's paths to the other five as well.
     let unweighted = Brandes::default();
     assert_eq!(
-        solved(&unweighted, "cycle-with-pendant.txt"),
+        summarised(&unweighted, "cycle-with-pendant.txt"),
         (
             CostValue::Integer(7000),
             BetweennessCertificate {
@@ -220,7 +229,7 @@ fn brandes_records_the_largest_betweenness_with_three_digits() {
         edges: true,
     };
     assert_eq!(
-        solved(&weighted, "multigraph-path.dimacs"),
+        summarised(&weighted, "multigraph-path.dimacs"),
         (
             CostValue::Integer(2000),
             BetweennessCertificate {
@@ -237,7 +246,7 @@ fn brandes_records_the_largest_betweenness_with_three_digits() {
 #[test]
 fn brandes_accepts_an_empty_graph_and_refuses_a_zero_weight() {
     assert_eq!(
-        solved(&Brandes::default(), "empty.dimacs"),
+        summarised(&Brandes::default(), "empty.dimacs"),
         (
             CostValue::Integer(0),
             BetweennessCertificate {
@@ -342,7 +351,7 @@ fn power_iteration_records_the_iterations_and_the_scores() {
         dangling: Dangling::Uniform,
         personalised: Vec::new(),
     };
-    let (cost, certificate) = solved(&adapter, "linked-pages.dimacs");
+    let (cost, certificate) = summarised(&adapter, "linked-pages.dimacs");
 
     let digraph = Digraph::from_edges(5, &[0, 1, 2, 2, 0, 0, 3, 1], &[1, 2, 0, 2, 3, 3, 1, 4]).unwrap();
     let options = pagerank::Options {
@@ -377,7 +386,7 @@ fn power_iteration_jumps_to_the_personalised_nodes() {
         personalised: vec![NodeId::new(4)],
         ..PowerIteration::default()
     };
-    let (_, certificate) = solved(&adapter, "linked-pages.dimacs");
+    let (_, certificate) = summarised(&adapter, "linked-pages.dimacs");
     // Page 4, counted from zero, links nowhere, so every jump and its own score return to it.
     let largest = (0..5).max_by(|&first, &second| certificate.scores[first].total_cmp(&certificate.scores[second]));
     assert_eq!(largest, Some(4));
@@ -394,7 +403,7 @@ fn power_iteration_jumps_to_the_personalised_nodes() {
 
 #[test]
 fn shifted_power_iteration_records_the_iterations_and_the_centrality() {
-    let (cost, certificate) = solved(&ShiftedPowerIteration, "star.txt");
+    let (cost, certificate) = summarised(&ShiftedPowerIteration, "star.txt");
 
     let star = Graph::from_edges(4, &[0, 0, 0], &[1, 2, 3]).unwrap();
     let found = eigenvector::solve((&star).into(), &eigenvector::Options::default()).unwrap();
@@ -420,7 +429,7 @@ fn a_graph_without_an_eigenvector_centrality_fails_the_solve() {
 #[test]
 fn katz_iteration_records_the_iterations_and_the_centrality() {
     let adapter = KatzIteration { alpha: 0.2, beta: 2.0 };
-    let (cost, certificate) = solved(&adapter, "linked-pages.dimacs");
+    let (cost, certificate) = summarised(&adapter, "linked-pages.dimacs");
 
     let digraph = Digraph::from_edges(5, &[0, 1, 2, 2, 0, 0, 3, 1], &[1, 2, 0, 2, 3, 3, 1, 4]).unwrap();
     let options = katz::Options {
@@ -458,7 +467,7 @@ fn a_katz_iteration_that_does_not_converge_fails_the_solve() {
 
 #[test]
 fn hits_iteration_records_the_iterations_and_the_scores() {
-    let (cost, certificate) = solved(&HitsIteration, "linked-pages.dimacs");
+    let (cost, certificate) = summarised(&HitsIteration, "linked-pages.dimacs");
 
     let digraph = Digraph::from_edges(5, &[0, 1, 2, 2, 0, 0, 3, 1], &[1, 2, 0, 2, 3, 3, 1, 4]).unwrap();
     let found = hits::solve((&digraph).into(), &hits::Options::default()).unwrap();

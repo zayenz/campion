@@ -4,11 +4,11 @@
 # crates/campion-bench/src/manifest.rs defines the format.
 #
 # The recorded cost is the sum of the finite shortest distances from the default source,
-# which is a summary, because the problem has no single objective. A manifest measures the
-# default mode, so longest paths are left to the tests, and the manifest test checks them
-# too. The first optimum comes from the oracle, campion_path_search::brute_force. The other
-# two are too large for it, so they are regression values, the solver's own results
-# accepted by its checker. They catch regressions, and the manifest test also compares
+# which is a summary, because the problem has no single objective, so every known value is
+# a regression value. A manifest measures the default mode, so longest paths are left to the
+# tests, and the manifest test checks them too. The first known value comes from the oracle,
+# campion_path_search::brute_force. The other two are too large for it, so they are the
+# solver's own results accepted by its checker. They catch regressions, and the manifest test also compares
 # every instance with Bellman-Ford.
 #
 # Each graph is a random tree from node 0, then a random DAG of 1.2 extra edges per node on
@@ -33,7 +33,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "rooted-dag-10-2.dimacs"
 sha256 = "120f19bf9315b4aad6c5bdcb324ba5a87f0f698b2dc80d7ab2d65ae9a1af5439"
-known = { optimum = "-9012" }
+known = { regression = "-9012" }
 
 [instance.source.rooted_dag]
 seed = 2

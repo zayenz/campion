@@ -35,7 +35,7 @@ const SCHEMA_VERSION: u32 = 2;
 ///   "options": {},
 ///   "contradiction": null,
 ///   "changed_regression": null,
-///   "run": { "schema_version": 3, "instance": { "...": "..." } }
+///   "run": { "schema_version": 4, "instance": { "...": "..." } }
 /// }
 /// ```
 ///
@@ -51,7 +51,9 @@ const SCHEMA_VERSION: u32 = 2;
 /// - `known` is the entry's known value, as a string with the manifest's real
 ///   cost, under its kind: `optimum`, a proven optimum; `best_known`, the best
 ///   known feasible cost, which a manifest may still write as `best_bound`; or
-///   `regression`, a cost that the same solver produced earlier.
+///   `regression`, a cost that the same solver produced earlier, or any known
+///   value of a summary cost. A run whose `run.cost_role` is `summary` only
+///   ever has a `regression` value.
 /// - `options` is the entry's `options` table as the manifest writes it, and
 ///   `{}` for an entry without one, so copying it into a manifest repeats the
 ///   run. The settings the adapter actually used, including its defaults, are

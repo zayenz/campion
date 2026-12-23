@@ -4,9 +4,10 @@
 # crates/campion-bench/src/manifest.rs defines the format.
 #
 # The recorded cost is the sum of the finite distances from the default source, which is a
-# summary, because the problem has no single objective. The first optimum comes from the
-# oracle, campion_path_search::brute_force. The other two are too large for it, so they are
-# regression values, the solver's own results accepted by its checker. They catch
+# summary, because the problem has no single objective, so every known value is a
+# regression value. The first comes from the oracle, campion_path_search::brute_force. The
+# other two are too large for it, so they are the solver's own results accepted by its
+# checker. They catch
 # regressions, and the checker proves every distance when the manifest test solves each
 # instance again.
 #
@@ -30,7 +31,7 @@ time_limit_seconds = 60
 [[instance]]
 name = "rooted-gnm-10-1.dimacs"
 sha256 = "08a02f50f5661fa0c2ab606fd414505987f55f948b188a963a85b253e420a6ac"
-known = { optimum = "3395" }
+known = { regression = "3395" }
 
 [instance.source.rooted_gnm]
 seed = 1

@@ -3,9 +3,9 @@
 # Tasks: structure
 
 - Total: 33
-- Ready: 2
+- Ready: 1
 - Blocked: 0
-- Done: 31
+- Done: 32
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -41,4 +41,4 @@
 | [structure-030](tasks/030-bring-the-architecture-principle-and-adr-0010-in-line-with-c.md) | Bring the architecture principle and ADR 0010 in line with current practice | done | — |
 | [structure-031](tasks/031-let-pbqp-s-runner-tell-its-algorithms-from-its-configuration.md) | Let PBQP's runner tell its algorithms from its configurations | done | — |
 | [structure-032](tasks/032-label-known-benchmark-values-by-what-they-establish.md) | Label known benchmark values by what they establish | done | — |
-| [structure-033](tasks/033-mark-run-record-costs-that-are-summaries-rather-than-objecti.md) | Mark run-record costs that are summaries rather than objectives | ready | structure-032 |
+| [structure-033](tasks/033-mark-run-record-costs-that-are-summaries-rather-than-objecti.md) | Mark run-record costs that are summaries rather than objectives | done | structure-032 |

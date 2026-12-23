@@ -81,7 +81,7 @@ fn stn_prints_the_start_sum_and_earliest_starts() {
     let output = stn(&fixture("cyclic.project"), &[]);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 2\nassignment: 0 2\n");
+    assert_eq!(text(&output.stdout), "status: Feasible\nsummary: 2\nassignment: 0 2\n");
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn stn_prints_the_minimal_network_on_request() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         text(&output.stdout),
-        "status: Optimal\ncost: 19\nassignment: 0 0 4 6 9\nminimal network: 0 0 4 6 9; -inf 0 4 6 9; \
+        "status: Feasible\nsummary: 19\nassignment: 0 0 4 6 9\nminimal network: 0 0 4 6 9; -inf 0 4 6 9; \
          -inf -6 0 2 5; -inf -inf -inf 0 3; -inf -inf -inf -inf 0\n"
     );
 }

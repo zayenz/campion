@@ -75,8 +75,8 @@ cargo run --release -p campion-cli -- stable-matching two-sided crates/campion-s
 ```
 
 ```text
-status: Optimal
-cost: 6
+status: Feasible
+summary: 6
 assignment: 1 1 2
 ```
 
@@ -85,7 +85,7 @@ stable matching format, which `campion_stable_matching::formats` describes, and 
 be compressed as `.gz`, `.xz` or `.zst`. The file needs an extension, but any extension
 will do; instances use `.stable`. Weights in the file are read and ignored. The
 `assignment` line gives each proposer's receiver, counted from one as in the file, or 0
-for an unmatched proposer, and the `cost` line the number of matched agents.
+for an unmatched proposer, and the `summary` line the number of matched agents.
 
 `--json` prints the run record instead of the summary, and `--help` lists the exit codes.
 A file that cannot be read, a roommates file and an instance that the model refuses print
@@ -212,8 +212,9 @@ All three runs finished with an optimal outcome and no contradiction.
 residents and 3 hospitals and lists of about 70%, stable marriage of 300 by 300 with
 complete lists, and hospitals/residents with 5,000 residents and 200 hospitals of up to 40
 places and lists of about 5%. Every two-sided instance has a stable matching, so every
-instance is feasible. The first optimum comes from the oracle, and the others are
-regression values, the solver's own results accepted by the checker. The manifest test
+instance is feasible. The matched count is a summary, so every known value is a regression
+value. The first comes from the oracle, and the others are the solver's own results
+accepted by the checker. The manifest test
 solves each instance again, checks the result, and compares the smallest with the oracle.
 
 ## References

@@ -43,7 +43,10 @@ fn two_sided_prints_the_proposer_optimal_matching() {
     let output = two_sided(&stable_fixture("hospitals"), &[]);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 6\nassignment: 1 1 2\n");
+    assert_eq!(
+        text(&output.stdout),
+        "status: Feasible\nsummary: 6\nassignment: 1 1 2\n"
+    );
 }
 
 #[test]
@@ -53,7 +56,7 @@ fn the_json_option_prints_the_run_record() {
     assert_eq!(output.status.code(), Some(0));
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(record["solver"]["id"], "stable.gale_shapley");
-    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["status"], "feasible");
     assert_eq!(record["solution"]["cost"], 6);
     assert_eq!(record["solution"]["certificate"], json!([1, 1, 2]));
 }
@@ -72,7 +75,10 @@ fn roommates_prints_each_agents_partner() {
     let output = roommates(&stable_fixture("roommates"));
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 4\nassignment: 4 3 2 1\n");
+    assert_eq!(
+        text(&output.stdout),
+        "status: Feasible\nsummary: 4\nassignment: 4 3 2 1\n"
+    );
 }
 
 #[test]
