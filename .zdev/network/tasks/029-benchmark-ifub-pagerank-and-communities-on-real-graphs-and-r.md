@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-029"
 key = "network-real-graph-benchmarks"
 area = "network"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -42,12 +42,22 @@ Parallel closeness and Brandes stay deferred (see the brief).
 
 ## Done when
 
-- [ ] Manifests run iFUB and PageRank on the SNAP graphs, naming the component used, and the diameter documentation reports searches and time.
-- [ ] Louvain and Leiden have results on less separated planted partitions over several fixed seeds, with original-graph quality and community connectivity, on their documentation pages.
-- [ ] Louvain and Leiden run records carry the exact i128 scaled quality and its scale, `campion-bench` accepts them, and a test round-trips a value beyond i64 through the record reader.
-- [ ] The runner module docs and the Louvain and Leiden documentation pages describe the recorded i128 value and its scale.
+- [x] Manifests run iFUB and PageRank on the SNAP graphs, naming the component used, and the diameter documentation reports searches and time.
+- [x] Louvain and Leiden have results on less separated planted partitions over several fixed seeds, with original-graph quality and community connectivity, on their documentation pages.
+- [x] Louvain and Leiden run records carry the exact i128 scaled quality and its scale, `campion-bench` accepts them, and a test round-trips a value beyond i64 through the record reader.
+- [x] The runner module docs and the Louvain and Leiden documentation pages describe the recorded i128 value and its scale.
 
 ## Validation
 
 - cargo test -p campion-network -p campion-bench -p campion-cli --locked
 - just rust
+
+## Result
+
+Louvain and Leiden record their exact i128 cost and scale, iFUB records its search count, and four new manifests cover SNAP graphs and less separated planted partitions, using a new largest_component source.
+
+Validation:
+
+- cargo test -p campion-network -p campion-bench -p campion-cli --locked passed; clippy with -D warnings and cargo doc --workspace passed
+- just crosscheck: 1,150 ok lines and 0 mismatches
+- Independent verifier: PASS after four documentation and test corrections

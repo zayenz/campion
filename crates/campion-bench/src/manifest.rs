@@ -59,6 +59,17 @@
 //!   entry's `name`, and the entry's own `sha256` covers the extracted bytes, so
 //!   the name's suffixes tell the runner the format and any compression as for
 //!   any other entry.
+//! - A `largest_component` source takes the largest connected component of a
+//!   fetched graph, for the distance measures, which need a connected graph:
+//!   `source = { largest_component = { url = "https://snap.stanford.edu/data/ca-GrQc.txt.gz", sha256 = "...", file = "ca-GrQc.txt.gz" } }`.
+//!   Its `sha256` covers the whole graph's file as fetched, and its `file` is
+//!   that file's plain name, whose suffixes tell the reader its layout and
+//!   compression. The cache keeps the whole file under its checksum and name, as
+//!   a `url` entry of the same name does, so the two share one download. The
+//!   component is written as a DIMACS `p edge` file under the entry's `name`,
+//!   and the entry's own `sha256` covers that file.
+//!   [`LargestComponent::extract`](network::LargestComponent::extract) says
+//!   which component it takes and how it numbers it.
 //! - `known` is optional, and gives one value under the kind of what it
 //!   establishes: `optimum`, a proven optimum; `best_known`, the best known
 //!   feasible cost, which older manifests write as `best_bound`; or
@@ -184,7 +195,7 @@ pub struct Entry {
 impl Entry {
     /// Checks the fields that form a path in the cache, and the options.
     fn validate(&self) -> Result<(), String> {
-        if Path::new(&self.name).file_name() != Some(self.name.as_ref()) {
+        if !is_plain_file_name(&self.name) {
             return Err(format!("'{}' is not a plain file name", self.name));
         }
         if !is_digest(&self.sha256) {
@@ -198,6 +209,20 @@ impl Entry {
                 self.name
             ));
         }
+        if let Source::LargestComponent(component) = &self.source {
+            if !is_digest(&component.sha256) {
+                return Err(format!(
+                    "the sha256 of the original graph of {} is not 64 lower-case hex digits",
+                    self.name
+                ));
+            }
+            if !is_plain_file_name(&component.file) {
+                return Err(format!(
+                    "the original graph's file '{}' of {} is not a plain file name",
+                    component.file, self.name
+                ));
+            }
+        }
         if let Some(truth) = &self.ground_truth
             && !is_digest(&truth.file().sha256)
         {
@@ -210,6 +235,11 @@ impl Entry {
             .validate()
             .map_err(|reason| format!("{} has an invalid option: {reason}", self.name))
     }
+}
+
+/// Returns whether `name` names a file without any directory part.
+fn is_plain_file_name(name: &str) -> bool {
+    Path::new(name).file_name() == Some(name.as_ref())
 }
 
 /// Returns whether `text` is a SHA-256 digest in lower-case hex.
@@ -231,6 +261,8 @@ pub enum Source {
     Url(String),
     /// One member of a `.tar.gz` archive that `curl` fetches.
     Archive(ArchiveMember),
+    /// The largest connected component of a graph file that `curl` fetches.
+    LargestComponent(network::LargestComponent),
     /// The output of [`uniform`](campion_pbqp::generators::uniform).
     Uniform(pbqp::GeneratedUniform),
     /// The output of [`regalloc`](campion_pbqp::generators::regalloc).
@@ -408,6 +440,23 @@ pub(crate) mod tests {
         assert!(archived(DIGEST).validate().is_ok());
         let message = archived(&DIGEST.to_uppercase()).validate().unwrap_err();
         assert!(message.contains("the archive of tiny.pbqp"), "{message}");
+
+        let component = |graph_sha256: &str, file: &str| Entry {
+            source: Source::LargestComponent(network::LargestComponent {
+                url: "file:///unused.txt".to_owned(),
+                sha256: graph_sha256.to_owned(),
+                file: file.to_owned(),
+            }),
+            ..entry("tiny.dimacs", DIGEST)
+        };
+        assert!(component(DIGEST, "graph.txt").validate().is_ok());
+        let message = component(&DIGEST[1..], "graph.txt").validate().unwrap_err();
+        assert!(message.contains("the original graph of tiny.dimacs"), "{message}");
+        let message = component(DIGEST, "../graph.txt").validate().unwrap_err();
+        assert!(
+            message.contains("'../graph.txt' of tiny.dimacs is not a plain file name"),
+            "{message}"
+        );
 
         let judged = |truth_sha256: &str| Entry {
             ground_truth: Some(GroundTruth::Centroids(clustering::TruthFile {

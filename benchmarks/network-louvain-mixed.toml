@@ -1,0 +1,256 @@
+# Less separated planted-partition graphs for communities by seeded, deterministic Louvain,
+# each run with five seeds.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format. The five entries of one graph
+# share its file.
+#
+# The solver runs at resolution 1 with the seed in each entry's options, 0 to 4. The
+# recorded cost is the modularity of the communities scaled by 4m², an exact `i128`, and
+# the certificate holds each node's community and the scale 4m², so the modularity is
+# exactly cost / scale. Louvain is a heuristic, so each run is feasible and no entry holds
+# a known optimum. The manifest test recomputes every cost and scale with
+# campion_network::modularity's evaluator. `just crosscheck` checks the scale against 4m²,
+# recomputes each partition's modularity with NetworkX, counts the communities that are
+# not connected, which Louvain allows, and prints the modularity of NetworkX's own Louvain
+# beside it.
+#
+# Each graph has blocks of equal size and expected degree 20, with a pair of nodes joined
+# with probability `within` inside a block and `between` across blocks. The mixing
+# μ = k_out / k, the expected share of a node's edges that leave its block, is 0.4, 0.5
+# and 0.6 on 1,000 nodes in 10 blocks and 0.5 on 5,000 nodes in 20 blocks, each with
+# about 10,000 or 50,000 edges. The graphs of benchmarks/network-louvain.toml have μ
+# between 0.16 and 0.31. Every graph here is above the detectability threshold of the
+# planted partition, (c_in − c_out)² > q(c_in + (q − 1)c_out) for q blocks and
+# c = n · p: at μ = 0.6 on 10 blocks the left side is about 4,556 and the right about
+# 2,008. The planted partition's own modularity is on the documentation page as a
+# reference.
+#
+# Each sha256 pins planted_partition and the output of the `p edge` writer. A change to
+# either must update this file in the same commit, and earlier results are then not
+# comparable.
+#
+# The measured figures are on its documentation page.
+
+solver = "network.louvain"
+time_limit_seconds = 60
+
+[[instance]]
+name = "planted-partition-10x100-mu40-11.dimacs"
+sha256 = "86122fc4e5e00ab3017cf6933012cb67c2b547097f773c9b4feca772c250d05a"
+options = { seed = 0 }
+
+[instance.source.planted_partition]
+seed = 11
+sizes = [100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+within = [12, 99]
+between = [8, 900]
+
+[[instance]]
+name = "planted-partition-10x100-mu40-11.dimacs"
+sha256 = "86122fc4e5e00ab3017cf6933012cb67c2b547097f773c9b4feca772c250d05a"
+options = { seed = 1 }
+
+[instance.source.planted_partition]
+seed = 11
+sizes = [100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+within = [12, 99]
+between = [8, 900]
+
+[[instance]]
+name = "planted-partition-10x100-mu40-11.dimacs"
+sha256 = "86122fc4e5e00ab3017cf6933012cb67c2b547097f773c9b4feca772c250d05a"
+options = { seed = 2 }
+
+[instance.source.planted_partition]
+seed = 11
+sizes = [100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+within = [12, 99]
+between = [8, 900]
+
+[[instance]]
+name = "planted-partition-10x100-mu40-11.dimacs"
+sha256 = "86122fc4e5e00ab3017cf6933012cb67c2b547097f773c9b4feca772c250d05a"
+options = { seed = 3 }
+
+[instance.source.planted_partition]
+seed = 11
+sizes = [100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+within = [12, 99]
+between = [8, 900]
+
+[[instance]]
+name = "planted-partition-10x100-mu40-11.dimacs"
+sha256 = "86122fc4e5e00ab3017cf6933012cb67c2b547097f773c9b4feca772c250d05a"
+options = { seed = 4 }
+
+[instance.source.planted_partition]
+seed = 11
+sizes = [100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+within = [12, 99]
+between = [8, 900]
+
+[[instance]]
+name = "planted-partition-10x100-mu50-12.dimacs"
+sha256 = "91398957bbc66d57518c9d90c4ee97058634b4d51c126fd63e1f8d8ce200bb12"
+options = { seed = 0 }
+
+[instance.source.planted_partition]
+seed = 12
+sizes = [100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+within = [10, 99]
+between = [10, 900]
+
+[[instance]]
+name = "planted-partition-10x100-mu50-12.dimacs"
+sha256 = "91398957bbc66d57518c9d90c4ee97058634b4d51c126fd63e1f8d8ce200bb12"
+options = { seed = 1 }
+
+[instance.source.planted_partition]
+seed = 12
+sizes = [100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+within = [10, 99]
+between = [10, 900]
+
+[[instance]]
+name = "planted-partition-10x100-mu50-12.dimacs"
+sha256 = "91398957bbc66d57518c9d90c4ee97058634b4d51c126fd63e1f8d8ce200bb12"
+options = { seed = 2 }
+
+[instance.source.planted_partition]
+seed = 12
+sizes = [100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+within = [10, 99]
+between = [10, 900]
+
+[[instance]]
+name = "planted-partition-10x100-mu50-12.dimacs"
+sha256 = "91398957bbc66d57518c9d90c4ee97058634b4d51c126fd63e1f8d8ce200bb12"
+options = { seed = 3 }
+
+[instance.source.planted_partition]
+seed = 12
+sizes = [100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+within = [10, 99]
+between = [10, 900]
+
+[[instance]]
+name = "planted-partition-10x100-mu50-12.dimacs"
+sha256 = "91398957bbc66d57518c9d90c4ee97058634b4d51c126fd63e1f8d8ce200bb12"
+options = { seed = 4 }
+
+[instance.source.planted_partition]
+seed = 12
+sizes = [100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+within = [10, 99]
+between = [10, 900]
+
+[[instance]]
+name = "planted-partition-10x100-mu60-13.dimacs"
+sha256 = "3b600414077d2d8de64ea1be9eeeb16a03c98cca65d15c61d2ff4250c6566bc5"
+options = { seed = 0 }
+
+[instance.source.planted_partition]
+seed = 13
+sizes = [100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+within = [8, 99]
+between = [12, 900]
+
+[[instance]]
+name = "planted-partition-10x100-mu60-13.dimacs"
+sha256 = "3b600414077d2d8de64ea1be9eeeb16a03c98cca65d15c61d2ff4250c6566bc5"
+options = { seed = 1 }
+
+[instance.source.planted_partition]
+seed = 13
+sizes = [100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+within = [8, 99]
+between = [12, 900]
+
+[[instance]]
+name = "planted-partition-10x100-mu60-13.dimacs"
+sha256 = "3b600414077d2d8de64ea1be9eeeb16a03c98cca65d15c61d2ff4250c6566bc5"
+options = { seed = 2 }
+
+[instance.source.planted_partition]
+seed = 13
+sizes = [100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+within = [8, 99]
+between = [12, 900]
+
+[[instance]]
+name = "planted-partition-10x100-mu60-13.dimacs"
+sha256 = "3b600414077d2d8de64ea1be9eeeb16a03c98cca65d15c61d2ff4250c6566bc5"
+options = { seed = 3 }
+
+[instance.source.planted_partition]
+seed = 13
+sizes = [100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+within = [8, 99]
+between = [12, 900]
+
+[[instance]]
+name = "planted-partition-10x100-mu60-13.dimacs"
+sha256 = "3b600414077d2d8de64ea1be9eeeb16a03c98cca65d15c61d2ff4250c6566bc5"
+options = { seed = 4 }
+
+[instance.source.planted_partition]
+seed = 13
+sizes = [100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+within = [8, 99]
+between = [12, 900]
+
+[[instance]]
+name = "planted-partition-20x250-mu50-14.dimacs"
+sha256 = "2c6edfbfa7b9f717f137cbc3dfb80856d4406b92f290aae2d235588de63695b2"
+options = { seed = 0 }
+
+[instance.source.planted_partition]
+seed = 14
+sizes = [250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250]
+within = [10, 249]
+between = [10, 4750]
+
+[[instance]]
+name = "planted-partition-20x250-mu50-14.dimacs"
+sha256 = "2c6edfbfa7b9f717f137cbc3dfb80856d4406b92f290aae2d235588de63695b2"
+options = { seed = 1 }
+
+[instance.source.planted_partition]
+seed = 14
+sizes = [250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250]
+within = [10, 249]
+between = [10, 4750]
+
+[[instance]]
+name = "planted-partition-20x250-mu50-14.dimacs"
+sha256 = "2c6edfbfa7b9f717f137cbc3dfb80856d4406b92f290aae2d235588de63695b2"
+options = { seed = 2 }
+
+[instance.source.planted_partition]
+seed = 14
+sizes = [250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250]
+within = [10, 249]
+between = [10, 4750]
+
+[[instance]]
+name = "planted-partition-20x250-mu50-14.dimacs"
+sha256 = "2c6edfbfa7b9f717f137cbc3dfb80856d4406b92f290aae2d235588de63695b2"
+options = { seed = 3 }
+
+[instance.source.planted_partition]
+seed = 14
+sizes = [250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250]
+within = [10, 249]
+between = [10, 4750]
+
+[[instance]]
+name = "planted-partition-20x250-mu50-14.dimacs"
+sha256 = "2c6edfbfa7b9f717f137cbc3dfb80856d4406b92f290aae2d235588de63695b2"
+options = { seed = 4 }
+
+[instance.source.planted_partition]
+seed = 14
+sizes = [250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250]
+within = [10, 249]
+between = [10, 4750]

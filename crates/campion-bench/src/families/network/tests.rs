@@ -1,12 +1,13 @@
 //! The tests of the network family's manifests.
 
+use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process;
 
 use campion_core::Status;
-use campion_graph::NodeId;
+use campion_graph::{Graph, NodeId};
 use campion_network::betweenness;
 use campion_network::brute_force::{self as network_oracles, DistanceMatrix};
 use campion_network::closeness;
@@ -18,13 +19,14 @@ use campion_network::katz::{self, Katz};
 use campion_network::modularity::{DEFAULT_RESOLUTION, Instance, Objective};
 use campion_network::pagerank::{self, PageRank};
 use campion_network::runner::{
-    ClosenessCertificate, HitsIteration, KatzIteration, Leiden, LinkFile, Louvain, PowerIteration,
+    ClosenessCertificate, CommunityCertificate, HitsIteration, KatzIteration, LinkFile, PowerIteration,
     ShiftedPowerIteration,
 };
 use campion_runner::{Adapter, CostValue, read, run};
 
 use crate::cache::Cache;
 use crate::manifest::{Manifest, Source};
+use crate::options::Options;
 
 #[test]
 fn the_diameter_manifest_holds_checked_results() {
@@ -60,8 +62,12 @@ fn assert_diameter_manifest_holds(name: &str) -> usize {
         let instance = graph.instance().unwrap();
         let found = diameter::solve(&instance).unwrap();
         assert_eq!(instance.check_diameter(&found), Ok(()), "{}", entry.name);
-        let witness: Vec<usize> = found.witness.iter().map(|node| node.index()).collect();
-        assert_eq!(solution.certificate, witness, "{}", entry.name);
+        assert_eq!(
+            solution.certificate.pair,
+            found.witness.map(NodeId::index),
+            "{}",
+            entry.name
+        );
         let length = i64::try_from(found.length).unwrap();
         assert_eq!(solution.cost, CostValue::Integer(length.into()), "{}", entry.name);
 
@@ -422,83 +428,79 @@ fn the_hits_manifest_holds_checked_results() {
 }
 
 #[test]
-fn the_louvain_manifest_holds_checked_results() {
-    let name = "network-louvain";
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
-    let manifest = Manifest::load(&path).unwrap();
-    let adapter = Louvain::default();
-    assert_eq!(manifest.solver, adapter.solver().id);
-    let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
-    let cache = Cache::new(directory.clone());
-    let mut oracle_checks = 0;
-
-    for entry in &manifest.instances {
-        assert!(entry.known.is_none(), "{} claims a known value", entry.name);
-        let file = cache.instance(entry).unwrap();
-        let record = run(&adapter, &file, manifest.limits()).unwrap();
-        assert_eq!(record.status, Status::Feasible, "{}", entry.name);
-
-        let solution = record.solution.unwrap();
-        // The checksum ties this graph to the file.
-        let Source::PlantedPartition(generator) = &entry.source else {
-            panic!("{} is not a planted partition", entry.name);
-        };
-        let graph = generator.graph().unwrap();
-        let instance = Instance::unweighted((&graph).into()).unwrap();
-        let modularity = instance.modularity(&solution.certificate, DEFAULT_RESOLUTION).unwrap();
-        let scaled = i64::try_from(modularity.scaled).unwrap();
-        assert_eq!(solution.cost, CostValue::Integer(scaled.into()), "{}", entry.name);
-
-        if graph.node_count() <= 32 {
-            let modularity = Objective::Modularity;
-            let found =
-                network_oracles::improving_move(&graph, None, &solution.certificate, modularity, DEFAULT_RESOLUTION);
-            assert_eq!(found, None, "{}", entry.name);
-            oracle_checks += 1;
-        }
-    }
-    assert_eq!(oracle_checks, 1);
-    fs::remove_dir_all(directory).unwrap();
+fn the_louvain_manifests_hold_checked_results() {
+    assert_eq!(
+        assert_community_manifest_holds("network-louvain", crate::louvain_adapter),
+        1
+    );
+    assert_eq!(
+        assert_community_manifest_holds("network-louvain-mixed", crate::louvain_adapter),
+        0
+    );
 }
 
 #[test]
-fn the_leiden_manifest_holds_checked_results() {
-    let name = "network-leiden";
+fn the_leiden_manifests_hold_checked_results() {
+    assert_eq!(
+        assert_community_manifest_holds("network-leiden", crate::leiden_adapter),
+        1
+    );
+    assert_eq!(
+        assert_community_manifest_holds("network-leiden-mixed", crate::leiden_adapter),
+        0
+    );
+}
+
+/// Runs every entry of the Louvain or Leiden manifest `name` with the adapter that `build`
+/// makes from its options, requires a feasible run without a known value, and compares the
+/// cost and scale with the evaluator's exact modularity. Leiden's communities must each be
+/// connected, and on a graph of at most 32 nodes no single node may move to raise the
+/// modularity. Returns how many graphs that oracle checked.
+fn assert_community_manifest_holds<A>(name: &str, build: fn(&Options) -> Result<A, String>) -> usize
+where
+    A: Adapter<Assignment = CommunityCertificate>,
+{
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
     let manifest = Manifest::load(&path).unwrap();
-    let adapter = Leiden::default();
-    assert_eq!(manifest.solver, adapter.solver().id);
     let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
     let cache = Cache::new(directory.clone());
+    let leiden = manifest.solver == "network.leiden";
+    let mut graphs: HashMap<&str, Graph> = HashMap::new();
     let mut oracle_checks = 0;
 
     for entry in &manifest.instances {
         assert!(entry.known.is_none(), "{} claims a known value", entry.name);
+        let adapter = build(&entry.options).unwrap();
+        assert_eq!(manifest.solver, adapter.solver().id);
         let file = cache.instance(entry).unwrap();
         let record = run(&adapter, &file, manifest.limits()).unwrap();
         assert_eq!(record.status, Status::Feasible, "{}", entry.name);
+        assert_eq!(record.costs.cost_type, "i128", "{}", entry.name);
 
         let solution = record.solution.unwrap();
-        // The checksum ties this graph to the file.
-        let Source::PlantedPartition(generator) = &entry.source else {
-            panic!("{} is not a planted partition", entry.name);
-        };
-        let graph = generator.graph().unwrap();
-        let instance = Instance::unweighted((&graph).into()).unwrap();
-        let modularity = instance.modularity(&solution.certificate, DEFAULT_RESOLUTION).unwrap();
-        let scaled = i64::try_from(modularity.scaled).unwrap();
-        assert_eq!(solution.cost, CostValue::Integer(scaled.into()), "{}", entry.name);
-        let disconnected = network_oracles::disconnected_block(&graph, None, &solution.certificate);
-        assert_eq!(disconnected, None, "{}", entry.name);
+        // The checksum ties this graph to the file. The seeds of one graph share it.
+        let graph = graphs.entry(&entry.name).or_insert_with(|| {
+            let Source::PlantedPartition(generator) = &entry.source else {
+                panic!("{} is not a planted partition", entry.name);
+            };
+            generator.graph().unwrap()
+        });
+        let labels = &solution.certificate.labels;
+        let instance = Instance::unweighted((&*graph).into()).unwrap();
+        let modularity = instance.modularity(labels, DEFAULT_RESOLUTION).unwrap();
+        assert_eq!(solution.cost, CostValue::Integer(modularity.scaled), "{}", entry.name);
+        assert_eq!(solution.certificate.scale, modularity.scale, "{}", entry.name);
+        if leiden {
+            let disconnected = network_oracles::disconnected_block(graph, None, labels);
+            assert_eq!(disconnected, None, "{}", entry.name);
+        }
 
         if graph.node_count() <= 32 {
-            let modularity = Objective::Modularity;
-            let found =
-                network_oracles::improving_move(&graph, None, &solution.certificate, modularity, DEFAULT_RESOLUTION);
+            let found = network_oracles::improving_move(graph, None, labels, Objective::Modularity, DEFAULT_RESOLUTION);
             assert_eq!(found, None, "{}", entry.name);
             oracle_checks += 1;
         }
     }
-    assert_eq!(oracle_checks, 1);
     fs::remove_dir_all(directory).unwrap();
+    oracle_checks
 }

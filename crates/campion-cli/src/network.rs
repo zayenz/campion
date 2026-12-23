@@ -7,9 +7,9 @@ use campion_graph::{NodeId, Ratio};
 use campion_network::modularity::Objective;
 use campion_network::pagerank::Dangling;
 use campion_network::runner::{
-    BetweennessCertificate, Brandes, ClosenessCertificate, ClosenessSearch, EigenvectorCertificate, HitsCertificate,
-    HitsIteration, Ifub, KatzCertificate, KatzIteration, Leiden, Louvain, PageRankCertificate, PowerIteration,
-    ShiftedPowerIteration, TakesKosters,
+    BetweennessCertificate, Brandes, ClosenessCertificate, ClosenessSearch, CommunityCertificate, DiameterCertificate,
+    EigenvectorCertificate, HitsCertificate, HitsIteration, Ifub, KatzCertificate, KatzIteration, Leiden, Louvain,
+    PageRankCertificate, PowerIteration, ShiftedPowerIteration, TakesKosters,
 };
 use clap::{Args, Subcommand, ValueEnum};
 
@@ -19,9 +19,9 @@ use crate::{Certificate, EXIT_CODES, GraphFileArgs, solve, spaced};
 pub(crate) enum Command {
     /// Find the diameter, the largest distance from one node to another, of a connected
     /// graph by iFUB, or of a strongly connected digraph by a search from every node, with
-    /// two nodes that far apart, counted from zero. A distance counts edges, ignoring
-    /// self-loops and counting parallel edges once, or with `--weighted` sums weights,
-    /// taking the lightest parallel edge
+    /// two nodes that far apart, counted from zero, and the number of searches it ran. A
+    /// distance counts edges, ignoring self-loops and counting parallel edges once, or with
+    /// `--weighted` sums weights, taking the lightest parallel edge
     #[command(after_help = EXIT_CODES)]
     Diameter(DistanceArgs),
     /// Find each node's eccentricity, its largest distance to another node, counted from
@@ -77,8 +77,9 @@ pub(crate) enum Command {
     /// communities while that raises the modularity, and ends where no single node can
     /// move to raise it. Each node's community is counted from zero, numbered in order of
     /// its lowest node. The cost is the modularity scaled by q·4m² for resolution p/q and
-    /// m edges, an exact integer, and the status is feasible, since Louvain is a heuristic.
-    /// The graph's simple graph counts, without self-loops and with parallel edges once
+    /// m edges, an exact integer, printed with the scale q·4m², so the modularity is
+    /// exactly cost / scale. The status is feasible, since Louvain is a heuristic. The
+    /// graph's simple graph counts, without self-loops and with parallel edges once
     #[command(after_help = EXIT_CODES)]
     Louvain(LouvainArgs),
     /// Find connected communities by seeded Leiden, which moves single nodes, refines each
@@ -86,9 +87,10 @@ pub(crate) enum Command {
     /// the modularity, or with `--cpm` the constant Potts model, and ends where no single
     /// node can move to raise it. Each node's community is counted from zero, numbered in
     /// order of its lowest node. The cost is the modularity scaled by q·4m², or the CPM
-    /// quality scaled by q, for resolution p/q and m edges, an exact integer, and the
-    /// status is feasible, since Leiden is a heuristic. The graph's simple graph counts,
-    /// without self-loops and with parallel edges once
+    /// quality scaled by q, for resolution p/q and m edges, an exact integer, printed with
+    /// its scale, so the quality is exactly cost / scale. The status is feasible, since
+    /// Leiden is a heuristic. The graph's simple graph counts, without self-loops and with
+    /// parallel edges once
     #[command(after_help = EXIT_CODES)]
     Leiden(LeidenArgs),
 }
@@ -340,6 +342,20 @@ fn parse_resolution(text: &str) -> Result<Ratio, String> {
 enum DanglingPolicy {
     Personalisation,
     Uniform,
+}
+
+/// The witness pair on one `pair` line, then the number of searches.
+impl Certificate for DiameterCertificate {
+    fn summary(&self) -> String {
+        format!("pair: {}\nsearches: {}", spaced(&self.pair), self.searches)
+    }
+}
+
+/// Each node's community on one `labels` line, then the scale of the cost.
+impl Certificate for CommunityCertificate {
+    fn summary(&self) -> String {
+        format!("labels: {}\nscale: {}", spaced(&self.labels), self.scale)
+    }
 }
 
 /// The scores on one `scores` line, and for closeness the exact values on an `exact` line.

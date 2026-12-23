@@ -4,8 +4,8 @@
 # crates/campion-bench/src/manifest.rs defines the format.
 #
 # The solver runs with its defaults: resolution 1 and seed 0. The recorded cost is the
-# modularity of the communities scaled by 4m², an exact integer, and the certificate holds
-# each node's community. Louvain is a heuristic, so each run is feasible and no entry
+# modularity of the communities scaled by 4m², an exact `i128`, and the certificate holds
+# each node's community and the scale 4m². Louvain is a heuristic, so each run is feasible and no entry
 # holds a known optimum. The manifest test recomputes every cost with
 # campion_network::modularity's evaluator, and on the smallest graph confirms with
 # campion_network::brute_force::improving_move that no single node can move to raise it.

@@ -127,7 +127,8 @@ cargo run --release -p campion-cli -- network diameter crates/campion-network/te
 ```text
 status: Optimal
 cost: 4
-assignment: 1 6
+pair: 1 6
+searches: 7
 ```
 
 `campion network diameter` reads a DIMACS `p sp` file as a digraph, and a DIMACS `p edge`
@@ -138,9 +139,14 @@ banner decides the layout, whatever the extension. Otherwise the extension does:
 Matrix Market, and any other extension is an error. `campion_graph::formats` documents the
 layouts. An edge list's nodes are its ids in ascending order.
 
-The `cost` line is the diameter, and the `assignment` line the witness pair, two nodes
-counted from zero, the distance running from the first to the second. Here a six-cycle with
-a pendant node 6 on node 4 has diameter 4, from node 1 to node 6.
+The `cost` line is the diameter, and the `pair` line the witness pair, two nodes counted
+from zero, the distance running from the first to the second. The `searches` line counts
+the breadth-first or Dijkstra searches the solve ran: on a graph four for 4-Sweep, one from
+the centre and one from each node iFUB logged, and on a digraph one from every node. Here a
+six-cycle with a pendant node 6 on node 4 has diameter 4, from node 1 to node 6, and iFUB
+logged two nodes beyond its threshold, so it ran 7 searches. On so small a graph that is
+as many as one from every node, but on the public graphs under
+[Measured results](#measured-results) it is far below n.
 
 Without `--weighted` the command counts edges and ignores each edge's weight. With it, it
 uses the weights of a `p edge` file, where an edge without one weighs 1, a `p sp` file, a
@@ -156,7 +162,8 @@ cargo run --release -p campion-cli -- network diameter --weighted crates/campion
 ```text
 status: Optimal
 cost: 7
-assignment: 0 3
+pair: 0 3
+searches: 4
 ```
 
 This `p sp` file is a directed four-cycle with a chord, and with weights node 0 is 7 from
@@ -164,10 +171,11 @@ node 3, by way of nodes 1 and 2. Counting arcs instead, its diameter is 3, from 
 node 0.
 
 `--json` prints the run record instead of the summary, with `weighted` in the solver
-configuration, and `--help` lists the exit codes. An instance that cannot be read, an empty
-graph, a disconnected graph and a digraph that is not strongly connected print an error and
-exit with code 1. The outcome is always optimal, and `statistics.nodes` is zero, because it
-does not count search nodes.
+configuration and a certificate of the `pair` and the number of `searches`, and `--help`
+lists the exit codes. An instance that cannot be read, an empty graph, a disconnected
+graph and a digraph that is not strongly connected print an error and exit with code 1.
+The outcome is always optimal, and `statistics.nodes` is zero, because it does not count
+search nodes.
 
 ## Rust
 
@@ -371,9 +379,33 @@ just bench benchmarks/network-diameter.toml > target/network-diameter.jsonl
 just bench benchmarks/network-diameter-weighted.toml > target/network-diameter-weighted.jsonl
 ```
 
+`benchmarks/network-diameter-public.toml` runs iFUB on three public graphs from SNAP, which
+`campion-bench` fetches into its cache and checks by sha256, and which are never committed:
+
+- `ca-GrQc-largest-component.dimacs`, the largest connected component of the General
+  Relativity collaboration network `ca-GrQc`;
+- `ca-HepTh-largest-component.dimacs`, the largest connected component of the High Energy
+  Physics Theory collaboration network `ca-HepTh`;
+- `facebook_combined.txt.gz`, the combined Facebook ego networks, which are one component
+  of 4,039 nodes, used whole.
+
+Both collaboration networks are disconnected, and the diameter needs a connected graph, so
+their entries use a `largest_component` source. It reads SNAP's whole edge list, keeps the
+connected component with the most nodes, the one holding the lowest node id on a tie,
+numbers its nodes from one in ascending id order, and writes its edges in input order as a
+DIMACS `p edge` file, which the entry's sha256 pins. NetworkX's `connected_components`
+finds the same components. The known diameters are NetworkX's on those files: 17, 18 and
+8. SNAP's pages list 17 for `ca-HepTh`, but NetworkX and iFUB both find 18 on its largest
+component. The manifest fetches, so no test runs it:
+
+```sh
+just bench benchmarks/network-diameter-public.toml > target/network-diameter-public.jsonl
+```
+
 `just crosscheck` compares each diameter with NetworkX's `diameter`, with `usebounds`, on
-the simple graph of every graph instance of both manifests, and on the digraph of every `p sp`
-instance, with the lightest of parallel edges' weights where the entry is weighted.
+the simple graph of every graph instance of the three manifests, and on the digraph of
+every `p sp` instance, with the lightest of parallel edges' weights where the entry is
+weighted.
 
 ## Measured results
 
@@ -402,3 +434,24 @@ committed.
 | `grid-digraph-4x4-1.dimacs` | weighted = true | 2469 | 35.958 |
 | `ring-of-cliques-800x5-1.dimacs` | weighted = true | 2624 | 597,693.000 |
 | `grid-digraph-30x30-1.dimacs` | weighted = true | 14994 | 75,509.459 |
+
+### Public graphs
+
+These figures come from `benchmarks/network-diameter-public.toml`, which has a 60-second
+time limit. They were measured with the change that added this manifest, on top of
+commit `261e875e`, built with rustc 1.98.1, on the same Apple M1 Max, in five
+interleaved rounds of the public diameter, PageRank, Louvain and Leiden manifests. The
+machine's one-minute load average was between 145 and 156, so they were measured under
+load, and absolute times may be high. Every round gave the same diameter, witness and
+number of searches, and none contradicted a known value. The time is that of the solve
+alone, the median and the range over the five rounds. Edges count the simple graph's,
+each collaboration once, and Searches/n is the number of searches over the nodes.
+
+| Instance | Nodes | Edges | Diameter | Searches | Searches/n | Median µs | Range µs |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `ca-GrQc-largest-component.dimacs` | 4,158 | 13,422 | 17 | 29 | 0.0070 | 3,655.8 | 3,599.2–3,696.4 |
+| `ca-HepTh-largest-component.dimacs` | 8,638 | 24,806 | 18 | 10 | 0.0012 | 3,223.2 | 3,169.9–4,362.0 |
+| `facebook_combined.txt.gz` | 4,039 | 88,234 | 8 | 60 | 0.0149 | 11,135.8 | 11,036.2–11,158.0 |
+
+iFUB ran at most 60 searches on these graphs, where a search from every node would run
+thousands, so a solve costs a few dozen breadth-first searches.

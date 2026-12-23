@@ -81,8 +81,9 @@ times 1000 rounded half up, as Rust's `f64::round` rounds a positive value.
 
 For `network.pagerank` it runs `campion network pagerank` with its defaults, with
 `--dangling uniform`, with `--alpha 0.5` and with `--personalise 1`, and compares each
-score vector with NetworkX's `pagerank` on the multigraph, read with Iris, in which every
-parallel edge and self-loop is a link. The 1-norm distance must be within the sum of the
+score vector with NetworkX's `pagerank` on the multigraph, read with Iris, or from an
+edge list as Campion compacts its ids, in which every parallel edge and self-loop is a
+link. The 1-norm distance must be within the sum of the
 two error bounds: Campion's residual over 1 - alpha, and NetworkX's, which stops when a
 step moves the vector by less than N times its tolerance, so that its residual is below
 alpha times that. NetworkX runs with a tolerance of 1e-10 per node here.
@@ -135,19 +136,23 @@ multiplicity. Both normalise each vector to sum 1. NetworkX stops when a step mo
 hubs, scaled to a largest entry of 1, by less than its tolerance in the 1-norm, 1e-11
 here, and the largest entry of either difference must be within 1e-9.
 
-For `network.louvain` it runs `campion network louvain` with its defaults, resolution 1
-and seed 0, and recomputes the modularity of Campion's communities with NetworkX's
-`modularity` on the simple graph, which must be the recorded cost over 4m². Louvain is a
-heuristic, and NetworkX's `louvain_communities` finds another partition, so the
-modularity of NetworkX's partition, with seed 0, is printed beside it as a reference and
-never fails the check.
+For `network.louvain` it runs `campion network louvain` at resolution 1, with `--seed`
+where the manifest entry's options set `seed`, and otherwise seed 0. The record's cost is
+the modularity scaled by 4m², an exact integer, and its certificate holds each node's
+community and that scale. It compares the scale exactly with 4m² for the m edges of the
+simple graph, and the modularity, the cost over the scale as an exact fraction, with
+NetworkX's `modularity` of Campion's communities on the simple graph. Louvain may leave a
+community disconnected, so it prints the number of communities whose subgraph is not
+connected by NetworkX's `is_connected` as information that never fails the check.
+Louvain is a heuristic, and NetworkX's `louvain_communities` finds another partition, so
+the modularity of NetworkX's partition, with seed 0, is printed beside it as a reference
+and never fails the check.
 
-For `network.leiden` it runs `campion network leiden` with its defaults, modularity at
-resolution 1 and seed 0, recomputes the modularity of Campion's communities with
-NetworkX's `modularity` in the same way, and counts the communities whose subgraph is not
-connected by NetworkX's `is_connected`, which must be none. The modularity of NetworkX's
-`leiden_communities` with `metric="modularity"`, whose default is CPM, and seed 0 is
-printed beside it as a reference and never fails the check. A NetworkX that has
+For `network.leiden` it runs `campion network leiden` for modularity at resolution 1, with
+`--seed` as for `network.louvain`, compares the scale and the modularity in the same way,
+and counts the communities whose subgraph is not connected, which must be none. The
+modularity of NetworkX's `leiden_communities` with `metric="modularity"`, whose default
+is CPM, and seed 0 is printed beside it as a reference and never fails the check. A NetworkX that has
 `leiden_communities` only through a backend raises `NotImplementedError`, and then its
 `louvain_communities` gives the reference instead.
 
@@ -857,10 +862,14 @@ def unweighted_simple_graph(path: Path) -> Any:
 
 @cache
 def multigraph_ends(path: Path) -> tuple[bool, int, list[tuple[int, int]]]:
-    """Reads a `p sp` file as arcs and a `p edge` file as edges, with Iris, and returns
-    whether they are directed, the node count and the ends of each in file order, keeping
-    every parallel edge and self-loop and ignoring weights. Nodes count from one."""
+    """Reads a `p sp` file as arcs and a `p edge` file as edges, with Iris, or an edge list
+    as edges by `read_unweighted`, and returns whether they are directed, the node count
+    and the ends of each in file order, keeping every parallel edge and self-loop and
+    ignoring weights. Nodes count from one."""
     text = read_text(path)
+    if layout(path, text) == "edge list":
+        nodes, edges = read_unweighted(path)
+        return False, nodes, edges
     directed = problem_of(text) == "sp"
     spec, ends = (SHORTEST_PATH_SPEC, ("tail", "head")) if directed else (EDGE_SPEC, ("first", "second"))
     data = iris.Spec.load(spec).read(text.encode(), origin=str(path))
@@ -869,9 +878,9 @@ def multigraph_ends(path: Path) -> tuple[bool, int, list[tuple[int, int]]]:
 
 
 def link_graph(path: Path) -> Any:
-    """Reads a `p sp` file as a NetworkX multi-digraph, and a `p edge` file as a multigraph,
-    with Iris, keeping every parallel edge and self-loop and ignoring weights. Nodes count
-    from one."""
+    """Reads a `p sp` file as a NetworkX multi-digraph, and a `p edge` file or an edge list
+    as a multigraph, as `multigraph_ends` does, keeping every parallel edge and self-loop
+    and ignoring weights. Nodes count from one."""
     directed, nodes, ends = multigraph_ends(path)
     graph = nx.MultiDiGraph() if directed else nx.MultiGraph()
     graph.add_nodes_from(range(1, nodes + 1))
@@ -1010,35 +1019,29 @@ def hits_checks(binary: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
         yield f"hits {side}", verdict, "within tolerance"
 
 
-def louvain_checks(binary: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
-    """Yields Campion's modularity, the recorded cost over 4m², beside NetworkX's
-    recomputation, and then the modularity of NetworkX's Louvain as a reference that
-    always agrees with itself."""
+def louvain_checks(binary: str, path: Path, options: dict[str, Any]) -> Iterator[tuple[str, Any, Any]]:
+    """Yields the checks of quality_checks, then the number of Campion's communities that
+    are not connected, against itself, since Louvain allows them, and the modularity of
+    NetworkX's Louvain as a reference that always agrees with itself."""
     graph = unweighted_simple_graph(path)
-    record = campion(binary, "louvain", path, family="network")
-    communities: dict[int, set[int]] = {}
-    for node, label in enumerate(certificate(record), 1):
-        communities.setdefault(label, set()).add(node)
-    edges = graph.number_of_edges()
-    yield "modularity", cost(record) / (4 * edges * edges), nx.community.modularity(graph, communities.values())
+    record = campion(binary, "louvain", path, *seed_flags(options), family="network")
+    communities = communities_of(record)
+    yield from quality_checks(graph, record, communities)
+    disconnected = disconnected_communities(graph, communities)
+    yield "disconnected", disconnected, disconnected
     reference = nx.community.modularity(graph, nx.community.louvain_communities(graph, seed=0))
     yield "networkx louvain", reference, reference
 
 
-def leiden_checks(binary: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
-    """Yields Campion's modularity, the recorded cost over 4m², beside NetworkX's
-    recomputation, the number of Campion's communities that are not connected against
-    none, and then the modularity of NetworkX's Leiden, or of its Louvain without a
-    pure-Python Leiden, as a reference that always agrees with itself."""
+def leiden_checks(binary: str, path: Path, options: dict[str, Any]) -> Iterator[tuple[str, Any, Any]]:
+    """Yields the checks of quality_checks, the number of Campion's communities that are
+    not connected against none, and then the modularity of NetworkX's Leiden, or of its
+    Louvain without a pure-Python Leiden, as a reference that always agrees with itself."""
     graph = unweighted_simple_graph(path)
-    record = campion(binary, "leiden", path, family="network")
-    communities: dict[int, set[int]] = {}
-    for node, label in enumerate(certificate(record), 1):
-        communities.setdefault(label, set()).add(node)
-    edges = graph.number_of_edges()
-    yield "modularity", cost(record) / (4 * edges * edges), nx.community.modularity(graph, communities.values())
-    disconnected = sum(not nx.is_connected(graph.subgraph(community)) for community in communities.values())
-    yield "disconnected", disconnected, 0
+    record = campion(binary, "leiden", path, *seed_flags(options), family="network")
+    communities = communities_of(record)
+    yield from quality_checks(graph, record, communities)
+    yield "disconnected", disconnected_communities(graph, communities), 0
     try:
         found = nx.community.leiden_communities(graph, metric="modularity", seed=0)
         method = "leiden"
@@ -1047,6 +1050,36 @@ def leiden_checks(binary: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
         method = "louvain"
     reference = nx.community.modularity(graph, found)
     yield f"networkx {method}", reference, reference
+
+
+def seed_flags(options: dict[str, Any]) -> list[str]:
+    """Returns the `--seed` flag of a manifest entry's `seed` option, if it has one."""
+    return ["--seed", str(options["seed"])] if "seed" in options else []
+
+
+def communities_of(record: dict[str, Any]) -> list[set[int]]:
+    """Returns the communities of a Louvain or Leiden run record, as sets of nodes counted
+    from one."""
+    communities: dict[int, set[int]] = {}
+    for node, label in enumerate(certificate(record)["labels"], 1):
+        communities.setdefault(label, set()).add(node)
+    return list(communities.values())
+
+
+def quality_checks(graph: Any, record: dict[str, Any], communities: list[set[int]]) -> Iterator[tuple[str, Any, Any]]:
+    """Yields the recorded scale against 4m², and the modularity, the recorded cost over
+    that scale, against NetworkX's modularity of the same communities. A graph without
+    edges has scale 0 and modularity 0."""
+    scale = certificate(record)["scale"]
+    edges = graph.number_of_edges()
+    yield "scale", scale, 4 * edges * edges
+    modularity = Fraction(cost(record), scale) if scale else Fraction(0)
+    yield "modularity", float(modularity), nx.community.modularity(graph, communities)
+
+
+def disconnected_communities(graph: Any, communities: list[set[int]]) -> int:
+    """Returns how many of the communities induce a subgraph that is not connected."""
+    return sum(not nx.is_connected(graph.subgraph(community)) for community in communities)
 
 
 @dataclass(frozen=True)
@@ -1509,9 +1542,9 @@ def checks(binary: str, solver: str, path: Path, options: dict[str, Any]) -> Ite
         case "network.hits":
             yield from hits_checks(binary, path)
         case "network.louvain":
-            yield from louvain_checks(binary, path)
+            yield from louvain_checks(binary, path, options)
         case "network.leiden":
-            yield from leiden_checks(binary, path)
+            yield from leiden_checks(binary, path, options)
         case "flow.ssp" | "flow.network_simplex":
             for algorithm in ("ssp", "network-simplex"):
                 ours = cost(campion(binary, "min-cost", path, "--algorithm", algorithm, family="flow"))

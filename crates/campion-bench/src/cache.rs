@@ -3,7 +3,9 @@
 //! A file's name starts with its checksum, so entries with the same name cannot
 //! collide, and ends with the entry's name, which keeps the suffixes that the
 //! runner reads. An archive that an entry takes its file from is kept as its
-//! checksum with `.tar.gz`, so the entries that share it fetch it once. An
+//! checksum with `.tar.gz`, so the entries that share it fetch it once. A graph
+//! that an entry takes its largest component from is kept as its checksum and
+//! file name, as a `url` entry of that name is, so the two fetch it once. An
 //! entry's ground-truth file is kept as its checksum, the entry's name and
 //! `.truth`. Only verified files reach their final name.
 
@@ -16,6 +18,7 @@ use campion_runner::sha256_hex;
 use flate2::read::GzDecoder;
 
 use crate::families::clustering::TruthFile;
+use crate::families::network::LargestComponent;
 use crate::manifest::{ArchiveMember, Entry, Source};
 use crate::{BenchError, Pinned};
 
@@ -42,6 +45,7 @@ impl Cache {
             |part| match &entry.source {
                 Source::Url(url) => fetch(url, &entry.name, part),
                 Source::Archive(archive) => self.extract(archive, &entry.name, part),
+                Source::LargestComponent(component) => self.largest_component(component, &entry.name, part),
                 Source::Uniform(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::Regalloc(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::Grid(generator) => materialise(generator.generate(), &entry.name, part),
@@ -115,6 +119,20 @@ impl Cache {
             reason,
         })?;
         fs::write(part, member).map_err(|source| cache_error(part, source))
+    }
+
+    /// Writes the largest component of the original graph to `part`, after fetching the
+    /// graph into the cache if it lacks it. The graph is checked before it is read.
+    fn largest_component(&self, component: &LargestComponent, name: &str, part: &Path) -> Result<(), BenchError> {
+        let file_name = format!("{}-{}", component.sha256, component.file);
+        let path = self.verified(&file_name, &component.sha256, name, Pinned::Original, |part| {
+            fetch(&component.url, name, part)
+        })?;
+        let file = campion_runner::open(&path).map_err(|error| BenchError::Extract {
+            name: name.to_owned(),
+            reason: error.to_string(),
+        })?;
+        materialise(component.extract(&file.format, &file.bytes), name, part)
     }
 
     /// Returns the path of `file_name` in the cache, after checking it against

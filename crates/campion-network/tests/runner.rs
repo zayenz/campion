@@ -19,13 +19,15 @@ use campion_graph::{Digraph, Graph, NodeId, Ratio};
 use campion_network::eigenvector;
 use campion_network::hits;
 use campion_network::katz;
-use campion_network::modularity::Objective;
+use campion_network::modularity::{Instance, Objective};
 use campion_network::pagerank::{self, Dangling};
 use campion_network::runner::{
-    BetweennessCertificate, Brandes, BruteForce, ClosenessCertificate, ClosenessSearch, HitsIteration, Ifub,
-    KatzIteration, Leiden, LinkFile, Louvain, PowerIteration, ShiftedPowerIteration, TakesKosters,
+    BetweennessCertificate, Brandes, BruteForce, ClosenessCertificate, ClosenessSearch, CommunityCertificate,
+    DiameterCertificate, HitsIteration, Ifub, KatzIteration, Leiden, LinkFile, Louvain, PowerIteration,
+    ShiftedPowerIteration, TakesKosters,
 };
 use campion_runner::{Adapter, CostValue, RunError, read, run};
+use serde::Deserialize;
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/{name}"))
@@ -48,32 +50,33 @@ fn refusal<A: Adapter>(adapter: &A, name: &str) -> RunError {
 }
 
 #[test]
-fn ifub_records_the_diameter_and_its_witness() {
+fn ifub_records_the_diameter_its_witness_and_its_searches() {
     let (unweighted, weighted) = (Ifub { weighted: false }, Ifub { weighted: true });
+    let diameter = |length, pair, searches| (CostValue::Integer(length), DiameterCertificate { pair, searches });
 
-    assert_eq!(
-        solved(&unweighted, "cycle-with-pendant.txt"),
-        (CostValue::Integer(4), vec![1, 6])
-    );
-    assert_eq!(
-        solved(&unweighted, "multigraph-path.dimacs"),
-        (CostValue::Integer(3), vec![3, 0])
-    );
-    assert_eq!(
-        solved(&weighted, "multigraph-path.dimacs"),
-        (CostValue::Integer(9), vec![3, 0])
-    );
+    // Four searches for 4-Sweep, one from the centre, and one per node beyond the threshold.
+    for (adapter, name, expected) in [
+        (unweighted, "cycle-with-pendant.txt", diameter(4, [1, 6], 7)),
+        (unweighted, "multigraph-path.dimacs", diameter(3, [3, 0], 6)),
+        (weighted, "multigraph-path.dimacs", diameter(9, [3, 0], 6)),
+    ] {
+        assert_eq!(solved(&adapter, name), expected, "{name}");
+    }
 }
 
 #[test]
-fn ifub_reads_a_p_sp_file_as_a_digraph() {
+fn ifub_reads_a_p_sp_file_as_a_digraph_and_searches_from_every_node() {
+    let diameter = |length, pair| {
+        let certificate = DiameterCertificate { pair, searches: 4 };
+        (CostValue::Integer(length), certificate)
+    };
     assert_eq!(
         solved(&Ifub { weighted: false }, "chorded-cycle.dimacs"),
-        (CostValue::Integer(3), vec![1, 0])
+        diameter(3, [1, 0])
     );
     assert_eq!(
         solved(&Ifub { weighted: true }, "chorded-cycle.dimacs"),
-        (CostValue::Integer(7), vec![0, 3])
+        diameter(7, [0, 3])
     );
     let error = refusal(&Ifub::default(), "linked-pages.dimacs");
     assert!(error.to_string().contains("not strongly connected"), "{error}");
@@ -481,6 +484,14 @@ fn a_graph_without_unique_hubs_and_authorities_fails_the_solve() {
     assert!(matches!(refusal(&HitsIteration, "star.txt"), RunError::Solve { .. }));
 }
 
+/// The communities of `two-triangles.txt`, one per triangle, with the cost's `scale`.
+fn communities(scale: i128) -> CommunityCertificate {
+    CommunityCertificate {
+        labels: vec![0, 0, 0, 1, 1, 1],
+        scale,
+    }
+}
+
 #[test]
 fn louvain_records_feasible_communities_and_their_scaled_modularity() {
     let adapter = Louvain {
@@ -492,9 +503,11 @@ fn louvain_records_feasible_communities_and_their_scaled_modularity() {
     assert_eq!(record.status, Status::Feasible);
     assert_eq!(record.bound, None);
     let solution = record.solution.unwrap();
-    assert_eq!(solution.certificate, vec![0, 0, 0, 1, 1, 1]);
+    let scale = 2 * 4 * 7 * 7;
+    assert_eq!(solution.certificate, communities(scale));
     // m = 7 and each triangle's degrees sum to 7: q·4m·ΣLc − p·Σdc² with p/q = 1/2.
     assert_eq!(solution.cost, CostValue::Integer(2 * 4 * 7 * 6 - 2 * 49));
+    assert_eq!(record.costs.cost_type, "i128");
     assert_eq!(record.solver.seed, Some(7));
     assert_eq!(record.solver.configuration["resolution"], "1/2");
 }
@@ -504,7 +517,11 @@ fn louvain_costs_nothing_on_an_empty_graph_and_refuses_a_digraph() {
     let record = run(&Louvain::default(), &fixture("empty.dimacs"), Limits::default()).unwrap();
     assert_eq!(record.status, Status::Feasible);
     let solution = record.solution.unwrap();
-    assert_eq!((solution.cost, solution.certificate), (CostValue::Integer(0), vec![]));
+    let nothing = CommunityCertificate {
+        labels: vec![],
+        scale: 0,
+    };
+    assert_eq!((solution.cost, solution.certificate), (CostValue::Integer(0), nothing));
 
     assert!(matches!(
         refusal(&Louvain::default(), "chorded-cycle.dimacs"),
@@ -518,9 +535,10 @@ fn leiden_records_feasible_communities_and_their_scaled_quality() {
     assert_eq!(record.status, Status::Feasible);
     assert_eq!(record.bound, None);
     let solution = record.solution.unwrap();
-    assert_eq!(solution.certificate, vec![0, 0, 0, 1, 1, 1]);
+    assert_eq!(solution.certificate, communities(4 * 7 * 7));
     // m = 7 and each triangle's degrees sum to 7: 4m·ΣLc − Σdc².
     assert_eq!(solution.cost, CostValue::Integer(4 * 7 * 6 - 2 * 49));
+    assert_eq!(record.costs.cost_type, "i128");
     assert_eq!(record.solver.configuration["quality"], "modularity");
 
     let cpm = Leiden {
@@ -530,7 +548,7 @@ fn leiden_records_feasible_communities_and_their_scaled_quality() {
     };
     let record = run(&cpm, &fixture("two-triangles.txt"), Limits::default()).unwrap();
     let solution = record.solution.unwrap();
-    assert_eq!(solution.certificate, vec![0, 0, 0, 1, 1, 1]);
+    assert_eq!(solution.certificate, communities(2));
     // q·ΣLc − p·Σ nc(nc − 1)/2 with p/q = 1/2: each triangle holds 3 edges and 3 pairs.
     assert_eq!(solution.cost, CostValue::Integer(2 * 6 - 6));
     assert_eq!(record.solver.seed, Some(7));
@@ -543,10 +561,75 @@ fn leiden_costs_nothing_on_an_empty_graph_and_refuses_a_digraph() {
     let record = run(&Leiden::default(), &fixture("empty.dimacs"), Limits::default()).unwrap();
     assert_eq!(record.status, Status::Feasible);
     let solution = record.solution.unwrap();
-    assert_eq!((solution.cost, solution.certificate), (CostValue::Integer(0), vec![]));
+    let nothing = CommunityCertificate {
+        labels: vec![],
+        scale: 0,
+    };
+    assert_eq!((solution.cost, solution.certificate), (CostValue::Integer(0), nothing));
 
     assert!(matches!(
         refusal(&Leiden::default(), "chorded-cycle.dimacs"),
         RunError::Solve { .. }
     ));
+}
+
+/// The parts of a community run record that a reader needs to recover the exact quality.
+#[derive(Deserialize)]
+struct CommunityRecord {
+    costs: RecordedCosts,
+    solution: RecordedCommunities,
+}
+
+#[derive(Deserialize)]
+struct RecordedCosts {
+    #[serde(rename = "type")]
+    cost_type: String,
+}
+
+#[derive(Deserialize)]
+struct RecordedCommunities {
+    cost: i128,
+    certificate: RecordedCertificate,
+}
+
+#[derive(Deserialize)]
+struct RecordedCertificate {
+    labels: Vec<usize>,
+    scale: i128,
+}
+
+#[test]
+fn a_community_record_round_trips_a_quality_beyond_i64() {
+    // At a resolution just above 1 the scale q·4m² and the cost pass i64::MAX.
+    let resolution = Ratio::new(1_000_000_000_000_000_001, 1_000_000_000_000_000_000).unwrap();
+    let louvain = Louvain {
+        resolution,
+        ..Louvain::default()
+    };
+    let leiden = Leiden {
+        resolution,
+        ..Leiden::default()
+    };
+    let graph = read(&louvain, &fixture("two-triangles.txt")).unwrap();
+    let exact = Instance::unweighted(graph.links())
+        .unwrap()
+        .modularity(&[0, 0, 0, 1, 1, 1], resolution)
+        .unwrap();
+    assert_eq!(exact.scale, 196 * 10_i128.pow(18));
+    assert_eq!(exact.scaled, 70 * 10_i128.pow(18) - 98);
+    assert!(exact.scaled > i128::from(i64::MAX));
+
+    for json in [record_json(&louvain), record_json(&leiden)] {
+        let record: CommunityRecord = serde_json::from_str(&json).unwrap();
+        assert_eq!(record.costs.cost_type, "i128");
+        let RecordedCommunities { cost, certificate } = record.solution;
+        assert_eq!((cost, certificate.scale), (exact.scaled, exact.scale));
+        assert_eq!(certificate.labels, [0, 0, 0, 1, 1, 1]);
+    }
+}
+
+/// Runs `adapter` on `two-triangles.txt` and returns its record as JSON.
+fn record_json<A: Adapter>(adapter: &A) -> String {
+    let record = run(adapter, &fixture("two-triangles.txt"), Limits::default()).unwrap();
+    serde_json::to_string(&record).unwrap()
 }

@@ -335,6 +335,7 @@ dependencies = [
  "campion-testkit",
  "proptest",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

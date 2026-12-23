@@ -106,7 +106,8 @@ struct Cli {
     /// holds instances whose summed costs exceed i64, exactly but more slowly,
     /// with no certificate yet; or `lex`, for `.pbqp` files with a
     /// `cost lex W` line, compared lexicographically, for W up to 8. Other
-    /// solvers refuse `i128` and `lex`
+    /// solvers refuse `i128` and `lex`; `network.louvain` and `network.leiden`
+    /// always record their exact quality as `i128`
     #[arg(long, value_enum, default_value_t = CostType::I64)]
     cost_type: CostType,
 }
@@ -231,8 +232,8 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "network.eigenvector" => run_fixed(ShiftedPowerIteration, &manifest, &cache, out),
         "network.katz" => run_fixed(KatzIteration::default(), &manifest, &cache, out),
         "network.hits" => run_fixed(HitsIteration, &manifest, &cache, out),
-        "network.louvain" => run_fixed(Louvain::default(), &manifest, &cache, out),
-        "network.leiden" => run_fixed(Leiden::default(), &manifest, &cache, out),
+        "network.louvain" => run_entries(louvain_adapter, &manifest, &cache, out),
+        "network.leiden" => run_entries(leiden_adapter, &manifest, &cache, out),
         "flow.ssp" => run_fixed(Ssp::default(), &manifest, &cache, out),
         "flow.network_simplex" => run_fixed(NetworkSimplex::default(), &manifest, &cache, out),
         "flow.chinese_postman" => run_fixed(ChinesePostman, &manifest, &cache, out),
@@ -645,6 +646,24 @@ fn betweenness_adapter(options: &Options) -> Result<Brandes, String> {
     distance_weighted(options).map(|weighted| Brandes { weighted, edges: false })
 }
 
+/// Builds the `network.louvain` adapter of an entry from its options, as [`seeded_adapter`]
+/// reads them, at the default resolution.
+fn louvain_adapter(options: &Options) -> Result<Louvain, String> {
+    seeded_adapter(options, |seed| Louvain {
+        seed,
+        ..Louvain::default()
+    })
+}
+
+/// Builds the `network.leiden` adapter of an entry from its options, as [`seeded_adapter`]
+/// reads them, for modularity at the default resolution.
+fn leiden_adapter(options: &Options) -> Result<Leiden, String> {
+    seeded_adapter(options, |seed| Leiden {
+        seed,
+        ..Leiden::default()
+    })
+}
+
 /// Returns whether a distance solver's entry reads each edge's weight as its length: its
 /// only option, an optional `weighted`, by default false.
 fn distance_weighted(options: &Options) -> Result<bool, String> {
@@ -729,11 +748,13 @@ fn portfolio_adapter<C>(options: &Options) -> Result<Portfolio<C>, String> {
 }
 
 /// Builds the adapter of an entry for a seeded solver, `pbqp.ls_descent`,
-/// `pbqp.ls_tabu`, `pbqp.lns` or `pbqp.fusion`, as `adapter` makes it from a
-/// seed, from the entry's options: an optional `seed`, by default 0, the seed
-/// of [`campion_pbqp::local_search::Config::default`],
-/// [`campion_pbqp::lns::Config::default`] and
-/// [`campion_pbqp::fusion::Config::default`].
+/// `pbqp.ls_tabu`, `pbqp.lns`, `pbqp.fusion`, `network.louvain` or
+/// `network.leiden`, as `adapter` makes it from a seed, from the entry's
+/// options: an optional `seed`, by default 0, the seed of
+/// [`campion_pbqp::local_search::Config::default`],
+/// [`campion_pbqp::lns::Config::default`],
+/// [`campion_pbqp::fusion::Config::default`] and the network adapters'
+/// defaults.
 fn seeded_adapter<A>(options: &Options, adapter: fn(u64) -> A) -> Result<A, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -1130,6 +1151,9 @@ enum Pinned {
     Instance,
     /// The archive that the instance file is extracted from, which the source's `sha256` covers.
     Archive,
+    /// The graph that the instance's largest component is taken from, which the source's
+    /// `sha256` covers.
+    Original,
     /// The ground-truth file, which the `sha256` of the entry's `ground_truth` covers.
     GroundTruth,
 }
@@ -1140,6 +1164,7 @@ impl Pinned {
         match self {
             Self::Instance => name.to_owned(),
             Self::Archive => format!("the archive of {name}"),
+            Self::Original => format!("the original graph of {name}"),
             Self::GroundTruth => format!("the ground truth of {name}"),
         }
     }

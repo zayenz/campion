@@ -262,6 +262,19 @@ To run it:
 just bench benchmarks/network-pagerank.toml > target/network-pagerank.jsonl
 ```
 
+`benchmarks/network-pagerank-public.toml` runs PageRank with the default options on the
+public SNAP graphs of `benchmarks/network-diameter-public.toml`: the largest connected
+components of `ca-GrQc` and `ca-HepTh`, extracted by a `largest_component` source, and the
+whole `facebook_combined` graph. [Diameter](network-diameter.md#benchmarks) describes the
+files and the extraction. Each graph is undirected and is read as its links, so every
+edge SNAP lists counts, and the collaboration networks list each collaboration from both
+ends. The iteration count is a summary of the run rather than a ranked result, so the
+manifest holds no known values. It fetches, so no test runs it:
+
+```sh
+just bench benchmarks/network-pagerank-public.toml > target/network-pagerank-public.jsonl
+```
+
 `just crosscheck` compares each score vector with NetworkX's `pagerank` on the multigraph,
 with the default options, with uniform dangling, with α = 0.5 and personalised to node 1.
 The 1-norm distance must be within Campion's error bound plus NetworkX's, which follows
@@ -282,3 +295,23 @@ committed.
 | `directed-gnm-40-1.dimacs` | 46 | 12.250 |
 | `ring-of-cliques-800x5-1.dimacs` | 49 | 2,009.833 |
 | `directed-gnm-5000-1.dimacs` | 34 | 1,451.833 |
+
+### Public graphs
+
+These figures come from `benchmarks/network-pagerank-public.toml`, which has a 60-second
+time limit. They were measured with the change that added this manifest, on top of
+commit `261e875e`, built with rustc 1.98.1, on the same Apple M1 Max, in five
+interleaved rounds with the public diameter, Louvain and Leiden manifests. The machine's
+one-minute load average was between 145 and 156, so they were measured under load, and
+absolute times may be high. Every round gave the same scores and iteration count, and
+every run converged. The time is that of the solve alone, the median and the range over
+the five rounds. Nodes and edges are those of the simple graph.
+
+| Instance | Nodes | Edges | Iterations | Residual | Error bound | Median µs | Range µs |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `ca-GrQc-largest-component.dimacs` | 4,158 | 13,422 | 78 | 4.03e-9 | 2.69e-8 | 5,538.8 | 5,481.2–5,593.2 |
+| `ca-HepTh-largest-component.dimacs` | 8,638 | 24,806 | 67 | 7.91e-9 | 5.27e-8 | 9,862.4 | 9,712.3–14,143.4 |
+| `facebook_combined.txt.gz` | 4,039 | 88,234 | 77 | 3.54e-9 | 2.36e-8 | 13,927.0 | 13,846.1–14,171.8 |
+
+The solve stops once the residual is at most n · 10⁻¹², so the iteration count follows
+from the graph and the tolerance; it is reported, not ranked.

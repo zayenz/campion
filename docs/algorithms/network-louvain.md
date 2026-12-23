@@ -94,7 +94,8 @@ cargo run --release -p campion-cli -- network louvain crates/campion-network/tes
 ```text
 status: Feasible
 cost: 70
-assignment: 0 0 0 1 1 1
+labels: 0 0 0 1 1 1
+scale: 196
 ```
 
 `campion network louvain` reads its file as `campion network diameter` does: a DIMACS
@@ -102,11 +103,13 @@ assignment: 0 0 0 1 1 1
 any of them possibly compressed as `.gz`, `.xz` or `.zst`. It takes the simple graph and
 ignores any weights. A DIMACS `p sp` file is a digraph, which it refuses.
 
-The `assignment` line is each node's community, counted from zero. The `cost` is the
-modularity scaled by q·4m², for resolution p/q and m edges, narrowed to `i64` by a
-checked conversion: here two triangles joined by one edge, with a parallel edge and a
-self-loop that the simple graph drops, have m = 7 and Q = 70/196 = 5/14. The full
-`Quality` stays in the library result. The status is always feasible.
+The `labels` line is each node's community, counted from zero. The `cost` is the
+modularity scaled by q·4m², for resolution p/q and m edges, the exact integer the
+library's `Quality` holds as `scaled`, and the `scale` line is q·4m², so the modularity
+is exactly cost / scale: here two triangles joined by one edge, with a parallel edge and
+a self-loop that the simple graph drops, have m = 7 and Q = 70/196 = 5/14. A graph
+without edges has scale 0 and cost 0, and its modularity is taken as 0. The status is
+always feasible.
 
 `--resolution` takes an integer, a fraction such as `1/2` or a decimal such as `0.5`,
 exactly, and `--seed` the seed of the visiting orders:
@@ -118,14 +121,18 @@ cargo run --release -p campion-cli -- network louvain crates/campion-network/tes
 ```text
 status: Feasible
 cost: 238
-assignment: 0 0 0 1 1 1
+labels: 0 0 0 1 1 1
+scale: 392
 ```
 
-Here q = 2, so the cost is scaled by 2·4·49. `--json` prints the run record instead of the
+Here q = 2, so the scale is 2·4·49 = 392. `--json` prints the run record instead of the
 summary, with `resolution` in the solver configuration and the seed in its `seed` field.
-`--help` lists the exit codes. An instance that cannot be read, a digraph, a negative
-resolution and a cost that does not fit a finite `i64` print an error and exit with
-code 1. `statistics.nodes` is zero, because it does not count search nodes.
+Its cost is an `i128`, with `costs.type` `"i128"`, so it holds any scaled quality the
+library returns, and its certificate holds the `labels` and the `scale`. JSON readers
+that parse numbers as `f64` lose precision beyond 2^53, so read the cost and the scale as
+integers, as `campion-bench` and `just crosscheck` do. `--help` lists the exit codes. An
+instance that cannot be read, a digraph and a negative resolution print an error and exit
+with code 1. `statistics.nodes` is zero, because it does not count search nodes.
 
 ## Rust
 
@@ -229,20 +236,32 @@ so large that a scaled gain could overflow `Overflow`. Only a `Graph` is accepte
 
 `benchmarks/network-louvain.toml` holds three planted-partition graphs, from the
 `planted_partition` source: 32 nodes in 4 blocks, 500 in 10 and 5,000 in 20, each with
-one probability of an edge within a block and a smaller one between blocks. The solver
-runs with its defaults, resolution 1 and seed 0, and no entry holds a known value, since
-Louvain proves no optimum. The manifest test recomputes every cost with the evaluator,
-and on the 32-node graph confirms with `brute_force::improving_move` that no single node
-can move to raise it. To run them:
+one probability of an edge within a block and a smaller one between blocks. Their mixing
+μ, the expected share of a node's edges that leave its block, is between 0.16 and 0.31.
+The solver runs with its defaults, resolution 1 and seed 0, and no entry holds a known
+value, since Louvain proves no optimum.
+
+`benchmarks/network-louvain-mixed.toml` holds less separated planted partitions, each
+with expected degree 20: μ = 0.4, 0.5 and 0.6 on 1,000 nodes in 10 blocks and μ = 0.5 on
+5,000 nodes in 20 blocks. All four lie above the detectability threshold of the planted
+partition. Each graph runs with seeds 0 to 4, set by `options = { seed = ... }`.
+
+The manifest test recomputes every cost and scale with the evaluator, and on graphs of
+at most 32 nodes confirms with `brute_force::improving_move` that no single node can move
+to raise the modularity. To run them:
 
 ```sh
 just bench benchmarks/network-louvain.toml > target/network-louvain.jsonl
+just bench benchmarks/network-louvain-mixed.toml > target/network-louvain-mixed.jsonl
 ```
 
-`just crosscheck` recomputes the modularity of Campion's communities with NetworkX's
-`modularity` on the simple graph, which must be the recorded cost over 4m², and prints
-the modularity of NetworkX's `louvain_communities`, with seed 0, beside it. Only a
-recomputation that disagrees fails the check.
+`just crosscheck` runs each entry with its seed and checks the recorded scale exactly
+against 4m² for the simple graph's m edges. It recomputes the modularity of Campion's
+communities with NetworkX's `modularity` on the simple graph, which must be the recorded
+cost over the scale, taken as an exact fraction. It prints the number of communities that
+are not connected, which Louvain allows, and the modularity of NetworkX's
+`louvain_communities`, with seed 0, beside them. Only a scale or a recomputation that
+disagrees fails the check.
 
 ## Comparison with NetworkX
 
@@ -256,6 +275,16 @@ partitions, as NetworkX's `modularity` computes it, was:
 | `planted-partition-4x8-1.dimacs` | 0.479070 | 0.479070 |
 | `planted-partition-10x50-2.dimacs` | 0.586382 | 0.586382 |
 | `planted-partition-20x250-3.dimacs` | 0.791219 | 0.791219 |
+
+On the less separated graphs of `benchmarks/network-louvain-mixed.toml`, Campion ran with
+seeds 0 to 4 and NetworkX with seed 0:
+
+| Instance | Campion, seed 0 | Campion, seeds 0–4 | NetworkX `louvain_communities` |
+|---|---:|---:|---:|
+| `planted-partition-10x100-mu40-11.dimacs` | 0.499878 | 0.499878 | 0.499475 |
+| `planted-partition-10x100-mu50-12.dimacs` | 0.400608 | 0.400608–0.400640 | 0.400640 |
+| `planted-partition-10x100-mu60-13.dimacs` | 0.284530 | 0.284530–0.297087 | 0.270907 |
+| `planted-partition-20x250-mu50-14.dimacs` | 0.440836 | 0.440836–0.451713 | 0.449314 |
 
 These are a comparison, not a requirement: on other graphs or seeds either may find the
 higher modularity.
@@ -274,3 +303,58 @@ is evidence, so it is not committed.
 | `planted-partition-4x8-1.dimacs` | 4 | 9934 | 99.583 |
 | `planted-partition-10x50-2.dimacs` | 10 | 29227380 | 736.334 |
 | `planted-partition-20x250-3.dimacs` | 20 | 4386515150 | 9,248.792 |
+
+### Less separated planted partitions
+
+These figures come from `benchmarks/network-louvain-mixed.toml`, which has a 60-second
+time limit. They were measured with the change that added this manifest, on top of
+commit `261e875e`, built with rustc 1.98.1, on the same Apple M1 Max, in five
+interleaved rounds of the public diameter and PageRank manifests and the mixed Louvain
+and Leiden manifests. The machine's one-minute load average was between 145 and 156, so
+they were measured under load, and absolute times may be high. Every round gave the same
+communities for each graph and seed. Q is the modularity of the communities on the
+input's simple graph, the recorded cost over the recorded scale, rounded to six
+decimals; `just crosscheck` recomputes it with NetworkX. Disconnected counts the
+communities whose subgraph is not connected. The time is that of the solve alone, the
+median and the range over the five rounds.
+
+| Instance | μ | Seed | Communities | Q | Disconnected | Median µs | Range µs |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `planted-partition-10x100-mu40-11.dimacs` | 0.4 | 0 | 10 | 0.499878 | 0 | 2,672.7 | 2,649.3–2,869.7 |
+| `planted-partition-10x100-mu40-11.dimacs` | 0.4 | 1 | 10 | 0.499878 | 0 | 2,285.0 | 2,262.0–2,336.6 |
+| `planted-partition-10x100-mu40-11.dimacs` | 0.4 | 2 | 10 | 0.499878 | 0 | 2,752.2 | 2,729.5–2,805.9 |
+| `planted-partition-10x100-mu40-11.dimacs` | 0.4 | 3 | 10 | 0.499878 | 0 | 2,929.6 | 2,910.9–5,571.2 |
+| `planted-partition-10x100-mu40-11.dimacs` | 0.4 | 4 | 10 | 0.499878 | 0 | 3,254.8 | 3,227.5–3,310.5 |
+| `planted-partition-10x100-mu50-12.dimacs` | 0.5 | 0 | 10 | 0.400608 | 0 | 3,838.3 | 3,779.1–3,902.4 |
+| `planted-partition-10x100-mu50-12.dimacs` | 0.5 | 1 | 10 | 0.400640 | 0 | 3,173.0 | 3,168.1–3,174.1 |
+| `planted-partition-10x100-mu50-12.dimacs` | 0.5 | 2 | 10 | 0.400640 | 0 | 3,281.2 | 3,226.4–17,619.0 |
+| `planted-partition-10x100-mu50-12.dimacs` | 0.5 | 3 | 10 | 0.400640 | 0 | 4,983.0 | 4,927.6–5,099.0 |
+| `planted-partition-10x100-mu50-12.dimacs` | 0.5 | 4 | 10 | 0.400640 | 0 | 3,863.6 | 3,808.5–6,800.0 |
+| `planted-partition-10x100-mu60-13.dimacs` | 0.6 | 0 | 8 | 0.284530 | 0 | 6,538.9 | 6,451.4–6,587.8 |
+| `planted-partition-10x100-mu60-13.dimacs` | 0.6 | 1 | 8 | 0.285038 | 0 | 6,735.4 | 6,716.4–6,818.7 |
+| `planted-partition-10x100-mu60-13.dimacs` | 0.6 | 2 | 8 | 0.291813 | 0 | 6,671.8 | 6,621.9–7,152.8 |
+| `planted-partition-10x100-mu60-13.dimacs` | 0.6 | 3 | 10 | 0.297087 | 0 | 5,970.4 | 5,918.2–10,344.8 |
+| `planted-partition-10x100-mu60-13.dimacs` | 0.6 | 4 | 9 | 0.293912 | 0 | 6,852.9 | 6,829.1–9,008.5 |
+| `planted-partition-20x250-mu50-14.dimacs` | 0.5 | 0 | 16 | 0.440836 | 0 | 15,359.2 | 14,512.1–16,148.2 |
+| `planted-partition-20x250-mu50-14.dimacs` | 0.5 | 1 | 17 | 0.444406 | 0 | 21,413.5 | 20,390.2–23,210.3 |
+| `planted-partition-20x250-mu50-14.dimacs` | 0.5 | 2 | 20 | 0.451713 | 0 | 20,072.6 | 19,859.0–20,799.6 |
+| `planted-partition-20x250-mu50-14.dimacs` | 0.5 | 3 | 16 | 0.440889 | 0 | 16,930.0 | 15,804.8–18,723.7 |
+| `planted-partition-20x250-mu50-14.dimacs` | 0.5 | 4 | 17 | 0.442710 | 0 | 18,421.8 | 17,122.8–22,356.8 |
+
+For reference, the planted partition itself, the blocks the generator drew, has this
+modularity on each graph:
+
+| Instance | μ | Edges | Planted Q |
+|---|---:|---:|---:|
+| `planted-partition-10x100-mu40-11.dimacs` | 0.4 | 9,843 | 0.499875 |
+| `planted-partition-10x100-mu50-12.dimacs` | 0.5 | 9,874 | 0.399853 |
+| `planted-partition-10x100-mu60-13.dimacs` | 0.6 | 9,948 | 0.295452 |
+| `planted-partition-20x250-mu50-14.dimacs` | 0.5 | 50,347 | 0.451609 |
+
+Louvain left no community disconnected on these graphs. Up to μ = 0.5 on 1,000 nodes
+every seed finds ten communities with modularity at or just above the planted
+partition's. At μ = 0.6 the seeds differ: four merge blocks into eight or nine
+communities and stay below the planted modularity, and seed 3 finds ten above it. On
+5,000 nodes at μ = 0.5 only seed 2 finds twenty communities, above the planted
+modularity, and the others merge blocks into 16 or 17 communities, 0.007 to 0.011 below
+it.

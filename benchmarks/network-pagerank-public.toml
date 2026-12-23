@@ -1,0 +1,55 @@
+# Public graphs from SNAP for PageRank by power iteration.
+#
+# campion-bench fetches each file into target/bench-cache, which is ignored, and checks
+# its sha256 there. The files are never committed, because SNAP sets its terms per
+# dataset. SNAP's pages state no licence; each names the paper to cite for its data, and
+# https://snap.stanford.edu/data/index.html asks users to cite the collection:
+#
+# - ca-GrQc, the General Relativity collaboration network:
+#   https://snap.stanford.edu/data/ca-GrQc.html
+# - ca-HepTh, the High Energy Physics Theory collaboration network:
+#   https://snap.stanford.edu/data/ca-HepTh.html
+# - facebook_combined, the combined ego networks of Facebook:
+#   https://snap.stanford.edu/data/ego-Facebook.html
+#
+# These are the files of benchmarks/graph-triangles-public.toml, and the cache shares
+# them. ca-GrQc and ca-HepTh are not connected, and the diameter needs a connected graph,
+# so their entries take the largest connected component: a `largest_component` source
+# reads the whole gzipped edge list, compacting its sparse ids in ascending order, keeps
+# the component with the most nodes, numbers its nodes from one in the same order, and
+# writes its edges in input order as a DIMACS `p edge` file. SNAP lists each
+# collaboration edge from both ends, and the component keeps both. The entry's sha256
+# pins that file, and so the extraction and the `p edge` writer. facebook_combined is one
+# component of 4,039 nodes and is used whole, as fetched.
+#
+# PageRank needs no connected graph, but runs on the diameter's components so that the
+# two manifests share their files.
+#
+# The solver runs with its defaults: alpha 0.85, uniform jumps, dangling nodes sending
+# their score along the jumps, and a residual of at most 1e-12 per node. Each edge links
+# both ways, and each parallel edge and self-loop counts, so a collaboration edge listed
+# from both ends links twice each way. The recorded cost is the iteration count, a summary
+# that no benchmark ranks or compares as a solution quality, so no entry holds a known
+# value. The certificate holds the scores with their residual and error bound, and `just
+# crosscheck` compares every vector with NetworkX's `pagerank` on the same multigraph.
+#
+# This manifest fetches, so no test runs it. The measured figures are on PageRank's
+# documentation page.
+
+solver = "network.pagerank"
+time_limit_seconds = 60
+
+[[instance]]
+name = "ca-GrQc-largest-component.dimacs"
+sha256 = "178ff22e2d6a32d84ede9fdf46582db79f0a8a86553383005541ccae8aa33834"
+source = { largest_component = { url = "https://snap.stanford.edu/data/ca-GrQc.txt.gz", sha256 = "a254442cdf5d684712578b630c2e0d7543518ab154ef2341cabb607572ce7230", file = "ca-GrQc.txt.gz" } }
+
+[[instance]]
+name = "ca-HepTh-largest-component.dimacs"
+sha256 = "bdd53673a5a14d886799fa2a867aa5c6ddb30610d023582dd54c5ee2fb3c5ecb"
+source = { largest_component = { url = "https://snap.stanford.edu/data/ca-HepTh.txt.gz", sha256 = "7235c7e11887f8a32dfd03a3aa0c77efdf89d41591a959c7d6e4ca11b1299bb5", file = "ca-HepTh.txt.gz" } }
+
+[[instance]]
+name = "facebook_combined.txt.gz"
+sha256 = "125e84db872eeba443d270c70315c256b0af43a502fcfe51f50621166ad035d7"
+source = { url = "https://snap.stanford.edu/data/facebook_combined.txt.gz" }

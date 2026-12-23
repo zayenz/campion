@@ -140,7 +140,8 @@ cargo run --release -p campion-cli -- network leiden crates/campion-network/test
 ```text
 status: Feasible
 cost: 70
-assignment: 0 0 0 1 1 1
+labels: 0 0 0 1 1 1
+scale: 196
 ```
 
 `campion network leiden` reads its file as `campion network diameter` does: a DIMACS
@@ -148,13 +149,16 @@ assignment: 0 0 0 1 1 1
 any of them possibly compressed as `.gz`, `.xz` or `.zst`. It takes the simple graph and
 ignores any weights. A DIMACS `p sp` file is a digraph, which it refuses.
 
-The `assignment` line is each node's community, counted from zero. The `cost` is the
-modularity scaled by q·4m², for resolution p/q and m edges, narrowed to `i64` by a
-checked conversion: here two triangles joined by one edge, with a parallel edge and a
-self-loop that the simple graph drops, have m = 7 and Q = 70/196 = 5/14. The full
-`Quality` stays in the library result. The status is always feasible.
+The `labels` line is each node's community, counted from zero. The `cost` is the
+modularity scaled by q·4m², for resolution p/q and m edges, the exact integer the
+library's `Quality` holds as `scaled`, and the `scale` line is q·4m², so the modularity
+is exactly cost / scale: here two triangles joined by one edge, with a parallel edge and
+a self-loop that the simple graph drops, have m = 7 and Q = 70/196 = 5/14. A graph
+without edges has scale 0 and cost 0, and its modularity is taken as 0. The status is
+always feasible.
 
-`--cpm` maximises CPM instead, and the cost is then the CPM quality scaled by q.
+`--cpm` maximises CPM instead, and the cost is then the CPM quality scaled by q, with
+scale q.
 `--resolution` takes an integer, a fraction such as `1/2` or a decimal such as `0.5`,
 exactly, and `--seed` the seed of the visiting orders and of refinement's draws:
 
@@ -165,15 +169,20 @@ cargo run --release -p campion-cli -- network leiden crates/campion-network/test
 ```text
 status: Feasible
 cost: 6
-assignment: 0 0 0 1 1 1
+labels: 0 0 0 1 1 1
+scale: 2
 ```
 
-Here q = 2, and each triangle holds 3 edges and 3 pairs of nodes, so the cost is
-2·6 − 1·6. `--json` prints the run record instead of the summary, with `quality`,
-`modularity` or `cpm`, and `resolution` in the solver configuration and the seed in its
-`seed` field. `--help` lists the exit codes. An instance that cannot be read, a digraph,
-a negative resolution and a cost that does not fit a finite `i64` print an error and
-exit with code 1. `statistics.nodes` is zero, because it does not count search nodes.
+Here q = 2, and each triangle holds 3 edges and 3 pairs of nodes, so the cost is 2·6 −
+1·6 and the CPM quality is 6/2 = 3. `--json` prints the run record instead of the
+summary, with `quality`, `modularity` or `cpm`, and `resolution` in the solver
+configuration and the seed in its `seed` field. Its cost is an `i128`, with `costs.type`
+`"i128"`, so it holds any scaled quality the library returns, and its certificate holds
+the `labels` and the `scale`. JSON readers that parse numbers as `f64` lose precision
+beyond 2^53, so read the cost and the scale as integers, as `campion-bench` and `just
+crosscheck` do. `--help` lists the exit codes. An instance that cannot be read, a digraph
+and a negative resolution print an error and exit with code 1. `statistics.nodes` is
+zero, because it does not count search nodes.
 
 ## Rust
 
@@ -272,23 +281,33 @@ Errors are those of [Louvain](network-louvain.md#c).
 blocks, 500 in 10 and 5,000 in 20, each with one probability of an edge within a block
 and a smaller one between blocks. The solver runs with its defaults, modularity at
 resolution 1 and seed 0, and no entry holds a known value, since Leiden proves no
-optimum. The manifest test recomputes every cost with the evaluator, confirms with
-`brute_force::disconnected_block` that every community is connected, and on the 32-node
-graph confirms with `brute_force::improving_move` that no single node can move to raise
-the modularity. To run them:
+optimum.
+
+`benchmarks/network-leiden-mixed.toml` runs the less separated planted partitions of
+`benchmarks/network-louvain-mixed.toml`, with mixing μ = 0.4, 0.5 and 0.6 on 1,000 nodes
+in 10 blocks and μ = 0.5 on 5,000 nodes in 20 blocks, each with seeds 0 to 4, set by
+`options = { seed = ... }`. [Louvain](network-louvain.md#benchmarks) describes the graphs.
+
+The manifest test recomputes every cost and scale with the evaluator, confirms with
+`brute_force::disconnected_block` that every community is connected, and on graphs of at
+most 32 nodes confirms with `brute_force::improving_move` that no single node can move to
+raise the modularity. To run them:
 
 ```sh
 just bench benchmarks/network-leiden.toml > target/network-leiden.jsonl
+just bench benchmarks/network-leiden-mixed.toml > target/network-leiden-mixed.jsonl
 ```
 
-`just crosscheck` recomputes the modularity of Campion's communities with NetworkX's
-`modularity` on the simple graph, which must be the recorded cost over 4m², and checks
-with NetworkX's `is_connected` that each community is connected. It prints the
+`just crosscheck` runs each entry with its seed and checks the recorded scale exactly
+against 4m² for the simple graph's m edges. It recomputes the modularity of Campion's
+communities with NetworkX's `modularity` on the simple graph, which must be the recorded
+cost over the scale, taken as an exact fraction, and checks with NetworkX's
+`is_connected` that each community is connected. It prints the
 modularity of NetworkX's `leiden_communities`, with `metric="modularity"` and seed 0,
 beside it. NetworkX's default metric is CPM, hence the explicit metric. A NetworkX whose
 `leiden_communities` needs a backend raises `NotImplementedError`, and its
-`louvain_communities` gives the reference instead. Only a recomputation that disagrees
-or a community that is not connected fails the check.
+`louvain_communities` gives the reference instead. Only a scale or a recomputation that
+disagrees or a community that is not connected fails the check.
 
 ## Comparison with NetworkX
 
@@ -303,6 +322,16 @@ NetworkX 3.7, was:
 | `planted-partition-4x8-1.dimacs` | 0.479070 | 0.463252 |
 | `planted-partition-10x50-2.dimacs` | 0.586382 | 0.586382 |
 | `planted-partition-20x250-3.dimacs` | 0.791219 | 0.791219 |
+
+On the less separated graphs of `benchmarks/network-leiden-mixed.toml`, Campion ran with
+seeds 0 to 4 and NetworkX with seed 0:
+
+| Instance | Campion, seed 0 | Campion, seeds 0–4 | NetworkX `leiden_communities` |
+|---|---:|---:|---:|
+| `planted-partition-10x100-mu40-11.dimacs` | 0.499878 | 0.499878 | 0.499764 |
+| `planted-partition-10x100-mu50-12.dimacs` | 0.400608 | 0.400608–0.400640 | 0.400640 |
+| `planted-partition-10x100-mu60-13.dimacs` | 0.284459 | 0.284459–0.300242 | 0.267332 |
+| `planted-partition-20x250-mu50-14.dimacs` | 0.440836 | 0.440836–0.451713 | 0.449525 |
 
 Every community of Campion's partitions was connected. These are a comparison, not a
 requirement: on other graphs or seeds either may find the higher modularity.
@@ -321,3 +350,57 @@ is evidence, so it is not committed.
 | `planted-partition-4x8-1.dimacs` | 4 | 9934 | 104.417 |
 | `planted-partition-10x50-2.dimacs` | 10 | 29227380 | 1,622.125 |
 | `planted-partition-20x250-3.dimacs` | 20 | 4386515150 | 21,253.333 |
+
+### Less separated planted partitions
+
+These figures come from `benchmarks/network-leiden-mixed.toml`, which has a 60-second
+time limit. They were measured with the change that added this manifest, on top of
+commit `261e875e`, built with rustc 1.98.1, on the same Apple M1 Max, in five
+interleaved rounds of the public diameter and PageRank manifests and the mixed Louvain
+and Leiden manifests. The machine's one-minute load average was between 145 and 156, so
+they were measured under load, and absolute times may be high. Every round gave the same
+communities for each graph and seed. Q is the modularity of the communities on the
+input's simple graph, the recorded cost over the recorded scale, rounded to six
+decimals; `just crosscheck` recomputes it with NetworkX. Disconnected counts the
+communities whose subgraph is not connected. The time is that of the solve alone, the
+median and the range over the five rounds.
+
+| Instance | μ | Seed | Communities | Q | Disconnected | Median µs | Range µs |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `planted-partition-10x100-mu40-11.dimacs` | 0.4 | 0 | 10 | 0.499878 | 0 | 6,085.9 | 5,960.4–12,414.5 |
+| `planted-partition-10x100-mu40-11.dimacs` | 0.4 | 1 | 10 | 0.499878 | 0 | 4,613.5 | 4,492.8–8,117.9 |
+| `planted-partition-10x100-mu40-11.dimacs` | 0.4 | 2 | 10 | 0.499878 | 0 | 6,724.2 | 6,682.1–16,807.7 |
+| `planted-partition-10x100-mu40-11.dimacs` | 0.4 | 3 | 10 | 0.499878 | 0 | 6,873.6 | 6,397.2–12,727.0 |
+| `planted-partition-10x100-mu40-11.dimacs` | 0.4 | 4 | 10 | 0.499878 | 0 | 6,874.0 | 6,782.6–7,789.0 |
+| `planted-partition-10x100-mu50-12.dimacs` | 0.5 | 0 | 10 | 0.400608 | 0 | 7,474.4 | 7,456.7–13,352.7 |
+| `planted-partition-10x100-mu50-12.dimacs` | 0.5 | 1 | 10 | 0.400640 | 0 | 5,504.1 | 5,488.5–5,536.8 |
+| `planted-partition-10x100-mu50-12.dimacs` | 0.5 | 2 | 10 | 0.400640 | 0 | 6,861.1 | 6,803.5–6,884.1 |
+| `planted-partition-10x100-mu50-12.dimacs` | 0.5 | 3 | 10 | 0.400640 | 0 | 8,207.2 | 8,127.8–12,136.9 |
+| `planted-partition-10x100-mu50-12.dimacs` | 0.5 | 4 | 10 | 0.400640 | 0 | 7,423.8 | 7,259.7–12,588.2 |
+| `planted-partition-10x100-mu60-13.dimacs` | 0.6 | 0 | 8 | 0.284459 | 0 | 9,418.8 | 9,327.0–9,542.1 |
+| `planted-partition-10x100-mu60-13.dimacs` | 0.6 | 1 | 8 | 0.285458 | 0 | 11,394.4 | 11,347.2–11,504.2 |
+| `planted-partition-10x100-mu60-13.dimacs` | 0.6 | 2 | 8 | 0.289803 | 0 | 9,860.1 | 9,827.5–9,974.9 |
+| `planted-partition-10x100-mu60-13.dimacs` | 0.6 | 3 | 10 | 0.300242 | 0 | 13,408.0 | 13,375.3–28,603.2 |
+| `planted-partition-10x100-mu60-13.dimacs` | 0.6 | 4 | 9 | 0.295745 | 0 | 18,702.0 | 18,383.2–18,789.4 |
+| `planted-partition-20x250-mu50-14.dimacs` | 0.5 | 0 | 16 | 0.440836 | 0 | 29,459.8 | 29,298.0–32,972.1 |
+| `planted-partition-20x250-mu50-14.dimacs` | 0.5 | 1 | 17 | 0.444406 | 0 | 40,968.5 | 39,743.3–47,686.4 |
+| `planted-partition-20x250-mu50-14.dimacs` | 0.5 | 2 | 20 | 0.451713 | 0 | 41,635.1 | 41,332.1–48,214.1 |
+| `planted-partition-20x250-mu50-14.dimacs` | 0.5 | 3 | 16 | 0.440889 | 0 | 30,059.5 | 28,926.7–51,615.2 |
+| `planted-partition-20x250-mu50-14.dimacs` | 0.5 | 4 | 17 | 0.442710 | 0 | 34,572.0 | 30,380.2–38,007.5 |
+
+For reference, the planted partition itself, the blocks the generator drew, has this
+modularity on each graph:
+
+| Instance | μ | Edges | Planted Q |
+|---|---:|---:|---:|
+| `planted-partition-10x100-mu40-11.dimacs` | 0.4 | 9,843 | 0.499875 |
+| `planted-partition-10x100-mu50-12.dimacs` | 0.5 | 9,874 | 0.399853 |
+| `planted-partition-10x100-mu60-13.dimacs` | 0.6 | 9,948 | 0.295452 |
+| `planted-partition-20x250-mu50-14.dimacs` | 0.5 | 50,347 | 0.451609 |
+
+Every community was connected, as Leiden guarantees. On these graphs Leiden's exact
+modularity equals Louvain's on 14 of the 20 runs, is above it on four and below it on
+two, always within 0.004, and Leiden takes about twice the time. At μ = 0.6 seeds 3 and
+4 end above the planted modularity, and the other three merge blocks into eight
+communities below it. Leiden's refinement draws with `f64` `exp`, so a seed gives these
+communities on this platform and may give others elsewhere.

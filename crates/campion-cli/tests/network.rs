@@ -39,7 +39,10 @@ fn the_diameter_of_an_edge_list_counts_edges() {
     let output = diameter("cycle-with-pendant.txt", &[]);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 4\nassignment: 1 6\n");
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 4\npair: 1 6\nsearches: 7\n"
+    );
 }
 
 #[test]
@@ -47,7 +50,10 @@ fn the_diameter_ignores_weights_parallel_edges_and_self_loops() {
     let output = diameter("multigraph-path.dimacs", &[]);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 3\nassignment: 3 0\n");
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 3\npair: 3 0\nsearches: 6\n"
+    );
 }
 
 #[test]
@@ -59,7 +65,10 @@ fn the_json_option_prints_the_run_record() {
     assert_eq!(record["solver"]["id"], "network.diameter");
     assert_eq!(record["status"], "optimal");
     assert_eq!(record["solution"]["cost"], 3);
-    assert_eq!(record["solution"]["certificate"], json!([3, 0]));
+    assert_eq!(
+        record["solution"]["certificate"],
+        json!({ "pair": [3, 0], "searches": 6 })
+    );
 }
 
 #[test]
@@ -67,7 +76,10 @@ fn the_weighted_option_takes_the_lightest_parallel_edge() {
     let output = diameter("multigraph-path.dimacs", &["--weighted"]);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 9\nassignment: 3 0\n");
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 9\npair: 3 0\nsearches: 6\n"
+    );
     let record: Value =
         serde_json::from_slice(&diameter("multigraph-path.dimacs", &["--weighted", "--json"]).stdout).unwrap();
     assert_eq!(record["solver"]["configuration"]["weighted"], "true");
@@ -77,11 +89,17 @@ fn the_weighted_option_takes_the_lightest_parallel_edge() {
 #[test]
 fn the_diameter_of_a_p_sp_file_follows_the_arcs() {
     let output = diameter("chorded-cycle.dimacs", &[]);
-    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 3\nassignment: 1 0\n");
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 3\npair: 1 0\nsearches: 4\n"
+    );
 
     let output = diameter("chorded-cycle.dimacs", &["--weighted"]);
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 7\nassignment: 0 3\n");
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 7\npair: 0 3\nsearches: 4\n"
+    );
 }
 
 #[test]
@@ -482,7 +500,7 @@ fn louvain_prints_the_communities_and_the_scaled_modularity() {
     // m = 7 and each triangle's degrees sum to 7, so 4m·ΣLc − Σdc² = 4·7·6 − 2·49.
     assert_eq!(
         text(&output.stdout),
-        "status: Feasible\ncost: 70\nassignment: 0 0 0 1 1 1\n"
+        "status: Feasible\ncost: 70\nlabels: 0 0 0 1 1 1\nscale: 196\n"
     );
 }
 
@@ -497,7 +515,9 @@ fn louvain_records_its_resolution_and_seed() {
     assert_eq!(record["solver"]["seed"], 3);
     assert_eq!(record["solver"]["configuration"]["resolution"], "1/2");
     assert_eq!(record["status"], "feasible");
-    assert_eq!(record["solution"]["certificate"], json!([0, 0, 0, 1, 1, 1]));
+    assert_eq!(record["costs"]["type"], "i128");
+    let certificate = json!({ "labels": [0, 0, 0, 1, 1, 1], "scale": 2 * 4 * 7 * 7 });
+    assert_eq!(record["solution"]["certificate"], certificate);
     // q·4m·ΣLc − p·Σdc² with p/q = 1/2.
     assert_eq!(record["solution"]["cost"], 2 * 4 * 7 * 6 - 2 * 49);
 }
@@ -527,7 +547,7 @@ fn leiden_prints_the_communities_and_the_scaled_modularity() {
     // m = 7 and each triangle's degrees sum to 7, so 4m·ΣLc − Σdc² = 4·7·6 − 2·49.
     assert_eq!(
         text(&output.stdout),
-        "status: Feasible\ncost: 70\nassignment: 0 0 0 1 1 1\n"
+        "status: Feasible\ncost: 70\nlabels: 0 0 0 1 1 1\nscale: 196\n"
     );
 }
 
@@ -543,7 +563,10 @@ fn leiden_records_cpm_its_resolution_and_seed() {
     assert_eq!(record["solver"]["configuration"]["quality"], "cpm");
     assert_eq!(record["solver"]["configuration"]["resolution"], "1/2");
     assert_eq!(record["status"], "feasible");
-    assert_eq!(record["solution"]["certificate"], json!([0, 0, 0, 1, 1, 1]));
+    assert_eq!(record["costs"]["type"], "i128");
+    // The CPM scale is q.
+    let certificate = json!({ "labels": [0, 0, 0, 1, 1, 1], "scale": 2 });
+    assert_eq!(record["solution"]["certificate"], certificate);
     // q·ΣLc − p·Σ nc(nc − 1)/2 with p/q = 1/2: each triangle holds 3 edges and 3 pairs.
     assert_eq!(record["solution"]["cost"], 2 * 6 - 6);
 }

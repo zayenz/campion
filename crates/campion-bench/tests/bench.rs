@@ -571,6 +571,55 @@ fn a_wrong_archive_checksum_a_missing_member_or_a_wrong_member_checksum_stops_th
     }
 }
 
+fn component_entry(name: &str, expected: &str, graph: &Path, file: &str, diameter: u32) -> String {
+    let digest = campion_runner::sha256_hex(expected.as_bytes());
+    let graph_digest = campion_runner::sha256_hex(&fs::read(graph).unwrap());
+    format!(
+        "[[instance]]\nname = \"{name}\"\nsha256 = \"{digest}\"\nknown = {{ optimum = \"{diameter}\" }}\n\
+         source = {{ largest_component = {{ url = \"file://{}\", sha256 = \"{graph_digest}\", file = \"{file}\" }} }}\n",
+        graph.display()
+    )
+}
+
+#[test]
+fn a_largest_component_entry_runs_the_component_of_a_disconnected_graph() {
+    let directory = scratch("largest-component");
+    // A triangle with a pendant node, and apart from it one edge, with sparse ids.
+    let graph = directory.join("sparse.txt");
+    fs::write(&graph, "10 20\n20 30\n30 10\n30 40\n7 8\n").unwrap();
+    // A path and a triangle of three nodes each. The tie goes to the path, which has the
+    // lowest node.
+    let tied = directory.join("tied.txt");
+    fs::write(&tied, "1 2\n2 3\n4 5\n5 6\n6 4\n").unwrap();
+    let entries = [
+        component_entry(
+            "sparse.dimacs",
+            "p edge 4 4\ne 1 2\ne 2 3\ne 3 1\ne 3 4\n",
+            &graph,
+            "sparse.txt",
+            2,
+        ),
+        component_entry("tied.dimacs", "p edge 3 2\ne 1 2\ne 2 3\n", &tied, "tied.txt", 2),
+    ];
+    let manifest = format!(
+        "solver = \"network.diameter\"\ntime_limit_seconds = 60\n{}",
+        entries.concat()
+    );
+
+    let output = bench_manifest(&directory, &manifest).output().unwrap();
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let records = lines(&output);
+    assert_eq!(records.len(), 2);
+    for (record, name) in zip(&records, ["sparse.dimacs", "tied.dimacs"]) {
+        assert_eq!(record["name"], name);
+        assert_eq!(record["contradiction"], Value::Null);
+        assert_eq!(record["run"]["status"], "optimal");
+    }
+    // Each original graph is cached under its digest and file name, beside its component.
+    assert_eq!(cached_files(&directory), 4);
+}
+
 #[test]
 fn a_failed_run_stops_with_the_entry_name_and_keeps_earlier_lines() {
     let directory = scratch("failed-run");

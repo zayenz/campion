@@ -21,9 +21,13 @@
 //! [`formats::read_weighted_graph`], which refuses an edge list or a PACE file, and every
 //! weight must be positive and finite, as [`distance`](crate::distance#weights) requires.
 //!
-//! [`Ifub`] finds the diameter by [`diameter::solve`]. Its certificate is the witness
-//! pair, two nodes counted from zero whose distance, from the first to the second, is the
-//! diameter, and its cost is the diameter, narrowed to `i64` by a checked conversion.
+//! [`Ifub`] finds the diameter by [`diameter::solve`]. Its certificate, a
+//! [`DiameterCertificate`], holds the witness `pair`, two nodes counted from zero whose
+//! distance, from the first to the second, is the diameter, and the number of `searches`
+//! the solve ran: on a graph four for 4-Sweep, one from the centre and one from each node
+//! of the bound log, as [`BoundLog::searches`](diameter::BoundLog::searches) counts them,
+//! and on a digraph one from every node. Its cost is the diameter, narrowed to `i64` by a
+//! checked conversion.
 //! [`BruteForce`] finds every distance by [`DistanceMatrix::of`]. Its certificate is the
 //! row-major n × n matrix of distances, the distance from node s to node t at s · n + t,
 //! and its cost is the diameter too.
@@ -123,14 +127,14 @@
 //! [`modularity::Instance`] does. A DIMACS `p sp` file is a
 //! digraph, which it refuses.
 //!
-//! Its certificate is each node's community, counted from zero, and its cost is the
-//! modularity of the communities scaled by q·4m², for resolution p/q and m edges, narrowed
-//! to `i64` by a checked conversion; the exact [`Quality`](crate::modularity::Quality)
-//! stays in the library's [`Communities`](crate::louvain::Communities). An empty graph, and
-//! any graph without edges, costs 0. Louvain is a heuristic, so the outcome is feasible,
-//! with no bound. A digraph, a negative resolution and a cost that does not fit a finite
-//! `i64` are errors, which the runner reports as failed solves. It runs to completion, so
-//! it ignores [`Limits`], and `statistics.nodes` is zero.
+//! Its certificate, a [`CommunityCertificate`], holds each node's community, counted from
+//! zero, and the `scale` q·4m², for resolution p/q and m edges. Its cost is the exact
+//! [`Quality`] of the communities as an `i128`: the modularity scaled by q·4m², so the
+//! modularity is exactly the cost divided by the `scale`. The record's `costs.type` is
+//! `i128`. An empty graph, and any graph without edges, costs 0 with scale 0, and its
+//! modularity is 0. Louvain is a heuristic, so the outcome is feasible, with no bound. A
+//! digraph and a negative resolution are errors, which the runner reports as failed solves.
+//! It runs to completion, so it ignores [`Limits`], and `statistics.nodes` is zero.
 //!
 //! # Leiden communities
 //!
@@ -138,16 +142,15 @@
 //! resolution and seed, and reads a graph as [`Louvain`] does, taking the simple graph
 //! underneath and refusing a digraph.
 //!
-//! Its certificate is each node's community, counted from zero, and its cost is the
-//! quality of the communities: the modularity scaled by q·4m², for resolution p/q and m
-//! edges, or the CPM quality scaled by q, narrowed to `i64` by a checked conversion; the
-//! exact [`Quality`](crate::modularity::Quality) stays in the library's
-//! [`Communities`](crate::leiden::Communities). An empty graph, and any graph without edges,
-//! costs 0. The solver configuration records the `resolution` and the `quality`,
-//! `modularity` or `cpm`. Leiden is a heuristic, so the outcome is feasible, with no bound.
-//! A digraph, a negative resolution and a cost that does not fit a finite `i64` are
-//! errors, which the runner reports as failed solves. It runs to completion, so it ignores
-//! [`Limits`], and `statistics.nodes` is zero.
+//! Its certificate is a [`CommunityCertificate`], as for [`Louvain`], and its cost is the
+//! exact [`Quality`] of the communities as an `i128`: the modularity scaled by q·4m², for
+//! resolution p/q and m edges, or the CPM quality scaled by q. The certificate's `scale` is
+//! q·4m² or q, so the quality is exactly the cost divided by the `scale`. An empty graph,
+//! and any graph without edges, costs 0; its modularity scale is 0 and its modularity 0.
+//! The solver configuration records the `resolution` and the `quality`, `modularity` or
+//! `cpm`. Leiden is a heuristic, so the outcome is feasible, with no bound. A digraph and a
+//! negative resolution are errors, which the runner reports as failed solves. It runs to
+//! completion, so it ignores [`Limits`], and `statistics.nodes` is zero.
 
 use std::collections::BTreeMap;
 use std::fmt::Display;
@@ -170,7 +173,7 @@ use crate::hits;
 use crate::katz;
 use crate::leiden::{self, Options as LeidenOptions};
 use crate::louvain::{self, Options as LouvainOptions};
-use crate::modularity::{self, Objective};
+use crate::modularity::{self, Objective, Quality};
 use crate::pagerank::{self, Dangling, Links};
 
 /// Every solver id that the adapters of this module report. Each one needs an
@@ -241,10 +244,21 @@ pub struct Ifub {
     pub weighted: bool,
 }
 
+/// The certificate of [`Ifub`] in a run record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DiameterCertificate {
+    /// Two nodes, counted from zero, whose distance from the first to the second is the
+    /// diameter.
+    pub pair: [usize; 2],
+    /// How many searches the solve ran: on a graph [`BoundLog::searches`](diameter::BoundLog::searches),
+    /// and on a digraph one from every node.
+    pub searches: u64,
+}
+
 impl Adapter for Ifub {
     type Instance = DistanceFile;
     type Cost = i64;
-    type Assignment = Vec<usize>;
+    type Assignment = DiameterCertificate;
     type Witness = ();
 
     fn direction(&self) -> Direction {
@@ -263,12 +277,20 @@ impl Adapter for Ifub {
         0
     }
 
-    fn solve(&self, file: &DistanceFile, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+    fn solve(&self, file: &DistanceFile, _limits: Limits) -> Result<Report<i64, DiameterCertificate>, FamilyError> {
         let start = Instant::now();
-        let found = diameter::solve(&file.instance()?)?;
-        let witness = found.witness.iter().map(|node| node.index()).collect();
+        let instance = file.instance()?;
+        let found = diameter::solve(&instance)?;
+        let searches = match &found.certificate {
+            diameter::Certificate::Fringe(log) => log.searches(),
+            diameter::Certificate::Exhaustive => u64::from(instance.node_count()),
+        };
+        let certificate = DiameterCertificate {
+            pair: found.witness.map(NodeId::index),
+            searches,
+        };
         Ok(optimal_report(
-            witness,
+            certificate,
             finite_cost(found.length, "diameter")?,
             start.elapsed(),
         ))
@@ -844,10 +866,21 @@ impl Default for Louvain {
     }
 }
 
+/// The certificate of [`Louvain`] and [`Leiden`] in a run record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CommunityCertificate {
+    /// Each node's community, counted from zero.
+    pub labels: Vec<usize>,
+    /// The scale of the recorded cost, so that the quality is exactly cost / scale: q·4W²
+    /// for modularity at resolution p/q, with W edges, and q for CPM. For modularity on a
+    /// graph without edges it is 0, and so are the cost and the quality.
+    pub scale: i128,
+}
+
 impl Adapter for Louvain {
     type Instance = LinkFile;
-    type Cost = i64;
-    type Assignment = Vec<usize>;
+    type Cost = i128;
+    type Assignment = CommunityCertificate;
     type Witness = ();
 
     fn direction(&self) -> Direction {
@@ -870,7 +903,7 @@ impl Adapter for Louvain {
         0
     }
 
-    fn solve(&self, file: &LinkFile, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+    fn solve(&self, file: &LinkFile, _limits: Limits) -> Result<Report<i128, CommunityCertificate>, FamilyError> {
         let start = Instant::now();
         let instance = modularity::Instance::unweighted(file.links())?;
         let options = LouvainOptions {
@@ -878,15 +911,7 @@ impl Adapter for Louvain {
             seed: self.seed,
         };
         let found = louvain::solve(&instance, &options)?;
-        let cost = finite_cost(found.modularity.scaled, "scaled modularity")?;
-        let solution = Solution::new(found.labels, cost).expect("a narrowed cost is finite");
-        Ok(Report {
-            outcome: Outcome::Feasible { solution, bound: None },
-            statistics: Statistics {
-                nodes: 0,
-                elapsed: start.elapsed(),
-            },
-        })
+        feasible_communities(found.labels, found.modularity, start.elapsed())
     }
 }
 
@@ -918,8 +943,8 @@ impl Default for Leiden {
 
 impl Adapter for Leiden {
     type Instance = LinkFile;
-    type Cost = i64;
-    type Assignment = Vec<usize>;
+    type Cost = i128;
+    type Assignment = CommunityCertificate;
     type Witness = ();
 
     fn direction(&self) -> Direction {
@@ -949,7 +974,7 @@ impl Adapter for Leiden {
         0
     }
 
-    fn solve(&self, file: &LinkFile, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+    fn solve(&self, file: &LinkFile, _limits: Limits) -> Result<Report<i128, CommunityCertificate>, FamilyError> {
         let start = Instant::now();
         let instance = modularity::Instance::unweighted(file.links())?;
         let options = LeidenOptions {
@@ -958,16 +983,27 @@ impl Adapter for Leiden {
             seed: self.seed,
         };
         let found = leiden::solve(&instance, &options)?;
-        let cost = finite_cost(found.quality.scaled, "scaled quality")?;
-        let solution = Solution::new(found.labels, cost).expect("a narrowed cost is finite");
-        Ok(Report {
-            outcome: Outcome::Feasible { solution, bound: None },
-            statistics: Statistics {
-                nodes: 0,
-                elapsed: start.elapsed(),
-            },
-        })
+        feasible_communities(found.labels, found.quality, start.elapsed())
     }
+}
+
+/// Reports the communities `labels` of a heuristic as feasible, with no bound, at the exact
+/// scaled `quality`, or returns an error if that is `i128::MAX`, the infinite cost.
+fn feasible_communities(
+    labels: Vec<usize>,
+    quality: Quality,
+    elapsed: Duration,
+) -> Result<Report<i128, CommunityCertificate>, FamilyError> {
+    let certificate = CommunityCertificate {
+        labels,
+        scale: quality.scale,
+    };
+    let solution = Solution::new(certificate, quality.scaled)
+        .ok_or_else(|| format!("the scaled quality {} is the infinite cost", quality.scaled))?;
+    Ok(Report {
+        outcome: Outcome::Feasible { solution, bound: None },
+        statistics: Statistics { nodes: 0, elapsed },
+    })
 }
 
 fn solver_info(id: &str) -> SolverInfo {

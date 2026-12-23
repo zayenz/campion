@@ -69,7 +69,9 @@ Each manifest targets one solver and one budget:
   fetching any files.
 - **Limits**: one time limit and an optional node limit applied to every entry.
 - **`--cost-type`**: selects `i128` or `lex` for PBQP manifests that need wider
-  or lexicographic costs; non-PBQP solvers refuse both flags.
+  or lexicographic costs; non-PBQP solvers refuse both flags. `network.louvain`
+  and `network.leiden` always record their exact scaled quality as `i128`, with
+  its scale in the certificate.
 
 ### Instance sources and cache
 
@@ -82,6 +84,13 @@ value:
   under its checksum and verified before extraction. The extracted member is
   stored under the entry's `name`, whose suffixes determine format and
   compression.
+- **Largest-component source**: a graph's URL, its `sha256` and the `file` name
+  it is cached under, so a URL entry of that name and checksum shares the
+  download. The whole graph is fetched and verified, and the entry's file is its
+  largest connected component, the one holding the lowest node id on a tie, with
+  its nodes numbered from one in ascending id order and its edges in input
+  order, written as a DIMACS `p edge` file (used for the diameter of
+  disconnected SNAP graphs).
 - **Generator source**: a family generator with its parameters and seed.
 
 Instances are fetched or materialised into `target/bench-cache` by default and
@@ -93,7 +102,8 @@ cache only after its checksum matches.
 Checksums cover the file as fetched, extracted, or generated — before
 decompression — so they match upstream checksums and are checked before any
 reader runs. An archive source has two checksums: one for the archive as
-fetched and one for the extracted member. A run record's `sha256` covers the
+fetched and one for the extracted member, and a largest-component source has
+one for the original graph and one for the component. A run record's `sha256` covers the
 decompressed bytes instead, so the two differ for compressed files.
 
 For generated entries, the checksum pins both the generator stream and the

@@ -135,6 +135,14 @@ pub struct BoundLog {
     pub eccentricities: Vec<NodeEccentricity>,
 }
 
+impl BoundLog {
+    /// Returns how many searches iFUB ran to reach this log: four for 4-Sweep, one from
+    /// the centre and one from each logged node.
+    pub fn searches(&self) -> u64 {
+        5 + self.eccentricities.len() as u64
+    }
+}
+
 /// A node's eccentricity: its largest distance to another node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NodeEccentricity {
