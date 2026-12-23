@@ -4,8 +4,8 @@
 
 - Total: 59
 - Ready: 4
-- Blocked: 15
-- Done: 40
+- Blocked: 14
+- Done: 41
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -41,8 +41,8 @@
 | [scheduling-030](tasks/030-reach-machine-scheduling-from-c.md) | Reach machine scheduling from C++ | done | scheduling-028 |
 | [scheduling-031](tasks/031-add-campion-shop-scheduling-with-its-model-checker-and-gener.md) | Add campion-shop-scheduling with its model, checker and generator | done | scheduling-047 |
 | [scheduling-032](tasks/032-add-the-incremental-disjunctive-graph-evaluator.md) | Add the disjunctive-graph evaluator | ready | scheduling-031 |
-| [scheduling-033](tasks/033-read-job-shop-taillard-and-native-shop-files.md) | Read job-shop, Taillard and native shop files | ready | scheduling-031 |
-| [scheduling-034](tasks/034-add-the-brute-force-oracle-for-shop-scheduling.md) | Add the brute-force oracle for shop scheduling | blocked | scheduling-033 |
+| [scheduling-033](tasks/033-read-job-shop-taillard-and-native-shop-files.md) | Read job-shop, Taillard and native shop files | done | scheduling-031 |
+| [scheduling-034](tasks/034-add-the-brute-force-oracle-for-shop-scheduling.md) | Add the brute-force oracle for shop scheduling | ready | scheduling-033 |
 | [scheduling-035](tasks/035-add-johnson-s-rule-with-the-shop-command.md) | Add Johnson's rule with the shop command | blocked | scheduling-034 |
 | [scheduling-036](tasks/036-add-neh-with-taillard-s-acceleration.md) | Add NEH with Taillard's acceleration | blocked | scheduling-035 |
 | [scheduling-037](tasks/037-reproduce-taillard-s-instances-from-their-seeds.md) | Reproduce Taillard's instances from their seeds | blocked | scheduling-036 |

@@ -11,11 +11,14 @@ readme = "../../README.md"
 publish = false
 
 [features]
+default = ["formats"]
+formats = ["dep:gecode-iris"]
 generators = ["dep:campion-random"]
 
 [dependencies]
 campion-core = { path = "../campion-core" }
 campion-random = { path = "../campion-random", optional = true }
+gecode-iris = { version = "0.1.0", optional = true }
 
 [dev-dependencies]
 # Turns on `generators` for every test run, so that `just rust` covers it.

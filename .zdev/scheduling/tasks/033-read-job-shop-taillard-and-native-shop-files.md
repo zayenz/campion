@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-033"
 key = "shop-formats"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,11 +21,20 @@ Read "Formats" in the brief, "Instance formats" in `docs/architecture.md` and AD
 
 ## Done when
 
-- [ ] A hand-made file with two instances reads as two instances through the library API, and the single-instance reader entry point refuses it with a typed error.
-- [ ] Hand-made fixtures in the job-shop, Taillard job-shop and Taillard flow-shop layouts read into the model, and the copied `jobshop` spec gives the results its README describes for its cases.
-- [ ] Generated flow-, job- and open-shop instances round-trip through the native format, which has a written specification with a grammar in `crates/campion-shop-scheduling/formats/`.
-- [ ] A malformed file in any layout gives a typed error that names the line.
+- [x] A hand-made file with two instances reads as two instances through the library API, and the single-instance reader entry point refuses it with a typed error.
+- [x] Hand-made fixtures in the job-shop, Taillard job-shop and Taillard flow-shop layouts read into the model, and the copied `jobshop` spec gives the results its README describes for its cases.
+- [x] Generated flow-, job- and open-shop instances round-trip through the native format, which has a written specification with a grammar in `crates/campion-shop-scheduling/formats/`.
+- [x] A malformed file in any layout gives a typed error that names the line.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+campion-shop-scheduling reads the OR-Library and JSPLIB job-shop layout, Taillard's flow-shop and job-shop layouts, and a native shop format with a writer and a written grammar.
+
+Validation:
+
+- just rust passed before the rebase and the line-number fix; the crate's tests, clippy with and without default features, and docs passed after them
+- Independent verifier: PASS after one correction to the line reported for a refused job

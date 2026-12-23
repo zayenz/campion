@@ -29,6 +29,7 @@ reader specs:
 - [`.project`](../crates/campion-project-scheduling/formats/project.md) — project scheduling (CPM, STN, RCPSP)
 - [`.machine`](../crates/campion-machine-scheduling/formats/machine.md) — machine scheduling
 - [`.intervals`](../crates/campion-machine-scheduling/formats/intervals.md) — fixed-interval scheduling
+- [`.shop`](../crates/campion-shop-scheduling/formats/shop.md) — flow-, job- and open-shop scheduling
 
 ## Foundation crates without standalone guides
 

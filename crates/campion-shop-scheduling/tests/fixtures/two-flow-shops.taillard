@@ -1,0 +1,10 @@
+number of jobs, number of machines, initial seed, upper bound and lower bound :
+           3           2        1234          17          15
+processing times :
+  5  8  2
+  6  3  9
+number of jobs, number of machines, initial seed, upper bound and lower bound :
+           3           2        5678          20          18
+processing times :
+  4  7  1
+  9  2  6

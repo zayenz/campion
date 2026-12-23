@@ -1,0 +1,30 @@
+# The layout of Taillard's flow-shop and job-shop benchmark files (European
+# Journal of Operational Research 64, 1993). A file holds several instances,
+# one after another. The label line that starts an instance tells a flow shop
+# from a job shop. The seeds and bounds are read and not kept.
+#
+# A flow-shop instance has one row of processing times per machine, with one
+# column per job. A job-shop instance has one row per job, in route order, for
+# both the processing times and the machines, which the file numbers from 1.
+format taillard
+
+instances {
+  sections {
+    "number of jobs, number of machines, initial seed, upper bound and lower bound :" optional last {
+      line "{n_jobs:1..} {n_machines:1..} {:int} {:int} {:int}"
+      line "processing times :"
+      time_by_machine[n_machines][n_jobs]: 0..
+    }
+    "Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound" optional last {
+      line "{n_jobs:1..} {n_machines:1..} {:int} {:int} {:int} {:int}"
+      line "Times"
+      time_by_job[n_jobs][n_machines]: 0..
+      line "Machines"
+      repeat n_jobs as jobs {
+        each job
+        machine[n_machines]: 1..n_machines offset -1
+      }
+      check distinct(job.machine) "a job visits a machine twice"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+# The layout of Campion's native shop-scheduling format. shop.md specifies the
+# format. campion-shop-scheduling hands the values to its instance builder,
+# which refuses an instance without machines, negative processing times, a job
+# that visits a machine twice, an empty job-shop or open-shop job, a flow-shop
+# job that does not visit every machine in order, and times too large to add
+# up.
+#
+# The header gives the counts of jobs and machines. The shop line follows, then
+# one record per job, in id order from 0, with its visits in route order.
+format campion-shop
+
+comment "#"
+
+line "shop-scheduling {job_count:0..2147483647} {machine_count:0..2147483647}"
+line "shop {shop:word}"
+check shop == "flow" || shop == "job" || shop == "open" "the shop is flow, job or open"
+
+repeat job_count {
+  expect "job"
+  index 0
+  visit_count: 0..2147483647
+  repeat visit_count {
+    machine: 0..<machine_count
+    processing_time: int
+  }
+}

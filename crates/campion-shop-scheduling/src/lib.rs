@@ -47,10 +47,13 @@
 //! ```
 //!
 //! The `generators` feature adds the `generators` module of seeded instance
-//! generators.
+//! generators. The default `formats` feature adds the `formats` module, which
+//! reads job-shop, Taillard and native shop files and writes native ones.
 
 mod builder;
 mod check;
+#[cfg(feature = "formats")]
+pub mod formats;
 #[cfg(feature = "generators")]
 pub mod generators;
 mod model;
