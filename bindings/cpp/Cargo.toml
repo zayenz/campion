@@ -22,6 +22,7 @@ campion-clustering = { path = "../../crates/campion-clustering" }
 campion-core = { path = "../../crates/campion-core" }
 campion-flow = { path = "../../crates/campion-flow", default-features = false }
 campion-graph = { path = "../../crates/campion-graph", default-features = false, features = ["formats"] }
+campion-machine-scheduling = { path = "../../crates/campion-machine-scheduling" }
 campion-network = { path = "../../crates/campion-network" }
 campion-path-search = { path = "../../crates/campion-path-search" }
 campion-pbqp = { path = "../../crates/campion-pbqp", default-features = false, features = ["proof"] }

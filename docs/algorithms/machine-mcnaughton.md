@@ -4,7 +4,8 @@ Maturity: preview. The module is `campion_machine_scheduling::mcnaughton`, and i
 records and `algorithms.toml` is `machine.mcnaughton`. The facade reaches it as
 `campion::machine_scheduling::mcnaughton` with the default `machine-scheduling` feature. Its
 α|β|γ class is P|pmtn|Cmax. Python reaches it as
-`campion.machine_scheduling.mcnaughton`. It has no C++ interface yet.
+`campion.machine_scheduling.mcnaughton`, and C++ as
+`campion::machine_scheduling::mcnaughton`.
 
 ## What it does
 
@@ -121,6 +122,36 @@ match Rust's exactly. The pieces are ordered by job, then start, so a split job 
 entries. Everything that Rust refuses raises `ValueError` with Rust's message. Python has no
 checker, so to check a result, use Rust's. The solve releases the GIL and runs to
 completion.
+
+## C++
+
+`campion::machine_scheduling::mcnaughton` takes a `machine_scheduling::Instance`. This is
+the command line's fixture:
+
+```cpp
+#include <campion/machine_scheduling/Instance.hpp>
+#include <campion/machine_scheduling/ParallelSchedule.hpp>
+#include <campion/machine_scheduling/Schedule.hpp>
+#include <campion/machine_scheduling/free_functions.hpp>
+
+namespace machine_scheduling = campion::machine_scheduling;
+
+std::vector<uint8_t> bytes = /* the bytes of crates/campion-machine-scheduling/tests/fixtures/identical-preemptive.machine */;
+auto instance = machine_scheduling::Instance::read(bytes).ok().value();
+
+auto result = machine_scheduling::mcnaughton(*instance).ok().value();
+// result->schedule() has the pieces of jobs 0, 1, 1 and 2 on machines 0, 1, 0 and 1,
+// from 0, 0, 3 and 1 to 3, 1, 4 and 4, and value() is 4.
+```
+
+`Instance::read` reads uncompressed files only, unlike the command line, and
+`machine_scheduling::InstanceBuilder` builds the same instance in C++, with job ids as
+`size_t` values counting from zero in the order of addition. The result is a
+`ParallelSchedule`: `schedule` is a `Schedule`, whose pieces are the spans `jobs`,
+`machines`, `starts` and `ends`, and `value` is the objective value; all match Rust's
+exactly. An instance outside the class gives the `SolveError` that names the reason, such as
+`SolveError::WrongObjective`, and the builder reports what it refuses as a `BuildError`. C++
+has no checker, so to check a result, use Rust's.
 
 ## Benchmarks
 

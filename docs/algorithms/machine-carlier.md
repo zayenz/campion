@@ -5,7 +5,8 @@ Maturity: preview. The modules are `campion_machine_scheduling::carlier` for the
 and `algorithms.toml` is `machine.carlier`. The facade reaches it as
 `campion::machine_scheduling::carlier` with the default `machine-scheduling` feature. Its
 α|β|γ class is 1|rj|Lmax. Python reaches it as
-`campion.machine_scheduling.carlier`. It has no C++ interface yet.
+`campion.machine_scheduling.carlier`, and C++ as
+`campion::machine_scheduling::carlier`.
 
 ## What it does
 
@@ -207,6 +208,48 @@ in job order, `value` is its maximum lateness, or for `carlier_times` its makesp
 Rust's exactly. Everything that Rust refuses raises `ValueError` with Rust's message. Python
 has no checker, so to check a result, use Rust's. The solve releases the GIL and stops at
 the first limit reached.
+
+## C++
+
+`campion::machine_scheduling::carlier` takes a `machine_scheduling::Instance`. This is the
+command line's fixture:
+
+```cpp
+#include <campion/machine_scheduling/Instance.hpp>
+#include <campion/machine_scheduling/CarlierSchedule.hpp>
+#include <campion/machine_scheduling/Schedule.hpp>
+#include <campion/machine_scheduling/free_functions.hpp>
+
+namespace machine_scheduling = campion::machine_scheduling;
+
+std::vector<uint8_t> bytes = /* the bytes of crates/campion-machine-scheduling/tests/fixtures/hard-release-lateness.machine */;
+auto instance = machine_scheduling::Instance::read(bytes).ok().value();
+
+auto result = machine_scheduling::carlier(*instance, std::nullopt, 5).ok().value();
+// After 5 nodes, result->status() is Status::Feasible, value() is 108, lower_bound()
+// 106 and statistics().nodes 5.
+```
+
+`Instance::read` reads uncompressed files only, unlike the command line, and
+`machine_scheduling::InstanceBuilder` builds the same instance in C++, with job ids as
+`size_t` values counting from zero in the order of addition. `carlier` takes an optional
+time limit in seconds and node limit, and a negative or unrepresentable time limit gives
+`SolveError::InvalidTimeLimit`. The result is a `CarlierSchedule`: `status` is
+`Status::Optimal` when the search closed every node and `Status::Feasible` when a limit
+stopped it, `schedule` is a `Schedule` with one piece per job in job order, `value` is its
+maximum lateness, `lower_bound` is the least bound of the pending nodes, equal to `value`
+when optimal, and `statistics` has the nodes evaluated and the seconds elapsed; all but the
+seconds match Rust's exactly. An instance outside the class gives the `SolveError` that
+names the reason, such as `SolveError::WrongObjective`, and the builder reports what it
+refuses as a `BuildError`. C++ has no checker, so to check a result, use Rust's.
+
+The embeddable search is a `machine_scheduling::CarlierWorkspace`, created once with
+`CarlierWorkspace::create` and reused: `solve` takes spans of heads, processing times and
+tails and the same two limits, as `CarlierWorkspace::solve` does in Rust, and `sequence`,
+`starts`, `makespan`, `lower_bound`, `is_optimal` and `statistics` read the last solve's
+result. Spans of different lengths give `SolveError::LengthMismatch`; after a refused solve
+the workspace holds the result of no jobs, except that a refused time limit leaves the last
+result in place.
 
 ## Benchmarks
 

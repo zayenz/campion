@@ -5,7 +5,8 @@ its id in run records and `algorithms.toml` is `machine.interval_partitioning`. 
 reaches it as `campion::machine_scheduling::interval_partitioning` with the default
 `machine-scheduling` feature. Its entry in `algorithms.toml` has no α|β|γ class, since the
 intervals are fixed in time; the next section states the problem. Python reaches it as
-`campion.machine_scheduling.interval_partitioning`. It has no C++ interface yet.
+`campion.machine_scheduling.interval_partitioning`, and C++ as
+`campion::machine_scheduling::interval_partitioning`.
 
 ## What it does
 
@@ -128,6 +129,34 @@ NumPy `int64` array, `machine_count` the number of machines, and `point` a time 
 that many intervals, or `None` without intervals; all match Rust's exactly. Everything that
 Rust refuses raises `ValueError` with Rust's message. Python has no checker, so to check a
 result, use Rust's. The solve releases the GIL and runs to completion.
+
+## C++
+
+`campion::machine_scheduling::interval_partitioning` takes a
+`machine_scheduling::IntervalInstance`. This is the command line's fixture:
+
+```cpp
+#include <campion/machine_scheduling/IntervalInstance.hpp>
+#include <campion/machine_scheduling/IntervalPartition.hpp>
+#include <campion/machine_scheduling/free_functions.hpp>
+
+namespace machine_scheduling = campion::machine_scheduling;
+
+std::vector<uint8_t> bytes = /* the bytes of crates/campion-machine-scheduling/tests/fixtures/activities.intervals */;
+auto instance = machine_scheduling::IntervalInstance::read(bytes).ok().value();
+
+auto partition = machine_scheduling::interval_partitioning(*instance).ok().value();
+// partition->machines() holds 1, 2, 0, 1, 3, 2, 0 and 1, machine_count() is 4, and
+// point() is 3.
+```
+
+`IntervalInstance::read` reads uncompressed files only, unlike the command line, and
+`machine_scheduling::IntervalInstanceBuilder` builds the same instance in C++, with interval
+ids as `size_t` values counting from zero in the order of addition; its `build` reports what
+it refuses as an `IntervalError`. The result is an `IntervalPartition`: `machines` is a span
+of each interval's machine, in interval id order, `machine_count` the number of machines,
+and `point` a time in that many intervals, or none without intervals; all match Rust's
+exactly. C++ has no checker, so to check a result, use Rust's.
 
 ## Benchmarks
 

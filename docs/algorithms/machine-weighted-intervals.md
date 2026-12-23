@@ -5,7 +5,8 @@ id in run records and `algorithms.toml` is `machine.weighted_intervals`. The fac
 it as `campion::machine_scheduling::weighted_intervals` with the default
 `machine-scheduling` feature. Its entry in `algorithms.toml` has no α|β|γ class, since the
 intervals are fixed in time; the next section states the problem. Python reaches it as
-`campion.machine_scheduling.weighted_intervals`. It has no C++ interface yet.
+`campion.machine_scheduling.weighted_intervals`, and C++ as
+`campion::machine_scheduling::weighted_intervals`.
 
 ## What it does
 
@@ -173,6 +174,35 @@ end, `value` their total weight, and `point_times` and `point_weights` the weigh
 as read-only NumPy `int64` arrays that match Rust's exactly. Everything that Rust refuses
 raises `ValueError` with Rust's message. Python has no checker, so to check a result, use
 Rust's. The solve releases the GIL and runs to completion.
+
+## C++
+
+`campion::machine_scheduling::weighted_intervals` takes a
+`machine_scheduling::IntervalInstance`. This is the command line's fixture:
+
+```cpp
+#include <campion/machine_scheduling/IntervalInstance.hpp>
+#include <campion/machine_scheduling/WeightedSelection.hpp>
+#include <campion/machine_scheduling/free_functions.hpp>
+
+namespace machine_scheduling = campion::machine_scheduling;
+
+std::vector<uint8_t> bytes = /* the bytes of crates/campion-machine-scheduling/tests/fixtures/weighted.intervals */;
+auto instance = machine_scheduling::IntervalInstance::read(bytes).ok().value();
+
+auto selection = machine_scheduling::weighted_intervals(*instance).ok().value();
+// selection->intervals() holds 1, 3 and 7, value() is 14, point_times() holds 3, 4, 6
+// and 10, and point_weights() 2, 2, 7 and 3.
+```
+
+`IntervalInstance::read` reads uncompressed files only, unlike the command line, and
+`machine_scheduling::IntervalInstanceBuilder` builds the same instance in C++, with interval
+ids as `size_t` values counting from zero in the order of addition; its `build` reports what
+it refuses as an `IntervalError`. The result is a `WeightedSelection`: `intervals` is a span
+of the selected ids in increasing order of end, `value` their total weight, and
+`point_times` and `point_weights` spans of the weighted points; all match Rust's exactly.
+Proof logging stays in Rust and the command line. C++ has no checker, so to check a result,
+use Rust's.
 
 ## Benchmarks
 

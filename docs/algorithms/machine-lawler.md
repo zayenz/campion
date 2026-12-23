@@ -4,7 +4,8 @@ Maturity: preview. The module is `campion_machine_scheduling::lawler`, and its i
 records and `algorithms.toml` is `machine.lawler`. The facade reaches it as
 `campion::machine_scheduling::lawler` with the default `machine-scheduling` feature. Its
 α|β|γ class is 1|prec|fmax. Python reaches it as
-`campion.machine_scheduling.lawler`. It has no C++ interface yet.
+`campion.machine_scheduling.lawler`, and C++ as
+`campion::machine_scheduling::lawler`.
 
 ## What it does
 
@@ -140,6 +141,38 @@ and `machine_scheduling.InstanceBuilder` builds the same instance in Python. The
 exactly. Everything that Rust refuses raises `ValueError` with Rust's message. Python has no
 checker, so to check a result, use Rust's. The solve releases the GIL and runs to
 completion.
+
+## C++
+
+`campion::machine_scheduling::lawler` takes a `machine_scheduling::Instance`. This is the
+command line's fixture:
+
+```cpp
+#include <campion/machine_scheduling/Instance.hpp>
+#include <campion/machine_scheduling/Sequence.hpp>
+#include <campion/machine_scheduling/Schedule.hpp>
+#include <campion/machine_scheduling/free_functions.hpp>
+
+namespace machine_scheduling = campion::machine_scheduling;
+
+std::vector<uint8_t> bytes = /* the bytes of crates/campion-machine-scheduling/tests/fixtures/max-cost.machine */;
+auto instance = machine_scheduling::Instance::read(bytes).ok().value();
+
+auto sequence = machine_scheduling::lawler(*instance).ok().value();
+// sequence->schedule().starts() holds 4, 0 and 3, and value() is 3.
+```
+
+`Instance::read` reads uncompressed files only, unlike the command line, and
+`machine_scheduling::InstanceBuilder` builds the same instance in C++, with job ids as
+`size_t` values counting from zero in the order of addition. The result is a `Sequence`:
+`order` is a span of the jobs in the order the machine runs them, `schedule` a `Schedule`
+with one piece per job in job order, as spans `jobs`, `machines`, `starts` and `ends`, and
+`value` the objective value; all match Rust's exactly. `InstanceBuilder::set_step_cost`
+takes a step table as two spans, the times and the costs, and refuses spans of different
+lengths with `BuildError::StepLengthMismatch`. An instance outside the class gives the
+`SolveError` that names the reason, such as `SolveError::WrongObjective`, and the builder
+reports what it refuses as a `BuildError`. C++ has no checker, so to check a result, use
+Rust's.
 
 ## Benchmarks
 

@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-030"
 key = "machine-cpp"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,11 +21,21 @@ Follow the `campion/path_search` bridge in `bindings/cpp`. Run `just ffi-generat
 
 ## Done when
 
-- [ ] Each exposed solver has a ctest on a committed fixture, and a CLI test asserts the same expected result.
-- [ ] The generated headers are committed.
-- [ ] A JPS workspace is created once and solves several instances through its handle, returning its pieces and Ω witness.
-- [ ] On the hard head/tail fixture with a small node limit, Carlier from C++ reports a feasible, not optimal, schedule with a lower bound below its makespan and the node count the CLI reports.
+- [x] Each exposed solver has a ctest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] The generated headers are committed.
+- [x] A JPS workspace is created once and solves several instances through its handle, returning its pieces and Ω witness.
+- [x] On the hard head/tail fixture with a small node limit, Carlier from C++ reports a feasible, not optimal, schedule with a lower bound below its makespan and the node count the CLI reports.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+campion/machine_scheduling exposes the 15 preview machine scheduling solvers from C++, with JpsWorkspace and CarlierWorkspace as reusable handles. The JPS workspace returns its pieces and witness; Carlier takes a node limit and reports status, lower bound and node count.
+
+Validation:
+
+- just check exited 0 at d73c76d4 (ctest 18 of 18, pytest 894 passed)
+- just cpp and clippy on campion-ffi exited 0 after the buffer fix at 369df439
+- Independent verification: PASS after one correction

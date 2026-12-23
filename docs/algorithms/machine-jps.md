@@ -5,7 +5,8 @@ Maturity: preview. The modules are `campion_machine_scheduling::jps` for the mod
 and `algorithms.toml` is `machine.jps`. The facade reaches it as
 `campion::machine_scheduling::jps` with the default `machine-scheduling` feature. Its α|β|γ
 class is 1|rj,pmtn|Lmax. Python reaches it as
-`campion.machine_scheduling.jps`. It has no C++ interface yet.
+`campion.machine_scheduling.jps`, and C++ as
+`campion::machine_scheduling::jps`.
 
 ## What it does
 
@@ -163,6 +164,45 @@ maximum lateness, and `witness` holds the jobs of Ω in increasing order of id; 
 Rust's exactly. Everything that Rust refuses raises `ValueError` with Rust's message. Python
 has no checker, so to check a result, use Rust's. The solve releases the GIL and runs to
 completion.
+
+## C++
+
+`campion::machine_scheduling::jps` takes a `machine_scheduling::Instance`. This is the
+command line's fixture:
+
+```cpp
+#include <campion/machine_scheduling/Instance.hpp>
+#include <campion/machine_scheduling/PreemptiveSchedule.hpp>
+#include <campion/machine_scheduling/Schedule.hpp>
+#include <campion/machine_scheduling/free_functions.hpp>
+
+namespace machine_scheduling = campion::machine_scheduling;
+
+std::vector<uint8_t> bytes = /* the bytes of crates/campion-machine-scheduling/tests/fixtures/preemptive-lateness.machine */;
+auto instance = machine_scheduling::Instance::read(bytes).ok().value();
+
+auto result = machine_scheduling::jps(*instance).ok().value();
+// result->schedule() has the pieces of jobs 0, 1, 0, 2 and 0 from 0, 1, 3, 6 and 8 to
+// 1, 3, 6, 8 and 9, value() is 1, and witness() holds job 2.
+```
+
+`Instance::read` reads uncompressed files only, unlike the command line, and
+`machine_scheduling::InstanceBuilder` builds the same instance in C++, with job ids as
+`size_t` values counting from zero in the order of addition. The result is a
+`PreemptiveSchedule`: `schedule` is a `Schedule` whose pieces, in time order on machine 0,
+are the spans `jobs`, `machines`, `starts` and `ends`, `value` is the maximum lateness, and
+`witness` holds the jobs of Ω in increasing order of id; all match Rust's exactly. An
+instance outside the class gives the `SolveError` that names the reason, such as
+`SolveError::WrongObjective`, and the builder reports what it refuses as a `BuildError`. C++
+has no checker, so to check a result, use Rust's.
+
+The embeddable schedule is a `machine_scheduling::JpsWorkspace`, created once with
+`JpsWorkspace::create` and reused: `solve` takes spans of release dates, processing times
+and due dates, as `JpsWorkspace::solve` does in Rust, and `schedule`, `completions`,
+`max_lateness` and `witness` read the last solve's result. Once its buffers have grown to
+the number of jobs, a solve with no more jobs allocates nothing. Spans of different lengths
+give `SolveError::LengthMismatch`, and the other refusals of `JpsError` have `SolveError`
+variants of the same names; after a refused solve the workspace holds the result of no jobs.
 
 ## Benchmarks
 

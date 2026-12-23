@@ -4,7 +4,8 @@ Maturity: preview. The module is `campion_machine_scheduling::lawler_moore`, and
 run records and `algorithms.toml` is `machine.lawler_moore`. The facade reaches it as
 `campion::machine_scheduling::lawler_moore` with the default `machine-scheduling` feature.
 Its α|β|γ class is 1‖ΣwjUj. Python reaches it as
-`campion.machine_scheduling.lawler_moore`. It has no C++ interface yet.
+`campion.machine_scheduling.lawler_moore`, and C++ as
+`campion::machine_scheduling::lawler_moore`.
 
 ## What it does
 
@@ -143,6 +144,36 @@ and `machine_scheduling.InstanceBuilder` builds the same instance in Python. The
 exactly. Everything that Rust refuses raises `ValueError` with Rust's message. Python has no
 checker, so to check a result, use Rust's. The solve releases the GIL and runs to
 completion.
+
+## C++
+
+`campion::machine_scheduling::lawler_moore` takes a `machine_scheduling::Instance`. This is
+the command line's fixture:
+
+```cpp
+#include <campion/machine_scheduling/Instance.hpp>
+#include <campion/machine_scheduling/Sequence.hpp>
+#include <campion/machine_scheduling/Schedule.hpp>
+#include <campion/machine_scheduling/free_functions.hpp>
+
+namespace machine_scheduling = campion::machine_scheduling;
+
+std::vector<uint8_t> bytes = /* the bytes of crates/campion-machine-scheduling/tests/fixtures/weighted-late-jobs.machine */;
+auto instance = machine_scheduling::Instance::read(bytes).ok().value();
+
+auto sequence = machine_scheduling::lawler_moore(*instance).ok().value();
+// sequence->schedule().starts() holds 8, 0, 3 and 4, and value() is 1.
+```
+
+`Instance::read` reads uncompressed files only, unlike the command line, and
+`machine_scheduling::InstanceBuilder` builds the same instance in C++, with job ids as
+`size_t` values counting from zero in the order of addition. The result is a `Sequence`:
+`order` is a span of the jobs in the order the machine runs them, `schedule` a `Schedule`
+with one piece per job in job order, as spans `jobs`, `machines`, `starts` and `ends`, and
+`value` the objective value; all match Rust's exactly. An instance outside the class gives
+the `SolveError` that names the reason, such as `SolveError::WrongObjective`, or a table
+above `lawler_moore::MAX_TABLE_CELLS` `SolveError::TableTooLarge`, and the builder reports
+what it refuses as a `BuildError`. C++ has no checker, so to check a result, use Rust's.
 
 ## Benchmarks
 

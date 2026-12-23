@@ -5,7 +5,8 @@ id in run records and `algorithms.toml` is `machine.activity_selection`. The fac
 it as `campion::machine_scheduling::activity_selection` with the default
 `machine-scheduling` feature. Its entry in `algorithms.toml` has no α|β|γ class, since the
 intervals are fixed in time; the next section states the problem. Python reaches it as
-`campion.machine_scheduling.activity_selection`. It has no C++ interface yet.
+`campion.machine_scheduling.activity_selection`, and C++ as
+`campion::machine_scheduling::activity_selection`.
 
 ## What it does
 
@@ -127,6 +128,33 @@ end and `points` one stabbing point per selected interval, both read-only NumPy 
 arrays that match Rust's exactly. Everything that Rust refuses raises `ValueError` with
 Rust's message. Python has no checker, so to check a result, use Rust's. The solve releases
 the GIL and runs to completion.
+
+## C++
+
+`campion::machine_scheduling::activity_selection` takes a
+`machine_scheduling::IntervalInstance`. This is the command line's fixture:
+
+```cpp
+#include <campion/machine_scheduling/IntervalInstance.hpp>
+#include <campion/machine_scheduling/ActivitySelection.hpp>
+#include <campion/machine_scheduling/free_functions.hpp>
+
+namespace machine_scheduling = campion::machine_scheduling;
+
+std::vector<uint8_t> bytes = /* the bytes of crates/campion-machine-scheduling/tests/fixtures/activities.intervals */;
+auto instance = machine_scheduling::IntervalInstance::read(bytes).ok().value();
+
+auto selection = machine_scheduling::activity_selection(*instance).ok().value();
+// selection->intervals() holds 0, 3 and 7, and points() 3, 6 and 10.
+```
+
+`IntervalInstance::read` reads uncompressed files only, unlike the command line, and
+`machine_scheduling::IntervalInstanceBuilder` builds the same instance in C++, with interval
+ids as `size_t` values counting from zero in the order of addition; its `build` reports what
+it refuses as an `IntervalError`. The result is an `ActivitySelection`: `intervals` is a
+span of the selected ids in increasing order of end, and `points` a span of one stabbing
+point per selected interval; both match Rust's exactly. An instance with a weight other than
+1 gives `SolveError::NonUnitWeight`. C++ has no checker, so to check a result, use Rust's.
 
 ## Benchmarks
 
