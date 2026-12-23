@@ -50,10 +50,15 @@
 //! or job shop: heads, tails, the makespan, a critical path and its blocks. It
 //! swaps adjacent operations and rejects a swap that closes a cycle.
 //!
+//! [`brute_force`] holds the oracle that tests compare the shop algorithms
+//! with on small instances.
+//!
 //! The `generators` feature adds the `generators` module of seeded instance
 //! generators. The default `formats` feature adds the `formats` module, which
-//! reads job-shop, Taillard and native shop files and writes native ones.
+//! reads job-shop, Taillard and native shop files and writes native ones. The
+//! `runner` feature adds the `runner` module of `campion-runner` adapters.
 
+pub mod brute_force;
 mod builder;
 mod check;
 mod disjunctive_graph;
@@ -62,6 +67,8 @@ pub mod formats;
 #[cfg(feature = "generators")]
 pub mod generators;
 mod model;
+#[cfg(feature = "runner")]
+pub mod runner;
 
 pub use builder::{BuildError, InstanceBuilder};
 pub use check::{Order, Violation};

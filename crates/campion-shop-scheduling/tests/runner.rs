@@ -1,0 +1,49 @@
+//! Runs the brute-force adapter on shop files.
+
+use std::path::{Path, PathBuf};
+
+use campion_core::{Limits, Status};
+use campion_runner::{CostValue, RunError, run};
+use campion_shop_scheduling::formats::{ReadError, ReadErrorKind};
+use campion_shop_scheduling::runner::BruteForce;
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
+}
+
+#[test]
+fn records_the_optimum_of_a_native_file() {
+    let record = run(&BruteForce, &fixture("three-routes.shop"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "shop.brute_force");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.solution.unwrap().cost, CostValue::Integer(8));
+}
+
+#[test]
+fn a_node_limit_stops_short_of_optimal() {
+    let limits = Limits {
+        nodes: Some(5),
+        ..Limits::default()
+    };
+    let record = run(&BruteForce, &fixture("three-routes.shop"), limits).unwrap();
+
+    assert_eq!(record.status, Status::Feasible);
+    assert_eq!(record.statistics.nodes, 5);
+}
+
+#[test]
+fn refuses_a_file_with_two_instances() {
+    let error = run(&BruteForce, &fixture("two-flow-shops.taillard"), Limits::default()).unwrap_err();
+
+    let RunError::Read { source, .. } = error else {
+        panic!("a file with two instances is a failed read, not {error}")
+    };
+    assert_eq!(
+        source.downcast_ref::<ReadError>(),
+        Some(&ReadError {
+            line: None,
+            kind: ReadErrorKind::SeveralInstances { count: 2 },
+        })
+    );
+}

@@ -50,6 +50,7 @@ campion-network = { path = "../campion-network", features = ["runner"] }
 campion-path-search = { path = "../campion-path-search", features = ["runner"] }
 campion-pbqp = { path = "../campion-pbqp", default-features = false, features = ["runner"] }
 campion-project-scheduling = { path = "../campion-project-scheduling", default-features = false, features = ["runner"] }
+campion-shop-scheduling = { path = "../campion-shop-scheduling", default-features = false, features = ["runner"] }
 campion-stable-matching = { path = "../campion-stable-matching", default-features = false, features = ["runner"] }
 serde = { version = "1", features = ["derive"] }
 toml = "1"

@@ -56,10 +56,10 @@ New family crates and solvers follow these rules:
   `pagerank::Links` that the workspace table below names.
 - **Settings** live in a struct named `Options`.
 - **Solver ids** follow `<family>.<algorithm>` (for example `flow.ssp`), where
-  `<family>` is the crate name without `campion-`. Three families use a shorter
+  `<family>` is the crate name without `campion-`. Four families use a shorter
   slug, and these slugs are stable: `stable` for `campion-stable-matching`,
-  `project` for `campion-project-scheduling` and `machine` for
-  `campion-machine-scheduling`. Renaming them would change every manifest, run
+  `project` for `campion-project-scheduling`, `machine` for
+  `campion-machine-scheduling` and `shop` for `campion-shop-scheduling`. Renaming them would change every manifest, run
   record and comparison script without changing a result. A solver gets a new
   id when its algorithm or its result contract changes, not when its family
   slug would.

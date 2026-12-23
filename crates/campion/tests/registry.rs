@@ -38,6 +38,7 @@ fn algorithm_ids() -> Vec<&'static str> {
         campion_project_scheduling::runner::SOLVER_IDS,
         campion_network::runner::SOLVER_IDS,
         campion_machine_scheduling::runner::SOLVER_IDS,
+        campion_shop_scheduling::runner::SOLVER_IDS,
     ]
     .concat()
 }
@@ -152,6 +153,7 @@ checked_modules!(
     campion_project_scheduling::parallel_sgs,
     campion_project_scheduling::serial_sgs,
     campion_project_scheduling::stn,
+    campion_shop_scheduling::brute_force,
 );
 
 #[derive(Deserialize)]

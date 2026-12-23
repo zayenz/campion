@@ -143,6 +143,7 @@ dependencies = [
  "campion-pbqp",
  "campion-project-scheduling",
  "campion-resource-constrained-path",
+ "campion-shop-scheduling",
  "campion-stable-matching",
  "serde",
  "toml",
@@ -444,9 +445,12 @@ version = "0.0.0"
 dependencies = [
  "campion-core",
  "campion-random",
+ "campion-runner",
  "campion-shop-scheduling",
  "campion-testkit",
  "gecode-iris",
+ "proptest",
+ "serde",
 ]
 
 [[package]]
