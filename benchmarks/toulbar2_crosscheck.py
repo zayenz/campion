@@ -90,7 +90,7 @@ def run_toulbar2(path: Path, limit: int, options: Mapping[str, int | bool] | Non
     """Runs `toulbar2` in a child process, because toulbar2 keeps global state. When toulbar2
     refuses the file as it reads it, because its bound would overflow toulbar2's costs, the
     result holds toulbar2's message as `overflow` instead. Any other failure raises."""
-    arguments = [sys.executable, "-I", __file__, "--toulbar2", str(path), str(limit), json.dumps(options or {})]
+    arguments = [sys.executable, __file__, "--toulbar2", str(path), str(limit), json.dumps(options or {})]
     child = subprocess.run(arguments, check=False, capture_output=True, text=True)
     if child.returncode != 0:
         overflow = read_time_overflow(child.returncode, child.stderr)
