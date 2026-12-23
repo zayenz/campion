@@ -333,12 +333,14 @@ pub mod ffi {
     use std::mem;
 
     use campion_core::{Report, Solution, SolutionChecker};
+    use campion_pbqp::exact::Inputs;
     use campion_pbqp::{Assignment, Instance, InstanceBuilder, NodeId};
     use diplomat_runtime::{DiplomatStr, DiplomatStrSlice};
 
     use super::{
         exact_inputs, owned_label, run_exact, run_exact_with_proof, run_fusion, run_parallel_hbfs, run_solver,
     };
+    use crate::ffi::Cancellation;
     use crate::guarded;
 
     /// How a solve ended.
@@ -560,6 +562,7 @@ pub mod ffi {
             $solve:ident,
             $solve_exact:ident,
             $solve_exact_with_config:ident,
+            $solve_exact_with_cancellation:ident,
             $solve_exact_with_local_search:ident,
             $solve_exact_with_parallel_hbfs:ident,
             $solve_exact_with_proof:ident,
@@ -739,6 +742,36 @@ pub mod ffi {
                 })
             }
 
+            /// Solves `graph` like `solve_exact` above with the exact solver
+            /// `config` names, and stops when another thread cancels
+            /// `cancellation`, as it would at its time limit: with a
+            /// `Feasible` result holding the best solution, or an `Unknown`
+            /// one. A search that finished keeps its proof.
+            #[diplomat::attr(cpp, rename = "solve_exact")]
+            #[expect(
+                clippy::too_many_arguments,
+                reason = "each argument is one parameter of the C++ overload"
+            )]
+            pub fn $solve_exact_with_cancellation(
+                graph: &$graph,
+                config: ExactConfig,
+                cancellation: &Cancellation,
+                time_limit: Option<f64>,
+                assumptions: &[Assumption],
+                warm_start: Option<&[usize]>,
+                on_solution: impl FnMut($cost, &[u64]),
+                on_bound: impl FnMut($cost),
+            ) -> Result<Box<$result>, SolveError> {
+                guarded(SolveError::Panic, || {
+                    let inputs = Inputs {
+                        cancellation: Some(cancellation.0.clone()),
+                        ..exact_inputs(time_limit, assumptions, warm_start)?
+                    };
+                    let report = run_exact(&graph.0, config.into(), &inputs, on_solution, on_bound)?;
+                    Ok($result::of(graph, report))
+                })
+            }
+
             /// Solves `graph` like `solve_exact` above with
             /// `DfsBabWdegEdacLs`, whose descent makes at most
             /// `local_search.moves` moves. A budget of zero moves gives
@@ -863,6 +896,7 @@ pub mod ffi {
         solve_int64,
         solve_exact_int64,
         solve_exact_with_config_int64,
+        solve_exact_with_cancellation_int64,
         solve_exact_with_local_search_int64,
         solve_exact_with_parallel_hbfs_int64,
         solve_exact_with_proof_int64,
@@ -877,6 +911,7 @@ pub mod ffi {
         solve_float64,
         solve_exact_float64,
         solve_exact_with_config_float64,
+        solve_exact_with_cancellation_float64,
         solve_exact_with_local_search_float64,
         solve_exact_with_parallel_hbfs_float64,
         solve_exact_with_proof_float64,

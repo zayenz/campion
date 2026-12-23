@@ -63,6 +63,16 @@
 //! **Progress.** [`solve_observed`] reports each improving solution and each
 //! rise of the lower bound to an [`Observer`], which can also stop the solve.
 //!
+//! **Cancellation.** Another thread stops a running solve by cancelling the
+//! [`Cancellation`] in [`Inputs::cancellation`]. Every solve checks it
+//! where it checks its time limit: before each search node of every worker
+//! (deterministic HBFS checks between its rounds instead), in each stage of a
+//! primal worker, and in root substitution and bucket elimination. Root propagation to its fixpoint and the RN seed run to
+//! their end, as they do under a time limit. A cancelled solve returns its
+//! incumbent as [`Feasible`](campion_core::Outcome::Feasible), or
+//! [`Unknown`](campion_core::Outcome::Unknown) without one, and
+//! [`Solved::stop`] is [`StopReason::External`].
+//!
 //! **Threads.** [`solve`] runs on the calling thread, except under
 //! [`Strategy::ParallelHbfs`] and [`Strategy::DeterministicHbfs`], whose
 //! search runs on threads of its own, up to [`Inputs::threads`], while the
@@ -277,7 +287,9 @@ use std::fmt::{self, Display, Formatter};
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::ops::ControlFlow;
 
-use campion_core::{Bound, Cost, Lex, Limits, Outcome, Report, SolutionChecker, StopReason};
+use campion_core::{
+    Bound, CancelSignal, Cancellation, Cost, Lex, Limits, Outcome, Report, SolutionChecker, StopReason,
+};
 
 pub use crate::certificate::{Certificate, Rejection};
 use crate::check::Violation;
@@ -1711,6 +1723,21 @@ pub struct Inputs {
     ///   stopped search proves: the root's lower bound
     ///   ([`proof`](crate::proof)).
     pub discrepancy_limit: Option<u64>,
+    /// A handle that another thread may cancel to stop the solve, or `None`,
+    /// the default. A cancelled solve ends as one whose time limit passed at
+    /// that moment, as the [module documentation](self) describes, with
+    /// [`StopReason::External`]. A handle cancelled before the call stops
+    /// the solve at its first check, as a zero time limit does. A search
+    /// that proves its result still reports it.
+    pub cancellation: Option<Cancellation>,
+}
+
+impl Inputs {
+    /// Returns the signal of the caller's cancellation, or one that is never
+    /// cancelled without a handle.
+    pub(crate) fn cancel_signal(&self) -> CancelSignal<'_> {
+        self.cancellation.as_ref().map(Cancellation::signal).unwrap_or_default()
+    }
 }
 
 impl Default for Inputs {
@@ -1721,6 +1748,7 @@ impl Default for Inputs {
             limits: Limits::default(),
             threads: NonZeroUsize::MIN,
             discrepancy_limit: None,
+            cancellation: None,
         }
     }
 }
@@ -1738,9 +1766,12 @@ pub struct Solved<C> {
     /// [`StopReason::Completed`] if the search proved its result, which takes
     /// precedence over any limit or request that came at the same time.
     /// Otherwise the first limit or request to stop that a worker observed,
-    /// the node limit when one check found both limits reached, or
-    /// `Completed` when none stopped it, as when a
-    /// [discrepancy limit](Inputs::discrepancy_limit) ended the search.
+    /// which is [`StopReason::External`] for a cancelled
+    /// [`Inputs::cancellation`], or `Completed` when none stopped it, as
+    /// when a [discrepancy limit](Inputs::discrepancy_limit) ended the
+    /// search. A check that finds both limits reached records the node
+    /// limit, and one that finds a limit reached and the handle cancelled
+    /// records the limit.
     pub stop: StopReason,
     /// The counts of the root's components if the solve split its root
     /// ([Components](self#components)): `None` under a configuration that
@@ -2086,7 +2117,7 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, P: Observer<C> + 
     progress: &mut P,
     kernel: K,
 ) -> Result<Solved<C>, SolveError> {
-    let control = Control::new(inputs.limits);
+    let control = Control::new(inputs.limits, inputs.cancel_signal());
     validate(instance, inputs, [config.strategy])?;
     let scaled = scaled_instance(instance, config)?;
     offer_warm_start(instance, inputs, incumbent);

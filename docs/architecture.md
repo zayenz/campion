@@ -101,7 +101,8 @@ and formats of its own, as `campion-path-search` and `campion-flow` did.
 - **Solving vocabulary.** Solve status (`Optimal`, `Feasible`, `Infeasible`,
   `Unknown`), `Outcome` with a proven bound and optional solver-chosen dual
   witness (`()` when absent), `Direction` (`Minimise` or `Maximise`), `Limits`
-  (currently `time` and `nodes`), and `Statistics`.
+  (`time` and `nodes`) with the `Cancellation` handle beside it, and
+  `Statistics`.
 - **Solution checking.** `SolutionChecker` validates a claimed solution against
   its model, recomputes its cost, and declares the objective direction.
 

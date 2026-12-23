@@ -424,7 +424,7 @@ impl<'a, C: ExactCost, O: Observer<C> + ?Sized> Search<'a, '_, C, O> {
 
     /// Returns the shared control of a primal worker, which every stage
     /// asks whether to go on.
-    fn control(&self) -> Option<&'a Control> {
+    fn control(&self) -> Option<&'a Control<'a>> {
         self.shared.map(Shared::control)
     }
 

@@ -4,7 +4,7 @@
 //! and what it claims. Decisions are synthetic too, since neither the master
 //! nor its pool reads them, but every probe's bounds fit the solutions found.
 
-use campion_core::Limits;
+use campion_core::{CancelSignal, Limits};
 
 use super::*;
 use crate::exact::{Branching, RootDac};
@@ -157,7 +157,7 @@ fn a_lease_in_flight_keeps_the_search_open_until_it_returns() {
     let instance = instance();
     let incumbent = Incumbent::new();
     let mut view = IncumbentView::new(&instance, &incumbent);
-    let control = Control::new(Limits::default());
+    let control = Control::new(Limits::default(), CancelSignal::default());
     let mut recorder = Recorder::default();
     let mut master = Master::new(&mut view, &mut recorder, &control, setup(), 2);
 
@@ -216,7 +216,7 @@ fn a_stop_with_a_lease_in_flight_claims_no_proof() {
     let instance = instance();
     let incumbent = Incumbent::new();
     let mut view = IncumbentView::new(&instance, &incumbent);
-    let control = Control::new(Limits::default());
+    let control = Control::new(Limits::default(), CancelSignal::default());
     let mut recorder = Recorder::default();
     let mut master = Master::new(&mut view, &mut recorder, &control, setup(), 2);
 
@@ -250,7 +250,7 @@ fn solutions_sent_before_a_limit_are_passed_on() {
     let instance = instance();
     let incumbent = Incumbent::new();
     let mut view = IncumbentView::new(&instance, &incumbent);
-    let control = Control::new(Limits::default());
+    let control = Control::new(Limits::default(), CancelSignal::default());
     let mut recorder = Recorder::default();
     let mut master = Master::new(&mut view, &mut recorder, &control, setup(), 1);
 
@@ -285,7 +285,7 @@ fn a_bound_raised_while_a_region_is_out_is_capped_by_it() {
         let instance = instance();
         let incumbent = Incumbent::new();
         let mut view = IncumbentView::new(&instance, &incumbent);
-        let control = Control::new(Limits::default());
+        let control = Control::new(Limits::default(), CancelSignal::default());
         let mut recorder = Recorder {
             cap: Some(2),
             ..Recorder::default()
@@ -340,7 +340,7 @@ fn an_incumbent_below_a_leased_bound_caps_every_bound() {
         let instance = instance();
         let incumbent = Incumbent::new();
         let mut view = IncumbentView::new(&instance, &incumbent);
-        let control = Control::new(Limits::default());
+        let control = Control::new(Limits::default(), CancelSignal::default());
         let mut recorder = Recorder {
             cap: Some(1),
             ..Recorder::default()

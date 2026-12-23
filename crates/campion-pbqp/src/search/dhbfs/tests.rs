@@ -139,7 +139,7 @@ fn script_rounds(k: usize, limits: Limits, script: impl FnOnce(&mut TestRounds<'
     let incumbent = Incumbent::new();
     let mut view = IncumbentView::new(&instance, &incumbent);
     let mut recorder = Recorder::default();
-    let control = Control::new(limits);
+    let control = Control::new(limits, CancelSignal::default());
     let tasks = NonZeroUsize::new(k).unwrap();
     let mut rounds = Rounds::new(
         &mut view,

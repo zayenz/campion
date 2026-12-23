@@ -1,3 +1,4 @@
+#include <campion/Cancellation.hpp>
 #include <campion/free_functions.hpp>
 #include <campion/pbqp/Direction.hpp>
 #include <campion/pbqp/Float64GraphBuilder.hpp>
@@ -300,6 +301,32 @@ void exact_solve_runs_parallel_hbfs_on_threads() {
                .err() == SolveError::InvalidThreads);
 }
 
+void exact_solve_stops_when_another_thread_cancels() {
+    const auto graph = all_different_graph();
+    const auto ignore_solution = [](int64_t, campion::diplomat::span<const uint64_t>) {};
+    const auto ignore_bound = [](int64_t) {};
+    const auto unheld = campion::Cancellation::create();
+    const auto finished = value_of(pbqp::solve_exact(*graph, pbqp::ExactConfig::DfsBabWdegEdac, *unheld, std::nullopt,
+                                                     {}, std::nullopt, ignore_solution, ignore_bound));
+    expect(finished->status() == Status::Optimal);
+
+    // The thread cancels at the RN seed's solution, before the search's first
+    // node, and is joined there, so no timing decides the result.
+    const auto cancellation = campion::Cancellation::create();
+    std::vector<int64_t> costs;
+    const auto cancel_at_first = [&](int64_t cost, campion::diplomat::span<const uint64_t>) {
+        costs.push_back(cost);
+        if (costs.size() == 1) {
+            std::thread([&] { cancellation->cancel(); }).join();
+        }
+    };
+    const auto cancelled = value_of(pbqp::solve_exact(*graph, pbqp::ExactConfig::DfsBabWdegEdac, *cancellation,
+                                                      std::nullopt, {}, std::nullopt, cancel_at_first, ignore_bound));
+    expect(cancellation->is_cancelled());
+    expect(cancelled->status() == Status::Feasible);
+    expect(costs.size() == 1 && cancelled->cost() == costs.back());
+}
+
 void fusion_finds_a_solution_and_repeats_for_a_seed_and_node_limit() {
     const auto graph = all_different_graph();
 
@@ -535,6 +562,7 @@ int main() try {
     exact_solve_takes_a_configuration();
     exact_solve_takes_a_local_search_budget();
     exact_solve_runs_parallel_hbfs_on_threads();
+    exact_solve_stops_when_another_thread_cancels();
     fusion_finds_a_solution_and_repeats_for_a_seed_and_node_limit();
     exact_solve_writes_a_proof_for_int64_costs();
 

@@ -118,7 +118,7 @@ fn a_fault_below_the_root_ends_the_solve_with_the_range_error() {
 #[test]
 fn a_repair_that_faults_stops_and_passes_the_fault_to_its_parent() {
     let instance = faulting_at_the_root();
-    let parent = Control::new(Limits::default());
+    let parent = Control::new(Limits::default(), CancelSignal::default());
     let repair = Repair {
         assumptions: Vec::new(),
         warm_start: None,

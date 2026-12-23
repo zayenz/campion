@@ -398,7 +398,7 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
     inputs: &Inputs,
     observer: &mut O,
 ) -> Result<Solved<C>, SolveError> {
-    let control = Control::new(inputs.limits);
+    let control = Control::new(inputs.limits, inputs.cancel_signal());
     let exact = workers.iter().filter_map(|worker| worker.kind.exact());
     validate(instance, inputs, exact.map(|config| config.strategy))?;
     let scaled = workers
@@ -510,7 +510,7 @@ fn composition<C: ExactCost>(workers: &[Worker], inputs: &Inputs) -> Composition
 
 /// Stops every worker if the thread that holds it panics, so that the others
 /// end and the panic reaches the caller.
-struct StopOnPanic<'c>(&'c Control);
+struct StopOnPanic<'c>(&'c Control<'c>);
 
 impl Drop for StopOnPanic<'_> {
     fn drop(&mut self) {
@@ -539,7 +539,7 @@ enum Progress<C> {
 pub(super) struct Coordinator<'o, C, O: ?Sized> {
     direction: Direction,
     observer: &'o mut O,
-    control: &'o Control,
+    control: &'o Control<'o>,
     /// The cost of the best solution passed on, if any.
     best: Option<C>,
     /// The tightest bound passed on, if any.
@@ -556,7 +556,7 @@ struct TightenedBound<C> {
 }
 
 impl<'o, C: ExactCost, O: Observer<C> + ?Sized> Coordinator<'o, C, O> {
-    pub(super) fn new(direction: Direction, observer: &'o mut O, control: &'o Control) -> Self {
+    pub(super) fn new(direction: Direction, observer: &'o mut O, control: &'o Control<'o>) -> Self {
         Self {
             direction,
             observer,

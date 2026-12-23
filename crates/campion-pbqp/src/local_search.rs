@@ -704,7 +704,7 @@ struct Budget<'c> {
     limits: Limits,
     /// The portfolio's or the exact solve's control, which can stop the
     /// search too.
-    stop: Option<&'c Control>,
+    stop: Option<&'c Control<'c>>,
     /// The limit that stopped the search, or [`StopReason::External`] if the
     /// control did.
     stopped_by: Option<StopReason>,
@@ -724,7 +724,7 @@ impl<'c> Budget<'c> {
 
     /// The budget of `limits` from `start`, which `stop`, if any, can also
     /// end.
-    fn new(limits: Limits, stop: Option<&'c Control>, start: Instant) -> Self {
+    fn new(limits: Limits, stop: Option<&'c Control<'c>>, start: Instant) -> Self {
         Self {
             limits,
             stop,
@@ -738,7 +738,7 @@ impl<'c> Budget<'c> {
 
     /// The budget of a primal worker from `start`, without limits of its own,
     /// which runs until `stop` stops it.
-    fn until_stopped(stop: &'c Control, start: Instant) -> Self {
+    fn until_stopped(stop: &'c Control<'c>, start: Instant) -> Self {
         Self {
             runs_until_stopped: true,
             ..Self::new(Limits::default(), Some(stop), start)

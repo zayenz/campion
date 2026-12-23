@@ -28,7 +28,7 @@ pub(crate) struct Repair<'s, C> {
     pub(crate) limits: Limits,
     /// The control of the portfolio that runs the search as a primal worker,
     /// which stops the repair when it stops.
-    pub(crate) parent: Option<&'s Control>,
+    pub(crate) parent: Option<&'s Control<'s>>,
 }
 
 /// How a repair ended.
@@ -138,7 +138,7 @@ pub(crate) fn has_width_at_most_two(decomposition: &TreeDecomposition, is_freed:
 /// when the parent control, if any, stops.
 struct RootClock<'c> {
     root: Option<Instant>,
-    parent: Option<&'c Control>,
+    parent: Option<&'c Control<'c>>,
 }
 
 impl<C> SearchObserver<C> for RootClock<'_> {

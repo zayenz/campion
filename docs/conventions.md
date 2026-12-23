@@ -1,8 +1,7 @@
 # Family conventions and embedding
 
 This document states the rules shared by problem-family crates, the contract for
-embeddable solver workspaces, the existing deviations from those rules, and the
-cross-family design points still open.
+embeddable solver workspaces, and the existing deviations from those rules.
 
 ## Family crate layout
 
@@ -98,6 +97,50 @@ records the decision.
   default of `campion_runner::Adapter::check_limits`; an adapter whose solver counts
   work overrides it to accept the limit and names the unit there.
 
+## Cancellation
+
+A caller stops a running solve from another thread with a
+`campion_core::Cancellation`, which sits beside `Limits` so that `Limits`
+stays small and `Copy`.
+
+- **The handle is shared.** Every clone of a `Cancellation` shares one atomic
+  flag. The caller keeps one clone and calls `cancel()` from any thread; once
+  cancelled, a handle stays cancelled.
+- **It enters through per-solve inputs.** A family passes the handle in an
+  input struct it already has, rather than in a new overload of each entry
+  point. Solver internals poll the borrowed `CancelSignal`, which is `Copy`,
+  and never clone the handle per node.
+- **A cancelled solve ends as a reached limit would.** A solver checks the
+  signal where it checks its time limit, so a cancelled solve returns only
+  complete, checked incumbents, `Feasible` or `Unknown`, and claims
+  `Optimal` or `Infeasible` only if its search had finished. Its stop reason
+  is `StopReason::External`, which run records write as `external_stop`.
+- **Libraries install no signal handlers.** A program that wants Ctrl-C to
+  stop a solve installs its own handler and cancels the handle from it.
+
+These solvers honour the handle:
+
+| Family | Solvers | Rust | Python | C++ |
+|---|---|---|---|---|
+| PBQP | Exact and portfolio solves, including `proof::solve_exact` and its variants | `exact::Inputs::cancellation` | `pbqp.solve(..., cancellation=)` for the exact configs | `pbqp::solve_exact(graph, config, cancellation, ...)` |
+
+The other PBQP entry points do not take the handle. `lns::solve`,
+`local_search::solve`, `fusion::solve`, `brute_force::solve`,
+`proof::solve_lns` and `proof::solve_fusion` take a bare `Limits` and no
+per-solve inputs, so a handle would need a new overload on each, and no caller
+has asked for one. `heuristic::solve`, RN, `heuristic::beam::solve`, beam RN,
+and `exact::root_bound` run to completion. Inside a portfolio, PBQP's primal workers do honour
+the handle, through the portfolio's own checks.
+
+A family adds the handle only when a caller asks for it, under these rules:
+
+- Louvain and Leiden keep the last consistent partition of the original graph,
+  with its exact quality, at a pass boundary.
+- An expensive enumerator may take a caller's stop callback instead, where a
+  prefix of its output means something.
+- A polynomial operation with no partial result runs to completion, as
+  [Work limits](#work-limits) requires for a time limit.
+
 ## Embedding in other solvers
 
 Algorithms meant for reuse inside another solver's inner loop — such as
@@ -187,9 +230,3 @@ deviations remain in the codebase:
 [ADR 0015](adr/0015-parallelism-policy.md) sets the rules for all parallel code
 and accepts two designs: rayon in a pool the caller supplies for data-parallel
 work, and scoped threads with an explicit worker count for searches.
-
-## Open design points
-
-- **Cancellation.** `campion-core` lists cancellation in its solving vocabulary,
-  but `Limits` currently holds only `time` and `nodes` and no solver supports
-  external cancellation yet.

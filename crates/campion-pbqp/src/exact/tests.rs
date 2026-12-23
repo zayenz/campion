@@ -1323,7 +1323,7 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
         stop: Stop::AtFixpoint,
         worker: WorkerId(0),
     };
-    let control = Control::new(Limits::default());
+    let control = Control::new(Limits::default(), CancelSignal::default());
     let super::Strategy::LubyDfs { unit } = config.strategy else {
         unreachable!("the configuration restarts");
     };
@@ -1446,6 +1446,7 @@ fn the_local_search_seed_tightens_the_first_cutoff() {
 }
 
 mod bucket_elimination;
+mod cancellation;
 mod clique_slot;
 mod deterministic_hbfs;
 mod discrepancies;

@@ -11,12 +11,19 @@
 //! **Stop.** Any worker may stop the others: one whose search proves its
 //! result, or the one that runs the caller's observer when it asks to stop.
 //!
+//! **Cancellation.** The control borrows the signal of the caller's
+//! [`Cancellation`](campion_core::Cancellation), if any, and
+//! [`Control::must_stop`] checks it after the limits, so a cancelled solve
+//! stops where a passed time limit would.
+//!
 //! **Reason.** The control keeps the first reason to stop that a worker
-//! observed: a limit that [`Control::must_stop`] found reached, or the
-//! caller's request through [`Control::interrupt`]. A worker that stops the
-//! others because it finished records none, so a solve that no limit or
-//! request stopped has no recorded reason. When one check finds both limits
-//! reached, the node limit is recorded ([`Limits::reached_by`]).
+//! observed: a limit that [`Control::must_stop`] found reached, the
+//! cancellation it found, or the caller's request through
+//! [`Control::interrupt`]. A worker that stops the others because it
+//! finished records none, so a solve that no limit or request stopped has
+//! no recorded reason. When one check finds both limits reached, the node
+//! limit is recorded ([`Limits::reached_by`]), and when it finds a limit
+//! reached and the handle cancelled, the limit is recorded.
 //!
 //! **Range fault.** A worker whose working graph records a [`RangeFault`]
 //! stops every worker through [`Control::stop_on_range_fault`], and the
@@ -26,14 +33,15 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use campion_core::{Limits, Statistics, StopReason};
+use campion_core::{CancelSignal, Limits, Statistics, StopReason};
 
 use crate::working::RangeFault;
 
 /// The shared limits, node count and stop signal of one solve's workers.
 #[derive(Debug)]
-pub(crate) struct Control {
+pub(crate) struct Control<'c> {
     limits: Limits,
+    cancel_signal: CancelSignal<'c>,
     start: Instant,
     /// The search nodes of every worker.
     nodes: AtomicU64,
@@ -44,11 +52,13 @@ pub(crate) struct Control {
     range_fault: OnceLock<RangeFault>,
 }
 
-impl Control {
-    /// Returns the control of a solve under `limits` that starts now.
-    pub(crate) fn new(limits: Limits) -> Self {
+impl<'c> Control<'c> {
+    /// Returns the control of a solve under `limits` and `cancel_signal` that
+    /// starts now.
+    pub(crate) fn new(limits: Limits, cancel_signal: CancelSignal<'c>) -> Self {
         Self {
             limits,
+            cancel_signal,
             start: Instant::now(),
             nodes: AtomicU64::new(0),
             is_stopped: AtomicBool::new(false),
@@ -128,8 +138,9 @@ impl Control {
     }
 
     /// Returns whether a worker must stop before its next search node: a
-    /// worker asked to stop, or the time or summed nodes reached a limit,
-    /// which it then records as the reason unless one came first.
+    /// worker asked to stop, the time or summed nodes reached a limit, or
+    /// the caller cancelled the solve, which it then records as the reason
+    /// unless one came first.
     pub(crate) fn must_stop(&self) -> bool {
         if self.is_stopped() {
             return true;
@@ -138,11 +149,21 @@ impl Control {
             nodes: self.nodes(),
             elapsed: self.elapsed(),
         };
-        let Some(limit) = self.limits.reached_by(&statistics) else {
-            return false;
-        };
-        let _ = self.reason.set(limit);
-        true
+        if let Some(limit) = self.limits.reached_by(&statistics) {
+            let _ = self.reason.set(limit);
+            return true;
+        }
+        if self.cancel_signal.is_cancelled() {
+            self.interrupt();
+            return true;
+        }
+        false
+    }
+
+    /// Returns the caller's cancellation signal, which a part of the solve
+    /// with a control of its own passes on.
+    pub(crate) fn cancel_signal(&self) -> CancelSignal<'c> {
+        self.cancel_signal
     }
 
     /// Returns the time since the solve started.

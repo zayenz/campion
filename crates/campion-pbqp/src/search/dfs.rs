@@ -470,7 +470,7 @@ pub(super) struct Dfs<'s, 'a, C: ExactCost, S, O, K> {
     observer: &'s mut O,
     order: S,
     setup: Setup,
-    control: &'s Control,
+    control: &'s Control<'s>,
     /// The search nodes that this search propagated, the root included.
     nodes: u64,
     /// The search nodes whose propagation failed below the root.
@@ -672,7 +672,7 @@ impl<'s, 'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> D
         setup: Setup,
         order: S,
         assumptions: &[Decision],
-        control: &'s Control,
+        control: &'s Control<'s>,
         view: &'s mut IncumbentView<'a, C>,
         observer: &'s mut O,
         kernel: K,
@@ -688,7 +688,7 @@ impl<'s, 'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> D
         state: SearchState<'a, C, K>,
         setup: Setup,
         order: S,
-        control: &'s Control,
+        control: &'s Control<'s>,
         view: &'s mut IncumbentView<'a, C>,
         observer: &'s mut O,
     ) -> Self {
@@ -1934,6 +1934,7 @@ impl<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K: Obs
             budget,
             time_left: self.control.time_left(),
             nodes_left: self.control.nodes_left(),
+            cancel_signal: self.control.cancel_signal(),
             components,
         };
         let finished = components::search_in_parallel(workers, &shared);

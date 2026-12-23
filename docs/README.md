@@ -6,7 +6,7 @@ then follow the guide for what you are doing:
 | Guide | What it covers |
 |---|---|
 | [Architecture](architecture.md) | Purpose, crate layers, `campion-core`, bindings, maturity gates, proofs, and the boundary with vallmo |
-| [Family conventions & embedding](conventions.md) | Family crate layout, Cargo features, API rules, embeddable workspaces and witnesses, known deviations, and open design points |
+| [Family conventions & embedding](conventions.md) | Family crate layout, Cargo features, API rules, embeddable workspaces and witnesses, cancellation, and known deviations |
 | [Testing & benchmarking](testing-and-benchmarking.md) | Tier 1 and Tier 2 tests, external cross-checks, VeriPB proof checks, and the `campion-bench` manifest format |
 | [Algorithm index](algorithms/README.md) | Every algorithm page by family, with CLI, Rust, Python, and C++ usage and benchmark figures |
 | [PBQP exact techniques](algorithms/pbqp-exact-techniques.md) | Propagation, search strategies, bounds, and experimental configurations of `campion-pbqp::exact` |

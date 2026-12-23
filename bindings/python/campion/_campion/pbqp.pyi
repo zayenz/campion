@@ -2,6 +2,8 @@ from collections.abc import Callable, Sequence
 from os import PathLike
 from typing import ClassVar, Final, Literal, Never, TypeAlias, final
 
+from . import Cancellation
+
 INF: Final[int]
 
 # `campion.pbqp.solve` runs "dfs_bab_wdeg_edac" when no config is named.
@@ -91,6 +93,7 @@ class Int64Graph:
         proof: _ProofPaths | None = None,
         local_search_moves: int | None = None,
         threads: int | None = None,
+        cancellation: Cancellation | None = None,
     ) -> Int64Result: ...
 
 @final
@@ -141,6 +144,7 @@ class Float64Graph:
         proof: _ProofPaths | None = None,
         local_search_moves: int | None = None,
         threads: int | None = None,
+        cancellation: Cancellation | None = None,
     ) -> Float64Result: ...
 
 @final

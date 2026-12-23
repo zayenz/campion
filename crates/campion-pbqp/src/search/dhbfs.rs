@@ -19,11 +19,12 @@
 //!   assignment, merges its probe into the pool and adds its nodes. Each
 //!   solution is offered before its probe merges, so every cutoff in the pool
 //!   is the cost of a solution that the incumbent holds or beats.
-//! - **Limits.** The master checks the limits and the observer's stop only
-//!   before a round, and splits the nodes left over the round's tasks, so a
-//!   run never passes the node limit. A time limit or a stop only decides
-//!   after which round the search ends. Workers run under their own
-//!   [`Control`] with no limits, so a clock they sample decides nothing.
+//! - **Limits.** The master checks the limits, the caller's cancellation and
+//!   the observer's stop only before a round, and splits the nodes left over
+//!   the round's tasks, so a run never passes the node limit. A time limit,
+//!   a cancellation or a stop only decides after which round the search
+//!   ends. Workers run under their own [`Control`] with no limits and no
+//!   cancellation, so a clock or signal they sample decides nothing.
 //! - **Roots.** The root is the only lease of round 0, and its propagation
 //!   counts as one node of the root task. Each worker propagates its root
 //!   before its first task, under the incumbent's bound when the search
@@ -64,7 +65,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
-use campion_core::{Limits, Report as SolveReport, Statistics};
+use campion_core::{CancelSignal, Limits, Report as SolveReport, Statistics};
 
 use super::dfs::{Dfs, IncumbentView, Root, Setup};
 use super::events::SearchObserver;
@@ -203,7 +204,7 @@ pub(super) struct Rounds<'m, 'a, C: ExactCost, S, O> {
     pool: Pool<Decision, C>,
     view: &'m mut IncumbentView<'a, C>,
     observer: &'m mut O,
-    control: &'m Control,
+    control: &'m Control<'m>,
     setup: Setup,
     bound: GlobalBound<C>,
     /// The lane of each task position, `None` while its task runs.
@@ -216,7 +217,7 @@ impl<'m, 'a, C: ExactCost, S: NodeOrder + Clone, O: SearchObserver<C>> Rounds<'m
     pub(super) fn new(
         view: &'m mut IncumbentView<'a, C>,
         observer: &'m mut O,
-        control: &'m Control,
+        control: &'m Control<'m>,
         setup: Setup,
         order: &S,
         tasks: NonZeroUsize,
@@ -406,9 +407,9 @@ impl<C: ExactCost, S: NodeOrder> Worker<'_, '_, C, S> {
         };
         let incumbent = Incumbent::new();
         let mut view = IncumbentView::new(self.instance, &incumbent);
-        // No limit, so the search never stops on its own and reads no
-        // shared count.
-        let control = Control::new(Limits::default());
+        // No limit and no cancellation, so the search never stops on its own
+        // and reads no shared count or signal.
+        let control = Control::new(Limits::default(), CancelSignal::default());
         let mut quiet = NoObserver;
         let mut search = Dfs::new(
             self.instance,

@@ -31,12 +31,12 @@ use crate::working::WorkerId;
 /// and the repair nodes it added to the control.
 pub(crate) struct Shared<'a, C: ExactCost> {
     incumbent: &'a Incumbent<C, usize>,
-    control: &'a Control,
+    control: &'a Control<'a>,
     nodes: Cell<u64>,
 }
 
 impl<'a, C: ExactCost> Shared<'a, C> {
-    pub(crate) fn new(incumbent: &'a Incumbent<C, usize>, control: &'a Control) -> Self {
+    pub(crate) fn new(incumbent: &'a Incumbent<C, usize>, control: &'a Control<'a>) -> Self {
         Self {
             incumbent,
             control,
@@ -45,7 +45,7 @@ impl<'a, C: ExactCost> Shared<'a, C> {
     }
 
     /// Returns the shared control.
-    pub(crate) fn control(&self) -> &'a Control {
+    pub(crate) fn control(&self) -> &'a Control<'a> {
         self.control
     }
 

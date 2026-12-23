@@ -31,6 +31,7 @@ from typing import Any, Literal, TypeAlias, overload
 import numpy as np
 import numpy.typing as npt
 
+from ._campion import Cancellation
 from ._campion import pbqp as _native
 
 INF = _native.INF
@@ -203,6 +204,7 @@ def solve(
     on_solution: Callable[[int, list[int]], object] | None = None,
     on_bound: Callable[[int], object] | None = None,
     proof: ProofFiles | None = None,
+    cancellation: Cancellation | None = None,
 ) -> Int64Result: ...
 @overload
 def solve(
@@ -219,6 +221,7 @@ def solve(
     on_solution: Callable[[float, list[int]], object] | None = None,
     on_bound: Callable[[float], object] | None = None,
     proof: ProofFiles | None = None,
+    cancellation: Cancellation | None = None,
 ) -> Float64Result: ...
 def solve(
     graph: Graph,
@@ -234,6 +237,7 @@ def solve(
     on_solution: Callable[[Any, list[int]], object] | None = None,
     on_bound: Callable[[Any], object] | None = None,
     proof: ProofFiles | None = None,
+    cancellation: Cancellation | None = None,
 ) -> Result:
     """Solves `graph` with the preview solver that `config` names.
 
@@ -271,6 +275,10 @@ def solve(
       sequential search. A refused solve leaves both files untouched.
       The two files are replaced separately after the writes succeed.
       After an `OSError`, verify the pair before using it.
+    - `cancellation`: a `campion.Cancellation` that another thread may
+      cancel while the solve runs. The solve then stops as it would at its
+      time limit, with a `Feasible` result holding the best solution or an
+      `Unknown` one; a search that finished keeps its proof.
 
     The solve releases the GIL, and takes it back for each callback, which
     runs on the calling thread, also when `"phbfs_wdeg_edac"` searches on
@@ -281,7 +289,9 @@ def solve(
     seconds, is a result and not an exception: the status is
     `Status.Feasible` with the best assignment so far, or `Status.Unknown`
     with none. A solve can take minutes and Ctrl-C has no effect until it
-    returns, so set `time_limit` for a large graph.
+    returns, so set `time_limit` for a large graph. To interrupt an exact
+    solve, run it on a worker thread with a `cancellation` and cancel it
+    from the main thread.
 
     `"rn_llvm"`, `"rn_early_llvm"` and `"rn_early_ratio"` run the RN heuristic
     configurations of the same names in the registry, such as
@@ -316,7 +326,7 @@ def solve(
     or an invalid warm start, and for a proof with a `float64` graph, with
     callbacks, with the same file for both or with `"phbfs_wdeg_edac"`, which
     also raises it without a positive `threads`. The other configs raise it if
-    they get an incremental argument or a proof. Writing a proof raises `OSError` if a file cannot be written.
+    they get an incremental argument, such as a cancellation, or a proof. Writing a proof raises `OSError` if a file cannot be written.
     """
     if config != "fusion" and (seed is not None or node_limit is not None):
         raise ValueError(f"config {config!r} takes no seed or node limit")
@@ -329,10 +339,26 @@ def solve(
     if config in _EXACT_CONFIGS:
         files = None if proof is None else (proof.opb, proof.proof)
         return graph.solve_exact(
-            config, time_limit, assumptions, warm_start, on_solution, on_bound, files, local_search_moves, threads
+            config,
+            time_limit,
+            assumptions,
+            warm_start,
+            on_solution,
+            on_bound,
+            files,
+            local_search_moves,
+            threads,
+            cancellation,
         )
-    if assumptions or warm_start is not None or on_solution is not None or on_bound is not None or proof is not None:
-        raise ValueError(f"config {config!r} takes no assumptions, warm start, callbacks or proof")
+    if (
+        assumptions
+        or warm_start is not None
+        or on_solution is not None
+        or on_bound is not None
+        or proof is not None
+        or cancellation is not None
+    ):
+        raise ValueError(f"config {config!r} takes no assumptions, warm start, callbacks, proof or cancellation")
     if config == "fusion":
         return graph.solve_fusion(0 if seed is None else seed, time_limit, node_limit)
     if config == "brute_force":

@@ -34,13 +34,13 @@ fn primal_workers() -> [WorkerKind; 4] {
 /// Keeps the solutions that a primal worker publishes, in order, and applies
 /// `at_first` to the control when the first one arrives.
 struct Publications<'c> {
-    control: &'c Control,
+    control: &'c Control<'c>,
     at_first: fn(&Control),
     solutions: Vec<(i64, Assignment)>,
 }
 
 impl<'c> Publications<'c> {
-    fn new(control: &'c Control, at_first: fn(&Control)) -> Self {
+    fn new(control: &'c Control<'c>, at_first: fn(&Control)) -> Self {
         Self {
             control,
             at_first,
@@ -103,18 +103,23 @@ fn assert_complete_and_checked<'s>(
 
 /// An exact worker that proved, or the last one to finish, stopped the
 /// control before the primal worker began; or a time limit of zero has
-/// passed. The worker's RN asks the control before its first step, so
-/// nothing is published and no repair or fusion runs.
+/// passed; or the caller cancelled the solve. The worker's RN asks the
+/// control before its first step, so nothing is published and no repair or
+/// fusion runs.
 #[test]
 fn a_primal_worker_starts_nothing_once_the_control_has_stopped() {
     let instance = large_instance();
-    let stopped = Control::new(Limits::default());
+    let stopped = Control::new(Limits::default(), CancelSignal::default());
     stopped.stop();
-    let timed_out = Control::new(Limits {
+    let zero_time = Limits {
         time: Some(Duration::ZERO),
         ..Limits::default()
-    });
-    for control in [&stopped, &timed_out] {
+    };
+    let timed_out = Control::new(zero_time, CancelSignal::default());
+    let cancellation = Cancellation::new();
+    cancellation.cancel();
+    let cancelled = Control::new(Limits::default(), cancellation.signal());
+    for control in [&stopped, &timed_out, &cancelled] {
         for kind in primal_workers() {
             let mut publications = Publications::new(control, |_| {});
             let report = run_primal(&instance, kind, control, &mut publications);
@@ -133,14 +138,15 @@ fn a_primal_worker_starts_nothing_once_the_control_has_stopped() {
 #[test]
 fn a_primal_worker_ends_at_the_solution_after_which_the_control_stops() {
     const NODE_LIMIT: u64 = 1_000;
-    let stops: [fn(&Control); 2] = [Control::stop, |control| control.add_nodes(NODE_LIMIT)];
+    let stops: [fn(&Control); 2] = [|control| control.stop(), |control| control.add_nodes(NODE_LIMIT)];
     let instance = large_instance();
     for at_first in stops {
         for kind in primal_workers() {
-            let control = Control::new(Limits {
+            let limits = Limits {
                 nodes: Some(NODE_LIMIT),
                 ..Limits::default()
-            });
+            };
+            let control = Control::new(limits, CancelSignal::default());
             let mut publications = Publications::new(&control, at_first);
             let report = run_primal(&instance, kind, &control, &mut publications);
 

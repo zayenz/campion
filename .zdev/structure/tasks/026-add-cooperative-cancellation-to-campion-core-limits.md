@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-026"
 key = "limits-cancellation"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -34,12 +34,22 @@ Design, decided 2026-12-12 after the external review:
 
 ## Done when
 
-- [ ] `campion-core` provides the cancellation handle and its borrowed control, documented in `solve.rs`, with `Limits` still `Copy`.
-- [ ] The PBQP solvers, including portfolio setup, poll the control at bounded intervals and return a complete incumbent or `Unknown` when cancelled; tests cancel an active solve from another thread.
-- [ ] Python and C++ expose an owned handle that can stop a running PBQP solve, with a binding test each.
-- [ ] `docs/conventions.md` describes the handle and which families honour it, and no longer lists cancellation as an open point.
+- [x] `campion-core` provides the cancellation handle and its borrowed control, documented in `solve.rs`, with `Limits` still `Copy`.
+- [x] The PBQP solvers, including portfolio setup, poll the control at bounded intervals and return a complete incumbent or `Unknown` when cancelled; tests cancel an active solve from another thread.
+- [x] Python and C++ expose an owned handle that can stop a running PBQP solve, with a binding test each.
+- [x] `docs/conventions.md` describes the handle and which families honour it, and no longer lists cancellation as an open point.
 
 ## Validation
 
 - `cargo test -p campion-core -p campion-pbqp --locked`
 - `just check`
+
+## Result
+
+Exact and portfolio PBQP solves take a cancellation handle that another thread can raise; the solve then stops at its next check and returns its valid incumbent and bound. Python and C++ expose the handle, and docs/conventions.md lists which entry points take it.
+
+Validation:
+
+- just rust passed; after the final rebase, workspace clippy, docs and 842 tests of core, pbqp and ffi passed
+- just python passed with 897 tests
+- Independent verifier: PASS, with 38,840 cancelled results checked and 2,250 proof conclusions sound

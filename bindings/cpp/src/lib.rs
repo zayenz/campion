@@ -62,4 +62,38 @@ pub mod ffi {
     pub fn version(out: &mut DiplomatWrite) {
         let _ = out.write_str(campion_core::version());
     }
+
+    /// A handle that stops a running solve from another thread.
+    ///
+    /// Any thread may call `cancel` while a solve that holds the handle
+    /// runs, and the solve then stops as it would at its time limit. A solve
+    /// borrows the handle only for its call. Keep the handle alive until
+    /// every thread that may call `cancel` is done with it. Once cancelled,
+    /// it stays cancelled.
+    #[diplomat::opaque]
+    pub struct Cancellation(pub(crate) campion_core::Cancellation);
+
+    impl Cancellation {
+        /// Returns a handle that nothing has cancelled.
+        pub fn create() -> Box<Cancellation> {
+            Box::new(Cancellation(campion_core::Cancellation::new()))
+        }
+
+        /// Asks every solve that holds this handle to stop.
+        pub fn cancel(&self) {
+            self.0.cancel();
+        }
+
+        /// Returns whether the handle has been cancelled.
+        pub fn is_cancelled(&self) -> bool {
+            self.0.is_cancelled()
+        }
+    }
 }
+
+// C++ calls `cancel` on one thread while a solve reads the handle on
+// another, which Diplomat cannot express, so the handle must be both.
+const _: fn() = || {
+    fn shared_across_threads<T: Send + Sync>() {}
+    shared_across_threads::<ffi::Cancellation>();
+};

@@ -58,12 +58,13 @@
 //!
 //! **Parallel composition.** With more than one thread, every component is
 //! searched from K itself, with a private incumbent that holds the solve's
-//! incumbent and an equal share of the nodes that the node limit still
-//! allows, whatever the thread count. Each of at most min(threads,
-//! components) workers holds one fork of the state, which it undoes to K
-//! after each component, and searches each component with a fresh clone of
-//! the order at K, so the forks never outnumber the threads and no
-//! component's result depends on which worker searched it. The master then
+//! incumbent, the time left, the solve's cancellation signal, and an equal
+//! share of the nodes that the node limit still allows, whatever the thread
+//! count. Each of at most min(threads, components) workers holds one fork
+//! of the state, which it undoes to K after each component, and searches
+//! each component with a fresh clone of the order at K, so the forks never
+//! outnumber the threads and no component's result depends on which worker
+//! searched it. The master then
 //! composes their outcomes in component order: any `Infeasible` or
 //! `Cutoff` closes the region; otherwise it offers the assignment that the
 //! components' best leaves, or the incumbent's options where a component
@@ -78,7 +79,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use campion_core::{Cost, Limits, StopReason};
+use campion_core::{CancelSignal, Cost, Limits, StopReason};
 
 use super::dfs::{Dfs, IncumbentView, Setup};
 use super::incumbent::{Incumbent, Solution};
@@ -248,8 +249,8 @@ pub(super) struct Finished<C> {
 }
 
 /// What every parallel component search shares: the instance, the setup,
-/// the solve's incumbent, the budget, the time and nodes left, and the
-/// components.
+/// the solve's incumbent, the budget, the time and nodes left, the solve's
+/// cancellation signal, and the components.
 pub(super) struct Shared<'s, 'a, C: ExactCost> {
     pub(super) instance: &'a Instance<C>,
     pub(super) setup: Setup,
@@ -257,6 +258,7 @@ pub(super) struct Shared<'s, 'a, C: ExactCost> {
     pub(super) budget: C,
     pub(super) time_left: Option<Duration>,
     pub(super) nodes_left: Option<u64>,
+    pub(super) cancel_signal: CancelSignal<'s>,
     pub(super) components: &'s [Component],
 }
 
@@ -355,10 +357,11 @@ fn search<'a, C: ExactCost, S: NodeOrder>(
             .map(|best| (best.cost, best.assignment.as_slice())),
     );
     let mut view = IncumbentView::new(shared.instance, incumbent);
-    let control = Control::new(Limits {
+    let limits = Limits {
         time: shared.time_left,
         nodes: node_share(index, shared.components.len(), shared.nodes_left),
-    });
+    };
+    let control = Control::new(limits, shared.cancel_signal);
     let mut quiet = NoObserver;
     let mut search = Dfs::with_state(state, shared.setup, order, &control, &mut view, &mut quiet);
     let outcome = search.search_component(&shared.components[index], Offers::Never, shared.budget);
@@ -382,3 +385,6 @@ impl Drop for AbortOnPanic<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -213,6 +213,28 @@ def test_parallel_hbfs_runs_the_callbacks_on_the_calling_thread():
     assert set(callers) == {threading.get_ident()}
 
 
+def test_another_thread_can_cancel_an_exact_solve():
+    graph = all_different_graph()
+    assert pbqp.solve(graph).status == pbqp.Status.Optimal
+    cancellation = campion.Cancellation()
+    solutions = []
+
+    # The thread cancels at the RN seed's solution, before the search's first
+    # node. Joining it releases the GIL, so it runs without a timed wait.
+    def on_solution(cost: Any, assignment: list[int]) -> None:
+        solutions.append((cost, assignment))
+        if len(solutions) == 1:
+            canceller = threading.Thread(target=cancellation.cancel)
+            canceller.start()
+            canceller.join()
+
+    result = pbqp.solve(graph, on_solution=on_solution, cancellation=cancellation)
+
+    assert cancellation.is_cancelled()
+    assert result.status == pbqp.Status.Feasible
+    assert solutions == [(result.cost, result.assignment)]
+
+
 @pytest.mark.parametrize("threads", [None, 0])
 def test_parallel_hbfs_needs_a_positive_thread_count(threads: int | None):
     with pytest.raises(ValueError):
@@ -297,6 +319,8 @@ def test_exact_solve_refuses_invalid_inputs(assumptions: list[pbqp.Assumption], 
 def test_only_the_exact_solver_takes_incremental_arguments(config: Any):
     with pytest.raises(ValueError):
         pbqp.solve(float_builder().build(), config=config, warm_start=[0, 0])
+    with pytest.raises(ValueError):
+        pbqp.solve(float_builder().build(), config=config, cancellation=campion.Cancellation())
 
 
 @pytest.mark.parametrize("config", EXACT_CONFIGS)

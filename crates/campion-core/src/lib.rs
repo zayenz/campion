@@ -6,8 +6,8 @@
 //! priorities, [`HalvableCost`] for those that blossom
 //! duals can halve, [`Direction`] for which way a problem's objective runs, [`Report`]
 //! and [`Limits`] for what a solve returns, with its [`Bound`] and dual witness, and how
-//! far it may run, and [`SolutionChecker`] for checking a claimed solution against its
-//! model.
+//! far it may run, [`Cancellation`] for stopping a running solve from another thread,
+//! and [`SolutionChecker`] for checking a claimed solution against its model.
 
 mod check;
 mod cost;
@@ -15,7 +15,9 @@ mod solve;
 
 pub use check::{CheckError, SolutionChecker};
 pub use cost::{Cost, HalvableCost, Lex};
-pub use solve::{Bound, Direction, Limits, Outcome, Report, Solution, Statistics, Status, StopReason};
+pub use solve::{
+    Bound, CancelSignal, Cancellation, Direction, Limits, Outcome, Report, Solution, Statistics, Status, StopReason,
+};
 
 /// Returns the Campion version.
 ///

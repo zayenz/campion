@@ -743,8 +743,8 @@ its pool before each fusion. They never prove anything, so a list that would
 select a primal worker first is refused, and the solve ends when its last
 exact worker finishes. Every stage of a primal worker asks the portfolio's
 control whether to go on, so a primal worker ends soon after an exact worker
-proves, the last exact worker finishes, a limit is reached or the observer
-stops the solve. RN asks before each RN step, beam RN before each entry's
+proves, the last exact worker finishes, a limit is reached, the observer
+stops the solve or the caller cancels it. RN asks before each RN step, beam RN before each entry's
 reductions, local search before each move, the min-fill decomposition
 before each elimination, and repairs and fusions at each search node. A primal
 worker starts no new stage once the control has stopped. A local search cut

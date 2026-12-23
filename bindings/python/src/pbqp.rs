@@ -18,6 +18,8 @@ use pyo3::create_exception;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
+use crate::Cancellation;
+
 create_exception!(campion.pbqp, BuildError, PyValueError, "The builder refused a graph.");
 create_exception!(campion.pbqp, EmptyDomainError, BuildError, "A node has no options.");
 create_exception!(
@@ -459,8 +461,9 @@ macro_rules! bind_cost_type {
             /// move budget of a configuration with a local-search seed, and
             /// `threads` is the most threads the solve may use, one if it is
             /// not given; only a parallel configuration uses more. The
-            /// callbacks run on the calling thread even then.
-            #[pyo3(signature = (config, time_limit=None, assumptions=Vec::new(), warm_start=None, on_solution=None, on_bound=None, proof=None, local_search_moves=None, threads=None))]
+            /// callbacks run on the calling thread even then. Another thread
+            /// may cancel `cancellation` to stop the solve.
+            #[pyo3(signature = (config, time_limit=None, assumptions=Vec::new(), warm_start=None, on_solution=None, on_bound=None, proof=None, local_search_moves=None, threads=None, cancellation=None))]
             #[expect(clippy::too_many_arguments, reason = "the arguments are the keyword arguments of `solve`")]
             fn solve_exact(
                 &self,
@@ -474,6 +477,7 @@ macro_rules! bind_cost_type {
                 proof: Option<(PathBuf, PathBuf)>,
                 local_search_moves: Option<u64>,
                 threads: Option<usize>,
+                cancellation: Option<PyRef<'_, Cancellation>>,
             ) -> PyResult<$result> {
                 let config = exact_config_with_moves(config, local_search_moves)?;
                 let inputs = Inputs {
@@ -481,6 +485,7 @@ macro_rules! bind_cost_type {
                     warm_start,
                     limits: limits(time_limit)?,
                     threads: exact_threads(threads)?,
+                    cancellation: cancellation.map(|cancellation| cancellation.0.clone()),
                     ..Inputs::default()
                 };
                 if let Some((opb, proof)) = proof {

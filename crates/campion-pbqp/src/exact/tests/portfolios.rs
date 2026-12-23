@@ -450,7 +450,7 @@ fn primal_workers_take_only_a_seed_and_threads() {
 fn a_primal_solution_tightens_the_exact_cutoff() {
     let instance = large_instance();
     let incumbent = Incumbent::new();
-    let control = Control::new(Limits::default());
+    let control = Control::new(Limits::default(), CancelSignal::default());
     let inputs = Inputs::default();
     let config = crate::local_search::Config::default();
     let moves = Limits {
@@ -961,7 +961,7 @@ fn run_sharing_worker<C: ExactCost, K: working::Observer<C>>(
         Stop::AtFixpoint,
         &Inputs::default(),
         incumbent,
-        &Control::new(limits),
+        &Control::new(limits, CancelSignal::default()),
         worker,
         &mut NoObserver,
         kernel,

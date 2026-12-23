@@ -1,3 +1,5 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crate::Cost;
@@ -268,11 +270,14 @@ pub enum StopReason {
     /// The node limit stopped it.
     NodeLimit,
     /// A request from outside the solver stopped it, such as an observer
-    /// that asked to stop.
+    /// that asked to stop or a cancelled [`Cancellation`].
     External,
 }
 
 /// The budget a caller gives a solve. The default is unlimited.
+///
+/// A solver that can be stopped from another thread takes a [`Cancellation`]
+/// beside its limits, so that `Limits` stays small and `Copy`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Limits {
     /// The wall-clock time the solve may use.
@@ -303,6 +308,81 @@ impl Limits {
         } else {
             None
         }
+    }
+}
+
+/// A handle that stops a running solve from another thread.
+///
+/// Every clone shares one flag, so a caller keeps one clone, passes another
+/// to the solve, and calls [`cancel`](Self::cancel) from any thread. Once
+/// cancelled, a handle stays cancelled, and it stops every solve that holds
+/// it. Two handles are equal when cancelling one cancels the other.
+///
+/// A solver that honours a handle checks it where it checks its time limit,
+/// so a cancelled solve ends as one whose time limit passed at that moment:
+/// with a complete incumbent or none, and [`StopReason::External`]. The
+/// solver's internals poll a borrowed [`CancelSignal`] rather than the handle.
+///
+/// ```
+/// use campion_core::Cancellation;
+///
+/// let cancellation = Cancellation::new();
+/// let signal = cancellation.signal();
+/// std::thread::scope(|scope| {
+///     scope.spawn(|| cancellation.cancel());
+/// });
+/// assert!(signal.is_cancelled());
+/// ```
+#[derive(Debug, Clone, Default)]
+pub struct Cancellation {
+    flag: Arc<AtomicBool>,
+}
+
+impl Cancellation {
+    /// Returns a handle that nothing has cancelled.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Asks every solve that holds this handle, or a clone of it, to stop.
+    pub fn cancel(&self) {
+        // The flag publishes no other data, so it needs no ordering.
+        self.flag.store(true, Ordering::Relaxed);
+    }
+
+    /// Returns whether this handle, or a clone of it, has been cancelled.
+    pub fn is_cancelled(&self) -> bool {
+        self.flag.load(Ordering::Relaxed)
+    }
+
+    /// Returns the borrowed signal that a solver's internals poll.
+    pub fn signal(&self) -> CancelSignal<'_> {
+        CancelSignal { flag: Some(&self.flag) }
+    }
+}
+
+impl PartialEq for Cancellation {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.flag, &other.flag)
+    }
+}
+
+impl Eq for Cancellation {}
+
+/// The borrowed side of a [`Cancellation`], which a solver's internals poll.
+///
+/// It is `Copy`, so a solver passes it to every part that checks its limits
+/// without cloning the handle. The default signal belongs to no handle and is
+/// never cancelled.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CancelSignal<'a> {
+    flag: Option<&'a AtomicBool>,
+}
+
+impl CancelSignal<'_> {
+    /// Returns whether the handle of this signal has been cancelled.
+    pub fn is_cancelled(self) -> bool {
+        self.flag.is_some_and(|flag| flag.load(Ordering::Relaxed))
     }
 }
 
@@ -479,6 +559,21 @@ mod tests {
         assert_eq!(limits.reached_by(&spent), Some(StopReason::NodeLimit));
         assert_eq!(limits.reached_by(&after_seconds(10)), Some(StopReason::TimeLimit));
         assert_eq!(limits.reached_by(&after_nodes(9)), None);
+    }
+
+    #[test]
+    fn cancelling_one_clone_cancels_every_clone_and_signal() {
+        let cancellation = Cancellation::new();
+        let clone = cancellation.clone();
+        let signal = cancellation.signal();
+        assert!(!clone.is_cancelled());
+        assert!(!signal.is_cancelled());
+        clone.cancel();
+        assert!(cancellation.is_cancelled());
+        assert!(signal.is_cancelled());
+        assert_eq!(cancellation, clone);
+        assert_ne!(cancellation, Cancellation::new());
+        assert!(!CancelSignal::default().is_cancelled());
     }
 
     #[test]

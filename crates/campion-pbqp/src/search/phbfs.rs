@@ -167,7 +167,7 @@ pub(super) struct Master<'m, 'a, C: ExactCost, O> {
     pool: Pool<Decision, C>,
     view: &'m mut IncumbentView<'a, C>,
     observer: &'m mut O,
-    control: &'m Control,
+    control: &'m Control<'m>,
     setup: Setup,
     /// The workers without a lease, the next to get one last.
     idle: Vec<WorkerId>,
@@ -186,7 +186,7 @@ impl<'m, 'a, C: ExactCost, O: SearchObserver<C>> Master<'m, 'a, C, O> {
     pub(super) fn new(
         view: &'m mut IncumbentView<'a, C>,
         observer: &'m mut O,
-        control: &'m Control,
+        control: &'m Control<'m>,
         setup: Setup,
         workers: usize,
     ) -> Self {
@@ -424,7 +424,7 @@ struct Worker<'w, 'a, C: ExactCost> {
     instance: &'a Instance<C>,
     setup: Setup,
     assumptions: &'w [Decision],
-    control: &'w Control,
+    control: &'w Control<'w>,
     incumbent: &'a Incumbent<C, usize>,
     /// The bound that every worker propagates its root under.
     root_cutoff: C,

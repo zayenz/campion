@@ -14,11 +14,12 @@ from . import (
     project_scheduling,
     stable_matching,
 )
-from ._campion import version
+from ._campion import Cancellation, version
 
 __version__ = _distribution_version("campion")
 
 __all__ = [
+    "Cancellation",
     "__version__",
     "clique",
     "clustering",
