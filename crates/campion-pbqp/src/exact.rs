@@ -1209,9 +1209,13 @@ pub struct Config {
     /// - **Refusals.** HBFS and its parallel forms refuse it with
     ///   [`SolveError::UnsupportedCliqueBound`], [`Lex`] solves with
     ///   [`SolveError::CliqueBoundNeedsScalarCosts`], since a LAP sums
-    ///   unboundedly many costs, and proof mode with
+    ///   unboundedly many costs, and proof mode outside DFS and Luby
+    ///   restarts, or with dead-end elimination, VAC, RII or RM, with
     ///   [`ProofError::CliqueBound`](crate::proof::ProofError::CliqueBound).
     ///   On f64 it runs without a certificate, as the rest of the search does.
+    /// - **Proofs.** A proof derives each failure, pruned branch and
+    ///   forced-pair removal of the slot from the cliques' duals or a Hall
+    ///   set, as [`proof`](crate::proof#proofs) describes.
     pub lap: bool,
     /// Whether the stable root removes the options that a strictly improving
     /// substitution displaces (Shekhovtsov, Swoboda & Savchynskyy, arXiv

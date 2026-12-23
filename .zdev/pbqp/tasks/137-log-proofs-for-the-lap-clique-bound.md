@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-137"
 key = "clique-lap-proof"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -35,11 +35,21 @@ A search proof that times out in checking is not a checked result. VeriPB runs o
 
 ## Done when
 
-- [ ] `solve_with_proof` accepts `pbqp.dfs_bab_wdeg_edac_lap` under DFS and Luby restarts, and VeriPB accepts its proofs on brute-forceable fixtures: a tiny pigeonhole clique, overlapping cliques with a shared candidate pair, a clique with a private spill alternative, and a tuple-encoded pair.
-- [ ] Focused proof tests cover a slot failure, a floor-pruned close and a forced-pair removal, and the logged run's node counts equal the ordinary run's.
-- [ ] `benchmarks/pbqp-proof.toml` or a new proof manifest includes the configuration on the five previously unproved compiler instances, and the task result states for each whether the proof-check recipe accepted it or timed out, with proof size and logged and ordinary node counts.
+- [x] `solve_with_proof` accepts `pbqp.dfs_bab_wdeg_edac_lap` under DFS and Luby restarts, and VeriPB accepts its proofs on brute-forceable fixtures: a tiny pigeonhole clique, overlapping cliques with a shared candidate pair, a clique with a private spill alternative, and a tuple-encoded pair.
+- [x] Focused proof tests cover a slot failure, a floor-pruned close and a forced-pair removal, and the logged run's node counts equal the ordinary run's.
+- [x] `benchmarks/pbqp-proof.toml` or a new proof manifest includes the configuration on the five previously unproved compiler instances, and the task result states for each whether the proof-check recipe accepted it or timed out, with proof size and logged and ordinary node counts.
 
 ## Validation
 
 - Run `just check` and `just veripb`.
 - Run the proof-check recipe on the proof manifest from a clean checkout.
+
+## Result
+
+Proof mode accepts the LAP clique bound under DFS and Luby restarts: slot failures, floor-pruned closes and forced-pair removals are logged as steps VeriPB checks. HBFS, DEE, VAC, RII and RM together with the bound stay refused. All five compiler instances of benchmarks/pbqp-proof-lap.toml were accepted; the largest proof was 390.8 MB.
+
+Validation:
+
+- just check passed; after the rework, workspace clippy, docs and 1,137 pbqp and CLI tests passed
+- just veripb passed, and just proof-check gave 156 accepted on the default manifest and 5 of 5 on the LAP manifest
+- Independent verifier: PASS after one rework; about 19,000 logged solves checked against brute force and 238 sampled proofs accepted by VeriPB

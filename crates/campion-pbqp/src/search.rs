@@ -820,16 +820,23 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
                 SlotValue::Bound(value) => self.graph.constant().plus(value),
                 SlotValue::Infeasible => C::INFINITY,
             };
+            if self.graph.is_observed() {
+                self.graph.report_clique_slot(slot.evidence());
+            }
             if floor >= top {
                 self.status = Status::Failed;
                 return Ok(SlotOutcome::Failed { blamed: None });
             }
-            let pruned = slot.forced_prunes(&self.graph, floor, top);
-            if pruned.is_empty() {
+            slot.record_forced_prunes(&self.graph, floor, top);
+            if slot.pruned().is_empty() {
                 return Ok(SlotOutcome::Stable { floor });
             }
             let mut has_empty_domain = false;
-            for &(node, option) in pruned {
+            for index in 0..slot.pruned().len() {
+                let (node, option) = slot.pruned()[index];
+                if self.graph.is_observed() && self.graph.domain(node).contains(option) {
+                    self.graph.report_clique_slot(slot.forced_evidence(node, option));
+                }
                 self.graph.remove_option(node, option, Reason::CliqueBound { top });
                 has_empty_domain |= self.graph.domain(node).count() == 0;
             }

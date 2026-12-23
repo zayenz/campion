@@ -515,7 +515,10 @@ fn a_refused_proof_keeps_existing_output_files() {
     std::fs::write(&opb, "model").unwrap();
     std::fs::write(&proof, "proof").unwrap();
 
-    for (input, algorithm) in [(fixture("missing.pbqp"), "dfs-bab"), (tiny(), "dfs-bab-wdeg-edac-lap")] {
+    for (input, algorithm) in [
+        (fixture("missing.pbqp"), "dfs-bab"),
+        (tiny(), "dfs-bab-wdeg-edac-subst"),
+    ] {
         let output = solve(
             &input,
             &[

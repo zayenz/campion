@@ -139,6 +139,7 @@ use crate::working::{
     CostMove, CreatedEdges, EdgeEvidence, EliminationRule, Event, EventKind, Explanation, GraphEdge, Observer,
     ProducedEdges, Side, Support,
 };
+use clique::ForcedRecord;
 use frontier::Frontier;
 use introduction::Introduced;
 use literals::{LiteralSets, Oriented};
@@ -146,6 +147,7 @@ use residuals::{Death, Deaths, Fold, Folds, Residuals, Trail};
 use search::{Frame, Held, Scope, refutation};
 use triangle::{Roles, Triangle};
 
+mod clique;
 mod dominance;
 mod frontier;
 mod introduction;
@@ -296,6 +298,11 @@ struct State<'a, W: Write, C: LoggedCost> {
     path: Vec<Decision>,
     /// Under HBFS, the parked nodes.
     frontier: Option<Frontier<C>>,
+    /// The AMO of each resource of the clique slot, by its sorted options.
+    amos: BTreeMap<Vec<(NodeId, usize)>, ConstraintId>,
+    /// The evidence of the forced-pair removal that the kernel is about to
+    /// make.
+    forced: Option<ForcedRecord>,
     end: RootEnd,
     error: Option<ProofError>,
 }
@@ -366,6 +373,8 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
             frames: Vec::new(),
             path: Vec::new(),
             frontier: is_hbfs.then(Frontier::default),
+            amos: BTreeMap::new(),
+            forced: None,
             end: RootEnd::Pending,
             error: None,
         })
@@ -392,7 +401,12 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
                 }
                 self.moves.add(multiplied, amount)?;
                 self.residuals.record(multiplied, amount, &mut self.trail)?;
+                // The slot's last evaluation no longer matches the costs.
+                if let Some(node) = &mut self.node {
+                    node.slot = None;
+                }
             }
+            EventKind::CliqueSlot(evidence) => self.observe_slot(evidence)?,
             EventKind::OptionRemoved {
                 node,
                 option,
@@ -763,6 +777,7 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
         constant: C,
         unary: C,
     ) -> Result<(), ProofError> {
+        let forced = self.forced.take();
         // The model's unit removes a forbidden option, for whatever reason
         // the kernel removes it.
         if self.deaths.get(node, option).is_some() {
@@ -793,7 +808,9 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
             }
             Explanation::Decision { .. } => self.decision_death(node, option),
             Explanation::InfiniteUnary => unreachable!("only the model makes a unary cost ∞, and forbids the option"),
-            Explanation::CliqueBound { .. } => unreachable!("proof mode refuses the clique slot"),
+            Explanation::CliqueBound { top } => {
+                Death::Clause(self.log_forced_removal(node, option, forced, (constant, unary, *top))?)
+            }
             Explanation::Substitution { .. } => unreachable!("proof mode refuses substitution pruning"),
             Explanation::Shared { .. } => unreachable!("proof mode refuses more than one worker, so nothing is shared"),
             Explanation::Dominance { witness, top } => {
@@ -1079,6 +1096,10 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
                 self.phase = Phase::Search;
             }
             RootOutcome::Failed => {
+                if let Some(hint) = self.refute_root_by_slot(constant)? {
+                    self.end = RootEnd::Contradiction { hint };
+                    return Ok(());
+                }
                 // Every literal of a wiped-out node is false by its unit, and
                 // a failure on the bound leaves C with no room.
                 if let Some(solution) = self.solution {
@@ -1093,6 +1114,31 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
             }
         }
         Ok(())
+    }
+
+    /// Refutes the failed root, whose c₀ is `constant`, by its clique slot's
+    /// last evaluation, unless its c₀ reached the top or it wiped out a node,
+    /// and returns the empty clause, or `None` without such a failure.
+    fn refute_root_by_slot(&mut self, constant: i128) -> Result<Option<ConstraintId>, ProofError> {
+        let top = self
+            .solution
+            .map(|solution| {
+                checked::sub(solution.cost, self.offset).map(|upper| exact::scale_cutoff(upper, self.scale))
+            })
+            .transpose()?;
+        if top.is_some_and(|top| constant >= top) || self.wiped_out_node().is_some() {
+            return Ok(None);
+        }
+        let Some(record) = self.node.as_mut().and_then(|root| root.slot.take()) else {
+            return Ok(None);
+        };
+        let derived = self.derive_current()?;
+        let (hints, step) = self.slot_refutation(&record, derived, constant)?;
+        let hint = self
+            .proof
+            .rup_hinted(iter::empty::<(i128, Literal<Variable>)>(), 1, hints)?;
+        self.proof.delete(step)?;
+        Ok(Some(hint))
     }
 
     /// Derives the root's D with the moves since, which proves objective ≥

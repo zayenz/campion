@@ -104,6 +104,7 @@ use crate::bitset::Bitset;
 use crate::certificate::{Certificate, CertifiedEdge};
 use crate::metadata::MatrixMetadata;
 use crate::model::{EdgeId, Instance, Matrix, MatrixId, NodeId};
+use crate::search::clique_slot::SlotEvidence;
 
 mod buckets;
 mod elimination;
@@ -686,6 +687,17 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     #[cfg(test)]
     pub(crate) fn observer(&self) -> &Obs {
         &self.observer
+    }
+
+    /// Returns whether the graph's observer reads events.
+    pub(crate) fn is_observed(&self) -> bool {
+        self.observer.is_active()
+    }
+
+    /// Hands `evidence` of the clique slot to the observer, as an
+    /// [`EventKind::CliqueSlot`] event, which writes nothing.
+    pub(crate) fn report_clique_slot(&mut self, evidence: SlotEvidence<'_, C>) {
+        self.emit(EventKind::CliqueSlot(evidence));
     }
 
     /// Marks the events of the kernel's later writes as recomputation, or

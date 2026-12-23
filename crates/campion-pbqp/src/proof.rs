@@ -197,6 +197,22 @@
 //! exhausts the tree, alone derives the root's empty clause. A stopped solve
 //! proves the root's bound, as under DFS.
 //!
+//! Proofs also cover the LAP clique slot ([`Config::lap`]) under DFS and
+//! Luby restarts, without dead-end elimination, VAC, RII or RM. Each
+//! resource's at-most-one follows from its pairwise clauses by `pol` steps,
+//! once for the whole proof; a tuple pair's clause comes first by RUP from
+//! its marginals. A node that the slot fails, or a branch that only the
+//! slot's floor prunes, is refuted by one `pol` that adds to D each clique
+//! node's exactly-one times its dual and each resource's at-most-one times
+//! the negated dual, with the cancellations that keep D clean, and the last
+//! solution. A clique without an assignment is refuted by a Hall set: the
+//! exactly-ones of its rows plus the at-most-ones of the resources they
+//! reach. A forced-pair removal of option a of node i gets the clause
+//! ¬P ∨ ¬x_ia by the same `pol` over the duals of i's clique with i held to
+//! a's column, without i's exactly-one, or by that matrix's Hall set. Each
+//! such step is deleted after its RUP. A stopped solve proves the root's D,
+//! without the slot.
+//!
 //! Proofs also cover solves under a discrepancy limit
 //! ([`Inputs::discrepancy_limit`](exact::Inputs::discrepancy_limit)), under
 //! DFS and Luby restarts. A node with a cut branch, or with a child that has
@@ -749,9 +765,9 @@ pub enum ProofError {
     /// or RM, whose triple literals the division of the root's bound by the
     /// scale does not cover. Nothing was written.
     VirtualArcConsistency,
-    /// The configuration evaluates the LAP clique slot ([`Config::lap`]),
-    /// whose bound and forced-pair removals the proof does not derive.
-    /// Nothing was written.
+    /// The configuration evaluates the LAP clique slot ([`Config::lap`])
+    /// outside DFS and Luby restarts, or with dead-end elimination, VAC, RII
+    /// or RM, which its proof steps do not cover. Nothing was written.
     CliqueBound,
     /// The configuration runs improving-substitution pruning
     /// ([`Config::subst`]), whose removals keep every optimum but are not
@@ -792,7 +808,10 @@ impl Display for ProofError {
             Self::VirtualArcConsistency => {
                 write!(formatter, "proofs cover virtual arc consistency only without RII or RM")
             }
-            Self::CliqueBound => write!(formatter, "proofs do not cover the LAP clique bound"),
+            Self::CliqueBound => write!(
+                formatter,
+                "proofs cover the LAP clique bound only under DFS or Luby restarts, without dead-end elimination, VAC, RII or RM"
+            ),
             Self::Substitution => write!(formatter, "proofs do not cover improving-substitution pruning"),
             Self::BucketElimination => write!(formatter, "proofs do not cover bucket elimination"),
             Self::Solve(error) => write!(formatter, "{error}"),
@@ -856,7 +875,8 @@ impl From<FoldRange> for ProofError {
 /// parallel, [`ProofError::DeadEndElimination`] for one with dead-end
 /// elimination but restarts, HBFS, RII or RM, [`ProofError::VirtualArcConsistency`] for one with
 /// VAC and RII or RM, [`ProofError::CliqueBound`] for one with the LAP clique
-/// slot, [`ProofError::Substitution`] for one with improving substitutions,
+/// slot outside DFS and Luby restarts, or with dead-end elimination, VAC, RII
+/// or RM, [`ProofError::Substitution`] for one with improving substitutions,
 /// [`ProofError::BucketElimination`] for one with bucket elimination,
 /// and [`ProofError::Solve`] for inputs that [`exact::solve`]
 /// refuses, VAC that it cannot scale included, and
@@ -923,7 +943,8 @@ fn check_proof_config(config: Config, inputs: &Inputs) -> Result<(), ProofError>
     if config.vac.is_some() && (config.rii || config.rm) {
         return Err(ProofError::VirtualArcConsistency);
     }
-    if config.lap {
+    let is_depth_first = matches!(config.strategy, exact::Strategy::Dfs | exact::Strategy::LubyDfs { .. });
+    if config.lap && (!is_depth_first || is_dee || config.vac.is_some() || config.rii || config.rm) {
         return Err(ProofError::CliqueBound);
     }
     if config.subst {

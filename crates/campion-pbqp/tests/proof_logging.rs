@@ -6,6 +6,7 @@
 //! removal step or triple definition is mutated. Each finished solve's proof
 //! must also keep what makes VeriPB fast: full solutions and hinted clauses.
 
+mod clique_fixtures;
 mod mutation;
 mod proof_check;
 
@@ -1715,4 +1716,130 @@ fn lexicographic_proofs_refuse_vac_before_writing() {
         "{error:?}"
     );
     assert!(opb.is_empty() && proof.is_empty());
+}
+
+/// The LAP clique slot under DFS, and unseeded under Luby restarts after
+/// every failure.
+const LAP_CONFIGS: [Config; 2] = [
+    Config::DFS_BAB_WDEG_EDAC_LAP,
+    luby(unseeded(Config::DFS_BAB_WDEG_EDAC_LAP)),
+];
+
+/// Checks that the proof of each solve of `configs` from `inputs` proves the
+/// brute-force optimum, names its hints, and that the logged solve explores
+/// as many nodes as the plain one.
+fn check_lap(instance: &Instance<i64>, inputs: &Inputs, configs: &[Config]) -> Result<(), TestCaseError> {
+    let optimum = optimum(instance, &[]).map(i128::from);
+    for &config in configs {
+        let (solved, opb, proof) = solve_logged(instance, config, inputs);
+        let bounds = proof_check::check(&opb, &proof)
+            .map_err(|error| TestCaseError::fail(format!("{config:?}: {error}\n{opb}\n{proof}")))?;
+        prop_assert_eq!(bounds, (optimum, optimum), "{:?}\n{}", config, proof);
+        check_full_solutions_and_hinted_clauses(instance, &[], &opb, &proof)
+            .map_err(|error| TestCaseError::fail(format!("{config:?}: {error}\n{proof}")))?;
+        let plain = exact::solve(instance, config, inputs).unwrap();
+        prop_assert_eq!(
+            solved.report.statistics.nodes,
+            plain.report.statistics.nodes,
+            "{:?}",
+            config
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn lap_proofs_check_on_cliques_that_soft_consistency_cannot_bound() {
+    let fixtures = [
+        ("pigeonhole", clique_fixtures::pigeonhole(3)),
+        ("overlapping K4", clique_fixtures::overlapping_k4()),
+        ("private spill", clique_fixtures::private_spill()),
+        ("tuple pair", clique_fixtures::tuple_pair()),
+    ];
+    for (name, instance) in fixtures {
+        check_lap(&instance, &Inputs::default(), &LAP_CONFIGS).unwrap_or_else(|error| panic!("{name}: {error}"));
+    }
+}
+
+#[test]
+fn a_lap_proof_refutes_the_root_by_a_hall_set() {
+    // The seed's solution prices every spill at the top, and the two
+    // registers cannot serve the three nodes that remain.
+    let instance = clique_fixtures::pigeonhole(2);
+    let config = Config::DFS_BAB_WDEG_EDAC_LAP;
+
+    let (solved, opb, proof) = solve_logged(&instance, config, &Inputs::default());
+
+    assert_eq!(solved.report.statistics.nodes, 1);
+    assert_eq!(proof_check::check(&opb, &proof), Ok((Some(3), Some(3))), "{proof}");
+}
+
+#[test]
+fn a_lap_proof_closes_branches_that_the_slot_floor_pruned() {
+    // Every node has an option of cost 0, so c₀ stays 0 and only the slot's
+    // floor of 3 prunes.
+    let instance = clique_fixtures::pigeonhole(3);
+    let config = unseeded(Config::DFS_BAB_WDEG_EDAC_LAP);
+
+    let (solved, opb, proof) = solve_logged(&instance, config, &Inputs::default());
+
+    assert!(solved.report.statistics.nodes > 1);
+    assert_eq!(proof_check::check(&opb, &proof), Ok((Some(3), Some(3))), "{proof}");
+}
+
+#[test]
+fn a_lap_proof_removes_forced_pairs() {
+    let (instance, warm_start) = clique_fixtures::forced_pair();
+    let inputs = Inputs {
+        warm_start: Some(warm_start),
+        ..Inputs::default()
+    };
+
+    check_lap(&instance, &inputs, &LAP_CONFIGS).unwrap();
+    for config in LAP_CONFIGS {
+        let (_, _, proof) = solve_logged(&instance, config, &inputs);
+        // The slot removes both registers of node 0 at the root: each is a
+        // unit clause, with no earlier step on its literal, whose one hint is
+        // the slot step on the line before it.
+        let lines: Vec<&str> = proof.lines().collect();
+        for option in [1, 2] {
+            let (literal, clause) = (format!("~x0_{option} "), format!("rup 1 ~x0_{option} >= 1 : "));
+            let index = lines
+                .iter()
+                .position(|line| line.starts_with("rup ") && line.contains(&literal))
+                .unwrap_or_else(|| panic!("{config:?}: no step on x0_{option}\n{proof}"));
+            let hints = lines[index]
+                .strip_prefix(&clause)
+                .map(|hints| hints.trim_end_matches(" ;"));
+            assert!(
+                lines[index - 1].starts_with("pol ") && hints.is_some_and(|hints| hints.parse::<u64>().is_ok()),
+                "{config:?}: x0_{option} is not removed by the slot step\n{proof}"
+            );
+        }
+    }
+}
+
+/// Small register-allocation instances, whose interference cliques the
+/// slot bounds.
+fn lap_instances() -> impl Strategy<Value = Instance<i64>> {
+    let parameters = Regalloc {
+        nodes: 6,
+        program_points: 6,
+        max_live_range: 4,
+        registers: 1,
+        single_percent: 50,
+        remat_percent: 30,
+        coalesce_percent: 20,
+        max_cost: 9,
+    };
+    any::<u64>().prop_map(move |seed| regalloc(&parameters, seed, |draw| draw).unwrap())
+}
+
+proptest! {
+    #![proptest_config(property_config())]
+
+    #[test]
+    fn every_lap_proof_checks_and_bounds_the_optimum(instance in lap_instances()) {
+        check_lap(&instance, &Inputs::default(), &LAP_CONFIGS)?;
+    }
 }

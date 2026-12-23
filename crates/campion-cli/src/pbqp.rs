@@ -76,9 +76,9 @@ pub(crate) struct SolveArgs {
     /// nodes, and
     /// `dfs-bab-wdeg-edac-luby` restarts on the Luby schedule,
     /// `dfs-bab-wdeg-edac-ls` improves its RN seed by local search first,
-    /// `dfs-bab-wdeg-edac-lap` adds the LAP clique bound, which writes no
-    /// proof, `dfs-bab-wdeg-edac-subst` prunes options by improving
-    /// substitutions at the root, which writes no proof either,
+    /// `dfs-bab-wdeg-edac-lap` adds the LAP clique bound,
+    /// `dfs-bab-wdeg-edac-subst` prunes options by improving
+    /// substitutions at the root, which writes no proof,
     /// `dfs-bab-wdeg-edac-be` solves a narrow residual problem at the root
     /// by bucket elimination, which writes no proof either, and
     /// brute force

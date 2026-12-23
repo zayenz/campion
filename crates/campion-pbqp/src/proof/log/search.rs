@@ -9,6 +9,7 @@ use std::num::NonZeroU32;
 
 use campion_proof::{ConstraintId, Literal, Pol, ProofWriter};
 
+use super::clique::SlotRecord;
 use super::residuals::Mark;
 use super::{LoggedSolution, PROPAGATING, Phase, RootEnd, State, checked, require_order};
 use crate::model::NodeId;
@@ -53,6 +54,9 @@ pub(super) struct Scope {
     /// the D it shares, summed, so that a parked node can derive its D
     /// again.
     pub(super) recorded: Option<BTreeMap<ConstraintId, u128>>,
+    /// What the node's last clique-slot evaluation rests on, while no cost
+    /// has moved since.
+    pub(super) slot: Option<SlotRecord>,
 }
 
 impl Scope {
@@ -64,6 +68,7 @@ impl Scope {
             bound_step: None,
             clauses: Vec::new(),
             recorded: records.then(BTreeMap::new),
+            slot: None,
         }
     }
 
@@ -74,6 +79,7 @@ impl Scope {
             bound_step: self.bound_step.map(|step| Held::shared(step.id)),
             clauses: Vec::new(),
             recorded: self.recorded.as_ref().map(|_| BTreeMap::new()),
+            slot: None,
         }
     }
 
@@ -354,22 +360,30 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
     }
 
     /// Ends the propagating node at `path`, which failed: on the bound,
-    /// which leaves its C no room, or by a wipeout.
+    /// which leaves its C no room, by a wipeout, or on the clique slot, by
+    /// the slot's step of its last evaluation.
     fn fail(&mut self, path: &[Decision], constant: C, upper_bound: C) -> Result<(), ProofError> {
         // A lexicographic c₀ at the top may fold below it; a wipeout then
         // still ends the node.
         let reaches_top = constant >= upper_bound
             && (!C::CHECKS_ORDER || self.encoding.try_scalar(constant)? >= self.encoding.try_scalar(upper_bound)?);
+        let mut slot_step = None;
         let hints = if reaches_top {
             let solution = self.solution_at(upper_bound);
             vec![self.derive_bound_step(solution)?]
         } else if let Some(node) = self.wiped_out_node() {
             self.exactly_one_hints(node)
+        } else if let Some(record) = self.node.as_mut().expect(PROPAGATING).slot.take() {
+            let derived = self.derive_current()?;
+            let (hints, step) = self.slot_refutation(&record, derived, self.encoding.try_scalar(constant)?)?;
+            slot_step = step;
+            hints
         } else {
             assert!(C::CHECKS_ORDER, "a failure below the top wipes out a node");
             return Err(ProofError::FoldReach);
         };
-        self.end_node(path, hints)
+        self.end_node(path, hints)?;
+        Ok(self.proof.delete(slot_step)?)
     }
 
     /// Ends the propagating node at `path`, a leaf whose fixed literals cost
@@ -425,7 +439,9 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
     /// and hands the clause to its parent: from its children's clauses and
     /// the exactly-one of the node it branched on, and, if it pruned a
     /// branch, its C, which sets the pruned option false as it does for a
-    /// removal by the bound.
+    /// removal by the bound. A branch that only the clique slot's floor
+    /// pruned takes the slot's step of the node's last evaluation instead,
+    /// which refutes the whole node.
     ///
     /// A frame that the discrepancy limit left incomplete derives nothing
     /// and leaves its parent incomplete, so no clause claims a region that
@@ -451,25 +467,50 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
             return Ok(self.proof.delete(scope.into_owned().chain(clauses(&nogoods)))?);
         }
         let mut hints: Vec<ConstraintId> = clauses(&nogoods).chain(self.exactly_one_hints(branched)).collect();
+        let mut slot_step = None;
         if !pruned.is_empty() {
             let solution = self
                 .solution
                 .expect("only a logged solution gives the bound that prunes");
-            require_order::<C>("a pruned branch's bound reached the top", || {
-                let bounds = self.branch_bounds(branched, constant)?;
-                let top = self.scaled_top(solution)?;
-                for &decision in &pruned {
-                    if !bounds.reaches(decision, top)? {
-                        return Ok(false);
-                    }
-                }
-                Ok(true)
-            })?;
-            hints.push(scope.derive_bound_step(&mut self.proof, solution, self.scale)?);
+            let slot = match scope.slot.take() {
+                Some(record) if !self.reaches_pruned(branched, constant, solution, &pruned)? => Some(record),
+                _ => None,
+            };
+            if let Some(record) = slot {
+                let constant = self.encoding.try_scalar(constant)?;
+                let (slot_hints, step) = self.slot_refutation(&record, scope.derived.id, constant)?;
+                hints.extend(slot_hints);
+                slot_step = step;
+            } else {
+                require_order::<C>("a pruned branch's bound reached the top", || {
+                    self.reaches_pruned(branched, constant, solution, &pruned)
+                })?;
+                hints.push(scope.derive_bound_step(&mut self.proof, solution, self.scale)?);
+            }
         }
         let refuted = self.proof.rup_hinted(refutation(path), 1, hints)?;
-        self.proof.delete(scope.into_owned().chain(clauses(&nogoods)))?;
+        let owned = scope.into_owned().chain(clauses(&nogoods)).chain(slot_step);
+        self.proof.delete(owned)?;
         self.hand_up(path, refuted)
+    }
+
+    /// Returns whether C under `solution` refutes every branch of `pruned`
+    /// on `branched` of the node whose c₀ is `constant`.
+    fn reaches_pruned(
+        &self,
+        branched: NodeId,
+        constant: C,
+        solution: LoggedSolution,
+        pruned: &[Decision],
+    ) -> Result<bool, ProofError> {
+        let bounds = self.branch_bounds(branched, constant)?;
+        let top = self.scaled_top(solution)?;
+        for &decision in pruned {
+            if !bounds.reaches(decision, top)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Drops every open frame of the abandoned run, as DFS dropped its
@@ -485,7 +526,10 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
         self.undo_to(mark);
         while let Some(Frame { mut scope, nogoods, .. }) = self.frames.pop() {
             if self.frames.is_empty() {
-                let root = Scope::new(scope.derived, false);
+                let mut root = Scope::new(scope.derived, false);
+                // DFS returns to the root's slot floor, which its last
+                // evaluation proves.
+                root.slot = scope.slot.take();
                 scope.derived.is_owned = false;
                 self.node = Some(root);
             }

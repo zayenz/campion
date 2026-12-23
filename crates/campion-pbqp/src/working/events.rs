@@ -16,6 +16,7 @@ use crate::bitset::Bitset;
 #[cfg(any(test, feature = "proof"))]
 use crate::model::Matrix;
 use crate::model::NodeId;
+use crate::search::clique_slot::SlotEvidence;
 
 /// Identifies the worker whose working graph emitted an event.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -96,6 +97,10 @@ pub(crate) enum EventKind<'e, C> {
     HistoryDropped {
         constant: C,
     },
+    /// Not a write: what an evaluation of the LAP clique slot, or a removal
+    /// that its forced-pair costs are about to make, rests on, for an active
+    /// observer such as a proof log.
+    CliqueSlot(SlotEvidence<'e, C>),
 }
 
 /// The edges that one elimination created, oldest first, borrowed from the
@@ -208,6 +213,8 @@ impl<C: Clone + 'static> Observer<C> for Recorder<C> {
             EventKind::EdgeDisconnected { edge } => kernel(EventKind::EdgeDisconnected { edge }),
             EventKind::EdgeCreated { edge } => kernel(EventKind::EdgeCreated { edge }),
             EventKind::HistoryDropped { constant } => kernel(EventKind::HistoryDropped { constant }),
+            // The evidence borrows the slot, and no test reads it back.
+            EventKind::CliqueSlot(_) => return,
             EventKind::NodeEliminated {
                 elimination,
                 domain,

@@ -517,11 +517,15 @@ its branches. A Luby restart returns to the root's floor.
 
 The root certificate holds each clique's nodes, resources and integral
 duals, and `Certificate::check` confirms them from the instance. HBFS and
-its parallel forms refuse the bound (`SolveError::UnsupportedCliqueBound`),
-and so does proof mode (`ProofError::CliqueBound`). Its proof would need
-clique at-most-one constraints derived from binary clauses that
-tuple-encoded pairs lack, and the duals of each forced-pair removal, which
-the forced-cost routine does not give.
+its parallel forms refuse the bound (`SolveError::UnsupportedCliqueBound`).
+Proofs cover it under DFS and Luby restarts. The log derives each
+resource's at-most-one constraint from the pairwise clauses, first deriving
+by RUP the clause of a tuple-encoded pair. It refutes a failure or a
+floor-pruned branch with one `pol` over the cliques' duals, and an
+infeasible clique with a Hall set. It justifies a forced-pair removal by the
+duals of the clique with the node held to the removed option. Proof mode
+still refuses the bound (`ProofError::CliqueBound`) under HBFS and with
+dead-end elimination, VAC, RII or RM.
 `Lex<K>` solves refuse the bound too
 (`SolveError::CliqueBoundNeedsScalarCosts`): a clique's LAP sums many costs,
 and the assignment solver's range check bounds scalar costs only.

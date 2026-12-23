@@ -11,7 +11,8 @@
 //! stopped, for an instance that search proves
 //! infeasible, for an HBFS solve that discards open nodes, finished and
 //! stopped, for solves that restart, for solves under a discrepancy limit,
-//! and for clause pairs that a proof introduces before its
+//! for the LAP clique slot's bound, Hall sets and forced pairs under DFS and
+//! restarts, and for clause pairs that a proof introduces before its
 //! normalisation step and at a cost move. It must accept every proof that
 //! `proof::solve_lns` or `proof::solve_fusion` writes, finished or stopped,
 //! and such a proof must
@@ -37,6 +38,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+mod clique_fixtures;
 mod mutation;
 
 use campion_core::{Cost, Lex, Limits, Outcome, SolutionChecker};
@@ -1353,5 +1355,49 @@ fn veripb_accepts_the_proofs_of_lex_solves() {
             stopped_triples.contains(config),
             "{config_name} defined no triple literal in a stopped solve"
         );
+    }
+}
+
+#[test]
+#[ignore = "tier 2: needs VeriPB; run `just veripb`"]
+fn veripb_accepts_the_proofs_of_the_lap_clique_slot() {
+    let veripb = veripb();
+    let directory = directory("veripb-lap");
+    let (forced, warm_start) = clique_fixtures::forced_pair();
+    let fixtures = [
+        ("pigeonhole-2", clique_fixtures::pigeonhole(2), Inputs::default()),
+        ("pigeonhole-3", clique_fixtures::pigeonhole(3), Inputs::default()),
+        ("overlapping-k4", clique_fixtures::overlapping_k4(), Inputs::default()),
+        ("private-spill", clique_fixtures::private_spill(), Inputs::default()),
+        ("tuple-pair", clique_fixtures::tuple_pair(), Inputs::default()),
+        (
+            "forced-pair",
+            forced,
+            Inputs {
+                warm_start: Some(warm_start),
+                ..Inputs::default()
+            },
+        ),
+    ];
+    let unseeded = Config {
+        seed: None,
+        ..Config::DFS_BAB_WDEG_EDAC_LAP
+    };
+    let configs = [
+        ("dfs", Config::DFS_BAB_WDEG_EDAC_LAP),
+        ("unseeded", unseeded),
+        (
+            "luby",
+            Config {
+                strategy: Strategy::LubyDfs { unit: NonZeroU64::MIN },
+                ..unseeded
+            },
+        ),
+    ];
+    for (name, instance, inputs) in &fixtures {
+        for (label, config) in configs {
+            let name = format!("{name}-{label}");
+            assert_proof_accepted(&veripb, &directory, &name, instance, config, inputs);
+        }
     }
 }

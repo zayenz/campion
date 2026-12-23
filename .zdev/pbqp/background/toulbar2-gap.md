@@ -2769,7 +2769,8 @@ sqlite3GenerateConstraintChecks.
      and has no hints for a slot failure or a node closed by the slot's
      floor.
 
-   These are the follow-up's scope.
+   These are the follow-up's scope. pbqp-137 closed them; see [Proofs of
+   the slot](#proofs-of-the-slot-pbqp-137).
 
 ### Reproducing
 
@@ -2796,3 +2797,42 @@ python3 target/pbqp-100/analyse.py target/pbqp-100 > target/pbqp-100/analysis.md
 
 The drivers hard-code the task checkout's path; edit `out` to run
 elsewhere.
+
+### Proofs of the slot (pbqp-137)
+
+Proof mode now accepts `pbqp.dfs_bab_wdeg_edac_lap` under DFS and Luby
+restarts. It still refuses the slot with HBFS, dead-end elimination, VAC,
+RII or RM (`ProofError::CliqueBound`). The log derives each resource's
+at-most-one from the pairwise clauses, and for a tuple-encoded pair it
+first derives the clause by RUP from the marginals. It writes a slot failure
+or a floor-pruned close as one `pol` over D, the duals' terms and K·S. A
+forced-pair removal uses the duals of the clique with the row held to the
+removed option, and an infeasible clique uses a Hall set. Logged and plain
+runs search the same nodes.
+
+**Provenance.** Run on 23 December 2026, 21:45–21:50 local time (UTC+1), on
+the Apple M1 Max with 64 GB and 10 cores, macOS 27.0.1, rustc 1.98.1,
+default release profile. The code was the change that added clique-bound
+proofs, on top of commit `db6013ff`. The command was `just proof-check
+benchmarks/pbqp-proof-lap.toml 1200 dfs-bab-wdeg-edac-lap`: a 120 s solve
+limit and a 1200 s VeriPB timeout. One-minute load averages were 330 before and 368 after, so the
+seconds are **measured under load**. Verdicts, node counts and proof sizes
+do not depend on load.
+
+| Instance | Verdict | Plain nodes | Logged nodes | Proof MB | Plain s | Logged s | VeriPB s |
+|---|---|---:|---:|---:|---:|---:|---:|
+| ecjpake_zkp_write | accepted | 1 | 1 | 0.0 | 0.52 | 0.03 | 0.01 |
+| mpi_miller_rabin | accepted | 1 | 1 | 0.0 | 0.11 | 0.15 | 0.03 |
+| convertToWithoutRowidTable | accepted | 59 | 59 | 0.8 | 0.10 | 0.13 | 0.06 |
+| sqlite3GenerateConstraintChecks | accepted | 3,809 | 3,809 | 390.8 | 35.66 | 93.97 | 69.37 |
+| BZ2_compressBlock.2 | accepted | 408 | 408 | 63.5 | 4.80 | 8.75 | 10.05 |
+
+Every proof concludes with equal lower and upper bounds at the optimum of
+§11's table, scaled by 10⁶. None timed out. `just proof-check` on
+`benchmarks/pbqp-proof.toml`, which now includes the configuration, gave 156
+accepted, 0 rejected, 0 timeout and 0 error.
+
+**Evidence.** The proof-check output of both manifests, the `just veripb`
+output and the proofs of the small fixtures are in
+`~/projects/campion-evidence/campion/pbqp-137/runs/`. The VeriPB-checked
+hand proofs of the plan's examples are in `hand/` next to it.

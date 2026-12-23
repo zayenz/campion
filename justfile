@@ -153,9 +153,9 @@ espprc-reference *options:
     uv run --script benchmarks/espprc_reference.py target/release/examples/espprc_reference target/espprc/build/espprc-driver "$source" "$@"
 
 # Solve a manifest's instances with every proof-logging solver, with and without proofs, and check every proof with VeriPB, by default the PBQP proof manifest.
-proof-check manifest="benchmarks/pbqp-proof.toml" timeout="600": veripb-tool
+proof-check manifest="benchmarks/pbqp-proof.toml" timeout="600" *algorithms: veripb-tool
     cargo build --release --locked -p campion-cli -p campion-bench
-    uv run --script benchmarks/proof_check.py target/release/campion target/release/campion-bench {{ veripb }} {{ manifest }} {{ timeout }}
+    uv run --script benchmarks/proof_check.py target/release/campion target/release/campion-bench {{ veripb }} {{ manifest }} {{ timeout }} {{ algorithms }}
 
 # Run exact PBQP configurations over both benchmark tracks (run BENCH OUT SOLVER...), or rank them (summarize OUT SOLVER...).
 pbqp-study *args:

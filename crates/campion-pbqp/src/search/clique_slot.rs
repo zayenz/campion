@@ -51,6 +51,15 @@
 //! clique node i is pruned when c₀ plus the other cliques' values plus the
 //! least LAP cost of the clique with i on a's column, plus a's excess over
 //! that column's entry, reaches the pruning top.
+//!
+//! **Evidence.** A proof log reads what each step rests on through
+//! [`evidence`](CliqueSlot::evidence) and
+//! [`forced_evidence`](CliqueSlot::forced_evidence): the normalised duals of
+//! each clique, or a Hall set of the clique that has no assignment: rows
+//! without a finite spill entry whose finite entries lie in fewer resource
+//! columns than there are rows. A forced pair's evidence is the clique's
+//! matrix with row i held to a's column, solved from scratch in a workspace
+//! of the proof's own, so the search's warm state stays as in a plain solve.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -68,6 +77,10 @@ pub(crate) struct CliqueSlot<C> {
     cliques: Vec<Clique<C>>,
     /// The options that the last forced-pair pass prunes, reused.
     pruned: Vec<(NodeId, usize)>,
+    /// The clique that the last evaluation found without an assignment.
+    infeasible: Option<usize>,
+    /// The re-solve of forced pairs for a proof, created at its first use.
+    restricted: Option<Box<RestrictedSolve<C>>>,
 }
 
 /// What one evaluation of the slot found.
@@ -89,6 +102,39 @@ pub(crate) struct CliqueDuals<'d, C> {
     pub(crate) resources: &'d [Vec<(NodeId, usize)>],
     pub(crate) node_potentials: &'d [C],
     pub(crate) resource_potentials: &'d [C],
+}
+
+/// A Hall set of a clique's matrix: rows without a finite spill entry, and
+/// the resources of their finite entries, fewer than the rows.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct HallSet<'d> {
+    pub(crate) nodes: Vec<NodeId>,
+    /// The options of each resource.
+    pub(crate) resources: Vec<&'d [(NodeId, usize)]>,
+}
+
+/// What a step of the slot rests on, for a proof log.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum SlotEvidence<'d, C> {
+    /// Every clique's duals from an evaluation that bounds the slot.
+    Bound(Vec<CliqueDuals<'d, C>>),
+    /// The Hall set of the clique that an evaluation found without an
+    /// assignment.
+    Infeasible(HallSet<'d>),
+    /// The forced-pair pass prunes `option` of `node`: the duals or the Hall
+    /// set of `node`'s clique with `node` held to the option's column.
+    Forced {
+        node: NodeId,
+        option: usize,
+        restricted: Restricted<'d, C>,
+    },
+}
+
+/// The solution of a clique's matrix with one row held to one column.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Restricted<'d, C> {
+    Duals(CliqueDuals<'d, C>),
+    Hall(HallSet<'d>),
 }
 
 impl<C: PruningTop> CliqueSlot<C> {
@@ -135,6 +181,8 @@ impl<C: PruningTop> CliqueSlot<C> {
         Self {
             cliques,
             pruned: Vec::new(),
+            infeasible: None,
+            restricted: None,
         }
     }
 
@@ -142,28 +190,37 @@ impl<C: PruningTop> CliqueSlot<C> {
     /// clique's duals for [`duals`](Self::duals).
     pub(crate) fn evaluate<O: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, O>) -> SlotValue<C> {
         let mut total = C::ZERO;
-        for clique in &mut self.cliques {
+        self.infeasible = None;
+        for (index, clique) in self.cliques.iter_mut().enumerate() {
             match clique.evaluate(graph, Solve::Warm) {
                 SlotValue::Bound(value) => total = total.plus(value),
-                SlotValue::Infeasible => return SlotValue::Infeasible,
+                SlotValue::Infeasible => {
+                    self.infeasible = Some(index);
+                    return SlotValue::Infeasible;
+                }
             }
         }
         SlotValue::Bound(total)
     }
 
-    /// Returns the options of the cliques' live nodes that forced-pair costs
-    /// price at `top` or above, given `slot_bound`, c₀ plus the slot of the
-    /// last [`evaluate`](Self::evaluate) on the same `graph`.
-    pub(crate) fn forced_prunes<O: Observer<C>>(
+    /// Records, for [`pruned`](Self::pruned), the options of the cliques' live
+    /// nodes that forced-pair costs price at `top` or above, given
+    /// `slot_bound`, c₀ plus the slot of the last [`evaluate`](Self::evaluate)
+    /// on the same `graph`.
+    pub(crate) fn record_forced_prunes<O: Observer<C>>(
         &mut self,
         graph: &WorkingGraph<'_, C, O>,
         slot_bound: C,
         top: C,
-    ) -> &[(NodeId, usize)] {
+    ) {
         self.pruned.clear();
         for clique in &mut self.cliques {
-            clique.forced_prunes(graph, slot_bound, top, &mut self.pruned);
+            clique.append_forced_prunes(graph, slot_bound, top, &mut self.pruned);
         }
+    }
+
+    /// Returns the options that the last forced-pair pass pruned.
+    pub(crate) fn pruned(&self) -> &[(NodeId, usize)] {
         &self.pruned
     }
 
@@ -171,8 +228,42 @@ impl<C: PruningTop> CliqueSlot<C> {
     /// the last evaluation. Zero duals prove a value of 0.
     pub(crate) fn forget_duals(&mut self) {
         for clique in &mut self.cliques {
-            clique.node_potentials.fill(C::ZERO);
-            clique.resource_potentials.fill(C::ZERO);
+            clique.duals.forget();
+        }
+    }
+
+    /// Returns what the last evaluation rests on: every clique's duals, or
+    /// the Hall set of the clique without an assignment.
+    pub(crate) fn evidence(&self) -> SlotEvidence<'_, C> {
+        match self.infeasible {
+            Some(index) => {
+                let clique = &self.cliques[index];
+                SlotEvidence::Infeasible(clique.hall_set(&clique.costs, clique.workspace.violator()))
+            }
+            None => SlotEvidence::Bound(self.duals().collect()),
+        }
+    }
+
+    /// Returns what the pruning of `option` of `node` by the last forced-pair
+    /// pass rests on: the clique's last matrix with `node`'s row held to the
+    /// option's column, solved from scratch in the proof's own workspace.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless the pass pruned the option.
+    pub(crate) fn forced_evidence(&mut self, node: NodeId, option: usize) -> SlotEvidence<'_, C> {
+        debug_assert!(self.pruned.contains(&(node, option)), "the pass pruned the option");
+        let (clique, row) = self
+            .cliques
+            .iter()
+            .find_map(|clique| Some((clique, clique.nodes.iter().position(|&member| member == node)?)))
+            .expect("a pruned option lies at a clique node");
+        let solve = self.restricted.get_or_insert_with(|| Box::new(RestrictedSolve::new()));
+        let restricted = solve.solve(clique, row, clique.columns[row][option] as usize);
+        SlotEvidence::Forced {
+            node,
+            option,
+            restricted,
         }
     }
 
@@ -209,14 +300,10 @@ struct Clique<C> {
     /// that the clique contributed 0 and has no duals.
     is_out_of_range: bool,
     workspace: DenseAssignmentWorkspace<C>,
-    /// The normalised duals of the last evaluation: per row, then per
-    /// resource.
-    node_potentials: Vec<C>,
-    resource_potentials: Vec<C>,
+    /// The normalised duals of the last evaluation.
+    duals: Duals<C>,
     /// The rows whose costs fell since the last evaluation, reused.
     fallen: Vec<MatrixNode>,
-    /// Per resource, whether the workspace's assignment takes it, reused.
-    is_matched: Vec<bool>,
 }
 
 impl<C: PruningTop> Clique<C> {
@@ -261,10 +348,8 @@ impl<C: PruningTop> Clique<C> {
             is_warm: false,
             is_out_of_range: false,
             workspace: DenseAssignmentWorkspace::new(),
-            node_potentials: vec![C::ZERO; rows],
-            resource_potentials: vec![C::ZERO; resource_count],
+            duals: Duals::new(rows, resource_count),
             fallen: Vec::new(),
-            is_matched: Vec::new(),
         }
     }
 
@@ -304,8 +389,7 @@ impl<C: PruningTop> Clique<C> {
             self.is_warm = false;
             self.is_out_of_range = true;
             // Zero duals prove 0, since the residuals are non-negative.
-            self.node_potentials.fill(C::ZERO);
-            self.resource_potentials.fill(C::ZERO);
+            self.duals.forget();
             return SlotValue::Bound(C::ZERO);
         };
         self.is_out_of_range = false;
@@ -319,11 +403,10 @@ impl<C: PruningTop> Clique<C> {
         self.is_warm = status == AssignmentStatus::Optimal;
         if status == AssignmentStatus::Infeasible {
             // Finite duals cannot prove infeasibility; zero ones prove 0.
-            self.node_potentials.fill(C::ZERO);
-            self.resource_potentials.fill(C::ZERO);
+            self.duals.forget();
             return SlotValue::Infeasible;
         }
-        let value = self.normalise_duals();
+        let value = self.duals.normalise(&self.costs, &self.workspace);
         #[cfg(debug_assertions)]
         self.assert_optimal(value);
         SlotValue::Bound(value)
@@ -368,38 +451,6 @@ impl<C: PruningTop> Clique<C> {
         }
     }
 
-    /// Turns the workspace's potentials into a dual-feasible point of the
-    /// clique's matrix and returns its value: each resource potential capped
-    /// at 0, each spill potential taken as 0, and each row potential the
-    /// least of its row's entries less their column potentials. For an
-    /// optimal result these are the workspace's potentials with each spill
-    /// potential folded into its row, of value the LAP optimum.
-    fn normalise_duals(&mut self) -> C {
-        let width = self.width();
-        let column_potentials = self.workspace.column_potentials();
-        for (potential, &raw) in self.resource_potentials.iter_mut().zip(column_potentials) {
-            *potential = lower(raw, C::ZERO);
-        }
-        for row in 0..self.nodes.len() {
-            let entries = &self.costs[row * width..(row + 1) * width];
-            let column_potential = |column: usize| self.resource_potentials.get(column).copied().unwrap_or(C::ZERO);
-            let potential = entries
-                .iter()
-                .enumerate()
-                .filter(|(_, entry)| !entry.is_infinite())
-                .map(|(column, &entry)| entry.minus(column_potential(column)))
-                .fold(C::INFINITY, lower);
-            self.node_potentials[row] = potential;
-        }
-        if self.node_potentials.iter().any(|potential| potential.is_infinite()) {
-            // A row potential saturated; zero duals still prove 0.
-            self.node_potentials.fill(C::ZERO);
-            self.resource_potentials.fill(C::ZERO);
-            return C::ZERO;
-        }
-        self.dual_value()
-    }
-
     /// Asserts that the normalised duals prove the optimum of a solve from
     /// scratch, within the f64 pruning tolerance.
     #[cfg(debug_assertions)]
@@ -423,7 +474,7 @@ impl<C: PruningTop> Clique<C> {
     /// Appends to `pruned` the options of the clique's live nodes whose
     /// forced-pair cost, with c₀ and the other cliques' values, reaches `top`,
     /// given `slot_bound`, c₀ plus every clique's value.
-    fn forced_prunes<O: Observer<C>>(
+    fn append_forced_prunes<O: Observer<C>>(
         &mut self,
         graph: &WorkingGraph<'_, C, O>,
         slot_bound: C,
@@ -433,7 +484,7 @@ impl<C: PruningTop> Clique<C> {
         if self.is_out_of_range || top.is_infinite() {
             return;
         }
-        let value = self.dual_value();
+        let value = self.duals.value(&self.workspace);
         let outside = slot_bound.minus(value);
         let (rows, columns) = (self.nodes.len() as u32, self.width() as u32);
         let instance = DenseInstance::new(rows, columns, &self.costs).expect("the last evaluation accepted the matrix");
@@ -456,6 +507,92 @@ impl<C: PruningTop> Clique<C> {
         }
     }
 
+    fn duals(&self) -> CliqueDuals<'_, C> {
+        self.duals.of(self)
+    }
+
+    /// Returns the Hall set of `costs`, a matrix of the clique's shape
+    /// without an assignment, from the `violator` of its solve: the
+    /// violator's rows without a finite spill entry, and the resources of
+    /// their finite entries. Dropping a row with a finite spill entry drops
+    /// at least that private column too, so the rest stays a violator.
+    fn hall_set(&self, costs: &[C], violator: &[MatrixNode]) -> HallSet<'_> {
+        let width = self.width();
+        let spill = self.resources.len();
+        let rows: Vec<usize> = violator
+            .iter()
+            .map(|node| node.index())
+            .filter(|&row| row < self.nodes.len() && costs[row * width + spill + row].is_infinite())
+            .collect();
+        let resources: Vec<&[(NodeId, usize)]> = (0..spill)
+            .filter(|&column| rows.iter().any(|&row| !costs[row * width + column].is_infinite()))
+            .map(|column| self.resources[column].as_slice())
+            .collect();
+        debug_assert!(resources.len() < rows.len(), "a Hall set has fewer resources than rows");
+        HallSet {
+            nodes: rows.into_iter().map(|row| self.nodes[row]).collect(),
+            resources,
+        }
+    }
+}
+
+/// The normalised duals of a clique's matrix: a potential per row, which may
+/// be negative, and a non-positive potential per resource.
+#[derive(Debug, Clone)]
+struct Duals<C> {
+    rows: Vec<C>,
+    resources: Vec<C>,
+    /// Per resource, whether the workspace's assignment takes it, reused.
+    is_matched: Vec<bool>,
+}
+
+impl<C: PruningTop> Duals<C> {
+    fn new(rows: usize, resources: usize) -> Self {
+        Self {
+            rows: vec![C::ZERO; rows],
+            resources: vec![C::ZERO; resources],
+            is_matched: Vec::new(),
+        }
+    }
+
+    /// Sets every potential to 0, which proves a value of 0 since the
+    /// residuals are non-negative.
+    fn forget(&mut self) {
+        self.rows.fill(C::ZERO);
+        self.resources.fill(C::ZERO);
+    }
+
+    /// Turns the potentials of `workspace`, which solved `costs`, a matrix
+    /// of the shape of these duals, into a dual-feasible point of `costs` and
+    /// returns its value: each resource potential capped at 0, each spill
+    /// potential taken as 0, and each row potential the least of its row's
+    /// entries less their column potentials. For an optimal result these
+    /// are the workspace's potentials with each spill potential folded into
+    /// its row, of value the LAP optimum.
+    fn normalise(&mut self, costs: &[C], workspace: &DenseAssignmentWorkspace<C>) -> C {
+        let width = self.rows.len() + self.resources.len();
+        let column_potentials = workspace.column_potentials();
+        for (potential, &raw) in self.resources.iter_mut().zip(column_potentials) {
+            *potential = lower(raw, C::ZERO);
+        }
+        for (row, potential) in self.rows.iter_mut().enumerate() {
+            let entries = &costs[row * width..(row + 1) * width];
+            let column_potential = |column: usize| self.resources.get(column).copied().unwrap_or(C::ZERO);
+            *potential = entries
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| !entry.is_infinite())
+                .map(|(column, &entry)| entry.minus(column_potential(column)))
+                .fold(C::INFINITY, lower);
+        }
+        if self.rows.iter().any(|potential| potential.is_infinite()) {
+            // A row potential saturated; zero duals still prove 0.
+            self.forget();
+            return C::ZERO;
+        }
+        self.value(workspace)
+    }
+
     /// Returns the value of the normalised duals, Σ uᵢ + Σ v_r, summed so
     /// that saturation can only lower it.
     ///
@@ -467,11 +604,11 @@ impl<C: PruningTop> Clique<C> {
     /// most its row's entry in that column, and the untaken resources'
     /// potentials are at most 0, so the non-negative terms go first and the
     /// rest after them.
-    fn dual_value(&mut self) -> C {
+    fn value(&mut self, workspace: &DenseAssignmentWorkspace<C>) -> C {
         let resources = self.resources.len();
         self.is_matched.clear();
         self.is_matched.resize(resources, false);
-        let column_of_row = self.workspace.columns();
+        let column_of_row = workspace.columns();
         let mut positive = C::ZERO;
         let mut negative = C::ZERO;
         let mut add = |term: C| {
@@ -481,17 +618,17 @@ impl<C: PruningTop> Clique<C> {
                 negative = negative.plus(term);
             }
         };
-        for (&potential, &column) in self.node_potentials.iter().zip(column_of_row) {
+        for (&potential, &column) in self.rows.iter().zip(column_of_row) {
             let column = column
                 .map(|column| column as usize)
                 .filter(|&column| column < resources);
             let resource_potential = column.map_or(C::ZERO, |column| {
                 self.is_matched[column] = true;
-                self.resource_potentials[column]
+                self.resources[column]
             });
             add(potential.plus(resource_potential));
         }
-        for (&potential, &is_matched) in self.resource_potentials.iter().zip(&self.is_matched) {
+        for (&potential, &is_matched) in self.resources.iter().zip(&self.is_matched) {
             if !is_matched {
                 add(potential);
             }
@@ -499,13 +636,56 @@ impl<C: PruningTop> Clique<C> {
         positive.plus(negative)
     }
 
-    fn duals(&self) -> CliqueDuals<'_, C> {
+    /// Returns the duals with the nodes and resources of `clique`, whose
+    /// shape they have.
+    fn of<'d>(&'d self, clique: &'d Clique<C>) -> CliqueDuals<'d, C> {
         CliqueDuals {
-            nodes: &self.nodes,
-            resources: &self.resources,
-            node_potentials: &self.node_potentials,
-            resource_potentials: &self.resource_potentials,
+            nodes: &clique.nodes,
+            resources: &clique.resources,
+            node_potentials: &self.rows,
+            resource_potentials: &self.resources,
         }
+    }
+}
+
+/// The re-solve of a clique's matrix with one row held to one column, for a
+/// proof, in a workspace of its own.
+#[derive(Debug, Clone)]
+struct RestrictedSolve<C> {
+    workspace: DenseAssignmentWorkspace<C>,
+    costs: Vec<C>,
+    duals: Duals<C>,
+}
+
+impl<C: PruningTop> RestrictedSolve<C> {
+    fn new() -> Self {
+        Self {
+            workspace: DenseAssignmentWorkspace::new(),
+            costs: Vec::new(),
+            duals: Duals::new(0, 0),
+        }
+    }
+
+    /// Solves the last matrix of `clique` with `row` held to `column` from
+    /// scratch, and returns its duals, or its Hall set if it has no
+    /// assignment.
+    fn solve<'d>(&'d mut self, clique: &'d Clique<C>, row: usize, column: usize) -> Restricted<'d, C> {
+        let width = clique.width();
+        self.costs.clone_from(&clique.costs);
+        for (index, entry) in self.costs[row * width..(row + 1) * width].iter_mut().enumerate() {
+            if index != column {
+                *entry = C::INFINITY;
+            }
+        }
+        let (rows, columns) = (clique.nodes.len() as u32, width as u32);
+        let instance = DenseInstance::new(rows, columns, &self.costs)
+            .expect("forbidding entries keeps an accepted matrix in range");
+        if self.workspace.solve(&instance) == AssignmentStatus::Infeasible {
+            return Restricted::Hall(clique.hall_set(&self.costs, self.workspace.violator()));
+        }
+        self.duals = Duals::new(clique.nodes.len(), clique.resources.len());
+        self.duals.normalise(&self.costs, &self.workspace);
+        Restricted::Duals(self.duals.of(clique))
     }
 }
 

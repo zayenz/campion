@@ -15,6 +15,14 @@ use crate::working::{Event, EventKind, Explanation, Recorded, Recorder, WorkerId
 
 const LAP: Config = Config::DFS_BAB_WDEG_EDAC_LAP;
 const UNSEEDED_LAP: Config = Config { seed: None, ..LAP };
+/// The slot unseeded with root VAC on costs scaled by 1000.
+const VAC_LAP: Config = Config {
+    vac: Some(Vac {
+        scale: NonZeroU32::new(1000).expect("the scale is not zero"),
+        depth: 0,
+    }),
+    ..UNSEEDED_LAP
+};
 
 /// The slot seeded and unseeded, in both branching modes, under Luby
 /// restarts of unit 1, which restart after almost every failure, and with
@@ -30,13 +38,7 @@ const LAPS: [Config; 5] = [
         strategy: Search::LubyDfs { unit: NonZeroU64::MIN },
         ..UNSEEDED_LAP
     },
-    Config {
-        vac: Some(Vac {
-            scale: NonZeroU32::new(1000).expect("the scale is not zero"),
-            depth: 0,
-        }),
-        ..UNSEEDED_LAP
-    },
+    VAC_LAP,
 ];
 
 /// A flat register-allocation instance: option 0
@@ -472,7 +474,8 @@ fn an_infinity_pattern_that_fits_no_resource_counts_as_spill() {
 }
 
 #[test]
-fn frontier_strategies_and_proofs_refuse_the_slot() {
+fn frontier_strategies_refuse_the_slot_and_proofs_take_it_only_under_dfs() {
+    use crate::proof::{ProofError, solve_exact};
     let instance = pigeonhole(2);
     for strategy in [
         Search::Hbfs,
@@ -487,9 +490,23 @@ fn frontier_strategies_and_proofs_refuse_the_slot() {
             Err(SolveError::UnsupportedCliqueBound(strategy))
         );
     }
-    let proved = crate::proof::solve_exact(&instance, LAP, &Inputs::default(), Vec::new(), Vec::new());
-    assert!(
-        matches!(proved, Err(crate::proof::ProofError::CliqueBound)),
-        "{proved:?}"
-    );
+    let proved = solve_exact(&instance, LAP, &Inputs::default(), Vec::new(), Vec::new());
+    assert!(proved.is_ok(), "{proved:?}");
+    let refused = [
+        Config {
+            dee: Dee::Restricted,
+            ..LAP
+        },
+        VAC_LAP,
+        Config { rii: true, ..LAP },
+        Config { rm: true, ..LAP },
+        Config {
+            strategy: Search::Hbfs,
+            ..LAP
+        },
+    ];
+    for config in refused {
+        let proved = solve_exact(&instance, config, &Inputs::default(), Vec::new(), Vec::new());
+        assert!(matches!(proved, Err(ProofError::CliqueBound)), "{config:?}: {proved:?}");
+    }
 }
