@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_shop_scheduling::tabu_search`, and its id in
 run records and `algorithms.toml` is `shop.tabu_search`. Its α|β|γ class is J‖Cmax. The
 facade reaches it as `campion::shop_scheduling::tabu_search` with the default
-`shop-scheduling` feature. It has no Python or C++ interface yet.
+`shop-scheduling` feature. C++ reaches it as `campion::shop_scheduling::tabu_search`. It
+has no Python interface yet.
 
 ## What it does
 
@@ -225,6 +226,36 @@ assert_eq!(run.report.outcome.status(), Status::Feasible);
 assert_eq!(run.stop, StopReason::NodeLimit);
 ```
 
+## C++
+
+`campion::shop_scheduling::tabu_search` takes a `shop_scheduling::Instance`, a time limit
+and a node limit, and runs with the default options. This is the command line's fixture:
+
+```cpp
+#include <campion/shop_scheduling/Instance.hpp>
+#include <campion/shop_scheduling/Schedule.hpp>
+#include <campion/shop_scheduling/SearchSchedule.hpp>
+#include <campion/shop_scheduling/free_functions.hpp>
+
+namespace shop_scheduling = campion::shop_scheduling;
+
+std::vector<uint8_t> bytes = /* the bytes of crates/campion-shop-scheduling/tests/fixtures/three-routes.shop */;
+auto instance = shop_scheduling::Instance::read(bytes).ok().value();
+
+auto found = shop_scheduling::tabu_search(*instance, std::nullopt, 5).ok().value();
+// found->status() is Status::Feasible, found->schedule().makespan() is 8,
+// found->lower_bound() is 7 and found->statistics().nodes is 5.
+```
+
+The result is a `SearchSchedule`: `schedule()` is the `Schedule` of
+[Johnson's rule](shop-johnson.md#c), `status()` is `Status::Optimal` or `Status::Feasible`,
+`lower_bound()` bounds the optimum, and `statistics()` gives the nodes and the seconds
+elapsed. `time_limit` is in seconds, and `std::nullopt` sets no limit. A time limit that
+is negative, not a number, infinite or too large gives `SolveError::InvalidTimeLimit`, and
+an open shop gives `SolveError::WrongShop`. C++ does not report the stop reason. The
+result matches Rust's exactly, except for the elapsed time. C++ has no checker, so to check
+a result, use Rust's.
+
 ## Benchmarks
 
 `benchmarks/shop-tabu-search.toml` holds the four generated job shops of the
@@ -292,7 +323,7 @@ stand for this commit.
   the main cost: computing a move's makespan from the current heads and tails without
   making and undoing the swap, or an estimate of the longest path through the swapped pair,
   as Taillard and Balas and Vazacopoulos use (*Unverified*).
-- Python and C++ interfaces, with the other job-shop solvers.
+- A Python interface, with the other job-shop solvers.
 
 ## References
 

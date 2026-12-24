@@ -4,11 +4,17 @@
 //! read from a native shop or a Taillard file, and it never changes. Job, machine and
 //! operation ids cross as `size_t` values counting from zero, as in Rust. A solution is a
 //! `Schedule`: the order of operations on each machine, each operation's start and the
-//! makespan. Every result is the one Rust computes. The bridge exposes the preview solvers
-//! only, so Giffler and Thompson's algorithm and the brute-force oracle stay in Rust.
+//! makespan. Tabu search and shifting bottleneck return a `SearchSchedule`, which adds
+//! the status, the lower bound and the search's effort. Every result is the one Rust
+//! computes. The bridge exposes the preview solvers only, so the brute-force oracle stays
+//! in Rust.
 
+use std::time::Duration;
+
+use campion_core::Limits;
 use campion_shop_scheduling::formats::{ReadError, ReadErrorKind};
-use campion_shop_scheduling::{BuildError, ClassError, Instance, PermutationSchedule};
+use campion_shop_scheduling::shifting_bottleneck;
+use campion_shop_scheduling::{BuildError, ClassError, Instance, Selection};
 
 impl From<BuildError> for ffi::BuildError {
     fn from(error: BuildError) -> Self {
@@ -43,6 +49,28 @@ impl From<ClassError> for ffi::SolveError {
     }
 }
 
+impl From<shifting_bottleneck::SolveError> for ffi::SolveError {
+    fn from(error: shifting_bottleneck::SolveError) -> Self {
+        match error {
+            shifting_bottleneck::SolveError::OutsideClass(error) => error.into(),
+            shifting_bottleneck::SolveError::TimeRange => Self::TimeRange,
+        }
+    }
+}
+
+/// Returns the limits of a solve with at most `time_limit` seconds and `node_limit` search
+/// nodes.
+fn limits(time_limit: Option<f64>, node_limit: Option<u64>) -> Result<Limits, ffi::SolveError> {
+    let time = time_limit
+        .map(Duration::try_from_secs_f64)
+        .transpose()
+        .map_err(|_| ffi::SolveError::InvalidTimeLimit)?;
+    Ok(Limits {
+        time,
+        nodes: node_limit,
+    })
+}
+
 /// A schedule's machine orders as one array of operations with offsets, so that machine i
 /// runs `machine_orders[machine_offsets[i]..machine_offsets[i + 1]]`, and the start of
 /// each operation in id order.
@@ -54,13 +82,13 @@ struct FlatSchedule {
 }
 
 impl FlatSchedule {
-    fn new(instance: &Instance, schedule: PermutationSchedule) -> Self {
+    fn new(instance: &Instance, selection: &Selection, makespan: i64) -> Self {
         let starts = instance
-            .start_times(&schedule.selection)
+            .start_times(selection)
             .expect("the solver's selection is feasible");
         let mut machine_orders = Vec::with_capacity(instance.operation_count());
         let mut machine_offsets = vec![0];
-        for order in &schedule.selection.machine_orders {
+        for order in &selection.machine_orders {
             machine_orders.extend(order.iter().map(|operation| operation.index()));
             machine_offsets.push(machine_orders.len());
         }
@@ -68,7 +96,7 @@ impl FlatSchedule {
             machine_orders,
             machine_offsets,
             starts,
-            makespan: schedule.makespan,
+            makespan,
         }
     }
 }
@@ -85,11 +113,13 @@ pub mod ffi {
 
     // Diplomat would take the solver modules, imported by name, for duplicates of the
     // free functions below.
+    use campion_core::{Outcome, Report};
     use campion_shop_scheduling as solvers;
     use campion_shop_scheduling::formats::{shop as shop_format, taillard as taillard_format};
-    use campion_shop_scheduling::{MachineId, Visit};
+    use campion_shop_scheduling::tabu_search::Options;
+    use campion_shop_scheduling::{MachineId, Selection, Visit};
 
-    use super::FlatSchedule;
+    use super::{FlatSchedule, limits};
     use crate::guarded;
 
     /// The shop type, the α field of the α|β|γ notation.
@@ -138,15 +168,48 @@ pub mod ffi {
         Panic,
     }
 
-    /// Why a solve returned no result: the instance lies outside the solver's α|β|γ
-    /// class.
+    /// Why a solve returned no result. The first two name why an instance lies outside
+    /// the solver's α|β|γ class. A reached limit is a result and not an error.
     pub enum SolveError {
         /// The solver needs another shop type, such as a flow shop.
         WrongShop,
         /// The solver needs another number of machines, such as two.
         WrongMachineCount,
+        /// The processing times sum to more than `INT64_MAX / 12`, too much for shifting
+        /// bottleneck's one-machine searches to stay within `int64_t`.
+        TimeRange,
+        /// The time limit is negative, not a number, or too large.
+        InvalidTimeLimit,
         /// Campion panicked, which is a bug.
         Panic,
+    }
+
+    /// The dispatching rule of Giffler and Thompson's algorithm, which picks the operation
+    /// to schedule from the conflict set. Ties go to the lowest operation id.
+    #[diplomat::enum_convert(solvers::giffler_thompson::Rule)]
+    pub enum Rule {
+        /// Shortest processing time.
+        Spt,
+        /// Longest processing time.
+        Lpt,
+        /// Most work remaining in the job, the operation's own included. Rust's default.
+        Mwkr,
+        /// Least work remaining in the job, the operation's own included.
+        Lwkr,
+    }
+
+    /// Whether a search proved its schedule optimal or kept a feasible one.
+    pub enum Status {
+        /// The makespan meets the lower bound, which proves the schedule optimal.
+        Optimal,
+        /// The search stopped above the lower bound, at a limit or by itself.
+        Feasible,
+    }
+
+    /// The effort a solve spent: search nodes, and elapsed time in seconds.
+    pub struct Statistics {
+        pub nodes: u64,
+        pub elapsed: f64,
     }
 
     /// Collects the jobs of an instance of a fixed shop type on a fixed number of
@@ -273,12 +336,69 @@ pub mod ffi {
         }
     }
 
+    /// The best schedule of tabu search or shifting bottleneck, whether the search proved
+    /// it optimal, a lower bound on the optimal makespan, and the search's effort.
+    #[diplomat::opaque]
+    pub struct SearchSchedule {
+        status: Status,
+        schedule: Schedule,
+        lower_bound: i64,
+        statistics: Statistics,
+    }
+
+    impl SearchSchedule {
+        pub fn status(&self) -> Status {
+            self.status
+        }
+
+        pub fn schedule<'a>(&'a self) -> &'a Schedule {
+            &self.schedule
+        }
+
+        /// No schedule has a smaller makespan. It equals the makespan after `Optimal`
+        /// and is below it after `Feasible`.
+        pub fn lower_bound(&self) -> i64 {
+            self.lower_bound
+        }
+
+        /// The nodes, which tabu search counts as iterations and shifting bottleneck as
+        /// Carlier nodes, and the seconds elapsed.
+        pub fn statistics(&self) -> Statistics {
+            let Statistics { nodes, elapsed } = self.statistics;
+            Statistics { nodes, elapsed }
+        }
+
+        /// Takes the best schedule of a search's report, which always holds one.
+        fn new(instance: &solvers::Instance, report: Report<i64, Selection>) -> Box<SearchSchedule> {
+            let Report { outcome, statistics } = report;
+            let lower_bound = outcome.bound().expect("the search bounds every schedule it keeps");
+            let (status, solution) = match outcome {
+                Outcome::Optimal { solution, .. } => (Status::Optimal, solution),
+                Outcome::Feasible { solution, .. } => (Status::Feasible, solution),
+                Outcome::Infeasible | Outcome::Unknown { .. } => {
+                    unreachable!("the search starts from Giffler and Thompson's schedule")
+                }
+            };
+            let flat = FlatSchedule::new(instance, solution.assignment(), solution.cost());
+            Box::new(SearchSchedule {
+                status,
+                schedule: Schedule(flat),
+                lower_bound,
+                statistics: Statistics {
+                    nodes: statistics.nodes,
+                    elapsed: statistics.elapsed.as_secs_f64(),
+                },
+            })
+        }
+    }
+
     /// Minimises the makespan of a flow shop on two machines by Johnson's rule, which
     /// runs one job order on both machines.
     pub fn johnson(instance: &Instance) -> Result<Box<Schedule>, SolveError> {
         guarded(SolveError::Panic, || {
             let schedule = solvers::johnson::solve(&instance.0)?;
-            Ok(Box::new(Schedule(FlatSchedule::new(&instance.0, schedule))))
+            let flat = FlatSchedule::new(&instance.0, &schedule.selection, schedule.makespan);
+            Ok(Box::new(Schedule(flat)))
         })
     }
 
@@ -288,7 +408,48 @@ pub mod ffi {
     pub fn neh(instance: &Instance) -> Result<Box<Schedule>, SolveError> {
         guarded(SolveError::Panic, || {
             let schedule = solvers::neh::solve(&instance.0)?;
-            Ok(Box::new(Schedule(FlatSchedule::new(&instance.0, schedule))))
+            let flat = FlatSchedule::new(&instance.0, &schedule.selection, schedule.makespan);
+            Ok(Box::new(Schedule(flat)))
+        })
+    }
+
+    /// Builds a schedule of a flow or job shop by Giffler and Thompson's algorithm under
+    /// `rule`. The schedule need not be optimal; `makespan_lower_bound` bounds the
+    /// optimum.
+    pub fn giffler_thompson(instance: &Instance, rule: Rule) -> Result<Box<Schedule>, SolveError> {
+        guarded(SolveError::Panic, || {
+            let schedule = solvers::giffler_thompson::solve(&instance.0, rule.into())?;
+            let flat = FlatSchedule::new(&instance.0, &schedule.selection, schedule.makespan);
+            Ok(Box::new(Schedule(flat)))
+        })
+    }
+
+    /// Improves the Giffler and Thompson schedule of a flow or job shop by tabu search
+    /// with a tenure of 8 and at most 10,000 iterations, within at most `time_limit`
+    /// seconds and `node_limit` iterations, or `std::nullopt` for no limit.
+    pub fn tabu_search(
+        instance: &Instance,
+        time_limit: Option<f64>,
+        node_limit: Option<u64>,
+    ) -> Result<Box<SearchSchedule>, SolveError> {
+        guarded(SolveError::Panic, || {
+            let limits = limits(time_limit, node_limit)?;
+            let run = solvers::tabu_search::solve(&instance.0, Options::default(), limits)?;
+            Ok(SearchSchedule::new(&instance.0, run.report))
+        })
+    }
+
+    /// Schedules a flow or job shop by shifting bottleneck, within at most `time_limit`
+    /// seconds and `node_limit` search nodes, or `std::nullopt` for no limit.
+    pub fn shifting_bottleneck(
+        instance: &Instance,
+        time_limit: Option<f64>,
+        node_limit: Option<u64>,
+    ) -> Result<Box<SearchSchedule>, SolveError> {
+        guarded(SolveError::Panic, || {
+            let limits = limits(time_limit, node_limit)?;
+            let run = solvers::shifting_bottleneck::solve(&instance.0, limits)?;
+            Ok(SearchSchedule::new(&instance.0, run.report))
         })
     }
 

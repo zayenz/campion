@@ -17,7 +17,9 @@ namespace capi {
     enum SolveError {
       SolveError_WrongShop = 0,
       SolveError_WrongMachineCount = 1,
-      SolveError_Panic = 2,
+      SolveError_TimeRange = 2,
+      SolveError_InvalidTimeLimit = 3,
+      SolveError_Panic = 4,
     };
 
     typedef struct SolveError_option {union { SolveError ok; }; bool is_ok; } SolveError_option;
@@ -26,8 +28,8 @@ namespace capi {
 
 namespace campion::shop_scheduling {
 /**
- * Why a solve returned no result: the instance lies outside the solver's α|β|γ
- * class.
+ * Why a solve returned no result. The first two name why an instance lies outside
+ * the solver's α|β|γ class. A reached limit is a result and not an error.
  */
 class SolveError {
 public:
@@ -41,9 +43,18 @@ public:
          */
         WrongMachineCount = 1,
         /**
+         * The processing times sum to more than `INT64_MAX / 12`, too much for shifting
+         * bottleneck's one-machine searches to stay within `int64_t`.
+         */
+        TimeRange = 2,
+        /**
+         * The time limit is negative, not a number, or too large.
+         */
+        InvalidTimeLimit = 3,
+        /**
          * Campion panicked, which is a bug.
          */
-        Panic = 2,
+        Panic = 4,
     };
 
     SolveError(): value(Value::WrongShop) {}

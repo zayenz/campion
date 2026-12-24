@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_shop_scheduling::giffler_thompson`, and its
 id in run records and `algorithms.toml` is `shop.giffler_thompson`. Its α|β|γ class is
 J‖Cmax. The facade reaches it as `campion::shop_scheduling::giffler_thompson` with the
-default `shop-scheduling` feature. It has no Python or C++ interface yet.
+default `shop-scheduling` feature. C++ reaches it as
+`campion::shop_scheduling::giffler_thompson`. It has no Python interface yet.
 
 ## What it does
 
@@ -136,6 +137,32 @@ let solution = Solution::new(schedule.selection.clone(), schedule.makespan).unwr
 assert_eq!(instance.check(&solution), Ok(()));
 assert_eq!(schedule.into_outcome().status(), Status::Optimal);
 ```
+
+## C++
+
+`campion::shop_scheduling::giffler_thompson` takes a `shop_scheduling::Instance` and a
+`shop_scheduling::Rule`, and `campion::shop_scheduling::makespan_lower_bound` gives the
+bound that Rust's `lower_bound` holds. This is the command line's fixture:
+
+```cpp
+#include <campion/shop_scheduling/Instance.hpp>
+#include <campion/shop_scheduling/Rule.hpp>
+#include <campion/shop_scheduling/Schedule.hpp>
+#include <campion/shop_scheduling/free_functions.hpp>
+
+namespace shop_scheduling = campion::shop_scheduling;
+
+std::vector<uint8_t> bytes = /* the bytes of crates/campion-shop-scheduling/tests/fixtures/three-routes.shop */;
+auto instance = shop_scheduling::Instance::read(bytes).ok().value();
+
+auto schedule = shop_scheduling::giffler_thompson(*instance, shop_scheduling::Rule::Mwkr).ok().value();
+// schedule->makespan() is 8, machine_orders() holds 0 4 8 3 1 7 6 2 5, and
+// shop_scheduling::makespan_lower_bound(*instance).ok().value() is 7.
+```
+
+The instance, its builder and readers, and the `Schedule` result are those of
+[Johnson's rule](shop-johnson.md#c), and the result matches Rust's exactly. An open shop
+gives `SolveError::WrongShop`. C++ has no checker, so to check a result, use Rust's.
 
 ## Benchmarks
 

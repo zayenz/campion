@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_shop_scheduling::shifting_bottleneck`, and
 its id in run records and `algorithms.toml` is `shop.shifting_bottleneck`. Its α|β|γ class
 is J‖Cmax. The facade reaches it as `campion::shop_scheduling::shifting_bottleneck` with the
-default `shop-scheduling` feature. It has no Python or C++ interface yet.
+default `shop-scheduling` feature. C++ reaches it as
+`campion::shop_scheduling::shifting_bottleneck`. It has no Python interface yet.
 
 ## What it does
 
@@ -209,6 +210,37 @@ let solution = run.report.outcome.solution().unwrap();
 assert_eq!(solution.cost(), 15);
 assert_eq!(instance.check(solution), Ok(()));
 ```
+
+## C++
+
+`campion::shop_scheduling::shifting_bottleneck` takes a `shop_scheduling::Instance`, a time
+limit and a node limit. This is the command line's fixture:
+
+```cpp
+#include <campion/shop_scheduling/Instance.hpp>
+#include <campion/shop_scheduling/Schedule.hpp>
+#include <campion/shop_scheduling/SearchSchedule.hpp>
+#include <campion/shop_scheduling/free_functions.hpp>
+
+namespace shop_scheduling = campion::shop_scheduling;
+
+std::vector<uint8_t> bytes = /* the bytes of crates/campion-shop-scheduling/tests/fixtures/reoptimised.shop */;
+auto instance = shop_scheduling::Instance::read(bytes).ok().value();
+
+auto found = shop_scheduling::shifting_bottleneck(*instance, std::nullopt, std::nullopt).ok().value();
+// found->status() is Status::Optimal, found->schedule().makespan() is 15, and
+// machine_orders() holds 0 4 7 5 2 8 3 6 1.
+```
+
+The result is a `SearchSchedule`: `schedule()` is the `Schedule` of
+[Johnson's rule](shop-johnson.md#c), `status()` is `Status::Optimal` or `Status::Feasible`,
+`lower_bound()` bounds the optimum, and `statistics()` gives the nodes and the seconds
+elapsed. `time_limit` is in seconds, and `std::nullopt` sets no limit. A time limit that
+is negative, not a number, infinite or too large gives `SolveError::InvalidTimeLimit`, and
+an open shop gives `SolveError::WrongShop`. Processing times that sum to more than
+`INT64_MAX / 12` give `SolveError::TimeRange`. C++ reports neither the stop reason nor the
+steps. The result matches Rust's exactly, except for the elapsed
+time. C++ has no checker, so to check a result, use Rust's.
 
 ## Benchmarks
 

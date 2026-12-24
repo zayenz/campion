@@ -207,5 +207,6 @@ fn shifting_bottleneck_records_a_node_limit_stop() {
     assert_eq!(record["status"], "feasible");
     assert_eq!(record["solution"]["cost"], 16);
     assert_eq!(record["bound"], 12);
+    assert_eq!(record["statistics"]["nodes"], 0);
     assert_eq!(record["stop"], json!({ "reason": "node_limit" }));
 }

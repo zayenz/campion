@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-059"
 key = "job-shop-cpp"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,9 +21,19 @@ blocked_by = ["scheduling-057", "scheduling-045"]
 
 ## Done when
 
-- [ ] Each of the three solvers has a ctest on a committed fixture, and a CLI test asserts the same expected result.
-- [ ] The generated headers are committed.
+- [x] Each of the three solvers has a ctest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] The generated headers are committed.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+C++ reaches the three job-shop solvers through campion/shop_scheduling with the same results as Rust. The searches take a time and a node limit and return a SearchSchedule with status, schedule, lower bound and statistics.
+
+Validation:
+
+- just check: Rust and Python parts passed; the C++ part passed on rerun after one lint fix
+- independent verifier: just cpp passed with 19 ctests, and a probe of bad inputs and limits found no panic
+- zdev check scheduling ok

@@ -3,9 +3,9 @@
 # Tasks: scheduling
 
 - Total: 59
-- Ready: 2
+- Ready: 1
 - Blocked: 0
-- Done: 57
+- Done: 58
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -67,4 +67,4 @@
 | [scheduling-056](tasks/056-log-a-veripb-proof-of-the-weighted-interval-scheduling-optim.md) | Log a VeriPB proof of the weighted interval scheduling optimum | done | scheduling-055 |
 | [scheduling-057](tasks/057-promote-the-job-shop-solvers-to-preview.md) | Promote the job-shop solvers to preview | done | scheduling-038, scheduling-039, scheduling-040, scheduling-041, scheduling-042, scheduling-043 |
 | [scheduling-058](tasks/058-reach-the-job-shop-solvers-from-python.md) | Reach the job-shop solvers from Python | ready | scheduling-057, scheduling-044 |
-| [scheduling-059](tasks/059-reach-the-job-shop-solvers-from-c.md) | Reach the job-shop solvers from C++ | ready | scheduling-057, scheduling-045 |
+| [scheduling-059](tasks/059-reach-the-job-shop-solvers-from-c.md) | Reach the job-shop solvers from C++ | done | scheduling-057, scheduling-045 |

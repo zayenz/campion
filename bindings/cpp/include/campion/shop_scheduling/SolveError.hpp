@@ -28,6 +28,8 @@ inline campion::shop_scheduling::SolveError campion::shop_scheduling::SolveError
     switch (c_enum) {
         case campion::shop_scheduling::capi::SolveError_WrongShop:
         case campion::shop_scheduling::capi::SolveError_WrongMachineCount:
+        case campion::shop_scheduling::capi::SolveError_TimeRange:
+        case campion::shop_scheduling::capi::SolveError_InvalidTimeLimit:
         case campion::shop_scheduling::capi::SolveError_Panic:
             return static_cast<campion::shop_scheduling::SolveError::Value>(c_enum);
         default:
