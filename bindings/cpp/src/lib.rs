@@ -34,7 +34,7 @@ fn guarded<T, E>(panicked: E, operation: impl FnOnce() -> Result<T, E>) -> Resul
 }
 
 /// Lets the C++ smoke test make the next [`guarded`] call panic, because no
-/// Rust panic is reachable through the public API.
+/// ordinary input makes Rust panic through the public API.
 #[cfg(feature = "panic-injection")]
 mod panic_injection {
     use std::sync::atomic::{AtomicBool, Ordering};
