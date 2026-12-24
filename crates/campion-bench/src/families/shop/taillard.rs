@@ -1,5 +1,5 @@
-//! The source of Taillard's shop benchmarks, generated from his seeds, and the test of
-//! the manifest of NEH on his flow shops.
+//! The source of Taillard's shop benchmarks, generated from his seeds, and the tests of
+//! the manifests of NEH on his flow shops and of tabu search on his job shops.
 
 use campion_shop_scheduling::Instance;
 use campion_shop_scheduling::formats::shop;
@@ -74,7 +74,7 @@ mod tests {
 
     use campion_core::{Solution, SolutionChecker};
     use campion_runner::{Adapter, CostValue, run};
-    use campion_shop_scheduling::runner::{Neh, SelectionCertificate};
+    use campion_shop_scheduling::runner::{Neh, SelectionCertificate, TabuSearch};
     use campion_shop_scheduling::{makespan_lower_bound, neh};
 
     use crate::cache::Cache;
@@ -115,6 +115,25 @@ mod tests {
                 entry.name
             );
             assert_eq!(solution.certificate, certificate, "{}", entry.name);
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Runs no search, since 10,000 iterations on each of 80 instances would make a slow
+    /// test, and checks that every entry generates the job shop that its checksum pins.
+    #[test]
+    fn the_tabu_search_taillard_manifest_pins_his_job_shops() {
+        let name = "shop-tabu-search-taillard";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, TabuSearch::default().solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+
+        assert_eq!(manifest.instances.len(), 80);
+        for entry in &manifest.instances {
+            assert!(matches!(entry.source, Source::Taillard(_)), "{}", entry.name);
+            cache.instance(entry).unwrap();
         }
         fs::remove_dir_all(directory).unwrap();
     }

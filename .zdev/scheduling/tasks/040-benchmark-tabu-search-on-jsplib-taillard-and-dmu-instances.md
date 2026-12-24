@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-040"
 key = "jsplib-manifests"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,10 +21,20 @@ Read "Fetch-only sources" in the brief. JSPLIB (https://github.com/tamy0612/JSPL
 
 ## Done when
 
-- [ ] Manifests named `benchmarks/shop-tabu-search-<set>.toml` pin the instances by checksum, cite their sources and the date, state the fetch-only rule, and set a time limit and a node budget.
-- [ ] Each manifest runs through `campion-bench` with no contradiction.
+- [x] Manifests named `benchmarks/shop-tabu-search-<set>.toml` pin the instances by checksum, cite their sources and the date, state the fetch-only rule, and set a time limit and a node budget.
+- [x] Each manifest runs through `campion-bench` with no contradiction.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on each new manifest; a dirty-checkout warning is expected here, and the recorded run belongs to scheduling-057.
+
+## Result
+
+Three manifests run shop.tabu_search on 242 public job shops with 10,000 iterations and a 300-second guard, with current bounds checked against two sources; mean deviation from the best known 3.77% (JSPLIB), 11.45% (DMU) and 3.85% (Taillard), measured under load.
+
+Validation:
+
+- just rust: exit 0 before the rebase; cargo test -p campion-bench: 179 passed after it
+- just bench on each manifest: 82, 80 and 80 runs finished with no contradiction
+- Independent verifier: all 242 known values, 162 checksums and the summary figures recomputed; its corrections to dates and one doc sentence applied

@@ -1,0 +1,562 @@
+# Tabu search with the N5 neighbourhood on JSPLIB's 82 classic job shops: abz5 to abz9 (Adams,
+# Balas and Zawack 1988), ft06, ft10 and ft20 (Fisher and Thompson 1963), la01 to la40
+# (Lawrence 1984), orb01 to orb10 (Applegate and Cook 1991), swv01 to swv20 (Storer, Wu and
+# Vaccari 1992) and yn1 to yn4 (Yamada and Nakano 1992). JSPLIB's README gives the full
+# references.
+#
+# campion-bench fetches each file from JSPLIB, https://github.com/tamy0612/JSPLIB, at commit
+# eea2b60d, into target/bench-cache, which is ignored, and checks its sha256 there. JSPLIB has
+# no licence, so the files are never committed (brief of .zdev/scheduling, "Fetch-only
+# sources"). Its layout is the OR-Library one, which the runner reads from a .jobshop file. The
+# text files of https://github.com/ScheduleOpt/benchmarks at commit 2dbad245 hold the same
+# numbers for all 82 instances. crates/campion-bench/src/manifest.rs defines the format.
+#
+# The recorded cost is the makespan, and the certificate each machine's order of operations.
+# The search starts from Giffler and Thompson's schedule under the MWKR rule and runs with
+# tenure 8. It reports its best schedule as feasible with the lower bound max(largest job
+# length, largest machine load), or as optimal when the makespan meets that bound, which also
+# ends the search.
+#
+# Limits. shop-tabu-search-jsplib.toml, shop-tabu-search-dmu.toml and
+# shop-tabu-search-taillard.toml share them, so that a manifest of another job-shop solver on
+# these sets can use the same ones. node_limit caps every run at 10,000 tabu iterations, the
+# search's default, and is the limit meant to bind: it makes each run do the same work on any
+# machine. The time limit of 300 seconds is a guard. In the runs of the change that added
+# these manifests, on an Apple M1 Max under load averages of 180 to 340, the slowest solve took
+# 6.4 seconds, on ta71. A run that the time limit stops points to an overloaded machine, and its
+# result is not comparable.
+#
+# Known values, read on 2026-12-24. JSPLIB's own bounds in its instances.json are stale. An
+# entry has an optimum where both current sources below give equal lower and upper bounds, and,
+# for an instance that optimizizer does not list, where bks.json gives equal bounds and JSPLIB's
+# instances.json the same optimum. Otherwise it has as best_known the lowest upper bound that a
+# source backs with a schedule, and a comment with optimizizer's lower bound, since the format
+# has no field for a lower bound. 72 instances are closed and 10 open.
+#
+# - Primary: ScheduleOpt's best-known bounds, jobshop/solutions/bks.json of
+#   https://github.com/ScheduleOpt/benchmarks at commit 2dbad245 of 2026-12-23,
+#   https://raw.githubusercontent.com/ScheduleOpt/benchmarks/2dbad2457b83320dfe6e0a7de3a2bbb16f27df95/jobshop/solutions/bks.json
+#   (sha256 de0b3ebf5f9d6c980e6ca3a9f8ed6e4c7388e2948c44a7063f57747264a23076). It records for
+#   each bound its source and whether a certificate backs it.
+# - Second, for abz7 to abz9, swv01 to swv15 and yn1 to yn4: "Best known lower and upper
+#   bounds", https://optimizizer.com/Extra.php, marked "Last update: December 12, 2026" (sha256
+#   of the page as read 23fc41febaabe72127cc1f20884fac7cb4de8ef5827da355cda879e0234f0bae). Each
+#   upper bound there links a schedule.
+# - Second, for the others: JSPLIB's instances.json at commit eea2b60d (sha256
+#   4abd54035bc7762ec96b81527f49ca372031466911408d66ff12762fe7882c97). All of them are closed in
+#   both.
+#
+# Where the sources disagree:
+#
+# - abz8: bks.json marks it closed at 667, with a lower bound that OptalCP reported
+#   without a certificate; optimizizer gives 655 to 667, and JSPLIB 645 to 665. The README of
+#   ScheduleOpt's jobshop folder notes that the thesis often cited for 665 found 667 and took 665
+#   from the literature, and advises caution about the closure. Neither current source has a
+#   schedule of 665. The entry has best_known 667.
+# - swv06, swv09, yn1, yn2 and yn3: bks.json marks them closed at the upper bound that
+#   optimizizer gives too, with lower bounds without a certificate: OptalCP's, and for
+#   yn1 one that bks.json dates to 2010 and labels KNFH2010. optimizizer gives lower bounds below
+#   them. These entries have best_known.
+# - yn4: bks.json marks it closed at 967, but no schedule backs 967. optimizizer gives 935 to
+#   968, with a schedule of 968. The entry has best_known 968.
+# - swv07: bks.json gives 1594 with no schedule. This file takes optimizizer's 1595.
+# - swv08 and swv10: bks.json gives higher lower bounds, 1694 and 1692, from OptalCP
+#   without a certificate. The comments keep optimizizer's.
+# - abz9, swv03, swv04, swv11, swv12 and swv15 are open in JSPLIB's instances.json and closed in
+#   both current sources, at the values recorded here.
+
+solver = "shop.tabu_search"
+time_limit_seconds = 300
+node_limit = 10000
+
+[[instance]]
+name = "abz5.jobshop"
+sha256 = "bd8afe85d188fc3ae5c2be6a328d175a5eb4f020deab786931f18460a10849f4"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/abz5" }
+known = { optimum = "1234" }
+
+[[instance]]
+name = "abz6.jobshop"
+sha256 = "4e2970ed04f293fa1b47b06d4cf30c23b3704c08cc06b0c23a5c35163eb6afcf"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/abz6" }
+known = { optimum = "943" }
+
+[[instance]]
+name = "abz7.jobshop"
+sha256 = "d505e23d798712c160a0dd1c9fb0e4a22d0c9fd12d2c97c6ad6880582e757531"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/abz7" }
+known = { optimum = "656" }
+
+[[instance]]
+name = "abz8.jobshop"
+sha256 = "ad39a42c94ac17f81f7f0a29c2632a5add1271feeb05ccd297b2186f415bf3e7"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/abz8" }
+known = { best_known = "667" }  # lower bound 655
+
+[[instance]]
+name = "abz9.jobshop"
+sha256 = "449d8eaae622aeb3afaee23deb49747a21c45b28cea18bdac778d4f054a2bcf2"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/abz9" }
+known = { optimum = "678" }
+
+[[instance]]
+name = "ft06.jobshop"
+sha256 = "fee212360082ab31d7a6f375e352dad79973e17e70da40d14fcce5400a721a1c"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/ft06" }
+known = { optimum = "55" }
+
+[[instance]]
+name = "ft10.jobshop"
+sha256 = "eff0a40841b2160661f64bfc94c77a3d02d3dcfdfab9c02bf39f7da1153891b7"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/ft10" }
+known = { optimum = "930" }
+
+[[instance]]
+name = "ft20.jobshop"
+sha256 = "5702cbc10318b52ad728ee94ed6fb862387008246cebb5d9cf9661f41f3ca7a9"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/ft20" }
+known = { optimum = "1165" }
+
+[[instance]]
+name = "la01.jobshop"
+sha256 = "37a1de180c912680b8a6ea4c7c86f5e273c79b47ba55720c824b1fd93d3457bc"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la01" }
+known = { optimum = "666" }
+
+[[instance]]
+name = "la02.jobshop"
+sha256 = "dc608b07a2ce9f3e1991532d219461733c40a9265579f2d5207f232dfd7c3080"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la02" }
+known = { optimum = "655" }
+
+[[instance]]
+name = "la03.jobshop"
+sha256 = "80d0b6b1fd833ed52999ad3cc530730fe47c3ee5b6ed1639b3b20ba0b1141190"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la03" }
+known = { optimum = "597" }
+
+[[instance]]
+name = "la04.jobshop"
+sha256 = "7e012cda44a4f546eeffa975eefb03ca84e759a1098d6afc79aeda56ef5976df"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la04" }
+known = { optimum = "590" }
+
+[[instance]]
+name = "la05.jobshop"
+sha256 = "e5c6b7dd42a07743704f700985d7ab214649a67455305145e0acfbda63ab4695"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la05" }
+known = { optimum = "593" }
+
+[[instance]]
+name = "la06.jobshop"
+sha256 = "5b717141d149fe65a1957c7c7637eb486e54ee52faf5a4487ae08bdcf4398c7b"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la06" }
+known = { optimum = "926" }
+
+[[instance]]
+name = "la07.jobshop"
+sha256 = "38ccd5252f16aada8d4aa6d987e7d042282c538cc88aa7960f6072fb3b4cf39c"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la07" }
+known = { optimum = "890" }
+
+[[instance]]
+name = "la08.jobshop"
+sha256 = "e3a7d29d328cdfa2d7b256f8f6b3d9e4934848b389c0437d5b029920dc3cff75"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la08" }
+known = { optimum = "863" }
+
+[[instance]]
+name = "la09.jobshop"
+sha256 = "0c1730baa9e9480efff7d062d5af5758f056a5889326d877bc7d5b43d71a2cc4"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la09" }
+known = { optimum = "951" }
+
+[[instance]]
+name = "la10.jobshop"
+sha256 = "52b5fb10389ca6f5aecc968354febf934ef13178df145eeccc1a200a73779de6"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la10" }
+known = { optimum = "958" }
+
+[[instance]]
+name = "la11.jobshop"
+sha256 = "9cc1593347a2b69fc0936089b4442cd9702f81d8e833968177fe050f19a5c97f"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la11" }
+known = { optimum = "1222" }
+
+[[instance]]
+name = "la12.jobshop"
+sha256 = "09ee87443279a807d3967d877b72188a4749c25f1cb41c593b512ecea6532799"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la12" }
+known = { optimum = "1039" }
+
+[[instance]]
+name = "la13.jobshop"
+sha256 = "c1f9eb832d4b83d9d9360f2e50ba760568bfe763af2dbf7fd4de5db8da6e2f0d"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la13" }
+known = { optimum = "1150" }
+
+[[instance]]
+name = "la14.jobshop"
+sha256 = "53e7a9aa056953a6b85c875e43550c2a201f161d71b2fec1299468024b550e77"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la14" }
+known = { optimum = "1292" }
+
+[[instance]]
+name = "la15.jobshop"
+sha256 = "296fa0658d6bfe622576bda15ea92ed05374c135bc4152e2a3ede2161d690e3c"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la15" }
+known = { optimum = "1207" }
+
+[[instance]]
+name = "la16.jobshop"
+sha256 = "30b4c4ef875c9847ea29bd6c42a2ba58f7e7bda58c3d7736a6efd4df58669483"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la16" }
+known = { optimum = "945" }
+
+[[instance]]
+name = "la17.jobshop"
+sha256 = "a7f95f12b59e4613b9c7153254cd4a51670c66ffcd1cbf0e39e8cbd57b68f891"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la17" }
+known = { optimum = "784" }
+
+[[instance]]
+name = "la18.jobshop"
+sha256 = "9a76ed95d087eb8a219ed4ffdb6318f0e4ec898500452bbe2f61b1e1ba4f53e6"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la18" }
+known = { optimum = "848" }
+
+[[instance]]
+name = "la19.jobshop"
+sha256 = "63c37ac8da8f9a2a5cd8df8033e947a50155b860426b9e1612223ab2dbe1648d"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la19" }
+known = { optimum = "842" }
+
+[[instance]]
+name = "la20.jobshop"
+sha256 = "13bf9bf4668e7bff2dcc1caa095d9280a3607a1b4004d25514110192ffba18eb"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la20" }
+known = { optimum = "902" }
+
+[[instance]]
+name = "la21.jobshop"
+sha256 = "28b9ed55089bb38b58d7d936c96f599ebd234a4952cd2d18437d64f2341a179a"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la21" }
+known = { optimum = "1046" }
+
+[[instance]]
+name = "la22.jobshop"
+sha256 = "ff7ea727ceb0d2563b64344d46bcb96d57c46611547154221975fbd8f55cd853"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la22" }
+known = { optimum = "927" }
+
+[[instance]]
+name = "la23.jobshop"
+sha256 = "339cea1fc17840276b3ad0c0f04792aff069b2e777866cd9f38743b3ca5548fa"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la23" }
+known = { optimum = "1032" }
+
+[[instance]]
+name = "la24.jobshop"
+sha256 = "aa5987de71a1bb1ccf40bded273daab81a7062ab82c1dbb01a6902289c726137"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la24" }
+known = { optimum = "935" }
+
+[[instance]]
+name = "la25.jobshop"
+sha256 = "3bd1a572abc68ba6d3d2cd777d0770cb7b3222af5693f5f75ecde0bb4cf7214d"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la25" }
+known = { optimum = "977" }
+
+[[instance]]
+name = "la26.jobshop"
+sha256 = "71c06a72926fc88949d020d724ca234ae4a6221e6457f068e85010ff3a8ef592"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la26" }
+known = { optimum = "1218" }
+
+[[instance]]
+name = "la27.jobshop"
+sha256 = "1666c4a09bb0be1d6d861479f17ef8bae3e474bd7ad39a87386fa6873b9aae27"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la27" }
+known = { optimum = "1235" }
+
+[[instance]]
+name = "la28.jobshop"
+sha256 = "e596e912d515e02c2be02aebe21745194bf4415a1156db2ab4b67155df1dc800"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la28" }
+known = { optimum = "1216" }
+
+[[instance]]
+name = "la29.jobshop"
+sha256 = "1f6abb7689bb4f419bdf47812ccbc9749db1c02fc95bd2421bcd6988f5e80a82"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la29" }
+known = { optimum = "1152" }
+
+[[instance]]
+name = "la30.jobshop"
+sha256 = "acfa4668e9ea4041e8b569606ed81d1f2a45d6c5e05a3ef9bf6407b6bd7208ed"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la30" }
+known = { optimum = "1355" }
+
+[[instance]]
+name = "la31.jobshop"
+sha256 = "e5d8ab714f5ade645c21b004ebd8597f4221c467dee20825c9d48d971d3ce1cc"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la31" }
+known = { optimum = "1784" }
+
+[[instance]]
+name = "la32.jobshop"
+sha256 = "6e7c007d26028ab2effa3a76d038d824cfa1b4156cc2d5b418084466b606cbdb"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la32" }
+known = { optimum = "1850" }
+
+[[instance]]
+name = "la33.jobshop"
+sha256 = "9fd53dc7b4402a9bd026a74e750d0f4abdeac80a8040109baccac364a93a6b68"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la33" }
+known = { optimum = "1719" }
+
+[[instance]]
+name = "la34.jobshop"
+sha256 = "990c62b07b8697a52de34f6f059005b610a4a84905ca180bad582d48ed0c37aa"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la34" }
+known = { optimum = "1721" }
+
+[[instance]]
+name = "la35.jobshop"
+sha256 = "02887d4c5dc6255efe1b281ab05061996142c2c63bf0c2b7d2d760f3985088a4"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la35" }
+known = { optimum = "1888" }
+
+[[instance]]
+name = "la36.jobshop"
+sha256 = "3a92cd1f3eeba20c01da2958627049d5ab33d6d6c99381689627cc4cbb8a70b3"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la36" }
+known = { optimum = "1268" }
+
+[[instance]]
+name = "la37.jobshop"
+sha256 = "0401f0435b1fb1734dd668209adfc418b1c4ae756b985c1ac1c0f51cb42880d7"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la37" }
+known = { optimum = "1397" }
+
+[[instance]]
+name = "la38.jobshop"
+sha256 = "84468a8f9acc17d86d017a1844a685b66eb43d985fb0855e0afbf722358e2e3f"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la38" }
+known = { optimum = "1196" }
+
+[[instance]]
+name = "la39.jobshop"
+sha256 = "00d5de9ebafb6e4f18cd68f9baa94c803b390211693b0ed5d270a4baf53f01f9"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la39" }
+known = { optimum = "1233" }
+
+[[instance]]
+name = "la40.jobshop"
+sha256 = "3a7b0b1266cb42ee611275124ba2f68f2baf37b2a7d2074e7a9eb677247ae22b"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/la40" }
+known = { optimum = "1222" }
+
+[[instance]]
+name = "orb01.jobshop"
+sha256 = "a8cdf6a752554df23a0da2eb4f408e2811e12ec3978647499142e268b3117340"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/orb01" }
+known = { optimum = "1059" }
+
+[[instance]]
+name = "orb02.jobshop"
+sha256 = "387d046eb6d935dc9e72c0f2ffc1fa3952c984360761189bf66288842fee3f60"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/orb02" }
+known = { optimum = "888" }
+
+[[instance]]
+name = "orb03.jobshop"
+sha256 = "825a13cf078a4e899e0a46ea041a150a91235d5e1904102b9784f9476f1debb8"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/orb03" }
+known = { optimum = "1005" }
+
+[[instance]]
+name = "orb04.jobshop"
+sha256 = "de3cba2ce94c5eb93dceae9930f4e8d163f38d6884680c473d91872aab29344c"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/orb04" }
+known = { optimum = "1005" }
+
+[[instance]]
+name = "orb05.jobshop"
+sha256 = "2f525b9fcb087569dcc74b57ec86ec39bb4aa5ea2c3e93b480a8a764736235a4"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/orb05" }
+known = { optimum = "887" }
+
+[[instance]]
+name = "orb06.jobshop"
+sha256 = "1b5c223ec622a0a0f1b64ed65af1dc937ed95d60faf014ad4193ed506ed78b18"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/orb06" }
+known = { optimum = "1010" }
+
+[[instance]]
+name = "orb07.jobshop"
+sha256 = "838a5e55fb4249d34ad050d1d83476a7cde76c2da03432c88e0769df19cac93c"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/orb07" }
+known = { optimum = "397" }
+
+[[instance]]
+name = "orb08.jobshop"
+sha256 = "dd830328b698769eef9ddb13283c476094d54b6ce3dca02c23f4e495d88f1df0"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/orb08" }
+known = { optimum = "899" }
+
+[[instance]]
+name = "orb09.jobshop"
+sha256 = "061de9c5c1c13bf271aabd94d5b5e2695a8e5c919fecebb5972679db7e7a605b"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/orb09" }
+known = { optimum = "934" }
+
+[[instance]]
+name = "orb10.jobshop"
+sha256 = "ef297ca089876dd9ca92d0b217e00eb97453a2a74dd64f851351ea055eb49303"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/orb10" }
+known = { optimum = "944" }
+
+[[instance]]
+name = "swv01.jobshop"
+sha256 = "1bacbe31b1b2469b61904624041107b1caa2ed66d5dec66600fb8020cec5a4d3"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/swv01" }
+known = { optimum = "1407" }
+
+[[instance]]
+name = "swv02.jobshop"
+sha256 = "6936f81ed08eaffbe29ef4d7267d1dac202d6d8513e5b02415f2648501e35f30"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/swv02" }
+known = { optimum = "1475" }
+
+[[instance]]
+name = "swv03.jobshop"
+sha256 = "e6cf1e86c079e5f57051fc1a3fb09547b364c2a7d66bfae5eb9a4e850459c560"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/swv03" }
+known = { optimum = "1398" }
+
+[[instance]]
+name = "swv04.jobshop"
+sha256 = "7d1f692a8064c003c467fdae8a3d639b67131a6248a8531364bc931131f8cad2"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/swv04" }
+known = { optimum = "1464" }
+
+[[instance]]
+name = "swv05.jobshop"
+sha256 = "cfff5e75cf60d44b56ef1f3dc9eea285a1868a0ffe74df1ec9767fee4e67317f"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/swv05" }
+known = { optimum = "1424" }
+
+[[instance]]
+name = "swv06.jobshop"
+sha256 = "426632cea44c5c713980ffe69d230555c2fa96be23d23506494fd9d718c7de00"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/swv06" }
+known = { best_known = "1667" }  # lower bound 1635
+
+[[instance]]
+name = "swv07.jobshop"
+sha256 = "a7470fbad9d56cd17f28783189b122acfaf5a1882177f4583424d81c8e7588c1"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/swv07" }
+known = { best_known = "1595" }  # lower bound 1523
+
+[[instance]]
+name = "swv08.jobshop"
+sha256 = "cde50387ad947ec6f14b39ef0b28d9a339318197fba2eaf7a946318ce8ab9636"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/swv08" }
+known = { best_known = "1751" }  # lower bound 1679
+
+[[instance]]
+name = "swv09.jobshop"
+sha256 = "95ff3a8a119a29947aaa6d0920d3b6452fa5a286473c7cd1201d6d65660e9073"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/swv09" }
+known = { best_known = "1655" }  # lower bound 1639
+
+[[instance]]
+name = "swv10.jobshop"
+sha256 = "37580b927a47f2bf13b6bcf350ab4746148082b5de91b4fbe344d6ed9e07e25a"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/swv10" }
+known = { best_known = "1743" }  # lower bound 1666
+
+[[instance]]
+name = "swv11.jobshop"
+sha256 = "65c67c897d7c17e5c41ec4ec9e14689cab6e465a35c1fd88af2e934a56f1bdbf"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/swv11" }
+known = { optimum = "2983" }
+
+[[instance]]
+name = "swv12.jobshop"
+sha256 = "4d80990e70e678b8fd7d3784546e4a4666c9265a0911dfbfc0dd977b768c2581"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/swv12" }
+known = { optimum = "2972" }
+
+[[instance]]
+name = "swv13.jobshop"
+sha256 = "1c5930e1c09c139d3b9d7315e02c7d9c0cc9642a727a3d8a6547a816fc4eea7f"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/swv13" }
+known = { optimum = "3104" }
+
+[[instance]]
+name = "swv14.jobshop"
+sha256 = "c8a4244770ccb4e452c45fde675866a38ff774e6881349249c77d45e57531d1c"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/swv14" }
+known = { optimum = "2968" }
+
+[[instance]]
+name = "swv15.jobshop"
+sha256 = "187911d174712ea9ce066916fa25bf3e8e2c7ab68e47065f6ebd29a8faa6a098"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/swv15" }
+known = { optimum = "2885" }
+
+[[instance]]
+name = "swv16.jobshop"
+sha256 = "fa861824dcb6c80f74aab5480ca042e03d19d58ea8580e3afe906898a3a5c320"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/swv16" }
+known = { optimum = "2924" }
+
+[[instance]]
+name = "swv17.jobshop"
+sha256 = "205baa7ee30233a2b41247825b711040e4e964515a390b608d389a191e787158"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/swv17" }
+known = { optimum = "2794" }
+
+[[instance]]
+name = "swv18.jobshop"
+sha256 = "3ccd73eee52f138d981445bfd3b00cf1a8704e87650f5ac3ea7cc5999add7007"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/swv18" }
+known = { optimum = "2852" }
+
+[[instance]]
+name = "swv19.jobshop"
+sha256 = "42e2b4eba0df436225bff8a9a5439e66cc1830ae230f5bdc1d39a0eec7c03e4c"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/swv19" }
+known = { optimum = "2843" }
+
+[[instance]]
+name = "swv20.jobshop"
+sha256 = "fc1ce74f799793856c9c8d6aa9634997d2e59de7e28a80a7b5b0332211c8492c"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/swv20" }
+known = { optimum = "2823" }
+
+[[instance]]
+name = "yn1.jobshop"
+sha256 = "425ea308aa084d01a8e3d9fea62ca4fdb002c3a05ec963c6b4ee06212ad2dc1a"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/yn1" }
+known = { best_known = "884" }  # lower bound 869
+
+[[instance]]
+name = "yn2.jobshop"
+sha256 = "275ab62557e37c0537255f832818967675857c827c9ae0f15480bc49325e46ce"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/yn2" }
+known = { best_known = "904" }  # lower bound 882
+
+[[instance]]
+name = "yn3.jobshop"
+sha256 = "428e7bb652137fdbf098571891a270e5e33b632f0085d998ac2faf5e05f10891"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/yn3" }
+known = { best_known = "892" }  # lower bound 868
+
+[[instance]]
+name = "yn4.jobshop"
+sha256 = "050c9cae00aa9463a09f08b8a73247013a82ca36200af2e8c57fbc349321f903"
+source = { url = "https://raw.githubusercontent.com/tamy0612/JSPLIB/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances/yn4" }
+known = { best_known = "968" }  # lower bound 935

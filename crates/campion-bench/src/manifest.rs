@@ -40,7 +40,7 @@
 //!   as well, in the unit the solver's adapter names, so that two solver
 //!   versions can be compared on the same work. A solver that runs to
 //!   completion refuses it, as `campion_runner::Adapter::check_limits` does
-//!   by default. No committed manifest sets it.
+//!   by default.
 //! - `name` is the file name in the cache, with its format and compression
 //!   suffixes, because those tell the runner how to open the file. A generated
 //!   PBQP entry uses `.pbqp`, a generated graph entry `.dimacs`, a generated

@@ -4,8 +4,8 @@
 
 - Total: 59
 - Ready: 1
-- Blocked: 4
-- Done: 54
+- Blocked: 3
+- Done: 55
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -48,9 +48,9 @@
 | [scheduling-037](tasks/037-reproduce-taillard-s-instances-from-their-seeds.md) | Reproduce Taillard's instances from their seeds | done | scheduling-036 |
 | [scheduling-038](tasks/038-add-giffler-thompson-with-dispatching-rules.md) | Add Giffler-Thompson with dispatching rules | done | scheduling-035 |
 | [scheduling-039](tasks/039-add-nowicki-smutnicki-tabu-search-with-the-n5-neighbourhood.md) | Add Nowicki-Smutnicki tabu search with the N5 neighbourhood | done | scheduling-038, scheduling-032 |
-| [scheduling-040](tasks/040-benchmark-tabu-search-on-jsplib-taillard-and-dmu-instances.md) | Benchmark tabu search on JSPLIB, Taillard and DMU instances | ready | scheduling-039, scheduling-037 |
+| [scheduling-040](tasks/040-benchmark-tabu-search-on-jsplib-taillard-and-dmu-instances.md) | Benchmark tabu search on JSPLIB, Taillard and DMU instances | done | scheduling-039, scheduling-037 |
 | [scheduling-041](tasks/041-add-shifting-bottleneck-with-carlier-s-algorithm.md) | Add shifting bottleneck with Carlier's algorithm | done | scheduling-026, scheduling-032, scheduling-038 |
-| [scheduling-042](tasks/042-benchmark-shifting-bottleneck-on-jsplib-taillard-and-dmu-ins.md) | Benchmark shifting bottleneck on JSPLIB, Taillard and DMU instances | blocked | scheduling-041, scheduling-040 |
+| [scheduling-042](tasks/042-benchmark-shifting-bottleneck-on-jsplib-taillard-and-dmu-ins.md) | Benchmark shifting bottleneck on JSPLIB, Taillard and DMU instances | ready | scheduling-041, scheduling-040 |
 | [scheduling-043](tasks/043-promote-shop-scheduling-to-preview.md) | Promote the flow-shop solvers to preview | done | scheduling-032, scheduling-035, scheduling-036, scheduling-037 |
 | [scheduling-044](tasks/044-reach-shop-scheduling-from-python.md) | Reach the flow-shop solvers from Python | done | scheduling-043 |
 | [scheduling-045](tasks/045-reach-shop-scheduling-from-c.md) | Reach the flow-shop solvers from C++ | done | scheduling-043 |

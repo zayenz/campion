@@ -239,6 +239,35 @@ lower bound. Results are not committed.
 just bench benchmarks/shop-tabu-search.toml > target/shop-tabu-search.jsonl
 ```
 
+Three manifests run the search on public job shops, each with a node budget of 10,000
+iterations, the search's default, which is meant to end every run, and a time limit of 300
+seconds as a guard. Their headers cite the sources of the instances and of the known values,
+with the date each was read and the disagreements between sources:
+
+- `benchmarks/shop-tabu-search-jsplib.toml` holds JSPLIB's 82 classic instances: abz5 to abz9,
+  ft06, ft10, ft20, la01 to la40, orb01 to orb10, swv01 to swv20 and yn1 to yn4. The runner
+  fetches them from JSPLIB at a pinned commit. The known values come from the best-known
+  bounds of ScheduleOpt's `benchmarks` repository, JSPLIB's successor, checked against
+  optimizizer.com and JSPLIB's own table.
+- `benchmarks/shop-tabu-search-dmu.toml` holds the 80 instances of Demirkol, Mehta and Uzsoy,
+  dmu01 to dmu80, which the runner fetches from ScheduleOpt's `benchmarks` repository at a
+  pinned commit. The known values come from optimizizer.com's DMU page, checked against
+  ScheduleOpt's table.
+- `benchmarks/shop-tabu-search-taillard.toml` holds Taillard's 80 job shops, ta01 to ta80,
+  which `campion_shop_scheduling::generators::taillard` generates from his seeds. The known
+  values come from optimizizer.com's Taillard page, checked against ScheduleOpt's table.
+
+Each entry has a proven optimum where both of its sources close the instance, and otherwise
+the best known makespan, with the best lower bound in a comment. The fetched files are never
+committed; `campion-bench` keeps them in `target/bench-cache` and checks each against its
+checksum.
+
+```sh
+just bench benchmarks/shop-tabu-search-jsplib.toml > target/shop-tabu-search-jsplib.jsonl
+just bench benchmarks/shop-tabu-search-dmu.toml > target/shop-tabu-search-dmu.jsonl
+just bench benchmarks/shop-tabu-search-taillard.toml > target/shop-tabu-search-taillard.jsonl
+```
+
 ## Later work
 
 - TSAB's back-jump list, which returns to earlier good schedules with their unexplored
