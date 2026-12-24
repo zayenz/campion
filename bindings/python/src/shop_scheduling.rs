@@ -3,15 +3,20 @@
 //! An instance is built once, through `InstanceBuilder` or a reader, and each solve runs
 //! without the GIL. Schedules cross back as read-only NumPy `int64` arrays.
 
+use std::fmt::Display;
 use std::mem;
+use std::time::Instant;
 
+use campion_core::{Outcome, Report};
 use campion_shop_scheduling as solvers;
 use campion_shop_scheduling::formats::{jobshop, shop as shop_format, taillard};
+use campion_shop_scheduling::giffler_thompson::Rule;
 use campion_shop_scheduling::{ClassError, MachineId, OperationId, Selection, Shop, Visit};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
 
+use crate::clique::limits;
 use crate::graph::{id_array, numpy_array, value_error};
 
 /// The shop types under the names that the native file format gives them.
@@ -198,11 +203,136 @@ fn makespan_lower_bound(instance: &Instance) -> i64 {
     solvers::makespan_lower_bound(&instance.0)
 }
 
+/// Whether a solver proved its schedule optimal, or found it feasible only.
+#[pyclass(eq, frozen, module = "campion.shop_scheduling")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Status {
+    Optimal,
+    Feasible,
+}
+
+/// The effort a solve spent: search nodes, and elapsed time in seconds.
+#[pyclass(frozen, get_all, module = "campion.shop_scheduling")]
+#[derive(Clone, Copy)]
+struct Statistics {
+    nodes: u64,
+    elapsed: f64,
+}
+
+impl From<campion_core::Statistics> for Statistics {
+    fn from(statistics: campion_core::Statistics) -> Self {
+        Self {
+            nodes: statistics.nodes,
+            elapsed: statistics.elapsed.as_secs_f64(),
+        }
+    }
+}
+
+/// A flow- or job-shop schedule, whether the solver proved it optimal, a lower bound on
+/// the optimal makespan, and the solve's effort.
+#[pyclass(frozen, get_all, module = "campion.shop_scheduling")]
+struct BoundedSchedule {
+    status: Status,
+    schedule: Py<Schedule>,
+    lower_bound: i64,
+    statistics: Statistics,
+}
+
+/// Runs a flow- or job-shop solver and computes the starts of its schedule, without the
+/// GIL.
+fn solve_bounded<E: Display + Send>(
+    py: Python<'_>,
+    instance: &Instance,
+    solver: impl FnOnce(&solvers::Instance) -> Result<Report<i64, Selection>, E> + Send,
+) -> PyResult<BoundedSchedule> {
+    let (Report { outcome, statistics }, starts) = py
+        .detach(|| {
+            let report = solver(&instance.0)?;
+            let selection = report
+                .outcome
+                .solution()
+                .expect("the solvers keep a schedule")
+                .assignment();
+            let starts = instance
+                .0
+                .start_times(selection)
+                .expect("a solver's selection is feasible");
+            Ok::<_, E>((report, starts))
+        })
+        .map_err(value_error)?;
+    let lower_bound = outcome.bound().expect("the solvers bound every schedule");
+    let (status, solution) = match outcome {
+        Outcome::Optimal { solution, .. } => (Status::Optimal, solution),
+        Outcome::Feasible { solution, .. } => (Status::Feasible, solution),
+        Outcome::Infeasible | Outcome::Unknown { .. } => unreachable!("the solvers keep a schedule"),
+    };
+    Ok(BoundedSchedule {
+        status,
+        schedule: Schedule::new(py, solution.assignment(), starts, solution.cost())?,
+        lower_bound,
+        statistics: statistics.into(),
+    })
+}
+
+/// Returns the dispatching rule that `name` names.
+fn read_rule(name: &str) -> PyResult<Rule> {
+    Rule::ALL
+        .into_iter()
+        .find(|rule| rule.name() == name)
+        .ok_or_else(|| PyValueError::new_err(format!("unknown rule: {name:?}")))
+}
+
+#[pyfunction]
+#[pyo3(signature = (instance, rule="mwkr"))]
+fn giffler_thompson(py: Python<'_>, instance: &Instance, rule: &str) -> PyResult<BoundedSchedule> {
+    let rule = read_rule(rule)?;
+    solve_bounded(py, instance, |instance| {
+        let start = Instant::now();
+        let schedule = solvers::giffler_thompson::solve(instance, rule)?;
+        Ok::<_, ClassError>(Report {
+            outcome: schedule.into_outcome(),
+            statistics: campion_core::Statistics {
+                elapsed: start.elapsed(),
+                ..campion_core::Statistics::default()
+            },
+        })
+    })
+}
+
+#[pyfunction]
+#[pyo3(signature = (instance, time_limit=None, node_limit=None))]
+fn tabu_search(
+    py: Python<'_>,
+    instance: &Instance,
+    time_limit: Option<f64>,
+    node_limit: Option<u64>,
+) -> PyResult<BoundedSchedule> {
+    let limits = limits(time_limit, node_limit)?;
+    solve_bounded(py, instance, |instance| {
+        solvers::tabu_search::solve(instance, solvers::tabu_search::Options::default(), limits).map(|run| run.report)
+    })
+}
+
+#[pyfunction]
+#[pyo3(signature = (instance, time_limit=None, node_limit=None))]
+fn shifting_bottleneck(
+    py: Python<'_>,
+    instance: &Instance,
+    time_limit: Option<f64>,
+    node_limit: Option<u64>,
+) -> PyResult<BoundedSchedule> {
+    let limits = limits(time_limit, node_limit)?;
+    solve_bounded(py, instance, |instance| {
+        solvers::shifting_bottleneck::solve(instance, limits).map(|run| run.report)
+    })
+}
+
 #[pymodule(gil_used = false)]
 pub mod shop_scheduling {
     #[pymodule_export]
     use super::{
-        Instance, InstanceBuilder, PermutationSchedule, Schedule, johnson, makespan_lower_bound, neh, read_jobshop,
-        read_shop, read_taillard,
+        BoundedSchedule, Instance, InstanceBuilder, PermutationSchedule, Schedule, Statistics, Status,
+        giffler_thompson, johnson, makespan_lower_bound, neh, read_jobshop, read_shop, read_taillard,
+        shifting_bottleneck, tabu_search,
     };
 }

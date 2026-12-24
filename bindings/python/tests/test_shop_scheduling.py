@@ -58,6 +58,93 @@ def test_neh_solves_the_cli_fixture_above_its_lower_bound():
     assert shop_scheduling.makespan_lower_bound(instance) == 10
 
 
+# The command-line tests in crates/campion-cli/tests/shop.rs assert the same statuses,
+# makespans, machine orders, lower bounds and node counts as the next four tests. The
+# Giffler-Thompson schedule of three-routes.shop is optimal, but its lower bound is 7.
+THREE_ROUTES_ORDERS = [[0, 4, 8], [3, 1, 7], [6, 2, 5]]
+
+
+def test_giffler_thompson_solves_the_cli_fixture_under_each_rule():
+    instance = shop_scheduling.read_shop(FIXTURES / "three-routes.shop")
+    found = shop_scheduling.giffler_thompson(instance)
+
+    assert found.status == shop_scheduling.Status.Feasible
+    assert machine_orders(found.schedule) == THREE_ROUTES_ORDERS
+    assert found.schedule.makespan == 8
+    assert found.lower_bound == 7
+    assert found.statistics.nodes == 0
+    spt = shop_scheduling.giffler_thompson(instance, "spt")
+    assert (spt.status, spt.schedule.makespan, spt.lower_bound) == (shop_scheduling.Status.Feasible, 9, 7)
+
+
+def test_tabu_search_with_a_node_limit_matches_the_cli():
+    found = shop_scheduling.tabu_search(shop_scheduling.read_shop(FIXTURES / "three-routes.shop"), node_limit=5)
+
+    assert found.status == shop_scheduling.Status.Feasible
+    assert machine_orders(found.schedule) == THREE_ROUTES_ORDERS
+    assert found.schedule.makespan == 8
+    assert found.lower_bound == 7
+    assert found.statistics.nodes == 5
+
+
+@pytest.mark.parametrize(
+    ("fixture", "orders", "makespan"),
+    [
+        ("reoptimised.shop", [[0, 4, 7], [5, 2, 8], [3, 6, 1]], 15),
+        ("three-routes.shop", THREE_ROUTES_ORDERS, 8),
+    ],
+)
+def test_shifting_bottleneck_proves_the_cli_fixtures_optimal(fixture: str, orders: list[list[int]], makespan: int):
+    found = shop_scheduling.shifting_bottleneck(shop_scheduling.read_shop(FIXTURES / fixture))
+
+    assert found.status == shop_scheduling.Status.Optimal
+    assert machine_orders(found.schedule) == orders
+    assert found.schedule.makespan == found.lower_bound == makespan
+
+
+def test_shifting_bottleneck_without_nodes_keeps_the_giffler_thompson_schedule():
+    instance = shop_scheduling.read_shop(FIXTURES / "reoptimised.shop")
+    found = shop_scheduling.shifting_bottleneck(instance, node_limit=0)
+
+    assert found.status == shop_scheduling.Status.Feasible
+    assert (found.schedule.makespan, found.lower_bound, found.statistics.nodes) == (16, 12, 0)
+    start = shop_scheduling.giffler_thompson(instance)
+    assert machine_orders(found.schedule) == machine_orders(start.schedule)
+    assert found.schedule.starts.tolist() == start.schedule.starts.tolist()
+
+
+def open_shop() -> shop_scheduling.Instance:
+    builder = shop_scheduling.InstanceBuilder("open", 2)
+    builder.add_job([(0, 1), (1, 2)])
+    return builder.build()
+
+
+@pytest.mark.parametrize(
+    "solver", [shop_scheduling.giffler_thompson, shop_scheduling.tabu_search, shop_scheduling.shifting_bottleneck]
+)
+def test_the_job_shop_solvers_refuse_an_open_shop(solver: Callable[[shop_scheduling.Instance], object]):
+    with pytest.raises(ValueError, match="the algorithm needs a job shop, not an open shop"):
+        solver(open_shop())
+
+
+def test_giffler_thompson_refuses_an_unknown_rule():
+    instance = shop_scheduling.read_shop(FIXTURES / "three-routes.shop")
+
+    with pytest.raises(ValueError, match="unknown rule"):
+        shop_scheduling.giffler_thompson(instance, "fifo")  # ty: ignore[invalid-argument-type]
+
+
+@pytest.mark.parametrize("solver", [shop_scheduling.tabu_search, shop_scheduling.shifting_bottleneck])
+def test_the_searches_refuse_negative_limits(solver: Callable[..., shop_scheduling.BoundedSchedule]):
+    instance = shop_scheduling.read_shop(FIXTURES / "three-routes.shop")
+
+    with pytest.raises(ValueError, match="invalid time limit"):
+        solver(instance, time_limit=-1.0)
+    with pytest.raises(OverflowError):
+        solver(instance, node_limit=-1)
+    assert solver(instance, time_limit=0.0).status == shop_scheduling.Status.Feasible
+
+
 @pytest.mark.parametrize(
     ("solver", "build", "fixture"),
     [

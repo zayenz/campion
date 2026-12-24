@@ -28,6 +28,16 @@ operation starts as soon as its job and its machine allow. Results match
 Rust's exactly. Python has no checker, so to check a result, use Rust's. Every
 solve releases the GIL.
 
+The flow- and job-shop solvers `giffler_thompson`, `tabu_search` and
+`shifting_bottleneck` return a `BoundedSchedule`: its `Schedule`, a
+`lower_bound` on the optimal makespan, `Status.Optimal` when the solver proved
+the schedule optimal and `Status.Feasible` otherwise, and `statistics` with
+the search nodes and the seconds elapsed. An optimal schedule's makespan is
+its own lower bound. A `time_limit` in seconds or a `node_limit` stops a
+search with the best schedule so far. A negative, NaN, infinite or too large
+`time_limit` raises `ValueError`, and a negative `node_limit` raises
+`OverflowError`.
+
 These are preview algorithms, so their API may still change.
 """
 
@@ -41,21 +51,32 @@ InstanceBuilder = _native.InstanceBuilder
 Instance = _native.Instance
 Schedule = _native.Schedule
 PermutationSchedule = _native.PermutationSchedule
+Status = _native.Status
+Statistics = _native.Statistics
+BoundedSchedule = _native.BoundedSchedule
 
 Shop: TypeAlias = Literal["flow", "job", "open"]
+Rule: TypeAlias = Literal["spt", "lpt", "mwkr", "lwkr"]
 
 __all__ = [
+    "BoundedSchedule",
     "Instance",
     "InstanceBuilder",
     "PermutationSchedule",
+    "Rule",
     "Schedule",
     "Shop",
+    "Statistics",
+    "Status",
+    "giffler_thompson",
     "johnson",
     "makespan_lower_bound",
     "neh",
     "read_jobshop",
     "read_shop",
     "read_taillard",
+    "shifting_bottleneck",
+    "tabu_search",
 ]
 
 
@@ -103,7 +124,8 @@ def neh(instance: Instance) -> PermutationSchedule:
 
     `PermutationSchedule.order` lists the jobs in the order that every machine
     runs them, and `schedule` is that order's `Schedule`, which need not be
-    optimal; `makespan_lower_bound` bounds the optimum from below. Raises `ValueError` for a job or open shop.
+    optimal; `makespan_lower_bound` bounds the optimum from below. Raises
+    `ValueError` for a job or open shop.
     """
     return _native.neh(instance)
 
@@ -114,3 +136,52 @@ def makespan_lower_bound(instance: Instance) -> int:
     a schedule that meets the bound is optimal.
     """
     return _native.makespan_lower_bound(instance)
+
+
+def giffler_thompson(instance: Instance, rule: Rule = "mwkr") -> BoundedSchedule:
+    """Returns the schedule that preview Giffler and Thompson's algorithm
+    builds for the flow or job shop `instance` under the dispatching `rule`.
+
+    The rules are named as on the command line: `"spt"` (shortest processing
+    time), `"lpt"` (longest processing time), `"mwkr"` (most work remaining,
+    the default) and `"lwkr"` (least work remaining). The algorithm does not
+    search: it runs to completion and visits no nodes. `lower_bound` is
+    `makespan_lower_bound`, and the schedule is `Status.Optimal` when it meets
+    that bound. Raises `ValueError` for an unknown rule or an open shop.
+    """
+    return _native.giffler_thompson(instance, rule)
+
+
+def tabu_search(
+    instance: Instance, *, time_limit: float | None = None, node_limit: int | None = None
+) -> BoundedSchedule:
+    """Returns the best schedule that preview tabu search with the N5
+    neighbourhood finds for the flow or job shop `instance`, starting from
+    Giffler and Thompson's MWKR schedule.
+
+    The search counts each iteration as a node and runs at most 10,000. It
+    ends early as `Status.Optimal` when a schedule meets `lower_bound`, which
+    is `makespan_lower_bound`; otherwise the result is `Status.Feasible`. It is
+    deterministic, so the same `node_limit` without a `time_limit` gives the
+    same schedule and node count on every run, and the same as the command
+    line. Raises `ValueError` for an open shop.
+    """
+    return _native.tabu_search(instance, time_limit, node_limit)
+
+
+def shifting_bottleneck(
+    instance: Instance, *, time_limit: float | None = None, node_limit: int | None = None
+) -> BoundedSchedule:
+    """Returns the schedule that preview shifting bottleneck finds for the flow
+    or job shop `instance`. It is never longer than Giffler and Thompson's MWKR
+    schedule, which the run starts from and keeps when it finds nothing
+    shorter.
+
+    Nodes are those of Carlier's branch and bound over every one-machine
+    solve. A stopped run keeps a feasible schedule. `lower_bound` takes the
+    one-machine bounds of the first step into account, so it can exceed
+    `makespan_lower_bound`, and the schedule is `Status.Optimal` when it meets
+    it. Raises `ValueError` for an open shop or for processing times too
+    large for the one-machine searches to stay in range.
+    """
+    return _native.shifting_bottleneck(instance, time_limit, node_limit)

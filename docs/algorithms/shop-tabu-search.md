@@ -3,8 +3,8 @@
 Maturity: preview. The module is `campion_shop_scheduling::tabu_search`, and its id in
 run records and `algorithms.toml` is `shop.tabu_search`. Its α|β|γ class is J‖Cmax. The
 facade reaches it as `campion::shop_scheduling::tabu_search` with the default
-`shop-scheduling` feature. C++ reaches it as `campion::shop_scheduling::tabu_search`. It
-has no Python interface yet.
+`shop-scheduling` feature. Python reaches it as `campion.shop_scheduling.tabu_search` and C++ as
+`campion::shop_scheduling::tabu_search`.
 
 ## What it does
 
@@ -226,6 +226,35 @@ assert_eq!(run.report.outcome.status(), Status::Feasible);
 assert_eq!(run.stop, StopReason::NodeLimit);
 ```
 
+## Python
+
+`campion.shop_scheduling.tabu_search` takes an `Instance` and the keyword arguments
+`time_limit`, in seconds, and `node_limit`, in iterations. It takes no tenure or iteration
+options, so a node limit above 10,000 changes nothing. This is the command line's example:
+
+```python
+from campion import shop_scheduling
+
+instance = shop_scheduling.read_shop("crates/campion-shop-scheduling/tests/fixtures/three-routes.shop")
+
+found = shop_scheduling.tabu_search(instance, node_limit=100)
+schedule = found.schedule
+print(found.status, [order.tolist() for order in schedule.machine_orders], schedule.makespan)
+print(found.lower_bound, found.statistics.nodes)
+```
+
+```text
+Status.Feasible [[0, 4, 8], [3, 1, 7], [6, 2, 5]] 8
+7 100
+```
+
+The result is a `BoundedSchedule`, as [Giffler and Thompson's
+algorithm](shop-giffler-thompson.md#python) returns, and matches Rust's exactly; the same
+node limit without a time limit gives the same schedule and node count as the command
+line. A negative, NaN, infinite or too large time limit raises `ValueError`, a negative node limit
+`OverflowError`, and an open shop `ValueError` with Rust's message. The result does not
+say why the search stopped. The solve releases the GIL.
+
 ## C++
 
 `campion::shop_scheduling::tabu_search` takes a `shop_scheduling::Instance`, a time limit
@@ -323,7 +352,6 @@ stand for this commit.
   the main cost: computing a move's makespan from the current heads and tails without
   making and undoing the swap, or an estimate of the longest path through the swapped pair,
   as Taillard and Balas and Vazacopoulos use (*Unverified*).
-- A Python interface, with the other job-shop solvers.
 
 ## References
 

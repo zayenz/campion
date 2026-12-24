@@ -3,8 +3,9 @@
 Maturity: preview. The module is `campion_shop_scheduling::shifting_bottleneck`, and
 its id in run records and `algorithms.toml` is `shop.shifting_bottleneck`. Its α|β|γ class
 is J‖Cmax. The facade reaches it as `campion::shop_scheduling::shifting_bottleneck` with the
-default `shop-scheduling` feature. C++ reaches it as
-`campion::shop_scheduling::shifting_bottleneck`. It has no Python interface yet.
+default `shop-scheduling` feature. Python reaches it as
+`campion.shop_scheduling.shifting_bottleneck` and C++ as
+`campion::shop_scheduling::shifting_bottleneck`.
 
 ## What it does
 
@@ -211,6 +212,35 @@ assert_eq!(solution.cost(), 15);
 assert_eq!(instance.check(solution), Ok(()));
 ```
 
+## Python
+
+`campion.shop_scheduling.shifting_bottleneck` takes an `Instance` and the keyword arguments
+`time_limit`, in seconds, and `node_limit`, in Carlier nodes. This is the command line's
+example:
+
+```python
+from campion import shop_scheduling
+
+instance = shop_scheduling.read_shop("crates/campion-shop-scheduling/tests/fixtures/reoptimised.shop")
+
+found = shop_scheduling.shifting_bottleneck(instance)
+schedule = found.schedule
+print(found.status, [order.tolist() for order in schedule.machine_orders], schedule.makespan)
+print(found.lower_bound, found.statistics.nodes)
+```
+
+```text
+Status.Optimal [[0, 4, 7], [5, 2, 8], [3, 6, 1]] 15
+15 14
+```
+
+The result is a `BoundedSchedule`, as [Giffler and Thompson's
+algorithm](shop-giffler-thompson.md#python) returns, and matches Rust's exactly. It does
+not give the steps or why the run stopped. A negative, NaN, infinite or too large time limit raises
+`ValueError`, a negative node limit `OverflowError`, and an open shop or processing times
+too large for the one-machine searches `ValueError` with Rust's message. The solve releases
+the GIL.
+
 ## C++
 
 `campion::shop_scheduling::shifting_bottleneck` takes a `shop_scheduling::Instance`, a time
@@ -239,8 +269,8 @@ elapsed. `time_limit` is in seconds, and `std::nullopt` sets no limit. A time li
 is negative, not a number, infinite or too large gives `SolveError::InvalidTimeLimit`, and
 an open shop gives `SolveError::WrongShop`. Processing times that sum to more than
 `INT64_MAX / 12` give `SolveError::TimeRange`. C++ reports neither the stop reason nor the
-steps. The result matches Rust's exactly, except for the elapsed
-time. C++ has no checker, so to check a result, use Rust's.
+steps. The result matches Rust's exactly, except for the elapsed time. C++ has no checker,
+so to check a result, use Rust's.
 
 ## Benchmarks
 

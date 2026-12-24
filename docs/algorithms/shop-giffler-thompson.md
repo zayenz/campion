@@ -3,8 +3,9 @@
 Maturity: preview. The module is `campion_shop_scheduling::giffler_thompson`, and its
 id in run records and `algorithms.toml` is `shop.giffler_thompson`. Its α|β|γ class is
 J‖Cmax. The facade reaches it as `campion::shop_scheduling::giffler_thompson` with the
-default `shop-scheduling` feature. C++ reaches it as
-`campion::shop_scheduling::giffler_thompson`. It has no Python interface yet.
+default `shop-scheduling` feature. Python reaches it as
+`campion.shop_scheduling.giffler_thompson` and C++ as
+`campion::shop_scheduling::giffler_thompson`.
 
 ## What it does
 
@@ -137,6 +138,34 @@ let solution = Solution::new(schedule.selection.clone(), schedule.makespan).unwr
 assert_eq!(instance.check(&solution), Ok(()));
 assert_eq!(schedule.into_outcome().status(), Status::Optimal);
 ```
+
+## Python
+
+`campion.shop_scheduling.giffler_thompson` takes an `Instance` and a rule, named as by
+`--rule` and `"mwkr"` by default. This is the command line's fixture:
+
+```python
+from campion import shop_scheduling
+
+instance = shop_scheduling.read_shop("crates/campion-shop-scheduling/tests/fixtures/three-routes.shop")
+
+found = shop_scheduling.giffler_thompson(instance, "mwkr")
+schedule = found.schedule
+print(found.status, [order.tolist() for order in schedule.machine_orders], schedule.starts, schedule.makespan)
+print(found.lower_bound, found.statistics.nodes)
+```
+
+```text
+Status.Feasible [[0, 4, 8], [3, 1, 7], [6, 2, 5]] [0 3 5 0 3 7 0 5 6] 8
+7 0
+```
+
+The readers and `shop_scheduling.InstanceBuilder` are as the [Johnson's rule
+page](shop-johnson.md#python) describes. The result is a `BoundedSchedule` with a `status`,
+`Status.Optimal` or `Status.Feasible`, the `Schedule`, the `lower_bound` and the
+`statistics`; all match Rust's exactly. An unknown rule raises `ValueError`, and so does an
+open shop, with Rust's message. Python has no checker, so to check a result, use Rust's.
+The solve releases the GIL and runs to completion.
 
 ## C++
 

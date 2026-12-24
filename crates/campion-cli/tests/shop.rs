@@ -134,6 +134,12 @@ fn tabu_search_counts_iterations_against_the_node_limit() {
     assert_eq!(record["stop"], json!({ "reason": "node_limit" }));
     assert_eq!(record["status"], "feasible");
     assert_eq!(record["solution"]["cost"], 8);
+    // test_tabu_search_with_a_node_limit_matches_the_cli in
+    // bindings/python/tests/test_shop_scheduling.py asserts the same schedule and nodes.
+    assert_eq!(
+        record["solution"]["certificate"],
+        json!({ "machine_orders": [[0, 4, 8], [3, 1, 7], [6, 2, 5]] })
+    );
     assert_eq!(record["bound"], 7);
 }
 
