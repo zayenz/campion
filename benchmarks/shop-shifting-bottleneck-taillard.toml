@@ -1,0 +1,519 @@
+# Shifting bottleneck on Taillard's 80 job shops, ta01 to ta80.
+#
+# Everything after the solver line is a byte-for-byte copy of shop-tabu-search-taillard.toml,
+# so that both solvers run on the same instances with the same limits; a test in
+# crates/campion-bench/src/families/shop.rs keeps the two in step. Each entry materialises
+# into the cache from Taillard's seeds: campion_shop_scheduling::generators::taillard generates
+# it from the seed that his paper publishes (E. Taillard, "Benchmarks for basic scheduling
+# problems", European Journal of Operational Research 64, 278-285, 1993). His published files
+# are fetch-only and never committed (brief of .zdev/scheduling, "Fetch-only sources");
+# `just crosscheck-taillard` compares all 80 with them. Each sha256 pins the generator's stream
+# and the output of the native shop writer. crates/campion-bench/src/manifest.rs defines the
+# format.
+#
+# Known values, read on 2026-12-24, from "Best known lower and upper bounds: Job Shop
+# Scheduling Problem: Taillard's instances", https://optimizizer.com/TA.php, and from
+# ScheduleOpt's best-known bounds, jobshop/solutions/bks.json of
+# https://github.com/ScheduleOpt/benchmarks at commit 2dbad245. An entry has an optimum where
+# both sources close the instance, and otherwise as best_known the lowest upper bound that a
+# source backs with a schedule, with optimizizer's lower bound in a comment. The header of
+# shop-tabu-search-taillard.toml states the rule in full, gives the sources' checksums and lists
+# where they disagree.
+#
+# The recorded cost is the makespan, and the certificate each machine's order of operations.
+# The solver starts from Giffler and Thompson's MWKR schedule and reports its schedule as
+# optimal when the makespan meets its lower bound, and otherwise as feasible with that bound:
+# the largest of the longest job, the largest machine load and the one-machine bounds of its
+# first step.
+#
+# Limits. node_limit and time_limit_seconds are those of the tabu-search manifests of the three
+# public sets. Here a node is a node of Carlier's branch and bound, summed over every
+# one-machine solve of the run; in tabu search it is one iteration. The same number is not the
+# same work. A one-machine solve that the node limit cuts short ends the run, which keeps
+# Giffler and Thompson's schedule unless every machine already had an order. The time limit of
+# 300 seconds is a guard. docs/algorithms/shop-shifting-bottleneck.md says how the runs of the
+# change that added this manifest ended and compares them with tabu search's.
+
+solver = "shop.shifting_bottleneck"
+time_limit_seconds = 300
+node_limit = 10000
+
+[[instance]]
+name = "ta01.shop"
+sha256 = "cb4b943963d032672b9c37af592715565c701fa624dd4b5ded87901313150493"
+source = { taillard = { shop = "job", number = 1 } }
+known = { optimum = "1231" }
+
+[[instance]]
+name = "ta02.shop"
+sha256 = "d9e8cb3ae48a1b64f8db3da91ad333ac6a24f8e5949236e86bb2d801ca5287e6"
+source = { taillard = { shop = "job", number = 2 } }
+known = { optimum = "1244" }
+
+[[instance]]
+name = "ta03.shop"
+sha256 = "184c06a7c6e16d7963a9ba1396a296d5aa20f3f2edf2615752d261720351132e"
+source = { taillard = { shop = "job", number = 3 } }
+known = { optimum = "1218" }
+
+[[instance]]
+name = "ta04.shop"
+sha256 = "6d11b8af76c3f4b7c64b85440f66d53b8bcfe0bc39af63190e44f919a45fed74"
+source = { taillard = { shop = "job", number = 4 } }
+known = { optimum = "1175" }
+
+[[instance]]
+name = "ta05.shop"
+sha256 = "52524854418abf67413afd4a513ea60b358a550c7df6efebd7e8a439114d4400"
+source = { taillard = { shop = "job", number = 5 } }
+known = { optimum = "1224" }
+
+[[instance]]
+name = "ta06.shop"
+sha256 = "702c38fea25487dc71911910e1f1664dbde5c9b7927d5da476bb60951e8cc9c3"
+source = { taillard = { shop = "job", number = 6 } }
+known = { optimum = "1238" }
+
+[[instance]]
+name = "ta07.shop"
+sha256 = "05bbc78e0d641a5607f3cfbec2440e12891a17f65bcc82b30310ab827ce96c20"
+source = { taillard = { shop = "job", number = 7 } }
+known = { optimum = "1227" }
+
+[[instance]]
+name = "ta08.shop"
+sha256 = "cc6bc2c192e1c81eb4bb52db4b929e45969a3471cd7815895f46727cf3913463"
+source = { taillard = { shop = "job", number = 8 } }
+known = { optimum = "1217" }
+
+[[instance]]
+name = "ta09.shop"
+sha256 = "d0f33db06ed2bc8c9b05faa4444677eb62afd0dcf1105332c0b41b7a01f9656b"
+source = { taillard = { shop = "job", number = 9 } }
+known = { optimum = "1274" }
+
+[[instance]]
+name = "ta10.shop"
+sha256 = "e2d909718cefb009f2088f74293b5e45d09a32ea422217a6b518b9ad7d99b39a"
+source = { taillard = { shop = "job", number = 10 } }
+known = { optimum = "1241" }
+
+[[instance]]
+name = "ta11.shop"
+sha256 = "1341c97e59fb0c3f2fe2441bd91a85da55c88306f20980d8bf86852ffeee315a"
+source = { taillard = { shop = "job", number = 11 } }
+known = { optimum = "1357" }
+
+[[instance]]
+name = "ta12.shop"
+sha256 = "653916706e60f91459892a78354526a79312cdb19a4ed72d3d6f85ce67fafc66"
+source = { taillard = { shop = "job", number = 12 } }
+known = { optimum = "1367" }
+
+[[instance]]
+name = "ta13.shop"
+sha256 = "c99602c1fdd593c44d0fc5766576aaebf5a412fa24b5033f5ca63c429a1bb8a9"
+source = { taillard = { shop = "job", number = 13 } }
+known = { optimum = "1342" }
+
+[[instance]]
+name = "ta14.shop"
+sha256 = "752eefc4209c3cbcc338e9e8ea798e0aff4ea3e1705cabab10d95795540a5e2f"
+source = { taillard = { shop = "job", number = 14 } }
+known = { optimum = "1345" }
+
+[[instance]]
+name = "ta15.shop"
+sha256 = "4d1025e77967aa8b55a5cc6d8e950084be33c3d0eb3e683bb9d4dc2c38fcd4dd"
+source = { taillard = { shop = "job", number = 15 } }
+known = { optimum = "1339" }
+
+[[instance]]
+name = "ta16.shop"
+sha256 = "a35f8bef8b035ed24324833cfb033feaf1f4cbde90a1ed4beef617b701c7f486"
+source = { taillard = { shop = "job", number = 16 } }
+known = { optimum = "1360" }
+
+[[instance]]
+name = "ta17.shop"
+sha256 = "ff5d4df6319f2a3738a14a4cf87506036537882fc032039c4c27690e72d63ba5"
+source = { taillard = { shop = "job", number = 17 } }
+known = { optimum = "1462" }
+
+[[instance]]
+name = "ta18.shop"
+sha256 = "2eb8d6dd0cd4ca4445a15753f6a60b9fbc502369f3646928d7d224aca58fcf61"
+source = { taillard = { shop = "job", number = 18 } }
+known = { best_known = "1396" }  # lower bound 1393
+
+[[instance]]
+name = "ta19.shop"
+sha256 = "3703c2a765883b8462989c75640a0f67766d51c36332f87350965a144d6f78ac"
+source = { taillard = { shop = "job", number = 19 } }
+known = { optimum = "1332" }
+
+[[instance]]
+name = "ta20.shop"
+sha256 = "9c03ff2fa98e4b57842928683b624c7f1d509c8bf44029218749a67f911f7575"
+source = { taillard = { shop = "job", number = 20 } }
+known = { optimum = "1348" }
+
+[[instance]]
+name = "ta21.shop"
+sha256 = "5a6b2f9ab9a5e35869e636833975b8f978e6db80ed474dd60dd8c630654c93e9"
+source = { taillard = { shop = "job", number = 21 } }
+known = { optimum = "1642" }
+
+[[instance]]
+name = "ta22.shop"
+sha256 = "738dbfecaddf581649c281c371f95bbbce098614ead21a0f136643b2553711c7"
+source = { taillard = { shop = "job", number = 22 } }
+known = { best_known = "1600" }  # lower bound 1585
+
+[[instance]]
+name = "ta23.shop"
+sha256 = "1ca73d02a72e25857da355aaa74860c91baabae1395470191dd91bbed5ce0d5f"
+source = { taillard = { shop = "job", number = 23 } }
+known = { best_known = "1557" }  # lower bound 1541
+
+[[instance]]
+name = "ta24.shop"
+sha256 = "6b93406ab7e3803c48888fefdcd1d5d8275abb8f13391dc50946152ab741f5e4"
+source = { taillard = { shop = "job", number = 24 } }
+known = { optimum = "1644" }
+
+[[instance]]
+name = "ta25.shop"
+sha256 = "de2932dd6465d2289829ffd1e16a1b42203106570a937f2185f1154fd2db7a12"
+source = { taillard = { shop = "job", number = 25 } }
+known = { best_known = "1595" }  # lower bound 1584
+
+[[instance]]
+name = "ta26.shop"
+sha256 = "7b1ef58d95a4a9ee7d5a0c039885c44784f720700bb3618dd919db22449ca2c8"
+source = { taillard = { shop = "job", number = 26 } }
+known = { best_known = "1643" }  # lower bound 1615
+
+[[instance]]
+name = "ta27.shop"
+sha256 = "6ecd5a213ca9d04b18f5c28c389a01796a80de11f9bf50fddad6c05a1baf5e05"
+source = { taillard = { shop = "job", number = 27 } }
+known = { best_known = "1680" }  # lower bound 1673
+
+[[instance]]
+name = "ta28.shop"
+sha256 = "d827f7bd604b5966c7bae7168f8ff10b9ef17b905a7f150a4634c68b1aa4da75"
+source = { taillard = { shop = "job", number = 28 } }
+known = { optimum = "1603" }
+
+[[instance]]
+name = "ta29.shop"
+sha256 = "1d0327278afd836b76a68505a0223db79080badc1332ec13fa2ca4cd942367ff"
+source = { taillard = { shop = "job", number = 29 } }
+known = { best_known = "1625" }  # lower bound 1606
+
+[[instance]]
+name = "ta30.shop"
+sha256 = "20893ea92a1bffc0e1b8bc06442386024816723dc8be72a104385f0a4228098e"
+source = { taillard = { shop = "job", number = 30 } }
+known = { best_known = "1584" }  # lower bound 1543
+
+[[instance]]
+name = "ta31.shop"
+sha256 = "d5f1d5c266e8f5edb3c4df3a9b28e5fe23b0ee4f3e6b24ef15ae5b2e79b6d27e"
+source = { taillard = { shop = "job", number = 31 } }
+known = { optimum = "1764" }
+
+[[instance]]
+name = "ta32.shop"
+sha256 = "a1d6a47a6cc26d618da2370120fc2aa7d6f16b113db56ae66b3756ca27c4dce8"
+source = { taillard = { shop = "job", number = 32 } }
+known = { best_known = "1783" }  # lower bound 1774
+
+[[instance]]
+name = "ta33.shop"
+sha256 = "cabbcedbd05710f592fd39742e3c0f3ca72995fb98441456efb40e7c55b3a1c4"
+source = { taillard = { shop = "job", number = 33 } }
+known = { best_known = "1791" }  # lower bound 1790
+
+[[instance]]
+name = "ta34.shop"
+sha256 = "1c933e403a86c332889369da1f3e4c8b66be1d71e8bee958f10f8c452d8f236f"
+source = { taillard = { shop = "job", number = 34 } }
+known = { optimum = "1828" }
+
+[[instance]]
+name = "ta35.shop"
+sha256 = "5af6c143b7c93122102ff8b337a2c9f967961a34262700613dd1d3ca6f335348"
+source = { taillard = { shop = "job", number = 35 } }
+known = { optimum = "2007" }
+
+[[instance]]
+name = "ta36.shop"
+sha256 = "87a934adf9214840db7883e4158e5bb69a8507701a1849c7d779084ff3915924"
+source = { taillard = { shop = "job", number = 36 } }
+known = { optimum = "1819" }
+
+[[instance]]
+name = "ta37.shop"
+sha256 = "b2dd44b30c9eda07525766d87858120111bdfa2ff360d5a5159af36c70a7a863"
+source = { taillard = { shop = "job", number = 37 } }
+known = { optimum = "1771" }
+
+[[instance]]
+name = "ta38.shop"
+sha256 = "9da60c8211e8ff41847a53ba442faa057fc0aa1a8199d0eb713d0bfa33c132e7"
+source = { taillard = { shop = "job", number = 38 } }
+known = { optimum = "1673" }
+
+[[instance]]
+name = "ta39.shop"
+sha256 = "e3bb07b0e0df31881138d3d7f378811287828df4851bcc222c085562ecf3b82c"
+source = { taillard = { shop = "job", number = 39 } }
+known = { optimum = "1795" }
+
+[[instance]]
+name = "ta40.shop"
+sha256 = "a45a8b9fb38d2ace20480a98ea590e10905649fcdb686718d9ac94c424d47c8e"
+source = { taillard = { shop = "job", number = 40 } }
+known = { best_known = "1670" }  # lower bound 1652
+
+[[instance]]
+name = "ta41.shop"
+sha256 = "a009cc5e546438c373accfff7aa98203dbc11a30804e072d2318b4eaff21fc0c"
+source = { taillard = { shop = "job", number = 41 } }
+known = { best_known = "2006" }  # lower bound 1912
+
+[[instance]]
+name = "ta42.shop"
+sha256 = "e4de766c7f7c799e2e0ae1baf1732c0b0f680780b36a3f97e7eefb360281c813"
+source = { taillard = { shop = "job", number = 42 } }
+known = { best_known = "1939" }  # lower bound 1887
+
+[[instance]]
+name = "ta43.shop"
+sha256 = "0505ba96909766dcf0543acc55fe10c550e34c1ba310fb59d68c67d4078a88a2"
+source = { taillard = { shop = "job", number = 43 } }
+known = { best_known = "1846" }  # lower bound 1809
+
+[[instance]]
+name = "ta44.shop"
+sha256 = "5a58c2c6883c8f1648332d55569ecf08e674d2c023f2afce1abf0ef9fa3189aa"
+source = { taillard = { shop = "job", number = 44 } }
+known = { best_known = "1978" }  # lower bound 1952
+
+[[instance]]
+name = "ta45.shop"
+sha256 = "8ff28872604e7950821d1d7c54cc53d5afde00840e19501d640099878a58ff0a"
+source = { taillard = { shop = "job", number = 45 } }
+known = { optimum = "1997" }
+
+[[instance]]
+name = "ta46.shop"
+sha256 = "a384474570f1391fd919786bffd17cd6612efccb1cd7df4b37c0a44ff1fecd23"
+source = { taillard = { shop = "job", number = 46 } }
+known = { best_known = "2002" }  # lower bound 1966
+
+[[instance]]
+name = "ta47.shop"
+sha256 = "0861dbcad3ace01b28f936514627ad93ff8ddecc42c5fe4295c8cac1ee256e11"
+source = { taillard = { shop = "job", number = 47 } }
+known = { best_known = "1889" }  # lower bound 1816
+
+[[instance]]
+name = "ta48.shop"
+sha256 = "06577bbb5a9f81fb261973284889e9a35650a2c49a1baa304a8240b19a17d6fc"
+source = { taillard = { shop = "job", number = 48 } }
+known = { best_known = "1937" }  # lower bound 1915
+
+[[instance]]
+name = "ta49.shop"
+sha256 = "ea1c1b72d88503e5d4c069e23e756775745b6b63ace995c2167fa6e12367f82e"
+source = { taillard = { shop = "job", number = 49 } }
+known = { best_known = "1958" }  # lower bound 1934
+
+[[instance]]
+name = "ta50.shop"
+sha256 = "efce7d188da14f795d7083b1f509c69ff07f3521cb6dfad6229e62d88acfab00"
+source = { taillard = { shop = "job", number = 50 } }
+known = { best_known = "1923" }  # lower bound 1837
+
+[[instance]]
+name = "ta51.shop"
+sha256 = "57cd61eb09d6fddcf68ffa65c72eb91c7de5eaffd96c2f8f091bbdfbe0630612"
+source = { taillard = { shop = "job", number = 51 } }
+known = { optimum = "2760" }
+
+[[instance]]
+name = "ta52.shop"
+sha256 = "85b115bf24cc848f2d83b86f057e21eea3d39cc13303c7cdef1cb022f3121a26"
+source = { taillard = { shop = "job", number = 52 } }
+known = { optimum = "2756" }
+
+[[instance]]
+name = "ta53.shop"
+sha256 = "364163340c309db39d20786567fb0c47e738776ecb4d25a933df8fb1a2e898c5"
+source = { taillard = { shop = "job", number = 53 } }
+known = { optimum = "2717" }
+
+[[instance]]
+name = "ta54.shop"
+sha256 = "3f71bdadd2bd01e4bae632bb8f49205b982e92ebc0c331c10f28c62cd6daa4ce"
+source = { taillard = { shop = "job", number = 54 } }
+known = { optimum = "2839" }
+
+[[instance]]
+name = "ta55.shop"
+sha256 = "451b1c56b2db321b00a26b1987ac22a12107edc087f38cb7b0bc44ca45214542"
+source = { taillard = { shop = "job", number = 55 } }
+known = { optimum = "2679" }
+
+[[instance]]
+name = "ta56.shop"
+sha256 = "387cb69a7d2bb22d92a852ed80b08e5ad1374d0d88a996fc1659eeb36e60f465"
+source = { taillard = { shop = "job", number = 56 } }
+known = { optimum = "2781" }
+
+[[instance]]
+name = "ta57.shop"
+sha256 = "7e096b10c2129ac11e051cf92604689cbcddc9e361bbd6d79c52d6b433cfbc28"
+source = { taillard = { shop = "job", number = 57 } }
+known = { optimum = "2943" }
+
+[[instance]]
+name = "ta58.shop"
+sha256 = "8359ae1602893491d6fe1166b33d95a9442553b2d6ecca36ff8dfc01fe48c2dd"
+source = { taillard = { shop = "job", number = 58 } }
+known = { optimum = "2885" }
+
+[[instance]]
+name = "ta59.shop"
+sha256 = "fa187129a476f53dec1e7dad7ab5486c21cd1e79cae09c04dc36acd2a2aa5e39"
+source = { taillard = { shop = "job", number = 59 } }
+known = { optimum = "2655" }
+
+[[instance]]
+name = "ta60.shop"
+sha256 = "d6d56b2b5e1a880df305cbd1b5dadd4e4cf943cf9b54bcd43ed45c3156de2917"
+source = { taillard = { shop = "job", number = 60 } }
+known = { optimum = "2723" }
+
+[[instance]]
+name = "ta61.shop"
+sha256 = "662a19311171bde13a461017c2a6e7b0b91bd097b9d53b06ea4c0784b5851b52"
+source = { taillard = { shop = "job", number = 61 } }
+known = { optimum = "2868" }
+
+[[instance]]
+name = "ta62.shop"
+sha256 = "35fbf06bd5b8da1de2ec80146be7e1c29a81bfcd361133a3e30b6aff90370422"
+source = { taillard = { shop = "job", number = 62 } }
+known = { optimum = "2869" }
+
+[[instance]]
+name = "ta63.shop"
+sha256 = "f47a83b609b3d2e7be29e9e0ec8d127d8007e391583ace4d9d6bdb2fd4421e11"
+source = { taillard = { shop = "job", number = 63 } }
+known = { optimum = "2755" }
+
+[[instance]]
+name = "ta64.shop"
+sha256 = "fdc0ff1b941a15c216cf3305cb127f203a47fb4a28610d67109d078511a1dd75"
+source = { taillard = { shop = "job", number = 64 } }
+known = { optimum = "2702" }
+
+[[instance]]
+name = "ta65.shop"
+sha256 = "f1b2c5c9da3f97f287686511b73b7aa069c075cf3b4104247c70eac29b33665e"
+source = { taillard = { shop = "job", number = 65 } }
+known = { optimum = "2725" }
+
+[[instance]]
+name = "ta66.shop"
+sha256 = "64424fe427b16c1c1a45af4b5aa24e0c93e32999f1972b4e121b27c150f210a2"
+source = { taillard = { shop = "job", number = 66 } }
+known = { optimum = "2845" }
+
+[[instance]]
+name = "ta67.shop"
+sha256 = "2b849ff5cfa625036dea2e83dbb572d00efc1ae56eda8616e737a32ff7fa4151"
+source = { taillard = { shop = "job", number = 67 } }
+known = { optimum = "2825" }
+
+[[instance]]
+name = "ta68.shop"
+sha256 = "fd84afd7f2eddae45c27b72a0002391c769b2cadfd00c1c8629b825913de9ebc"
+source = { taillard = { shop = "job", number = 68 } }
+known = { optimum = "2784" }
+
+[[instance]]
+name = "ta69.shop"
+sha256 = "b37a888eef7d2b5da3b57b3bbbdda568d0cad484331e55b87c1ea6fabda1a3f7"
+source = { taillard = { shop = "job", number = 69 } }
+known = { optimum = "3071" }
+
+[[instance]]
+name = "ta70.shop"
+sha256 = "f82bd93845c44ea59a0aad3f7ee124f60cea73713c35c26485732d086d23efc2"
+source = { taillard = { shop = "job", number = 70 } }
+known = { optimum = "2995" }
+
+[[instance]]
+name = "ta71.shop"
+sha256 = "a945a919a20c6b4694a737f3ef8833f53f92b68e01b8f9e08d0ac4e955680344"
+source = { taillard = { shop = "job", number = 71 } }
+known = { optimum = "5464" }
+
+[[instance]]
+name = "ta72.shop"
+sha256 = "e2b40d4ebcd3026e29a2be0fe3daaffb38c77b13882780c7cd0a735fa9baddc0"
+source = { taillard = { shop = "job", number = 72 } }
+known = { optimum = "5181" }
+
+[[instance]]
+name = "ta73.shop"
+sha256 = "062f2f62c71b18128e2abbe5defe1658584f3ce5307e62292a94ef6cfdc23e69"
+source = { taillard = { shop = "job", number = 73 } }
+known = { optimum = "5568" }
+
+[[instance]]
+name = "ta74.shop"
+sha256 = "a3dd7a1f22f5b623f0553a11343e54e0b7b43126d30d401169842e022cde4c20"
+source = { taillard = { shop = "job", number = 74 } }
+known = { optimum = "5339" }
+
+[[instance]]
+name = "ta75.shop"
+sha256 = "c598e4b1abcb966659833a7da484f291ecb10fc94b371d1077f830850104bd9b"
+source = { taillard = { shop = "job", number = 75 } }
+known = { optimum = "5392" }
+
+[[instance]]
+name = "ta76.shop"
+sha256 = "df0b73ffc2e9ab6468b96531fbe6839647bccc7754fc8a3323a34acc76a8cf74"
+source = { taillard = { shop = "job", number = 76 } }
+known = { optimum = "5342" }
+
+[[instance]]
+name = "ta77.shop"
+sha256 = "c866cf3603f4c80e938e7be7774471e6ebc42c089ba2a928738c88f87be880a9"
+source = { taillard = { shop = "job", number = 77 } }
+known = { optimum = "5436" }
+
+[[instance]]
+name = "ta78.shop"
+sha256 = "abeb407e97bf8a1e5ffa6db250dd8135423f167c9a621e42fe6f2863e43b3dcb"
+source = { taillard = { shop = "job", number = 78 } }
+known = { optimum = "5394" }
+
+[[instance]]
+name = "ta79.shop"
+sha256 = "b4c718bd6f1942719b0135c81ee2840698dbabfc81f2595624f85259bd712fcf"
+source = { taillard = { shop = "job", number = 79 } }
+known = { optimum = "5358" }
+
+[[instance]]
+name = "ta80.shop"
+sha256 = "e3ab5d49aa9b663fee2716757f4599af0656aad07e919bd46cd137171698d57c"
+source = { taillard = { shop = "job", number = 80 } }
+known = { optimum = "5183" }

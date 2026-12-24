@@ -224,6 +224,22 @@ and checks the makespan and the bound against Giffler and Thompson's.
 just bench benchmarks/shop-shifting-bottleneck.toml > target/shop-shifting-bottleneck.jsonl
 ```
 
+Three more manifests run shifting bottleneck on the public job shops of tabu search's
+manifests: `shop-shifting-bottleneck-jsplib.toml` on JSPLIB's 82 classic instances,
+`shop-shifting-bottleneck-dmu.toml` on the 80 of Demirkol, Mehta and Uzsoy, and
+`shop-shifting-bottleneck-taillard.toml` on Taillard's 80. Below the solver line each is a
+byte-for-byte copy of `shop-tabu-search-<set>.toml`: the same instances, checksums, sources,
+known values, node limit of 10,000 and time limit of 300 seconds. A test of `campion-bench`
+keeps each pair in step. The headers cite the sources and the date the known values were
+read; the tabu-search manifests list where the sources disagree. The fetched files are never
+committed.
+
+```sh
+just bench benchmarks/shop-shifting-bottleneck-jsplib.toml > target/shop-shifting-bottleneck-jsplib.jsonl
+just bench benchmarks/shop-shifting-bottleneck-dmu.toml > target/shop-shifting-bottleneck-dmu.jsonl
+just bench benchmarks/shop-shifting-bottleneck-taillard.toml > target/shop-shifting-bottleneck-taillard.jsonl
+```
+
 ## Measurements
 
 These counts are from the change that added `shop.shifting_bottleneck`, on top of commit
@@ -257,6 +273,53 @@ on an Apple M1 Max with rustc 1.98.1, were measured under load, at a load averag
 400 on 10 cores. Shifting bottleneck took a median of 1.2 ms, 11 ms, 54 ms and 0.64 s
 (range 0.12 to 0.82 s) on the four instances, and Giffler and Thompson at most 3.2 ms.
 
+### Public job shops, against tabu search
+
+Both solvers ran each public manifest with a node limit of 10,000, but the node is not the
+same unit. For shifting bottleneck it is a node of Carlier's branch and bound, summed over all
+one-machine solves; for tabu search it is one iteration, which evaluates every N5 move on the
+whole graph. The same number is not the same work, so this is a comparison at each solver's
+manifest settings, not at equal effort.
+
+These results are from the change that added the three public shifting-bottleneck manifests,
+on top of commit e9c1a342. Deviation is the makespan's excess over the entry's optimum or best
+known makespan. "Ended" counts runs that finished, that is, that no limit stopped, then runs
+that the node limit stopped and runs that the time limit stopped. Tabu search finishes only
+when its makespan meets its lower bound. A time is the median of an instance's three runs, and
+the table gives the median and the maximum of those over the set.
+
+| Set | Solver | Mean deviation | Max deviation | Reach best known | Ended (finished, node, time) | Median time | Max time |
+|---|---|---:|---:|---:|---|---:|---:|
+| JSPLIB, 82 | Tabu search | 3.77% | 26.72% (swv15) | 25 | 22, 60, 0 | 0.24 s | 1.46 s |
+| JSPLIB, 82 | Shifting bottleneck | 6.46% | 19.60% (swv03) | 23 | 82, 0, 0 | 2.3 ms | 28 ms |
+| DMU, 80 | Tabu search | 11.45% | 30.99% (dmu80) | 5 | 3, 77, 0 | 1.47 s | 3.43 s |
+| DMU, 80 | Shifting bottleneck | 16.20% | 55.18% (dmu77) | 4 | 72, 8, 0 | 25 ms | 77 ms |
+| Taillard, 80 | Tabu search | 3.85% | 10.07% (ta41) | 8 | 8, 72, 0 | 1.27 s | 4.82 s |
+| Taillard, 80 | Shifting bottleneck | 9.43% | 18.93% (ta46) | 3 | 74, 6, 0 | 21 ms | 0.15 s |
+
+Shifting bottleneck's makespan was shorter than tabu search's on 12 JSPLIB instances, equal
+on 21 and longer on 49; on DMU the counts were 16, 2 and 62, and on Taillard 2, 3 and 75. Its
+runs that finished used at most 8,372 nodes on JSPLIB (swv13), 9,993 on DMU (dmu79) and 7,473
+on Taillard (ta59).
+
+The node limit stopped shifting bottleneck on 14 instances: dmu63, dmu67, dmu69, dmu71, dmu75,
+dmu76, dmu77 and dmu80, and ta71, ta73, ta75, ta78, ta79 and ta80, six of Taillard's ten
+shops of 100 jobs. Each of these runs returned the schedule it started from: a separate
+`shop.giffler_thompson` run gave the same machine orders on all 14. Only the bound shows their work:
+the first step raised it above Giffler and Thompson's on all 8 DMU instances, and on ta73 from
+5552 to 5568, the optimum. These 8 DMU runs have the set's 8 largest deviations, from 45.77%
+to 55.18%; the other 72 deviate by at most 23.26%.
+
+Each of the six manifests ran three times, in rounds that alternated which solver went first,
+one set at a time under a shared lock that kept other timed work off the machine. The
+makespans, bounds, node counts and stops were the same in all three rounds, and tabu search's
+matched the records of `scheduling-040`, the change that added its public manifests. No run
+reported a contradiction. The runs used rustc 1.98.1 on an Apple M1 Max. One-minute load
+averages were 4.6 to 5.1 for JSPLIB, 4.6 to 78.6 for DMU and 14.7 to 29.7 for Taillard, so the
+DMU and Taillard times were measured under load. Tabu search's median time was about 100 times
+shifting bottleneck's on JSPLIB, and about 60 times on DMU and Taillard. The task evidence of
+`scheduling-042` keeps the run records and scripts.
+
 ## Choices of this implementation
 
 Adams, Balas and Zawack's paper was not available when this was written, so the following
@@ -279,8 +342,6 @@ are this implementation's choices, not claims about the paper (*Unverified*):
   Carlier's sequence topologically by its positions, would prevent the cycles instead of
   detecting them.
 - The paper's enumerative variant, SB II, is not implemented.
-- Benchmarks on the public job-shop sets belong to `shifting-bottleneck-benchmarks`
-  (`scheduling-042`).
 
 ## References
 

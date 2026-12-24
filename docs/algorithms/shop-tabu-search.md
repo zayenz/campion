@@ -268,6 +268,10 @@ just bench benchmarks/shop-tabu-search-dmu.toml > target/shop-tabu-search-dmu.js
 just bench benchmarks/shop-tabu-search-taillard.toml > target/shop-tabu-search-taillard.jsonl
 ```
 
+The shifting-bottleneck manifests of the same three sets share these entries and limits, and
+[shop-shifting-bottleneck.md](shop-shifting-bottleneck.md#public-job-shops-against-tabu-search)
+compares the two solvers' results on them.
+
 ## Later work
 
 - TSAB's back-jump list, which returns to earlier good schedules with their unexplored

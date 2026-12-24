@@ -302,4 +302,26 @@ mod tests {
         }
         fs::remove_dir_all(directory).unwrap();
     }
+
+    /// Keeps the two solvers' results on each public set comparable: everything after the
+    /// solver line, the limits and every entry with its comments, must match byte for byte.
+    #[test]
+    fn the_public_shifting_bottleneck_manifests_match_the_tabu_search_ones() {
+        let benchmarks = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks");
+        for set in ["jsplib", "dmu", "taillard"] {
+            let path = |solver: &str| benchmarks.join(format!("shop-{solver}-{set}.toml"));
+            let after_solver_line = |solver: &str| {
+                let text = fs::read_to_string(path(solver)).unwrap();
+                let (_, rest) = text.split_once("\nsolver = ").unwrap();
+                rest.split_once('\n').unwrap().1.to_owned()
+            };
+            let manifest = Manifest::load(&path("shifting-bottleneck")).unwrap();
+            assert_eq!(manifest.solver, ShiftingBottleneck.solver().id, "{set}");
+            assert_eq!(
+                after_solver_line("shifting-bottleneck"),
+                after_solver_line("tabu-search"),
+                "{set}"
+            );
+        }
+    }
 }

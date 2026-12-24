@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-042"
 key = "shifting-bottleneck-benchmarks"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,11 +21,21 @@ Reuse the instance entries, checksums, sources and values of the `benchmarks/sho
 
 ## Done when
 
-- [ ] Manifests named `benchmarks/shop-shifting-bottleneck-<set>.toml` cover the same instances as the tabu-search manifests, with the same checksums and values.
-- [ ] The manifests use the tabu-search manifests' time limits and node budgets.
-- [ ] Each manifest runs through `campion-bench` with no contradiction, and the shifting-bottleneck page compares its deviation from the best bounds and its time with tabu search's on each set.
+- [x] Manifests named `benchmarks/shop-shifting-bottleneck-<set>.toml` cover the same instances as the tabu-search manifests, with the same checksums and values.
+- [x] The manifests use the tabu-search manifests' time limits and node budgets.
+- [x] Each manifest runs through `campion-bench` with no contradiction, and the shifting-bottleneck page compares its deviation from the best bounds and its time with tabu search's on each set.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on each new manifest; a dirty-checkout warning is expected here, and the recorded run belongs to scheduling-057.
+
+## Result
+
+Three manifests run shop.shifting_bottleneck on the tabu-search manifests' 242 public job shops and limits. Mean deviation 6.46%, 16.20% and 9.43% against tabu search's 3.77%, 11.45% and 3.85%, in about a hundredth to a sixtieth of the time; the node limit stops 14 large instances at the starting schedule.
+
+Validation:
+
+- just rust: exit 0
+- just bench on each manifest, three rounds interleaved with tabu search: no contradiction, same outcomes in every round
+- Independent verifier: PASS; every published figure recomputed and 24 runs reproduced exactly
