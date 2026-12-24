@@ -3,9 +3,9 @@
 # Tasks: scheduling
 
 - Total: 59
-- Ready: 1
-- Blocked: 2
-- Done: 56
+- Ready: 2
+- Blocked: 0
+- Done: 57
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -65,6 +65,6 @@
 | [scheduling-054](tasks/054-state-that-rcpsp-max-gets-temporal-analysis-only.md) | State that RCPSP/max gets temporal analysis only | done | — |
 | [scheduling-055](tasks/055-certify-weighted-interval-scheduling-with-a-dual-of-stabbing.md) | Certify weighted interval scheduling with a dual of stabbing points | done | — |
 | [scheduling-056](tasks/056-log-a-veripb-proof-of-the-weighted-interval-scheduling-optim.md) | Log a VeriPB proof of the weighted interval scheduling optimum | done | scheduling-055 |
-| [scheduling-057](tasks/057-promote-the-job-shop-solvers-to-preview.md) | Promote the job-shop solvers to preview | ready | scheduling-038, scheduling-039, scheduling-040, scheduling-041, scheduling-042, scheduling-043 |
-| [scheduling-058](tasks/058-reach-the-job-shop-solvers-from-python.md) | Reach the job-shop solvers from Python | blocked | scheduling-057, scheduling-044 |
-| [scheduling-059](tasks/059-reach-the-job-shop-solvers-from-c.md) | Reach the job-shop solvers from C++ | blocked | scheduling-057, scheduling-045 |
+| [scheduling-057](tasks/057-promote-the-job-shop-solvers-to-preview.md) | Promote the job-shop solvers to preview | done | scheduling-038, scheduling-039, scheduling-040, scheduling-041, scheduling-042, scheduling-043 |
+| [scheduling-058](tasks/058-reach-the-job-shop-solvers-from-python.md) | Reach the job-shop solvers from Python | ready | scheduling-057, scheduling-044 |
+| [scheduling-059](tasks/059-reach-the-job-shop-solvers-from-c.md) | Reach the job-shop solvers from C++ | ready | scheduling-057, scheduling-045 |

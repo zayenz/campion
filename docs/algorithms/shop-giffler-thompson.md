@@ -1,6 +1,6 @@
 # Giffler and Thompson's algorithm
 
-Maturity: experimental. The module is `campion_shop_scheduling::giffler_thompson`, and its
+Maturity: preview. The module is `campion_shop_scheduling::giffler_thompson`, and its
 id in run records and `algorithms.toml` is `shop.giffler_thompson`. Its α|β|γ class is
 J‖Cmax. The facade reaches it as `campion::shop_scheduling::giffler_thompson` with the
 default `shop-scheduling` feature. It has no Python or C++ interface yet.
@@ -144,12 +144,18 @@ assert_eq!(schedule.into_outcome().status(), Status::Optimal);
 20 and 100 on 20, with processing times up to 99. Each known value is a best known
 makespan, the shortest of the four rules when the manifest was added; the optima are
 unknown. The manifest test solves each instance again, checks the selection and compares it
-and the lower bound with the run record. Results are not committed, and no measured figures
-are recorded yet.
+and the lower bound with the run record. Results are not committed.
 
 ```sh
 just bench benchmarks/shop-giffler-thompson.toml > target/shop-giffler-thompson.jsonl
 ```
+
+The recorded run is from commit `34cbb831`, on an Apple M1 Max with rustc 1.98.1 in the default
+release profile, at one-minute load averages of 5.1 to 9.2 on its 10 cores. It is from a clean
+checkout, and no record reports a contradiction. Under the MWKR rule the four makespans were
+881, 1,873, 3,425 and 5,985, each equal to its best known value, against lower bounds of 645,
+1,180, 2,964 and 5,582. All four are feasible, and none meets its bound. No solve took
+more than 3 ms.
 
 ## Later work
 

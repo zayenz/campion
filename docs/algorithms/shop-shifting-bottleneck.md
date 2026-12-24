@@ -1,6 +1,6 @@
 # Shifting bottleneck
 
-Maturity: experimental. The module is `campion_shop_scheduling::shifting_bottleneck`, and
+Maturity: preview. The module is `campion_shop_scheduling::shifting_bottleneck`, and
 its id in run records and `algorithms.toml` is `shop.shifting_bottleneck`. Its α|β|γ class
 is J‖Cmax. The facade reaches it as `campion::shop_scheduling::shifting_bottleneck` with the
 default `shop-scheduling` feature. It has no Python or C++ interface yet.
@@ -244,7 +244,11 @@ just bench benchmarks/shop-shifting-bottleneck-taillard.toml > target/shop-shift
 
 These counts are from the change that added `shop.shifting_bottleneck`, on top of commit
 5e5824e8. Counts repeat exactly; the task evidence of `scheduling-041` keeps the harness
-output. The recorded benchmark run belongs to the task that promotes the job-shop solvers.
+output. The recorded run of the four manifests is from commit `34cbb831`, on an Apple M1 Max
+with rustc 1.98.1 in the default release profile, at one-minute load averages of 5.1 to 9.2 on
+its 10 cores. It is from a clean checkout, and no record reports a contradiction. It gave the
+makespans, bounds and node counts of this table, with the 100-job instance optimal and the
+other three feasible.
 
 | Instance | Giffler-Thompson | Shifting bottleneck | Ratio | Bound | Makespan / bound | One-machine solves | Carlier nodes |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -318,7 +322,9 @@ reported a contradiction. The runs used rustc 1.98.1 on an Apple M1 Max. One-min
 averages were 4.6 to 5.1 for JSPLIB, 4.6 to 78.6 for DMU and 14.7 to 29.7 for Taillard, so the
 DMU and Taillard times were measured under load. Tabu search's median time was about 100 times
 shifting bottleneck's on JSPLIB, and about 60 times on DMU and Taillard. The task evidence of
-`scheduling-042` keeps the run records and scripts.
+`scheduling-042` keeps the run records and scripts. The recorded run at commit `34cbb831`
+gave the same status, stop, node count, makespan and bound on every public instance, for both
+solvers.
 
 ## Choices of this implementation
 

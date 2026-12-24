@@ -1,6 +1,6 @@
 # Tabu search with the N5 neighbourhood
 
-Maturity: experimental. The module is `campion_shop_scheduling::tabu_search`, and its id in
+Maturity: preview. The module is `campion_shop_scheduling::tabu_search`, and its id in
 run records and `algorithms.toml` is `shop.tabu_search`. Its α|β|γ class is J‖Cmax. The
 facade reaches it as `campion::shop_scheduling::tabu_search` with the default
 `shop-scheduling` feature. It has no Python or C++ interface yet.
@@ -271,6 +271,17 @@ just bench benchmarks/shop-tabu-search-taillard.toml > target/shop-tabu-search-t
 The shifting-bottleneck manifests of the same three sets share these entries and limits, and
 [shop-shifting-bottleneck.md](shop-shifting-bottleneck.md#public-job-shops-against-tabu-search)
 compares the two solvers' results on them.
+
+The recorded run of all four manifests is from commit `34cbb831`, on an Apple M1 Max with rustc
+1.98.1 in the default release profile, at one-minute load averages of 5.1 to 9.2 on its 10
+cores. It is from a clean checkout, and no record reports a contradiction. On the generated set
+the node limit stopped each run, with makespans of 802, 1,682, 3,155 and 5,739, each equal to
+its best known value, against Giffler and Thompson's 881, 1,873, 3,425 and 5,985. On the public
+sets 22 of JSPLIB's 82 runs, 3 of DMU's 80 and 8 of Taillard's 80 ended optimal, and the node
+limit stopped the rest. Their status, stop, node count, makespan and bound equal those of each
+of the three rounds of `scheduling-042`, so the results in
+[shop-shifting-bottleneck.md](shop-shifting-bottleneck.md#public-job-shops-against-tabu-search)
+stand for this commit.
 
 ## Later work
 

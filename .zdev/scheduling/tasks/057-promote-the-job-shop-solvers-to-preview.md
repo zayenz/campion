@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-057"
 key = "promote-job-shop"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "normal"
@@ -21,11 +21,22 @@ This is the second shop milestone (brief, "Order of promotion"); `scheduling-043
 
 ## Done when
 
-- [ ] A clean run of every manifest of the three solvers gives lines with `dirty` false and no contradiction.
-- [ ] `shop.giffler_thompson`, `shop.tabu_search` and `shop.shifting_bottleneck` have preview entries in `algorithms.toml` with their class, their modules are checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
-- [ ] `shop.brute_force` keeps its experimental entry, and the three pages state the measured figures and their commit.
+- [x] A clean run of every manifest of the three solvers gives lines with `dirty` false and no contradiction.
+- [x] `shop.giffler_thompson`, `shop.tabu_search` and `shop.shifting_bottleneck` have preview entries in `algorithms.toml` with their class, their modules are checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
+- [x] `shop.brute_force` keeps its experimental entry, and the three pages state the measured figures and their commit.
 
 ## Validation
 
 - Run `just rust`.
 - Run `zdev check scheduling --format json`.
+
+## Result
+
+The three job-shop solvers are at preview. All nine manifests ran at 34cbb831 from a clean checkout: 492 records, no contradiction, and results equal to scheduling-042's. The brute-force oracle stays experimental.
+
+Validation:
+
+- just rust passed
+- registry, shop scheduling, runner and bench shop tests passed
+- independent verifier recomputed the records; its two text corrections are applied
+- zdev check scheduling ok

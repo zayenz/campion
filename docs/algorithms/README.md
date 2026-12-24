@@ -117,11 +117,11 @@ One page per algorithm, grouped by family. Each page states its maturity;
 
 ## Shop scheduling
 
-- [Giffler and Thompson's algorithm (experimental)](shop-giffler-thompson.md)
+- [Giffler and Thompson's algorithm](shop-giffler-thompson.md)
 - [Johnson's rule](shop-johnson.md)
 - [NEH with Taillard's acceleration](shop-neh.md)
-- [Shifting bottleneck (experimental)](shop-shifting-bottleneck.md)
-- [Tabu search with the N5 neighbourhood (experimental)](shop-tabu-search.md)
+- [Shifting bottleneck](shop-shifting-bottleneck.md)
+- [Tabu search with the N5 neighbourhood](shop-tabu-search.md)
 
 ## Stable matching
 
