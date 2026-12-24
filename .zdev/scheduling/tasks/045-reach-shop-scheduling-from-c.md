@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-045"
 key = "shop-cpp"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,9 +21,19 @@ Follow the `campion/path_search` bridge in `bindings/cpp`. Bindings expose previ
 
 ## Done when
 
-- [ ] Each solver has a ctest on a committed fixture, and a CLI test asserts the same expected result.
-- [ ] The generated headers are committed.
+- [x] Each solver has a ctest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] The generated headers are committed.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+campion::shop_scheduling reads or builds a shop, solves flow shops with Johnson's rule and NEH, and gives the makespan lower bound; a panic comes back as SolveError::Panic, and the pages show a C++ example.
+
+Validation:
+
+- cargo clippy -p campion-ffi --all-targets --locked -- -D warnings: exit 0
+- just cpp: 19 of 19 ctests, headers current, clang-format and clang-tidy clean
+- Independent verifier: 300 random shops matched the CLI under ASan and UBSan; SIZE_MAX machines give SolveError::Panic instead of an abort

@@ -3,8 +3,8 @@
 Maturity: preview. The module is `campion_shop_scheduling::johnson`, and its id in run
 records and `algorithms.toml` is `shop.johnson`. Its α|β|γ class is F2‖Cmax. The facade
 reaches it as `campion::shop_scheduling::johnson` with the default `shop-scheduling`
-feature. Python reaches it as `campion.shop_scheduling.johnson`. It has no C++ interface
-yet.
+feature. Python reaches it as `campion.shop_scheduling.johnson` and C++ as
+`campion::shop_scheduling::johnson`.
 
 ## What it does
 
@@ -134,6 +134,39 @@ operation ids per machine, `starts`, each operation's start by operation id, and
 `makespan`; all match Rust's exactly. Everything that Rust refuses, including an instance
 outside the rule's class, raises `ValueError` with Rust's message. Python has no checker,
 so to check a result, use Rust's. The solve releases the GIL and runs to completion.
+
+## C++
+
+`campion::shop_scheduling::johnson` takes a `shop_scheduling::Instance`. This is the
+command line's fixture:
+
+```cpp
+#include <campion/shop_scheduling/Instance.hpp>
+#include <campion/shop_scheduling/Schedule.hpp>
+#include <campion/shop_scheduling/free_functions.hpp>
+
+namespace shop_scheduling = campion::shop_scheduling;
+
+std::vector<uint8_t> bytes = /* the bytes of crates/campion-shop-scheduling/tests/fixtures/two-machines.shop */;
+auto instance = shop_scheduling::Instance::read(bytes).ok().value();
+
+auto schedule = shop_scheduling::johnson(*instance).ok().value();
+// schedule->makespan() is 12, machine_orders() holds 4 0 2 5 1 3, and
+// machine_offsets() holds 0 3 6.
+```
+
+`Instance::read` reads the native shop format and `Instance::read_taillard` a Taillard
+file with one instance, both uncompressed only, unlike the command line.
+`shop_scheduling::InstanceBuilder` builds the same instance in C++: `create` takes the
+`Shop` and the number of machines, and `add_job` a span of machines and a span of
+processing times, one entry per visit. Job and operation ids are `size_t` values counting
+from zero in the order of addition. The result is a `Schedule`: `machine_orders` is a span
+of every machine's operations in the order it runs them, machine after machine, and
+machine i's order runs from `machine_offsets()[i]` up to `machine_offsets()[i + 1]`;
+`starts` gives each operation's start in operation id order, and `makespan` the makespan.
+All match Rust's exactly. An instance outside the class gives `SolveError::WrongShop` or
+`SolveError::WrongMachineCount`, the builder reports what it refuses as a `BuildError`,
+and the readers as a `ReadError`. C++ has no checker, so to check a result, use Rust's.
 
 ## Benchmarks
 

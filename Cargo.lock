@@ -250,6 +250,7 @@ dependencies = [
  "campion-path-search",
  "campion-pbqp",
  "campion-project-scheduling",
+ "campion-shop-scheduling",
  "campion-stable-matching",
  "campion-testkit",
  "diplomat",

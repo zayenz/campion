@@ -3,8 +3,8 @@
 Maturity: preview. The module is `campion_shop_scheduling::neh`, and its id in run
 records and `algorithms.toml` is `shop.neh`. Its α|β|γ class is F|prmu|Cmax: it builds
 permutation schedules only. The facade reaches it as `campion::shop_scheduling::neh` with
-the default `shop-scheduling` feature. Python reaches it as `campion.shop_scheduling.neh`.
-It has no C++ interface yet.
+the default `shop-scheduling` feature. Python reaches it as `campion.shop_scheduling.neh`
+and C++ as `campion::shop_scheduling::neh`.
 
 ## What it does
 
@@ -146,6 +146,32 @@ job `order` and its `Schedule`, the same types as Johnson's rule returns; all ma
 exactly. `shop_scheduling.makespan_lower_bound(instance)` returns the lower bound, 10
 here. A job or open shop raises `ValueError` with Rust's message. Python has no checker,
 so to check a result, use Rust's. The solve releases the GIL and runs to completion.
+
+## C++
+
+`campion::shop_scheduling::neh` takes a `shop_scheduling::Instance`, and
+`campion::shop_scheduling::makespan_lower_bound` bounds its optimum. This is the command
+line's fixture:
+
+```cpp
+#include <campion/shop_scheduling/Instance.hpp>
+#include <campion/shop_scheduling/Schedule.hpp>
+#include <campion/shop_scheduling/free_functions.hpp>
+
+namespace shop_scheduling = campion::shop_scheduling;
+
+std::vector<uint8_t> bytes = /* the bytes of crates/campion-shop-scheduling/tests/fixtures/three-machines.shop */;
+auto instance = shop_scheduling::Instance::read(bytes).ok().value();
+
+auto schedule = shop_scheduling::neh(*instance).ok().value();
+// schedule->makespan() is 15, machine_orders() holds 3 6 0 4 7 1 5 8 2, and
+// shop_scheduling::makespan_lower_bound(*instance).ok().value() is 10.
+```
+
+The instance, its builder and readers, and the `Schedule` result are those of
+[Johnson's rule](shop-johnson.md#c), and the result matches Rust's exactly. A shop other
+than a flow shop gives `SolveError::WrongShop`. C++ has no checker, so to check a result,
+use Rust's.
 
 ## Benchmarks
 
