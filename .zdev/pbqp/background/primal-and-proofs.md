@@ -605,8 +605,8 @@ the change's, with the check's split taken from the change's proof:
 | Rest: parsing, `del`, `soli`, the OPB | 1.60 [1.58–1.70] | 3.5% [3.3–3.8] |
 
 The check falls by 40%, and the ranges do not overlap. The first round, at
-a load below 10, gave both check medians, 75.74 and 45.36 s. That beats the
-predicted 33%, because the D `pol`s nearly vanish and the C `pol`s become
+a load below 10, gave both check medians, 75.74 and 45.36 s. The fall beats
+the predicted 33%, because the D `pol`s nearly vanish and the C `pol`s become
 cheaper too. VeriPB's maximum resident size is 284 MB, against 282 MB. The
 check now takes 7.8 times the logged solve's CPU time, against 12.9 times
 in the same rounds and 12.3 times in the baseline's own rounds, so the

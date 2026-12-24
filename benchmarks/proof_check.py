@@ -61,6 +61,7 @@ ALGORITHMS = [
     "dfs-bab-rii",
     "dfs-bab-wdeg-edac",
     "dfs-bab-wdeg-edac-rii",
+    "dfs-bab-wdeg-edac-rii-root",
     "hbfs-wdeg-edac",
     "dfs-bab-wdeg-edac-luby",
     "dfs-bab-wdeg-edac-alt",
