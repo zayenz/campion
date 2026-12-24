@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_shop_scheduling::neh`, and its id in run
 records and `algorithms.toml` is `shop.neh`. Its α|β|γ class is F|prmu|Cmax: it builds
 permutation schedules only. The facade reaches it as `campion::shop_scheduling::neh` with
-the default `shop-scheduling` feature. It has no Python or C++ interface yet.
+the default `shop-scheduling` feature. Python reaches it as `campion.shop_scheduling.neh`.
+It has no C++ interface yet.
 
 ## What it does
 
@@ -120,6 +121,31 @@ assert_eq!(makespan_lower_bound(&instance), 10);
 let solution = Solution::new(schedule.selection, schedule.makespan).unwrap();
 assert_eq!(instance.check(&solution), Ok(()));
 ```
+
+## Python
+
+`campion.shop_scheduling.neh` takes an `Instance`. This is the command line's fixture:
+
+```python
+from campion import shop_scheduling
+
+instance = shop_scheduling.read_shop("crates/campion-shop-scheduling/tests/fixtures/three-machines.shop")
+
+found = shop_scheduling.neh(instance)
+schedule = found.schedule
+print(found.order, [order.tolist() for order in schedule.machine_orders], schedule.starts, schedule.makespan)
+```
+
+```text
+[1 2 0] [[3, 6, 0], [4, 7, 1], [5, 8, 2]] [ 5  8 13  0  1  6  1  6 10] 15
+```
+
+The readers and `shop_scheduling.InstanceBuilder` are as the [Johnson's rule
+page](shop-johnson.md#python) describes. The result is a `PermutationSchedule` with the
+job `order` and its `Schedule`, the same types as Johnson's rule returns; all match Rust's
+exactly. `shop_scheduling.makespan_lower_bound(instance)` returns the lower bound, 10
+here. A job or open shop raises `ValueError` with Rust's message. Python has no checker,
+so to check a result, use Rust's. The solve releases the GIL and runs to completion.
 
 ## Benchmarks
 

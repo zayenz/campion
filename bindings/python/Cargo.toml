@@ -26,6 +26,7 @@ campion-network = { path = "../../crates/campion-network" }
 campion-path-search = { path = "../../crates/campion-path-search" }
 campion-pbqp = { path = "../../crates/campion-pbqp", default-features = false, features = ["proof"] }
 campion-project-scheduling = { path = "../../crates/campion-project-scheduling" }
+campion-shop-scheduling = { path = "../../crates/campion-shop-scheduling" }
 campion-stable-matching = { path = "../../crates/campion-stable-matching" }
 numpy = "0.30"
 pyo3 = "0.30"

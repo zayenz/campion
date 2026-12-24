@@ -9,6 +9,7 @@ from . import network as network
 from . import path_search as path_search
 from . import pbqp as pbqp
 from . import project_scheduling as project_scheduling
+from . import shop_scheduling as shop_scheduling
 from . import stable_matching as stable_matching
 
 @final

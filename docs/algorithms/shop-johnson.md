@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_shop_scheduling::johnson`, and its id in run
 records and `algorithms.toml` is `shop.johnson`. Its α|β|γ class is F2‖Cmax. The facade
 reaches it as `campion::shop_scheduling::johnson` with the default `shop-scheduling`
-feature. It has no Python or C++ interface yet.
+feature. Python reaches it as `campion.shop_scheduling.johnson`. It has no C++ interface
+yet.
 
 ## What it does
 
@@ -104,6 +105,35 @@ assert_eq!(schedule.makespan, 12);
 let solution = Solution::new(schedule.selection, schedule.makespan).unwrap();
 assert_eq!(instance.check(&solution), Ok(()));
 ```
+
+## Python
+
+`campion.shop_scheduling.johnson` takes an `Instance`. This is the command line's fixture:
+
+```python
+from campion import shop_scheduling
+
+instance = shop_scheduling.read_shop("crates/campion-shop-scheduling/tests/fixtures/two-machines.shop")
+
+found = shop_scheduling.johnson(instance)
+schedule = found.schedule
+print(found.order, [order.tolist() for order in schedule.machine_orders], schedule.starts, schedule.makespan)
+```
+
+```text
+[2 0 1] [[4, 0, 2], [5, 1, 3]] [ 1  4  4 10  0  1] 12
+```
+
+`shop_scheduling.read_shop` reads uncompressed files only, unlike the command line, and
+`read_jobshop` and `read_taillard` read the other two layouts.
+`shop_scheduling.InstanceBuilder("flow", 2)` builds the same instance in Python, with one
+`add_job` per job and its (machine, processing time) visits. The result is a
+`PermutationSchedule`: `order` lists the jobs in the order both machines run them, and
+`schedule` is a `Schedule` with `machine_orders`, one read-only NumPy `int64` array of
+operation ids per machine, `starts`, each operation's start by operation id, and
+`makespan`; all match Rust's exactly. Everything that Rust refuses, including an instance
+outside the rule's class, raises `ValueError` with Rust's message. Python has no checker,
+so to check a result, use Rust's. The solve releases the GIL and runs to completion.
 
 ## Benchmarks
 

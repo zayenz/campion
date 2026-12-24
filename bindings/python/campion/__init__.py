@@ -12,6 +12,7 @@ from . import (
     path_search,
     pbqp,
     project_scheduling,
+    shop_scheduling,
     stable_matching,
 )
 from ._campion import Cancellation, version
@@ -30,6 +31,7 @@ __all__ = [
     "path_search",
     "pbqp",
     "project_scheduling",
+    "shop_scheduling",
     "stable_matching",
     "version",
 ]

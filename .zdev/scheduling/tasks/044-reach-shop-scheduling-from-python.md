@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-044"
 key = "shop-python"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,9 +21,19 @@ Follow the `campion.path_search` binding (`bindings/python/campion/path_search.p
 
 ## Done when
 
-- [ ] Each solver has a pytest on a committed fixture, and a CLI test asserts the same expected result.
-- [ ] An instance built in Python and the same instance read from a file give the same results.
+- [x] Each solver has a pytest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] An instance built in Python and the same instance read from a file give the same results.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+campion.shop_scheduling reads or builds a shop, solves flow shops with Johnson's rule and NEH, and gives the makespan lower bound; stubs type the shop names, and the pages show a Python example.
+
+Validation:
+
+- cargo clippy -p campion-python --all-targets --locked -- -D warnings: exit 0
+- just python: 918 passed, ty and ruff clean
+- Independent verifier: 300 random shops matched the CLI; both stub findings fixed and rechecked

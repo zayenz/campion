@@ -11,6 +11,7 @@ mod network;
 mod path_search;
 mod pbqp;
 mod project_scheduling;
+mod shop_scheduling;
 mod stable_matching;
 
 /// A handle that stops a running solve from another thread.
@@ -75,6 +76,9 @@ mod _campion {
 
     #[pymodule_export]
     use crate::project_scheduling::project_scheduling;
+
+    #[pymodule_export]
+    use crate::shop_scheduling::shop_scheduling;
 
     #[pymodule_export]
     use crate::stable_matching::stable_matching;
