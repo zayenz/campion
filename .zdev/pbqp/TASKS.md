@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 142
-- Ready: 9
+- Ready: 8
 - Blocked: 9
-- Done: 124
+- Done: 125
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -146,7 +146,7 @@
 | [pbqp-135](tasks/135-align-register-labels-before-fusing.md) | Align register labels before fusing | primal | blocked | pbqp-134 |
 | [pbqp-136](tasks/136-make-primal-worker-setup-and-nested-local-searches-interrupt.md) | Make primal-worker setup and nested local searches interruptible | primal | done | — |
 | [pbqp-137](tasks/137-log-proofs-for-the-lap-clique-bound.md) | Log proofs for the LAP clique bound | search | done | — |
-| [pbqp-138](tasks/138-cut-per-node-proof-work-so-dfs-bab-checks-within-ten-times-i.md) | Cut per-node proof work so dfs-bab checks within ten times its solve | proofs | ready | — |
+| [pbqp-138](tasks/138-cut-per-node-proof-work-so-dfs-bab-checks-within-ten-times-i.md) | Cut per-node proof work so dfs-bab checks within ten times its solve | proofs | done | — |
 | [pbqp-139](tasks/139-align-pbqp-heuristic-config-and-exact-config-naming-with-fam.md) | Document `Config` as PBQP's name for preset configurations | — | done | — |
 | [pbqp-140](tasks/140-rerun-pbqp-promotion-comparisons-on-a-quiet-machine.md) | Rerun the close PBQP promotion calls on a quiet machine | — | ready | — |
 | [pbqp-141](tasks/141-refuse-lex-solves-whose-trailing-components-leave-i64-instea.md) | Refuse `Lex` solves whose trailing components leave i64 instead of clamping them | — | done | — |

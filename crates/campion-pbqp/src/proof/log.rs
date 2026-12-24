@@ -8,12 +8,15 @@
 //!
 //! - **D**, objective minus the reparametrised costs at the node ≥ offset +
 //!   c₀. D₀ is the normalisation step. A node's D is its parent's, or D₀ at
-//!   the root, and takes in the node's moves since by one `pol` before each
-//!   bound step and when the node opens. Its multipliers are the whole Δ, so
-//!   it holds everywhere; only which literals are false depends on the path.
+//!   the root, and takes in the node's moves since by one `pol` when a step
+//!   reads it: when the node opens, when the root ends, or for a clique-slot
+//!   step. Its multipliers are the whole Δ, so it holds everywhere; only
+//!   which literals are false depends on the path.
 //! - **S**, the last logged solution's objective ≤ cost − 1.
 //! - **C = D + K·S**, which reads −Σ r·l ≥ c₀ + 1 − top over the residuals r,
-//!   K times the objective minus D, kept while D and S stay the same.
+//!   K times the objective minus D, kept while S stays the same. Each bound
+//!   step takes the moves since into C by one `pol`, ahead of D, so a
+//!   removal by the bound costs one `pol`, not two.
 //!
 //! K is 1 unless the search runs on an instance scaled by K for VAC. Then D₀
 //! is multiplied by K before the root's moves, every D bounds K times the
@@ -276,7 +279,7 @@ struct State<'a, W: Write, C: LoggedCost> {
     /// The objective ≤ cost − 1 of every logged solution, in the core set,
     /// which a dominance step proves under its witness.
     solutions: Vec<ConstraintId>,
-    /// The moves since the propagating node's D was derived.
+    /// The moves that the propagating node's D and C have not taken in.
     moves: Moves,
     /// The residuals of the propagating node's D with its pending moves.
     residuals: Residuals,
@@ -958,18 +961,18 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
         solution
     }
 
-    /// Takes the moves since the propagating node's D into a new D, and
-    /// derives its C under `solution`, whose id it returns.
+    /// Takes the propagating node's moves into its D and C, and derives its
+    /// C under `solution` unless it holds it, whose id it returns.
     fn derive_bound_step(&mut self, solution: LoggedSolution) -> Result<ConstraintId, ProofError> {
         let terms = self.take_moves()?;
         let node = self.node.as_mut().expect(PROPAGATING);
         node.take_moves(&mut self.proof, terms)?;
-        Ok(node.derive_bound_step(&mut self.proof, solution, self.scale)?)
+        node.derive_bound_step(&mut self.proof, solution, self.scale)
     }
 
-    /// Returns the constraints and multipliers that take the moves since the
-    /// propagating node's D, and the cancellations that keep it clean, into
-    /// a new D, and forgets the moves.
+    /// Returns the constraints and multipliers that take the propagating
+    /// node's moves, and the cancellations that keep D clean, into its D and
+    /// C, and forgets the moves.
     fn take_moves(&mut self) -> Result<Vec<(ConstraintId, u128)>, ProofError> {
         self.clean_up()?;
         Ok(self.moves.take(&self.encoding.layout, &self.introduced))
@@ -1147,11 +1150,9 @@ impl<'a, W: Write, C: LoggedCost> State<'a, W, C> {
     /// Δ-certificate. The root shares it with the conclusion of a stopped
     /// search, so it never deletes it.
     fn derive_root_bound(&mut self) -> Result<ConstraintId, ProofError> {
-        let terms = self.take_moves()?;
-        let root = self.node.as_mut().expect("the root propagates");
-        root.take_moves(&mut self.proof, terms)?;
-        root.derived.is_owned = false;
-        Ok(root.derived.id)
+        let derived = self.derive_current()?;
+        self.node.as_mut().expect("the root propagates").share_derived();
+        Ok(derived)
     }
 
     /// Derives objective ≥ offset + ⌈c₀/K⌉ from the root's D, `root_bound`,
@@ -1291,8 +1292,8 @@ enum Multiplied {
 }
 
 /// The net multiplier of each constraint over the moves since the
-/// propagating node's D was derived. A deterministic order keeps the proof
-/// the same from run to run.
+/// propagating node's last take. A deterministic order keeps the proof the
+/// same from run to run.
 #[derive(Debug, Default)]
 struct Moves(BTreeMap<Multiplied, i128>);
 

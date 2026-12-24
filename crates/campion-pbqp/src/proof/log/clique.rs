@@ -257,13 +257,12 @@ impl<W: std::io::Write, C: LoggedCost> State<'_, W, C> {
         })
     }
 
-    /// Takes the moves since the propagating node's D into a new D and
-    /// returns its id.
+    /// Takes every move of the propagating node that D lacks into a new D,
+    /// and returns its id.
     pub(super) fn derive_current(&mut self) -> Result<ConstraintId, ProofError> {
         let terms = self.take_moves()?;
         let node = self.node.as_mut().expect(PROPAGATING);
-        node.take_moves(&mut self.proof, terms)?;
-        Ok(node.derived.id)
+        node.derive(&mut self.proof, terms)
     }
 
     /// Writes D `derived` plus the terms of `cliques`, without the

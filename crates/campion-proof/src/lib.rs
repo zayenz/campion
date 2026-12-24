@@ -273,6 +273,31 @@ impl Pol {
         })
     }
 
+    /// Returns the sum of the constraints with their positive factors, added
+    /// in a balanced tree, `a b + c d + +` for four, leaving out a factor of 1.
+    ///
+    /// VeriPB 3.0.2 adds by merging the second operand into a copy of the
+    /// first. Over constraints that share few literals, [`sum`](Self::sum)
+    /// copies each term once for every term after it, and this sum copies
+    /// each about log₂ n times.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `terms` is empty or a factor is zero.
+    pub fn balanced_sum(terms: &[(ConstraintId, u128)]) -> Self {
+        fn push(pol: Option<Pol>, terms: &[(ConstraintId, u128)]) -> Pol {
+            match terms {
+                [] => panic!("a pol sum adds at least one constraint"),
+                [(id, factor)] => pol.map_or_else(|| Pol::from(*id), |pol| pol.then(id)).times(*factor),
+                _ => {
+                    let (left, right) = terms.split_at(terms.len() / 2);
+                    push(Some(push(pol, left)), right).then('+')
+                }
+            }
+        }
+        push(None, terms)
+    }
+
     /// Returns `self` plus `other`: `… other +`.
     pub fn plus(self, other: impl Into<Pol>) -> Self {
         self.then(other.into()).then('+')
@@ -843,6 +868,20 @@ mod tests {
     #[should_panic(expected = "at least one constraint")]
     fn pol_refuses_an_empty_sum() {
         Pol::sum([]);
+    }
+
+    #[test]
+    fn a_balanced_sum_adds_halves() {
+        let terms = [(id(1), 1), (id(2), 2), (id(3), 1), (id(4), 1), (id(5), 3)];
+        assert_eq!(Pol::balanced_sum(&terms[..1]).to_string(), "1");
+        assert_eq!(Pol::balanced_sum(&terms[..4]).to_string(), "1 2 2 * + 3 4 + +");
+        assert_eq!(Pol::balanced_sum(&terms).to_string(), "1 2 2 * + 3 4 5 3 * + + +");
+    }
+
+    #[test]
+    #[should_panic(expected = "at least one constraint")]
+    fn pol_refuses_an_empty_balanced_sum() {
+        Pol::balanced_sum(&[]);
     }
 
     fn id(number: u64) -> ConstraintId {

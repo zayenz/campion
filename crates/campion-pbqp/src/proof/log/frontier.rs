@@ -265,9 +265,9 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
             .into_iter()
             .collect();
         let derivation = if is_root {
-            Derivation::Live(scope.derived.id)
+            Derivation::Live(scope.derived().id)
         } else {
-            stale.extend(scope.derived.owned_id());
+            stale.extend(scope.derived().owned_id());
             if is_first {
                 Derivation::FromRoot(terms)
             } else {

@@ -462,6 +462,171 @@ timed out before, checked in 189 s (`dfs-bab-rii`, 1158.7 MB) and 161 s
 (`dfs-bab-wdeg-edac-rii`, 1197.7 MB). DEE stays slow, at 131.7 s for a
 37.9 MB proof; this task did not measure where its time goes.
 
+## Measured per-node proof work (pbqp-138)
+
+*(Measured, partly under load, pbqp-138)*: VeriPB 3.0.2 on the `dfs-bab`
+proof of CELAR6-SUB0.wcsp (5,739 nodes, optimum 159), written by the
+release build of commit 0e2b67ed, on the M1 Max (10 cores) with rustc
+1.98.1. The one-minute load, recorded before and after every run, was 174
+to 364 for the baseline's rounds. In the three rounds after the change it
+was 4 to 9 in the first and up to 141 in the other two. So every reading of
+the baseline's rounds, and those of the later rounds from the second
+round's first check on, are measured under load. At a load above 170 a
+single-threaded run's wall time stretches two to three times and varies
+with the load, so the primary timing is CPU time, user plus system from
+`/usr/bin/time -l`, for the check and the logged solve alike; wall times
+are in the evidence. Each variant ran in three rounds, interleaved in a
+fixed order, and each run took the shared measurement lock; figures are the
+median with the range in brackets. The counts are deterministic and are the
+primary evidence. The scripts (counts, ablation, profile split, timing
+harness) and the raw results are in the task's evidence directory, outside
+git.
+
+**Per node at 0e2b67ed.** The proof is 150.35 MB. A C `pol` has the last
+solution among its operands; a D `pol` adds the node's moves to the
+previous D.
+
+| Metric | Total | Per node |
+| --- | ---: | ---: |
+| Proof bytes | 150,350,343 | 26,198 |
+| `pol` | 107,930 | 18.81 (6,838 B) |
+| of them C `pol`s, D + K·S | 53,352 | 9.30 |
+| of them D `pol`s | 54,577 | 9.51 |
+| Hinted RUP | 398,914 | 69.51 (17,065 B) |
+| of them hinted by one C | 393,214 | 68.52 |
+| Hint-free RUP (the root's `rup >= 0`) | 1 | |
+| `del` | 55,295 | 9.63 |
+| `soli` | 9 | |
+| VeriPB CPU s | 81.77 [80.98–82.91] | 14.2 ms |
+
+A C has 71.9k nonzero coefficients on average and a D 49.1k; a D `pol`
+adds 1.4k sparse terms to the previous D. The RUPs hinted by C read 2.81e10
+C terms in all, 71.5k each. The hints number 602,377, 1.5 per RUP, with no
+duplicates. Of the 393,202 removal clauses that rest on C, 159,723 (40.6%)
+are read later: 197,615 times as hints and 784,065 times as `pol`
+operands of cancellations.
+
+**Time by step kind.** VeriPB 3.0.2 reports only its total time, so each
+kind was turned into unchecked assumptions with the same constraint ids:
+P_R assumes every hinted RUP (`a C ;`), P_RC also replaces every C `pol`
+by `a >= 0 ;`, and P_RP every `pol`. Each variant is accepted with the
+same conclusion as the proof, and inserting one more `a` line makes
+VeriPB reject P_R, so the ids stay aligned. The shares are differences
+within each round.
+
+| Share | Computed as | CPU s | Share of the check |
+| --- | --- | --- | --- |
+| Hinted RUP | P0 − P_R | 30.52 [29.75–31.29] | 37.3% [36.7–37.7] |
+| C `pol`s | P_R − P_RC | 25.87 [25.87–26.22] | 31.6% [31.6–32.0] |
+| D `pol`s | P_RC − P_RP | 23.51 [23.46–23.64] | 28.8% [28.5–29.0] |
+| Rest: parsing, `del`, `soli`, the OPB | P_RP | 1.87 [1.76–1.90] | 2.3% [2.1–2.4] |
+
+The split has limits. RUP cost scales with the size of C, so a `pol`
+change also changes RUP cost. A line's parsing is charged to its kind.
+P_RC and P_RP keep fewer dense constraints alive, so cheaper deletions are
+charged to the `pol`s. The per-RUP reset of the assignment is in the RUP
+share. And the split does not predict a change's saving, since a change
+reshapes the proof; only re-measuring does.
+
+**Profile cross-check.** One `/usr/bin/sample` run on the proof, untimed,
+put 58.0% of the samples in the `pol` rule's computation, 37.0% in the RUP
+rule's, 4.0% in parsing and 0.1% in deletions, which agrees with the
+ablation. Most `pol` samples are in adding two constraints. VeriPB 3.0.2
+adds by merging the second operand's terms into a copy of the first, and
+converts each coefficient of the second through a big integer on the way;
+each operand that a `pol` names is first cloned from the database. A `pol`
+therefore costs about the size of every operand and of each intermediate
+sum, not the number of `pol` lines.
+
+**No-gos from counts.**
+
+- **Minimising hint lists.** Only 5,700 RUPs, one per node, have sparse
+  hints; simulating VeriPB's hinted propagation, they read 5.88M terms
+  against 5.48M for an ideal order, and every RUP hinted by C has that one
+  hint. The bound is about 0.4M of 2.8e10 term reads, under 0.01%.
+- **Reusing an earlier C unchanged.** The C before a batch of removals
+  refutes 5,214 of 391,855 removals and all of only 660 of 53,340 batches
+  (1.2%).
+- **One D and C per propagation fixpoint.** The next C would refute 47,771
+  of 50,473 batches (94.6%), but the rest need fallback derivations, and
+  cancellations make the removal clauses circular, which needs snapshot
+  and fallback machinery.
+- **A smaller C.** Weakening about 72k terms per `pol` would write about
+  37 GB of `w` steps; the sparse part of a D `pol` is only 1.4k terms.
+
+**The change: one `pol` per removal by the bound.** The change that
+carries the bound step through moves, on top of commit 0e2b67ed, keeps C
+while S stays the same. Each bound step adds the moves since the last step
+to the previous C by one `pol`. D takes the same moves in by one `pol` only
+when a step reads D: when the node opens, when the root ends, or for a
+clique-slot step. The search is unchanged. Plain and logged solves
+visit 5,739 nodes before and after, and every proof of `just proof-check
+benchmarks/pbqp-proof.toml 1800` is accepted (156 of 156), with equal
+plain and logged node counts for every finished solve.
+
+| Metric | 0e2b67ed | After the change | Per node after |
+| --- | ---: | ---: | ---: |
+| Proof bytes | 150,350,343 | 153,361,399 | 26,723 |
+| `pol` | 107,930 | 55,532 | 9.68 (7,428 B) |
+| of them C `pol`s | 53,352 | 53,352 | 9.30 |
+| of them carried from the previous C | 0 | 50,878 | 8.87 |
+| of them D `pol`s | 54,577 | 2,179 | 0.38 |
+| `pol` operands | 3,087,805 | 3,364,577 | 586 |
+| Hinted RUP | 398,914 | 398,914 | 69.51 |
+| `del` | 55,295 | 55,291 | 9.63 |
+
+The plan predicted a 33% saving: 0.55 times the 60.4% `pol` share. The
+first build fell short because it wrote each sum the way 0e2b67ed did, the
+terms left to right and the dense constraint last. In a single untimed
+reading its check took 73.4 s of CPU, about 10% under the baseline
+median. Its 2,180 D `pol`s, which add the moves since the node opened,
+took 12.0 s (P_RC − P_RP). Each operand of a left-to-right sum is merged
+into the growing sum, so the cost rises with the square of the terms
+added. The change therefore writes the dense constraint first and adds
+the sparse terms to it as one balanced sum, which
+`Pol::balanced_sum` in campion-proof writes. The proof keeps the same
+lines and the same size; only the order within each `pol` differs.
+
+**Measured effect.** Three rounds, the baseline binary interleaved with
+the change's, with the check's split taken from the change's proof:
+
+| Run | 0e2b67ed, CPU s | After the change, CPU s |
+| --- | ---: | ---: |
+| VeriPB check | 75.74 [72.85–77.64] | 45.36 [44.84–48.07] |
+| Logged solve | 5.87 [5.86–6.23] | 5.81 [5.79–5.93] |
+| Plain solve | 0.41 [0.40–0.41] | 0.41 [0.40–0.43] |
+| Check ÷ logged solve | 12.9× | 7.8× |
+
+| Share after the change | CPU s | Share of the check |
+| --- | --- | --- |
+| Hinted RUP | 26.80 [26.40–29.91] | 59.1% [58.9–62.2] |
+| C `pol`s | 15.87 [15.61–15.89] | 35.0% [32.5–35.4] |
+| D `pol`s | 0.97 [0.95–0.99] | 2.2% [2.0–2.2] |
+| Rest: parsing, `del`, `soli`, the OPB | 1.60 [1.58–1.70] | 3.5% [3.3–3.8] |
+
+The check falls by 40%, and the ranges do not overlap. The first round, at
+a load below 10, gave both check medians, 75.74 and 45.36 s. That beats the
+predicted 33%, because the D `pol`s nearly vanish and the C `pol`s become
+cheaper too. VeriPB's maximum resident size is 284 MB, against 282 MB. The
+check now takes 7.8 times the logged solve's CPU time, against 12.9 times
+in the same rounds and 12.3 times in the baseline's own rounds, so the
+ten-times target is met.
+
+The logged solve is not slower. The first balanced build built each sum
+by nesting string copies and summed the lag of D in an ordered map. Its
+logged solve retired 59.0e9 instructions against 54.2e9 for 0e2b67ed (+9%),
+and took 6.56 s of CPU against 5.96 s in its rounds. The change writes
+each balanced sum into one string, and sums the lag once, when a `pol`
+reads it. It writes the same proof byte for byte and retires 52.4e9
+instructions (−3%).
+
+**Stopping rule.** G0 built the change: the predicted 33% exceeds 10%.
+G1 kept it, since the check fell by 40% with no overlap. The check is
+also within ten times the logged solve, so the rule stops here. The lazy
+removal clauses (change B) were not built, although the hinted RUPs now
+take 59.1% of the check and G2's estimate, 0.59 × 59.1% = 35%, would
+have passed its gate.
+
 ## Q1. Encoding PBQP in pseudo-Boolean form
 
 **(a) Local-polytope encoding.** This is the tuple encoding with which CPLEX

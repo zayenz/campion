@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-138"
 key = "proof-per-node-work"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -36,8 +36,8 @@ Other candidates from earlier notes: one D/C pol per propagation fixpoint and a 
 
 ## Done when
 
-- [ ] The background file records VeriPB's time on the CELAR6-SUB0 dfs-bab proof split between pol and hinted RUP by ablation, with checker seconds, proof bytes, pols and RUPs per search node, and the measured effect of each change tried.
-- [ ] If a change helps, it is in the logger, all proofs of benchmarks/pbqp-proof.toml still check, and the section states check time against logged solve time before and after; otherwise the section states the measured no-go against the 10× target.
+- [x] The background file records VeriPB's time on the CELAR6-SUB0 dfs-bab proof split between pol and hinted RUP by ablation, with checker seconds, proof bytes, pols and RUPs per search node, and the measured effect of each change tried.
+- [x] If a change helps, it is in the logger, all proofs of benchmarks/pbqp-proof.toml still check, and the section states check time against logged solve time before and after; otherwise the section states the measured no-go against the 10× target.
 
 ## Validation
 
@@ -45,3 +45,14 @@ Other candidates from earlier notes: one D/C pol per propagation fixpoint and a 
 - Run `just veripb`.
 - Run `just proof-check`.
 - Run 3 interleaved rounds per variant and report the median and range; record the load before and after each run and mark readings above the core count as measured under load.
+
+## Result
+
+Each removal by the bound now writes one pol instead of two, and each pol adds its sparse terms as a balanced sum. On CELAR6-SUB0 VeriPB's check falls from 75.7 to 45.4 CPU s (12.9 to 7.8 times the logged solve, target ten) with the same search. The stopping rule ended the task before lazy removal clauses.
+
+Validation:
+
+- just check: exit 0 before the rebase; clippy for the workspace and tests of the five affected crates after it
+- just proof-check benchmarks/pbqp-proof.toml 1800 on the rebased code: 156 accepted, 0 rejected; 13 of 13 with root-only RII
+- just veripb: exit 0
+- Independent verifier: logger sound, counts reproduced exactly, check 7.2 times the logged solve in its own round; its two prose corrections applied

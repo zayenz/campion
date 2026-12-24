@@ -3,8 +3,7 @@
 //! documentation](super) describes.
 
 use std::collections::BTreeMap;
-use std::io::{self, Write};
-use std::iter;
+use std::io::Write;
 use std::num::NonZeroU32;
 
 use campion_proof::{ConstraintId, Literal, Pol, ProofWriter};
@@ -41,11 +40,21 @@ impl Held {
 }
 
 /// What one search node derived, open or propagating.
+///
+/// D is `derived` plus the terms of `lag`. A bound step takes the node's
+/// moves into C, which holds D's terms, and only into the lag of D, so that
+/// a removal by the bound writes one `pol`; [`derive`](Self::derive) writes
+/// D's own when a step reads D. Only the propagating node holds a lag, since
+/// `derive` empties it when the node opens. The lag names only constraints
+/// that outlive it: the clauses of the node and its ancestors, and what the
+/// log keeps for the whole proof.
 #[derive(Debug)]
 pub(super) struct Scope {
-    /// D at the node.
-    pub(super) derived: Held,
-    /// C, D + K·S, valid while D and S stay the same.
+    /// D at the node without the lag.
+    derived: Held,
+    /// The terms that D took in since `derived`, in the order taken.
+    lag: Vec<(ConstraintId, u128)>,
+    /// C, D + K·S, valid while S stays the same.
     bound_step: Option<Held>,
     /// The clauses of the node's removals below the root, which hold only
     /// while the node is open.
@@ -65,6 +74,7 @@ impl Scope {
     pub(super) fn new(derived: Held, records: bool) -> Self {
         Self {
             derived,
+            lag: Vec::new(),
             bound_step: None,
             clauses: Vec::new(),
             recorded: records.then(BTreeMap::new),
@@ -75,7 +85,8 @@ impl Scope {
     /// Returns the scope of a child, which starts from this node's D and C.
     fn child(&self) -> Self {
         Self {
-            derived: Held::shared(self.derived.id),
+            derived: Held::shared(self.derived().id),
+            lag: Vec::new(),
             bound_step: self.bound_step.map(|step| Held::shared(step.id)),
             clauses: Vec::new(),
             recorded: self.recorded.as_ref().map(|_| BTreeMap::new()),
@@ -83,8 +94,15 @@ impl Scope {
         }
     }
 
-    /// Takes `terms`, moves and cancellations, into a new D, and deletes the
-    /// old D and C if the node derived them.
+    /// Returns D of a node whose terms are all in `derived`, as an open
+    /// node's are.
+    pub(super) fn derived(&self) -> Held {
+        debug_assert!(self.lag.is_empty(), "an open node's D took in its moves");
+        self.derived
+    }
+
+    /// Takes `terms`, moves and cancellations, into D, and into C by one
+    /// `pol` if the node holds C, deleting the old C if the node derived it.
     pub(super) fn take_moves(
         &mut self,
         proof: &mut ProofWriter<impl Write>,
@@ -93,34 +111,71 @@ impl Scope {
         if terms.is_empty() {
             return Ok(());
         }
-        if let Some(recorded) = &mut self.recorded {
-            for &(id, amount) in &terms {
+        if let Some(previous) = self.bound_step {
+            let sum = plus_terms(previous.id, &terms);
+            self.bound_step = Some(Held::owned(proof.pol(&sum)?));
+            proof.delete(previous.owned_id())?;
+        }
+        self.add_to_lag(terms)
+    }
+
+    /// Takes `terms` and the lag into a new D, deleting the old D if the
+    /// node derived it, and returns its id. C stays if `terms` is empty.
+    /// Otherwise the node drops it rather than carry it: a later bound
+    /// step derives it from the new D at the same one `pol`, and only if a
+    /// step reads it.
+    pub(super) fn derive(
+        &mut self,
+        proof: &mut ProofWriter<impl Write>,
+        terms: Vec<(ConstraintId, u128)>,
+    ) -> Result<ConstraintId, ProofError> {
+        if !terms.is_empty() {
+            proof.delete(self.forget_bound_step())?;
+        }
+        self.add_to_lag(terms)?;
+        if self.lag.is_empty() {
+            return Ok(self.derived.id);
+        }
+        let previous = self.derived;
+        let lag = summed(std::mem::take(&mut self.lag))?;
+        self.derived = Held::owned(proof.pol(&plus_terms(previous.id, &lag))?);
+        proof.delete(previous.owned_id())?;
+        Ok(self.derived.id)
+    }
+
+    /// Marks D as shared, so that the node never deletes it.
+    pub(super) fn share_derived(&mut self) {
+        self.derived.is_owned = false;
+    }
+
+    /// Adds `terms` to the lag, and to the record under HBFS.
+    fn add_to_lag(&mut self, terms: Vec<(ConstraintId, u128)>) -> Result<(), ProofError> {
+        for (id, amount) in terms {
+            if let Some(recorded) = &mut self.recorded {
                 let sum = recorded.entry(id).or_default();
                 *sum = checked::add_factors(*sum, amount)?;
             }
+            self.lag.push((id, amount));
         }
-        let previous = self.derived;
-        // VeriPB adds each term to the sum so far, so the dense D goes last,
-        // after the sparse terms.
-        let sum = Pol::sum(terms.into_iter().chain(iter::once((previous.id, 1))));
-        self.derived = Held::owned(proof.pol(&sum)?);
-        let stale = previous.owned_id().into_iter().chain(self.forget_bound_step());
-        Ok(proof.delete(stale)?)
+        Ok(())
     }
 
     /// Derives C, D + K·S, under `solution` and K = `scale` unless the node
-    /// holds it, and returns its id.
+    /// holds it, and returns its id. The lag stays, since C holds its terms
+    /// without D's own `pol`.
     pub(super) fn derive_bound_step(
         &mut self,
         proof: &mut ProofWriter<impl Write>,
         solution: LoggedSolution,
         scale: NonZeroU32,
-    ) -> io::Result<ConstraintId> {
+    ) -> Result<ConstraintId, ProofError> {
         if let Some(step) = self.bound_step {
             return Ok(step.id);
         }
+        self.lag = summed(std::mem::take(&mut self.lag))?;
+        let derived = plus_terms(self.derived.id, &self.lag);
         let scaled_solution = Pol::from(solution.id).times(u128::from(scale.get()));
-        let step = proof.pol(&Pol::from(self.derived.id).plus(scaled_solution))?;
+        let step = proof.pol(&derived.plus(scaled_solution))?;
         self.bound_step = Some(Held::owned(step));
         Ok(step)
     }
@@ -138,6 +193,31 @@ impl Scope {
             .filter_map(Held::owned_id)
             .chain(self.clauses)
     }
+}
+
+/// Returns `dense` plus the sum of `terms`, in the shape that VeriPB checks
+/// fastest: the sparse terms in a [balanced sum](Pol::balanced_sum), added to
+/// the dense constraint once, as the second operand, since VeriPB 3.0.2
+/// converts each coefficient of the second operand as it merges it.
+fn plus_terms(dense: ConstraintId, terms: &[(ConstraintId, u128)]) -> Pol {
+    if terms.is_empty() {
+        return Pol::from(dense);
+    }
+    Pol::from(dense).plus(Pol::balanced_sum(terms))
+}
+
+/// Returns `terms` with one term per constraint, its factors summed, in the
+/// order of the constraints.
+fn summed(mut terms: Vec<(ConstraintId, u128)>) -> Result<Vec<(ConstraintId, u128)>, ProofError> {
+    terms.sort_unstable_by_key(|&(id, _)| id);
+    let mut sums: Vec<(ConstraintId, u128)> = Vec::with_capacity(terms.len());
+    for (id, amount) in terms {
+        match sums.last_mut() {
+            Some((last, sum)) if *last == id => *sum = checked::add_factors(*sum, amount)?,
+            _ => sums.push((id, amount)),
+        }
+    }
+    Ok(sums)
 }
 
 /// The clause ¬P of a closed or pruned child of a node, with the child's
@@ -326,7 +406,7 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
     fn open(&mut self, branched: NodeId, constant: C) -> Result<(), ProofError> {
         let terms = self.take_moves()?;
         let mut scope = self.node.take().expect(PROPAGATING);
-        scope.take_moves(&mut self.proof, terms)?;
+        scope.derive(&mut self.proof, terms)?;
         let mark = self.trail.mark();
         let bound = match &mut self.frontier {
             Some(frontier) => frontier.open(self.frames.is_empty(), constant, mark),
@@ -478,7 +558,7 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
             };
             if let Some(record) = slot {
                 let constant = self.encoding.try_scalar(constant)?;
-                let (slot_hints, step) = self.slot_refutation(&record, scope.derived.id, constant)?;
+                let (slot_hints, step) = self.slot_refutation(&record, scope.derived().id, constant)?;
                 hints.extend(slot_hints);
                 slot_step = step;
             } else {
@@ -526,11 +606,11 @@ impl<W: Write, C: LoggedCost> State<'_, W, C> {
         self.undo_to(mark);
         while let Some(Frame { mut scope, nogoods, .. }) = self.frames.pop() {
             if self.frames.is_empty() {
-                let mut root = Scope::new(scope.derived, false);
+                let mut root = Scope::new(scope.derived(), false);
                 // DFS returns to the root's slot floor, which its last
                 // evaluation proves.
                 root.slot = scope.slot.take();
-                scope.derived.is_owned = false;
+                scope.share_derived();
                 self.node = Some(root);
             }
             self.proof.delete(scope.into_owned().chain(clauses(&nogoods)))?;
