@@ -526,6 +526,22 @@ tracks and parallel search multiplies an engine whose bound is the limiter.
   (pbqp-096) are parked behind it. Closing OpenGM HDF5 input (pbqp-093) is
   proposed and waits for the user, because it would reverse the decision of
   2026-11-10 in D8.
+- Outcome of pbqp-095 (2026-12-24, [hard-track.md](background/hard-track.md)
+  §7). Root gaps dominate: of the 14 misses, 9 are root gaps (six
+  ProteinFolding instances, 1UBI.13p.19aa, grid20x20.f10, had14), 3 late
+  incumbents (CELAR6-SUB4, CELAR7-SUB3, graph06) and 2 slow searches.
+  A root-only integer TRW-S prototype passes the Δ-certificate checker. On
+  the root gaps it never passes VAC when started from the EDAC root, and
+  adds at most 4 to the ProteinFolding bounds when started from the VAC
+  root, far below the build criterion, so **no root TRW-S step is built**.
+  Root VAC already leaves less than 2% on the six ProteinFolding instances
+  and 1UBI.13p.19aa; pbqp-089's stress report should include it.
+  On grid20x20.f10 and had14 VAC and TRW-S stop at the same bound, 77–78%
+  below the best known cost; for had14 the LAP clique slot is the existing
+  candidate. A warm-start run on the three late incumbents is proposed as a
+  follow-up. The result gives no reason to unpark pbqp-091, pbqp-092,
+  pbqp-094 or pbqp-096: none of them addresses a root gap or a late
+  incumbent.
 
 The reasons:
 
@@ -560,7 +576,7 @@ after it is promoted.
 | S3: HBFS and parallelism | Sequential HBFS on the open-node record and path store; a DFS restart policy for ordering robustness; portfolio with the shared incumbent; parallel HBFS with the open list as the work pool; deterministic mode by bulk-synchronous HBFS rounds (D12) | Speedup curves on both tracks; deterministic mode reproduces results bit for bit; sequential HBFS proofs check. Met: deterministic mode and HBFS proofs (pbqp-066, pbqp-060), and the curves on both tracks, measured under load, with `pbqp.phbfs_wdeg_edac` chosen for promotion (pbqp-067, [parallel-speedup.md](background/parallel-speedup.md)) |
 | S4: primal side | Anytime traces and primal-integral recording in the harness; descent and tabu on gain vectors; the D7 discrepancy limit; LNS through assumptions; beam RN; elimination-order helper (D10) | Primal integral and time to best-known solution improve on both tracks. Measured under load (pbqp-077, two tracks, since the layout manifest does not exist yet): met by descent, LNS and fusion against RN, and by `pbqp.portfolio_primal` against the sequential default. `pbqp.dfs_bab_wdeg_edac_ls` meets it except for pairwise time to best-known. Chosen for promotion in pbqp-078: `pbqp.fusion` and `pbqp.dfs_bab_wdeg_edac_ls`. Both choices rest on margins that load could flip. LNS leads fusion on every load-independent count, so a load-free compiler rerun may choose it ([primal-and-proofs.md](background/primal-and-proofs.md)) |
 | S5b: further bounds and search | Restricted DEE, with its dominance proof step; VACε at the root and to a depth limit on a scaled instance; VAC-based branching and RASPS upper bounds; the LAP clique bound with its proof (pbqp-100, pbqp-137); decomposition during search (DDS), with the root component split as its depth-0 case (user, 2026-11-23; [decomposition-during-search.md](background/decomposition-during-search.md)), as an optional experiment; from question 15, dynamic interchangeable-register symmetry during DFS (pbqp-085, optional) and a stronger lower bound on the colouring core of flat register-allocation instances. CABS/DP is not built (2026-12-12) | Measured gap closure against toulbar2, ranked on the pairwise, compiler and layout tracks with equal weight, with the hard track as a separate stress report (pbqp-089) |
-| S7: later | The hard-track diagnosis first (pbqp-095, not waiting for S5b), with a root-only TRW-S bound written into the same Δ state only if root gaps dominate; parked behind it: DFS work stealing by path replay (delayed from S3), listener-based incremental reuse across edits, sparse and structured matrices if measurements justify them, and merging parallel proofs; OpenGM hdf5 awaits the user's decision (2026-12-12) | Chosen per item |
+| S7: later | The hard-track diagnosis first (pbqp-095, not waiting for S5b; done 2026-12-24: root gaps dominate, but TRW-S does not beat root VAC, so no TRW-S step is built); parked behind it: DFS work stealing by path replay (delayed from S3), listener-based incremental reuse across edits, sparse and structured matrices if measurements justify them, and merging parallel proofs; OpenGM hdf5 awaits the user's decision (2026-12-12) | Chosen per item |
 
 ### D15. Views: adapt at compile time, materialise the rest
 

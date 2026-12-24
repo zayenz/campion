@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-095"
 key = "root-lp-question"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -39,11 +39,21 @@ This task no longer waits for pbqp-090: the classification measures the existing
 
 ## Done when
 
-- [ ] hard-track.md gains a section with the matched Campion and toulbar2 runs, commit, machine, settings and load, and a table classifying every miss by root gap, time to first good incumbent and bound progress.
-- [ ] If root gaps dominate, the section compares root bounds and times of a bounded TRW-S prototype with root VAC on the hard and pairwise tracks, and states whether the scaled reparametrisation passes the Δ-certificate checker; otherwise it gives the fixed-node-count profile.
-- [ ] `brief.md` records whether to build a root TRW-S step or which propagation cost to cut, and the task result proposes the follow-up task, if any.
+- [x] hard-track.md gains a section with the matched Campion and toulbar2 runs, commit, machine, settings and load, and a table classifying every miss by root gap, time to first good incumbent and bound progress.
+- [x] If root gaps dominate, the section compares root bounds and times of a bounded TRW-S prototype with root VAC on the hard and pairwise tracks, and states whether the scaled reparametrisation passes the Δ-certificate checker; otherwise it gives the fixed-node-count profile.
+- [x] `brief.md` records whether to build a root TRW-S step or which propagation cost to cut, and the task result proposes the follow-up task, if any.
 
 ## Validation
 
 - Run `git diff --check` and `zdev check pbqp --format json`.
 - Run `just check` if any code under `crates/` changed.
+
+## Result
+
+Of the 14 hard-track misses, 9 are root gaps, 3 late incumbents and 2 slow searches. A checked root-only TRW-S prototype met the build criterion on none of the root gaps, so no TRW-S step is built. Proposed follow-up: a warm-start run on the three late incumbents.
+
+Validation:
+
+- zdev check pbqp ok and git diff --check clean
+- independent verifier recomputed the tables from the raw records and rebuilt the prototype's self-test; its corrections are applied
+- no code changed, so just check was not run

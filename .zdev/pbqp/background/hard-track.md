@@ -281,3 +281,238 @@ The 600 s runs use `$P/ubi-reference.toml`, and the compiler repeats use
 `benchmarks/pbqp-compiler.toml` with the seven names in §5. `run.sh` appends
 each run's load readings to `$P/load.log`. `scripts/summarise.py`,
 `scripts/agree.py` and `scripts/record_tables.py` write the tables.
+
+## 7. Classifying the misses (pbqp-095)
+
+pbqp-095 reran the default and toulbar2 back to back on the 20 hard
+instances, sorted each miss by a fixed rule, and, because root gaps
+dominated, compared a root-only TRW-S prototype with root VAC.
+
+**Provenance.** Measured on 24 December 2026, 01:12–04:29 local time
+(UTC+1), on the M1 Max of §1 (macOS 27.0.1, rustc 1.98.1, default release
+profile), at commit `0f2886fc`, with every run record `dirty: false`.
+
+- Campion: `pbqp.dfs_bab_wdeg_edac` through `campion-bench`, one entry per
+  fresh process, 60 s wall clock as the manifest says.
+- toulbar2: pytoulbar2 1.4.0.1, the `toulbar2()` function of
+  `benchmarks/toulbar2_crosscheck.py` with `LcLevel` 4 and `verbose` 0, so
+  the settings of §1 plus its log, 60 s of CPU, one fresh process per
+  entry. The script's own child mode fails at `0f2886fc`: started with
+  `python -I`, it cannot import `pbqp_primal`. A wrapper outside the
+  repository put `benchmarks/` on the path and called the same function.
+  Commit `329d6619` has since fixed the child mode.
+- Each solve's CPU seconds (user plus system) come from `wait4`.
+  toulbar2's printed seconds are CPU seconds: CELAR6-SUB2 printed 4.708 s
+  against 4.80 s from `wait4`.
+- Three rounds. Each round ran the even entries, then the odd ones, with
+  the two solvers back to back per entry; Campion went first when the entry
+  index plus the round is even.
+
+Scripts, records and tables are in
+`/Users/zayenz/projects/campion-evidence/campion/pbqp-095/`, which is not
+tracked: the rule in `rule.md`, the runs in `runs/`, the load in
+`sessions.log`, the tables in `classification.md` and `.json`
+(`classify.py`), the TRW-S prototype in `trws/`, its runs in `trws-runs/`
+and its tables in `trws-summary.md` and `.json` (`trws_summary.py`).
+
+**Load.** Readings are the one-minute load average before each solve and
+at the start and end of each lock hold:
+
+| Session | Local time | Start | End | Per-solve range, median |
+|---|---|---:|---:|---|
+| Round 1 | 01:12–01:52 | 348.83 | 36.06 | 30–372, 200 |
+| Round 2 | 01:57–02:57 | 14.14 | 4.88 | 3.7–66, 10.2 |
+| Round 3 | 03:14–03:52 | 30.07 | 261.56 | 3.6–338, 24 |
+| TRW-S, 3 repetitions | 03:54–04:29 | 207.03 | 5.90 | 5.2–207, 6.1 |
+
+Every round has readings above 10, so every time below is **measured under
+load**. Campion's limit is wall clock, so load takes CPU from it: in round 1
+its 57.8 s on CELAR6-SUB2 got 20.7 s of CPU. toulbar2 always gets its 60 s
+of CPU.
+Root bounds, whether toulbar2 proves within its CPU limit, and the node
+counts of completed proofs do not depend on load. Both solvers' root
+bounds were identical in all three rounds, and the six instances the
+default proves took the node counts of §3 in every round.
+
+**The rule** (`rule.md`, written before the first timed run). A miss is an
+entry the default leaves unproved in at least two rounds. B is the known
+value, lowered to the cheapest cost any run found; no run found one below
+a known value, so B is the manifest's value everywhere, 1UBI's 0.121179
+included. With Campion's root root_C (the record's `witness.root_bound`,
+which is the seeded root):
+
+- g = (B − root_C)/|B|, the root gap;
+- p = (bound at the limit − root_C)/(B − root_C), median over rounds;
+- f1 = t1/60, median over rounds, where t1 is the first time in the run's
+  trace that a solution costs at most B + 1% of |B|, or never;
+- toulbar2 closes the miss by search if it proves it within 60 CPU s in
+  at least two rounds and its root after preprocessing is at most
+  root_C + 10% of B − root_C. A toulbar2 run that ends before its limit counts
+  as a proof. This matters only on graph06, where toulbar2 prints the optimum
+  4,123 but returns a lower bound of 4,122.
+
+A miss is **R** (root gap) if g ≥ 2%, p < 0.25 and toulbar2 does not close
+it by search; otherwise **L** (late incumbent) if f1 > 0.5; otherwise
+**S** (slow search). Root gaps dominate if at least half the misses are R.
+
+**The misses.** The same 14 as in §3, all unproved in all three rounds:
+
+| Instance | Class | B | Campion root | toulbar2 root | g | p | f1 | toulbar2 proofs, median CPU s |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| CELAR6-SUB3 | S | 3079 | 0 | 0 | 100% | 0 | 0.35 | 3 of 3, 9.5 |
+| CELAR6-SUB4 | L | 3230 | 0 | 100 | 100% | 0 | 0.54 | 3 of 3, 13.4 |
+| CELAR7-SUB3 | L | 203460 | 0 | 0 | 100% | 0 | 0.90 | 3 of 3, 28.8 |
+| CELAR7-SUB4 | S | 242443 | 0 | 10,000 | 100% | 0 | 0.21 | 3 of 3, 43.2 |
+| graph06 | L | 4123 | 4,111 | 4,111 | 0.29% | 0 | never | 3 of 3, 5.6 |
+| 1CKK | R | 1131100 | 937,922 | 1,084,129 | 17.08% | 0 | never | 3 of 3, 15.0 |
+| 1CM1 | R | 1036240 | 913,887 | 1,012,525 | 11.81% | 0 | 0.28 | 3 of 3, 26.6 |
+| 2BBN | R | 1076416 | 933,673 | 1,030,674 | 13.26% | 0 | never | 3 of 3, 34.4 |
+| 2FOT | R | 1177658 | 1,057,397 | 1,116,245 | 10.21% | 0 | never | 3 of 3, 19.0 |
+| 2HQW | R | 1211526 | 1,058,441 | 1,184,744 | 12.64% | 0 | 0.99 | 3 of 3, 7.2 |
+| 3BXL | R | 1029725 | 908,681 | 982,964 | 11.75% | 0 | 0.08 | 3 of 3, 31.7 |
+| 1UBI.13p.19aa | R | 0.121179 | 0.117593 | 0.118140 | 2.96% | 0 | 0.01 | 0 of 3 |
+| grid20x20.f10 | R | 91581 | 18,136 | 19,886 | 80.20% | 0 | never | 0 of 3 |
+| had14 | R | 2724 | 622 | 622 | 77.17% | 0 | never | 0 of 3 |
+
+Every miss has g ≥ 2% except graph06, and p < 0.25. The bound at the limit
+is the root bound in every run except one: 2FOT in round 2 ended at
+1,057,564, 0.14% of its gap above the root. toulbar2 closes every CELAR
+miss by search. It proves the six ProteinFolding misses too, but from a
+root 5–13% of B above Campion's, so the rule does not count them as closed
+by search.
+
+The three classes:
+
+- **R, 9:** the six ProteinFolding instances, 1UBI.13p.19aa, grid20x20.f10
+  and had14. Root gaps dominate (9 ≥ 7), and grid20x20.f10 is R.
+- **L, 3:** CELAR6-SUB4, CELAR7-SUB3 and graph06. The first two reach the
+  optimum after 31–54 s in rounds 2 and 3 and not at all in round 1, under
+  load; graph06 ends at 15,194–16,038 against 4,123 in every round.
+- **S, 2:** CELAR6-SUB3 and CELAR7-SUB4. The default comes within 1%
+  of the optimum after 12–23 s and reaches it after 18–31 s, but its bound
+  stays at 0, while toulbar2 proves them from a root of 0 and 10,000.
+
+As context, toulbar2's state at the CPU time Campion's process used in the
+same round: it had proved 11 of the 14 misses in every round, all but
+1UBI.13p.19aa, grid20x20.f10 and had14. Campion's process CPU includes
+reading the file, which is outside the 60 s limit and took 19–48 s on the
+ProteinFolding instances (process wall clock minus the solve's elapsed time,
+rounds 2 and 3, under load).
+toulbar2 reached B + 1% on had14 within 0.2 CPU s, Campion not in 60 s.
+
+**The TRW-S prototype.** A standalone Cargo package outside the
+repository (`trws/`) that uses only the public API of `campion-pbqp`. It
+reads a root certificate, the EDAC root of `exact::root_bound` or the VAC
+root of `pbqp.dfs_bab_wdeg_vac_root` without its seed after one node,
+into a state of integer Δ and uᵢ at K = 1000, the scale of root VAC.
+It then runs Kolmogorov's sequential TRW-S on it:
+
+- a sweep is a forward pass in ascending node id order and a backward pass
+  in descending order;
+- at each node it moves the least residual into uᵢ, gives each later pair
+  ⌊rᵢ(a)/nᵢ⌋ with nᵢ the larger of its earlier and later pair counts,
+  projects the pair into the later node, and levels that end's Δ to a least
+  value of 0;
+- at most 50 sweeps, stopping after 5 sweeps without a rise of Σ uᵢ.
+
+After every pass all residuals over the live options are non-negative, so
+the state is a certificate. After every sweep the prototype writes it in
+the stored JSON form of `Certificate`, reads it back and runs
+`Certificate::check`; it keeps the best certificate that checks.
+
+Its gate passed before its timed runs. On 500 seeds of `generators::uniform`
+(2–7 nodes, at most 4 options, 20% ∞, costs −20 to 20) and a pair with
+parallel edges given in both orders, 206 instances were infeasible; on the
+295 others, all 3,197 certificates from TRW-S after the EDAC and after the
+VAC root checked, with the bound rounded up at most the brute-force
+optimum. One forward pass reached the optimum on paths of 2–7 nodes. All
+1,712 tampered certificates were rejected: bound plus 1, one tight uᵢ
+plus 1 with the bound, and one Δ entry of a tight pair plus 1. A version
+that gave each later pair the whole residual failed the gate on seed 5.
+
+**TRW-S against root VAC.** Three repetitions on the 20 hard and 43
+pairwise instances (`pbqp-gap`, `pbqp-dfs-bab`, `pbqp-mid`), one fresh
+process per instance. All bounds repeated exactly, and all 5,901 TRW-S
+certificates, like every EDAC and VAC root certificate, passed
+`Certificate::check`. No bound exceeds a known optimum. CPU seconds are
+medians, measured under load. TRW-S's seconds exclude the checks, and
+VAC→TRW-S counts the VAC root's seconds too:
+
+| Instance | B | EDAC root | VAC root (CPU s) | TRW-S from EDAC after 5 / 20 / 50 sweeps (CPU s at 50) | VAC→TRW-S (CPU s) | B − VAC |
+|---|---:|---:|---:|---|---:|---:|
+| 1CKK | 1,131,100 | 937,922 | 1,113,139 (8.08) | 956,893 / 1,010,974 / 1,060,845 (2.18) | 1,113,140 (10.24) | 1.59% |
+| 1CM1 | 1,036,240 | 913,887 | 1,034,390 (5.97) | 923,752 / 953,611 / 984,778 (1.97) | 1,034,393 (7.95) | 0.18% |
+| 2BBN | 1,076,416 | 933,673 | 1,059,628 (11.76) | 946,665 / 983,062 / 1,013,535 (3.64) | 1,059,629 (15.45) | 1.56% |
+| 2FOT | 1,177,658 | 1,057,397 | 1,163,715 (6.30) | 1,070,276 / 1,102,450 / 1,126,778 (2.38) | 1,163,717 (8.67) | 1.18% |
+| 2HQW | 1,211,526 | 1,058,441 | 1,205,494 (5.98) | 1,075,952 / 1,113,608 / 1,152,869 (2.05) | 1,205,497 (8.04) | 0.50% |
+| 3BXL | 1,029,725 | 908,681 | 1,026,908 (9.48) | 917,967 / 941,516 / 972,474 (2.44) | 1,026,912 (11.91) | 0.27% |
+| 1UBI.13p.19aa | 0.121179 | 0.117593 | 0.118761 (2.23) | 0.118318 / 0.118601 / 0.118657 (0.49) | 0.118764 (2.72) | 1.995% |
+| grid20x20.f10 | 91,581 | 18,136 | 19,916 (< 0.01) | 19,851 / 19,916, stops at 38 (0.03) | 19,916 (0.01) | 78.25% |
+| had14 | 2,724 | 622 | 622 (< 0.01) | 622, stops at 5 | 622 | 77.17% |
+| graph06 (L) | 4,123 | 4,111 | 4,122 (0.73) | 4,119 / 4,123, stops at 31 (0.24) | 4,123 (0.84) | 0.02% |
+
+- On the six ProteinFolding misses, TRW-S from the EDAC root is still
+  rising after 50 sweeps (2.0–3.6 CPU s) but stays 37,000–54,000 below the
+  VAC root. Their graphs are complete on 35–38 nodes, so every node has
+  at least 17 pairs on one side and gives each later pair at most 1/17 of
+  its residual per pass. After VAC, TRW-S adds 1–4.
+- On 1UBI.13p.19aa, TRW-S ends below VAC, and after VAC it adds 0.000003.
+- On grid20x20.f10, TRW-S and VAC both stop at 19,916, and on had14 both
+  stay at 622.
+- The only instance where TRW-S passes VAC is graph06, an L miss: both
+  TRW-S runs reach the optimum 4,123 at the root.
+- The CELAR6 and CELAR7 roots stay at 0 under all four.
+- On the pairwise track, uniform-32-2 is infeasible at the root and has no
+  certificate. Of the other 42, VAC raises the EDAC root on 21. TRW-S from
+  the EDAC root equals the VAC root on 36. It stays below on CELAR7-SUB0
+  (5,280 against 10,004), cap131, example, uniform-16-1, uniform-40-1 and
+  uniform-40-2. It is never above. After VAC it never adds anything. No
+  pairwise run took more than 0.34 CPU s.
+
+**Decision.** The build criterion, fixed with the rule, asked for a
+checked TRW-S bound of at least VAC + 10% of B − VAC within 6 CPU s on at
+least 5 of the 9 R misses. TRW-S from the EDAC root meets it on none, and
+VAC followed by TRW-S on none. On the ProteinFolding misses the 50-sweep
+cap stopped TRW-S after 2.0–3.6 of the 6 CPU s while its bound still rose,
+so the cap, not the budget, ended it there. Started from the VAC root, the
+same passes add only 1–4, which suggests that more sweeps would approach
+the VAC root rather than pass it by 10% of the remaining gap; this was not
+measured. So no root TRW-S step is built:
+
+- **VAC closes the gap** to below 2% of B on seven R misses: the six
+  ProteinFolding instances (0.18–1.59%) and 1UBI.13p.19aa (1.995%). Its
+  root costs 6–12 CPU s on the ProteinFolding instances (under load).
+  Whether `pbqp.dfs_bab_wdeg_vac_root` then proves them within 60 s
+  belongs in pbqp-089's stress report on the hard track.
+- **The gap lies beyond what both reach** on grid20x20.f10 and had14:
+  VAC and TRW-S stop at the same bound, 78% and 77% below B. Neither
+  guarantees the local-polytope optimum, so this is evidence rather than
+  proof that the gap lies beyond the local polytope. For had14, a QAP,
+  the LAP clique slot of `pbqp.dfs_bab_wdeg_edac_lap` is the existing
+  candidate. For grid20x20.f10, toulbar2's HBFS raises its bound to
+  36,723–36,825 in 60 CPU s, 40% of B.
+- With three late incumbents, the task proposes a warm-start
+  counterfactual as a follow-up: seed the default with the best known
+  solution on those three and see whether it then proves them. graph06 is
+  the clearest case: its root gap is 12, TRW-S closes it, and the
+  default's incumbent stays above 15,000.
+
+**Reproducing.** The scripts and `trws/Cargo.toml` name the worktree of the
+run, `/Users/zayenz/projects/campion-worktrees/pbqp-095`, so check out
+`0f2886fc` there, with the instances in `target/bench-cache`. With E the
+evidence directory:
+
+```sh
+cargo build --release --locked -p campion-bench -p campion-cli
+uv run --locked --isolated --only-group toulbar2 python -I $E/convert.py $PWD benchmarks/pbqp-hard.toml
+for r in 1 2 3; do $E/chain.sh $r; done        # matched rounds, under the measurement lock
+python3 -I $E/classify.py                       # classification.md and .json
+CARGO_TARGET_DIR=$PWD/target cargo run --release --locked --manifest-path $E/trws/Cargo.toml -- self-test
+for r in 1 2 3; do $E/trws_session.sh $r; done # TRW-S and VAC roots, under the lock
+python3 -I $E/trws_summary.py                   # trws-summary.md and .json
+```
+
+Before the third line, write `$E/converted.json`, a JSON object from each
+instance name to the converted file that `convert.py` prints. `chain.sh` and
+`trws_session.sh` take the lock, log the load to `sessions.log`, start no
+new entry after 25 minutes of a hold, and resume in the next hold.
