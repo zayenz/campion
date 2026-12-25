@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-112"
 key = "brief-restructure"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -29,13 +29,23 @@ Move measurement narratives and the history of finished stages into `background/
 
 ## Done when
 
-- [ ] Every D-number cited by an open task still resolves to a heading in the brief.
-- [ ] The stage table states, per stage, what is built, measured and default, checked against `algorithms.toml` and the task index.
-- [ ] No text in the brief describes a plug-in trait, `dyn` adapter or custom brancher as built; it matches the public surface of `exact.rs`.
-- [ ] "Open questions" contains no question that the brief or a done task answers.
-- [ ] Moved text is in an indexed background file, linked from the decision it supports, not deleted.
+- [x] Every D-number cited by an open task still resolves to a heading in the brief.
+- [x] The stage table states, per stage, what is built, measured and default, checked against `algorithms.toml` and the task index.
+- [x] No text in the brief describes a plug-in trait, `dyn` adapter or custom brancher as built; it matches the public surface of `exact.rs`.
+- [x] "Open questions" contains no question that the brief or a done task answers.
+- [x] Moved text is in an indexed background file, linked from the decision it supports, not deleted.
 
 ## Validation
 
 - Run `zdev check pbqp --format json`.
 - Run `git diff --check`.
+
+## Result
+
+brief.md is down from 1,545 to about 1,120 lines and states what is decided, built and open. The plan's history and the settled questions moved to background/plan-history.md and background/settled-questions.md, linked from the decisions they support. Statements were checked against the code, algorithms.toml and the task index; three points where the brief and the code disagree (a bare upper bound as solve input, epsilon as a parameter, the restoration rerun after VAC) are marked as open for the user.
+
+Validation:
+
+- git diff --check
+- zdev check pbqp --format json
+- independent review: PASS after one correction round

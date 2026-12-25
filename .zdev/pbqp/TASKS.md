@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 142
-- Ready: 6
+- Ready: 5
 - Blocked: 8
-- Done: 128
+- Done: 129
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -120,7 +120,7 @@
 | [pbqp-109](tasks/109-find-why-veripb-checking-is-slow-on-tuple-encoded-instances.md) | Find why VeriPB checking is slow on tuple-encoded instances | proofs | done | — |
 | [pbqp-110](tasks/110-explain-why-toulbar2-s-edac-root-is-stronger.md) | Explain why toulbar2's EDAC root is stronger | search | done | — |
 | [pbqp-111](tasks/111-remove-the-blanket-dead-code-allowance-on-the-working-state.md) | Remove the blanket dead-code allowance on the working state | — | done | — |
-| [pbqp-112](tasks/112-prune-the-brief-to-decisions-current-state-and-open-question.md) | Prune the brief to decisions, current state and open questions | — | ready | — |
+| [pbqp-112](tasks/112-prune-the-brief-to-decisions-current-state-and-open-question.md) | Prune the brief to decisions, current state and open questions | — | done | — |
 | [pbqp-113](tasks/113-cut-the-per-node-cost-of-reparametrised-cost-reads-and-suppo.md) | Cut the per-node cost of reparametrised cost reads and support checks | perf | done | pbqp-108 |
 | [pbqp-114](tasks/114-cut-the-per-node-cost-of-full-supports-nc-scans-and-worklist.md) | Cut the per-node cost of full supports, NC scans and worklist pushes | perf | done | pbqp-110 |
 | [pbqp-115](tasks/115-decide-the-default-between-edac-and-the-alternating-dac-root.md) | Decide the default between EDAC and the alternating-DAC root | search | done | pbqp-110 |
