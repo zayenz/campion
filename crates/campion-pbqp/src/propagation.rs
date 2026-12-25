@@ -405,11 +405,12 @@ impl<C: Cost> Engine<C> {
     /// upper bound falls to `scope`, or lifts the limit with `None`. The
     /// propagators of the nodes that changes wake still run wherever they
     /// are; the scope only bounds the nodes that nothing woke. A fork keeps
-    /// the scope.
-    pub(crate) fn set_pruning_scope(&mut self, scope: Option<Bitset>) {
-        if let Some(unary_projection) = &mut self.unary_projection {
-            unary_projection.set_scope(scope);
-        }
+    /// the scope. Returns the scope before, which is `None` without unary
+    /// projection, which then drops `scope`.
+    pub(crate) fn set_pruning_scope(&mut self, scope: Option<Bitset>) -> Option<Bitset> {
+        self.unary_projection
+            .as_mut()
+            .and_then(|unary_projection| unary_projection.set_scope(scope))
     }
 
     /// Stops RII in later runs, if the elimination class runs. The nodes that

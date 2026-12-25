@@ -41,8 +41,9 @@ alternating DAC root, then EDAC with VAC at the root, then to a depth limit), de
 root's every-pair pass), RII (off before the root's first propagation only before every search
 node), ordering (LLVM's rule before the others, which
 rank alike), search strategy (DFS before HBFS before the portfolio before parallel HBFS before
-deterministic parallel HBFS), restart policy (none before Luby) and primal component (none
-before a local-search seed before primal workers). A portfolio has every feature of the workers
+deterministic parallel HBFS), restart policy (none before Luby), primal component (none
+before a local-search seed before primal workers), bucket elimination at the root and
+decomposition during search (each off before on). A portfolio has every feature of the workers
 it runs. Among tied solvers with equal features, the lower PAR2 score wins. Each solver's
 features, thread count, worker list and deterministic k come from its entry in CONFIGURATIONS,
 which every solver the study summarises needs. Standalone heuristics, marked there as such,
@@ -108,6 +109,7 @@ class Configuration:
     dee: str = "off"
     rii: str = "off"
     bucket_elimination: bool = False
+    dds: bool = False
     ordering: str = "llvm"
     strategy: str = "dfs"
     restart: str = "none"
@@ -166,6 +168,7 @@ CONFIGURATIONS = {
     "pbqp.dfs_bab_wdeg_edac_lap": replace(WDEG_EDAC, consistency="edac_lap"),
     "pbqp.dfs_bab_wdeg_edac_subst": replace(WDEG_EDAC, dee="subst"),
     "pbqp.dfs_bab_wdeg_edac_be": replace(WDEG_EDAC, bucket_elimination=True),
+    "pbqp.dfs_bab_wdeg_edac_dds": replace(WDEG_EDAC, dds=True),
     "pbqp.dfs_bab_edac_luby": Configuration(consistency="edac", restart="luby"),
     "pbqp.dfs_bab_max_degree_edac_luby": Configuration(consistency="edac", ordering="max_degree", restart="luby"),
     "pbqp.dfs_bab_wdeg_edac_luby": replace(WDEG_EDAC, restart="luby"),
@@ -555,11 +558,11 @@ def configuration(solver: str) -> Configuration:
     return CONFIGURATIONS[solver]
 
 
-def features(solver: str) -> tuple[int, int, int, int, int, int, int, int]:
+def features(solver: str) -> tuple[int, int, int, int, int, int, int, int, int]:
     """Returns the non-default features of the exact configuration `solver` as a key that sorts fewer
     features first: the ranks of its consistency, dead-end elimination, RII, ordering, search
-    strategy, restart policy and primal component, and whether it runs bucket elimination at the root,
-    in that order."""
+    strategy, restart policy and primal component, whether it runs bucket elimination at the root,
+    and whether it decomposes into components during search, in that order."""
     config = configuration(solver)
     if config.heuristic:
         raise SystemExit(f"{solver} is a standalone heuristic; the tie-break ranks exact configurations")
@@ -572,6 +575,7 @@ def features(solver: str) -> tuple[int, int, int, int, int, int, int, int]:
         RESTARTS.index(config.restart),
         PRIMAL_COMPONENTS.index(config.primal),
         int(config.bucket_elimination),
+        int(config.dds),
     )
 
 

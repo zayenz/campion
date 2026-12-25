@@ -743,8 +743,9 @@ fn combine<C: ExactCost>(
         }
     };
     let nodes = reports.iter().map(|solved| solved.report.statistics.nodes).sum();
-    // Only a lone worker splits its root.
+    // Only a lone worker splits its root, or below it.
     let components = reports.iter().find_map(|solved| solved.components);
+    let nested_splits = reports.iter().find_map(|solved| solved.nested_splits);
     let mut certificate = None;
     for solved in reports {
         let Some(candidate) = solved.certificate else {
@@ -764,5 +765,12 @@ fn combine<C: ExactCost>(
             elapsed: control.elapsed(),
         },
     };
-    Solved::new(report, certificate, instance, control.reason(), components)
+    Solved::new(
+        report,
+        certificate,
+        instance,
+        control.reason(),
+        components,
+        nested_splits,
+    )
 }

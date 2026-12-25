@@ -860,7 +860,7 @@ fn workers() -> impl Strategy<Value = Worker> {
         (any::<NonZeroU32>(), any::<u32>()).prop_map(|(scale, depth)| Some(Vac { scale, depth })),
     ];
     let exact = (
-        (seeds, strategies, orders, consistencies, local_searches),
+        (seeds, strategies, orders, consistencies, local_searches, any::<bool>()),
         (
             branchings,
             prop_oneof![Just(Rii::Off), Just(Rii::Root), Just(Rii::Search)],
@@ -874,7 +874,7 @@ fn workers() -> impl Strategy<Value = Worker> {
     )
         .prop_map(
             |(
-                (seed, strategy, order, consistency, local_search),
+                (seed, strategy, order, consistency, local_search, dds),
                 (branching, rii, rm, dee, vac, lap, subst, bucket_elimination),
             )| {
                 WorkerKind::Exact(Config {
@@ -890,6 +890,7 @@ fn workers() -> impl Strategy<Value = Worker> {
                     lap,
                     subst,
                     bucket_elimination,
+                    dds,
                     strategy,
                 })
             },

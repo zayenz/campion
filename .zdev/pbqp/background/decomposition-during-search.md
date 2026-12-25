@@ -353,3 +353,156 @@ to the current component as §4 says.
   from 33.5% under the default to 99.6% with last conflict and 99.9999%
   without. A second DDS measurement should try the hybrid both with and
   without last conflict.
+
+## 7. Decomposition during search measured (pbqp-132)
+
+`pbqp.dfs_bab_wdeg_edac_dds` splits every stable search node below the root
+into its components, as §5 planned, with the check policy of §6: every node,
+from scratch, no rate limit, dom/wdeg with last conflict.
+
+### Setup
+
+- **Runs.** Measured 2026-12-24 on the M1 Max (10 cores), rustc 1.98.1,
+  default release profile, from the task's feature code before its
+  last rebase; a rerun after the rebase gave the same node counts on the gap and
+  layout tracks.
+- **Configurations.** `pbqp.dfs_bab_wdeg_edac` (the default), `_dds`, `_rii`
+  and `_lap`, on the 8 gap, 30 compiler and 5 runnable layout entries of
+  `pbqp-gap.toml`, `pbqp-compiler.toml` and `pbqp-layout.toml`.
+- **Timed runs.** One process per entry and configuration at 60 s of wall
+  time, under `/usr/bin/time -l`, strictly one at a time under the
+  measurement lock. The four configurations ran back to back per entry in an
+  order rotated per entry and round. Two rounds.
+- **Load.** The one-minute load was 10.0 at the start of round 1 and 5.1 at
+  its end, and 4.8 and 32.3 around round 2, so the timed figures count as
+  measured under load. During round 2 one untimed process of the
+  node-budget runs below shared the machine.
+- **Node-budget runs.** Every entry under the four configurations and under
+  `_rii` with `dds` on, with a limit of 2,000,000 search nodes, from a
+  throwaway harness that prints `Solved::nested_splits`. Counts from these
+  runs and from finished searches do not depend on load.
+- **Rule, fixed before measuring.** Node counts on entries both
+  configurations prove first, then CPU time (user plus system) on the same
+  entries, then proved count and PAR2 at 60 s per track, averaged over
+  tracks. Rank by proved count, then PAR2; PAR2 within 1% is a tie, which
+  goes to the configuration with fewer features.
+
+### Node counts on entries both prove
+
+Every proved run took the same number of nodes in both rounds. The default
+and `_dds` both prove 38 entries. `_dds` never takes more nodes, and takes
+fewer on three:
+
+| Entry | default | `_dds` | ratio | AND nodes below the root |
+|---|---:|---:|---:|---:|
+| CELAR6-SUB0 | 116 | 110 | 0.948 | 2 |
+| CELAR6-SUB1 | 171,171 | 158,412 | 0.925 | 251 |
+| layout-3153-full | 160 | 147 | 0.919 | 14 |
+
+The other 35 take equal nodes, 31 of them 1 node: the root proves them, so
+nothing below it can split.
+
+Against `_rii`, `_dds` takes more nodes on five entries (CELAR6-SUB0 110 to
+91, CELAR7-SUB0 320 to 295, cap131 580 to 561, example 915 to 348,
+layout-3153-full 147 to 1) and fewer on CELAR6-SUB1 (158,412 to 176,977,
+0.895). Against `_lap` it matches the default except on layout-3153-full,
+where `_lap` takes 212.
+
+### CPU time on the same entries
+
+Medians over the two rounds, on the 14 entries where either side takes at
+least 0.05 s:
+
+- `_dds` against the default: median ratio 1.000, range 0.941–1.031. The
+  only gap above timer resolution is CELAR6-SUB1, 16.89 s against 17.88 s
+  (0.944). The extremes of the range are 0.080 s against 0.085 s and
+  0.165 s against 0.160 s.
+- `_dds` against `_rii`: median 0.982, range 0.637–1.111. CELAR6-SUB1 takes
+  16.89 s against 22.66 s (0.745), layout-3153-full 0.36 s against 0.57 s.
+- `_dds` against `_lap`: median 1.000, range 0.909–1.018.
+
+### Proved and PAR2 at 60 s (measured under load)
+
+| Configuration | gap proved, PAR2 | compiler proved, PAR2 | layout proved, PAR2 | proved | PAR2, tracks averaged |
+|---|---|---|---|---:|---:|
+| `_lap` | 8/8, 2.34 | 30/30, 0.74 | 5/5, 0.30 | 43 | 1.13 |
+| default | 8/8, 2.34 | 25/30, 20.23 | 5/5, 0.29 | 38 | 7.62 |
+| `_dds` | 8/8, 2.22 | 25/30, 20.21 | 5/5, 0.29 | 38 | 7.57 |
+| `_rii` | 8/8, 2.97 | 25/30, 20.17 | 5/5, 0.38 | 38 | 7.84 |
+
+The ranking is `_lap`, the default, `_dds`, `_rii`. `_dds`'s PAR2 is 0.6%
+below the default's, a tie under the rule, which goes to the default.
+`_dds` proves nothing that the default does not, and both rounds agree.
+
+### The five open compiler entries
+
+The default, `_dds` and `_rii` leave the same five compiler entries open at
+60 s; `_lap` proves all five. At 60 s all three end with the same incumbent
+and bound on four of them. On `BZ2_compressBlock.2` `_dds` ends at
+27,000,000 against 26,000,000 for the other two in both rounds, a loss.
+
+How far each gets in 60 s differs. `_dds` reaches about twice the default's
+nodes on `convertToWithoutRowidTable.0` (6.9 against 3.3 million) and about
+half on `sqlite3GenerateConstraintChecks.0` (0.17 against 0.22–0.36
+million).
+
+At 2,000,000 nodes, the incumbent and the bound of the default, `_dds`,
+`_rii` and `_rii` with `dds` are equal on each of the four entries other
+than `BZ2_compressBlock.2`. There all four keep the root's bound,
+23,000,000, and the two with `dds` still hold 27,000,000 where the other two
+have found the optimum, 26,000,000. Below the root a component offers no
+solution of its own: a better incumbent appears only when every component
+of every enclosing AND node has finished, so splitting deep in an open
+search can delay it.
+
+### Splits below the root
+
+AND nodes below the root, as a share of search nodes, at 2,000,000 nodes or
+to the proof:
+
+| Entry | `_dds` AND nodes (share) | components | `_rii` with `dds` AND nodes (share) | components |
+|---|---:|---:|---:|---:|
+| ecjpake_zkp_write.0 | 54,293 (2.7%) | 108,586 | 156,636 (7.8%) | 313,272 |
+| mpi_miller_rabin.0 | 46,549 (2.3%) | 95,502 | 58,478 (2.9%) | 117,157 |
+| convertToWithoutRowidTable.0 | 56,296 (2.8%) | 112,939 | 2 | 7 |
+| sqlite3GenerateConstraintChecks.0 | 127,334 (6.4%) | 361,105 | 73,315 (3.7%) | 206,205 |
+| BZ2_compressBlock.2 | 103,093 (5.2%) | 347,321 | 106,470 (5.3%) | 281,503 |
+| CELAR6-SUB1 | 251 (0.16%) | 502 | 46 (0.03%) | 92 |
+| CELAR6-SUB0 | 2 | 4 | 0 | 0 |
+| layout-3153-full | 14 | 68 | 0 (RII proves it at the root) | 0 |
+
+No other entry splits below the root under either. Most AND nodes have two
+components: 2.0 on average on the first three compiler entries, 2.8 on
+`sqlite3GenerateConstraintChecks.0` and 3.4 on `BZ2_compressBlock.2`.
+
+These shares are far below the 33.5–100% of nodes that §6 saw split. §6
+counted every node whose live graph had come apart, and a node below a
+split stays split. Here only the node where a region falls apart is an AND
+node; the nodes inside its components count only when they fall apart
+again.
+
+**Substantial splits under RII.** RII does not remove the splits on the
+open compiler entries: `_rii` with `dds` still makes AND nodes at 2.9–7.8%
+of its nodes on four of them, and on `ecjpake_zkp_write.0` at nearly three
+times the rate of `_dds`. On CELAR6-SUB1 it splits at 46 nodes and proves
+in 146,788 nodes, fewer than the default (171,171), `_dds` (158,412) and
+`_rii` (176,977). On the remaining entries RII leaves nothing to split.
+
+### Verdict
+
+- Sound on every entry: the same optima in every proved run, which the
+  bench checks against the manifests' known values.
+- Node counts never rise against the default, and fall by 5–8% on the three
+  entries that split.
+- The splits do not close any open entry. At equal nodes the bounds of the
+  open compiler entries do not move, and on `BZ2_compressBlock.2` the
+  incumbent is worse, at 60 s and at 2,000,000 nodes.
+- CPU time matches the default except on CELAR6-SUB1, where it is 5.6%
+  lower.
+- `_dds` ranks third of the four, tied with the default within 1% and behind
+  it under the tie rule. It stays at experimental.
+
+What this cannot show: unloaded absolute times; whether an open entry would
+close on a quiet machine; CPU time free of contention; or the hybrid
+ordering of §6 under DDS, which this task did not try, since it keeps the
+default ordering.

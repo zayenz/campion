@@ -1,0 +1,122 @@
+# Generated compiler-layout PBQP instances for depth-first branch and bound with
+# dom/wdeg, EDAC and decomposition into independent components at every stable
+# search node, pbqp.dfs_bab_wdeg_edac_dds, registered at experimental.
+#
+# A copy of pbqp-layout.toml with only the solver changed, so that the results of
+# pbqp.dfs_bab_wdeg_edac and pbqp.dfs_bab_wdeg_edac_dds compare. Keep it in step
+# with pbqp-layout.toml, whose header describes the instances, the generator and
+# the known optima. To measure both:
+#
+#   just bench benchmarks/pbqp-layout.toml
+#   just bench benchmarks/pbqp-layout-dds.toml
+
+solver = "pbqp.dfs_bab_wdeg_edac_dds"
+time_limit_seconds = 60
+
+[[instance]]
+name = "layout-470-full.pbqp"
+sha256 = "752d262c0b028949579e6c97e9d09398a38ead4933494e89f6d5c8c0979717d6"
+known = { optimum = "22020652" }
+
+[instance.source.layout]
+seed = 3
+layers = 13
+block = 36
+skip_percent = 4
+singleton_percent = 10
+min_options = 2
+median_options = 8
+max_options = 64
+hubs = 2
+hub_degree = 17
+tables = 47
+violation_percent = 36
+priorities = [{ max = 1, percent = 6 }, { max = 31, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }]
+order = "listed"
+encoding = "full"
+
+[[instance]]
+name = "layout-470-feasible.pbqp"
+sha256 = "09c373d4cd98b143242d4a983de97be49d11b4fce8be047e7d08d6d169fccf38"
+known = { optimum = "22020652" }
+
+[instance.source.layout]
+seed = 3
+layers = 13
+block = 36
+skip_percent = 4
+singleton_percent = 10
+min_options = 2
+median_options = 8
+max_options = 64
+hubs = 2
+hub_degree = 17
+tables = 47
+violation_percent = 36
+priorities = [{ max = 1, percent = 6 }, { max = 31, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }]
+order = "listed"
+encoding = "feasible"
+
+[[instance]]
+name = "layout-3153-full.pbqp"
+sha256 = "478bab654a445557a1eb62babf70c791af29cfc286062d11f0b6695233bd8531"
+
+[instance.source.layout]
+seed = 3
+layers = 7
+block = 450
+skip_percent = 5
+singleton_percent = 10
+min_options = 2
+median_options = 8
+max_options = 64
+hubs = 3
+hub_degree = 64
+tables = 600
+violation_percent = 36
+priorities = [{ max = 1, percent = 6 }, { max = 31, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }]
+order = "listed"
+encoding = "full"
+
+[[instance]]
+name = "layout-3153-feasible.pbqp"
+sha256 = "2d00afac2babc69fa9d54e5c9b1e2b8a00b1a258b84998cc33ba9268178b128f"
+known = { optimum = "23855995090850" }
+
+[instance.source.layout]
+seed = 3
+layers = 7
+block = 450
+skip_percent = 5
+singleton_percent = 10
+min_options = 2
+median_options = 8
+max_options = 64
+hubs = 3
+hub_degree = 64
+tables = 600
+violation_percent = 36
+priorities = [{ max = 1, percent = 6 }, { max = 31, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }]
+order = "listed"
+encoding = "feasible"
+
+[[instance]]
+name = "layout-17473-feasible.pbqp"
+sha256 = "b27b0d19ef8ce89095504ddf01f5f94f708d7145c6ad1133002cd71d04da67f3"
+
+[instance.source.layout]
+seed = 3
+layers = 26
+block = 672
+skip_percent = 3
+singleton_percent = 10
+min_options = 2
+median_options = 8
+max_options = 64
+hubs = 1
+hub_degree = 1572
+tables = 843
+violation_percent = 36
+priorities = [{ max = 1, percent = 6 }, { max = 31, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }]
+order = "listed"
+encoding = "feasible"

@@ -119,8 +119,27 @@ impl<C: Cost, Obs: Observer<C>> WorkingGraph<'_, C, Obs> {
     ///
     /// Panics if `assignment` does not have one entry per node.
     pub(crate) fn backpropagate(&self, assignment: &mut [usize]) {
+        self.backpropagate_since(0, assignment);
+    }
+
+    /// Chooses an option for every node eliminated at position `first` or
+    /// later of the elimination stack, latest first, as
+    /// [`backpropagate`](Self::backpropagate) does, and leaves the other
+    /// entries of `assignment` as they are.
+    ///
+    /// An elimination reads only nodes that were live when it ran, so each
+    /// such node's entry must be a live option or one that this replay
+    /// chooses. With `first` the length of the stack at a checkpoint, the
+    /// nodes eliminated since then thus take the options that full
+    /// backpropagation would give them.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `assignment` does not have one entry per node, or if
+    /// `first` is beyond the stack.
+    pub(crate) fn backpropagate_since(&self, first: usize, assignment: &mut [usize]) {
         assert_eq!(assignment.len(), self.node_count(), "one option per node");
-        for elimination in self.eliminations.iter().rev() {
+        for elimination in self.eliminations[first..].iter().rev() {
             assignment[elimination.node.index()] = self.best_option(elimination, assignment);
         }
     }

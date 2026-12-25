@@ -85,6 +85,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "pbqp.dfs_bab_wdeg_edac_lap",
     "pbqp.dfs_bab_wdeg_edac_subst",
     "pbqp.dfs_bab_wdeg_edac_be",
+    "pbqp.dfs_bab_wdeg_edac_dds",
     "pbqp.portfolio_primal",
     local_search::Method::Descent.id(),
     local_search::Method::Tabu.id(),
@@ -385,6 +386,8 @@ impl<C> Exact<C> {
     pub const DFS_BAB_WDEG_EDAC_SUBST: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_SUBST);
     /// [`exact::Config::DFS_BAB_WDEG_EDAC_BE`], `pbqp.dfs_bab_wdeg_edac_be`.
     pub const DFS_BAB_WDEG_EDAC_BE: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_BE);
+    /// [`exact::Config::DFS_BAB_WDEG_EDAC_DDS`], `pbqp.dfs_bab_wdeg_edac_dds`.
+    pub const DFS_BAB_WDEG_EDAC_DDS: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_DDS);
 
     /// Returns the named sequential adapter. Parallel configurations have
     /// their own adapters with a thread count.

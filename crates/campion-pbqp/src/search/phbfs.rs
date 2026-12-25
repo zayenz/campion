@@ -288,6 +288,7 @@ impl<'m, 'a, C: ExactCost, O: SearchObserver<C>> Master<'m, 'a, C, O> {
             // Every root is the same state, so any certificate serves.
             certificate: explored.into_iter().find_map(|worker| worker.certificate),
             components: None,
+            nested_splits: None,
         }
     }
 

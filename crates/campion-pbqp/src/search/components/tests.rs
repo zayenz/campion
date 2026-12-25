@@ -37,6 +37,7 @@ fn setup() -> Setup {
         subst: false,
         bucket_elimination: false,
         stop: Stop::AtFixpoint,
+        dds: false,
         worker: WorkerId(0),
     }
 }
@@ -50,7 +51,9 @@ fn a_cancelled_solve_stops_every_parallel_component_search() {
     let setup = setup();
     let mut state = SearchState::new(&instance, setup.settings, &[]);
     assert_eq!(state.propagate(i64::INFINITY, setup.stop), Ok(Propagation::Stable));
-    let components = split(state.graph());
+    let graph = state.graph();
+    let live: Vec<NodeId> = (0..graph.node_count()).map(NodeId::new).collect();
+    let components = split(graph, &live, &mut ComponentSearch::default());
     assert_eq!(components.len(), 3);
     let order = WeightedDegree::default();
     let threads = NonZeroUsize::new(2).unwrap();

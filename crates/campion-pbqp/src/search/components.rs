@@ -4,19 +4,21 @@
 //! Components share no live edge, so the optimum of a stable state is c₀
 //! plus the least cost that each component adds to it, each chosen on its
 //! own. [`Dfs::solve_components`](super::dfs::Dfs) runs the step at the
-//! stable root of DFS. The decomposition-during-search task is to call the
-//! same step at stable search nodes below it.
+//! stable root of DFS, and under
+//! [`Config::dds`](crate::exact::Config::dds) the search runs it on one
+//! thread at every stable search node below the root whose region falls
+//! apart, nesting AND nodes inside components (see [`dfs`](super::dfs)).
 //!
 //! **What a caller supplies.** A stable state with a checkpoint at the AND
 //! node, K, its components from [`split`] in the order it wants them
 //! searched, and a budget: the normalised strict upper bound below which
 //! the AND node's region must find solutions, the incumbent's bound at the
 //! root, or the incumbent's bound under any cap that encloses the node.
-//! The step leaves the state at K, with no pruning scope and the caller's
-//! cap, stack and abandoned bound, and returns an [`AndEnd`]: `Closed` if
-//! no solution in the region costs less than the budget, or less than the
-//! incumbent that the step leaves, and `Interrupted` with a lower bound of
-//! the region otherwise. The caller closes or abandons the region
+//! The step leaves the state at K, with the caller's pruning scope, cap,
+//! stack and abandoned bound, and returns an [`AndEnd`]: `Closed` if no
+//! solution in the region costs less than the budget, or less than the
+//! incumbent or the composed leaf that the step leaves, and `Interrupted`
+//! with a lower bound of the region otherwise. The caller closes or abandons the region
 //! accordingly. A component's end is never the solve's end: the step never
 //! stops the solve's control.
 //!
@@ -39,9 +41,9 @@
 //! those prunes to its own nodes. Every other propagator runs only on nodes
 //! that a change woke, which stay in the component since no live edge
 //! leaves it, and dead-end elimination wakes nothing on a change of c₀ or of
-//! the cutoff. Fixing an optimal component propagates without a scope,
-//! under the incumbent's bound, which holds for the whole region, and
-//! counts as a search node.
+//! the cutoff. Fixing an optimal component propagates under the scope
+//! around K, none at the root, and under the bound in force at K, which
+//! holds for the whole region, and counts as a search node.
 //!
 //! **Outcomes.** A component search ends in one of the four outcomes of
 //! [`ComponentOutcome`], which the step composes: `Infeasible` or `Cutoff`
@@ -53,7 +55,7 @@
 //! cutoff, which claims nothing about feasibility.
 //!
 //! **Order.** The component that holds the node the configured order picks
-//! over the whole state comes first, fail first, and the others follow in
+//! over the whole region comes first, fail first, and the others follow in
 //! ascending order of their smallest node id.
 //!
 //! **Parallel composition.** With more than one thread, every component is
@@ -85,7 +87,6 @@ use super::dfs::{Dfs, IncumbentView, Setup};
 use super::incumbent::{Incumbent, Solution};
 use super::ordering::NodeOrder;
 use super::{Control, SearchState};
-use crate::bitset::Bitset;
 use crate::exact::ExactCost;
 use crate::model::{Instance, NodeId};
 use crate::working::{NoObserver, Observer, RangeFault, WorkingGraph};
@@ -106,50 +107,102 @@ pub(crate) enum Composition {
 pub(crate) struct Component {
     /// The component's nodes that no reduction eliminated, ascending.
     pub(crate) members: Vec<NodeId>,
-    /// `members` as a set over every node of the graph.
-    pub(crate) scope: Bitset,
 }
 
-/// Returns the connected components of the live graph of `graph` that hold
-/// a node with more than one live option, in ascending order of their
-/// smallest node. The nodes of the other components keep their one option
-/// at every leaf.
-pub(crate) fn split<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>) -> Vec<Component> {
-    let nodes: Vec<NodeId> = (0..graph.node_count())
-        .map(NodeId::new)
-        .filter(|&node| !graph.is_eliminated(node))
-        .collect();
-    let graph_node = |node: NodeId| {
-        let index = nodes.binary_search(&node).expect("a live edge joins live nodes");
-        u32::try_from(index).expect("an instance in memory has fewer than 2³² nodes")
-    };
-    // Each live edge is listed at both its nodes, once on each side.
-    let (firsts, seconds): (Vec<u32>, Vec<u32>) = nodes
-        .iter()
-        .flat_map(|&node| graph.adjacent(node))
-        .filter(|adjacent| adjacent.side == crate::working::Side::First)
-        .map(|adjacent| {
-            let (first, second) = graph.endpoints(adjacent.edge);
-            (graph_node(first), graph_node(second))
-        })
-        .unzip();
-    let node_count = u32::try_from(nodes.len()).expect("an instance in memory has fewer than 2³² nodes");
-    let live = campion_graph::Graph::from_edges(node_count, &firsts, &seconds)
-        .expect("the endpoints are graph nodes and an instance in memory has fewer than 2³¹ edges");
-    let labels = campion_graph::components(&live);
-    let mut components: Vec<Component> = (0..labels.count)
-        .map(|_| Component {
-            members: Vec::new(),
-            scope: Bitset::new(graph.node_count()),
-        })
-        .collect();
-    for (&node, &label) in nodes.iter().zip(&labels.labels) {
-        let component = &mut components[label as usize];
-        component.members.push(node);
-        component.scope.insert(node.index());
+/// Returns the connected components of the live graph of `graph` within
+/// `region` that hold a node with more than one live option, in ascending
+/// order of their smallest node, as [`ComponentSearch::search`] finds them.
+/// The nodes of the other components keep their one option at every leaf.
+pub(crate) fn split<C: Cost, Obs: Observer<C>>(
+    graph: &WorkingGraph<'_, C, Obs>,
+    region: &[NodeId],
+    search: &mut ComponentSearch,
+) -> Vec<Component> {
+    search.search(graph, region);
+    search.components(graph)
+}
+
+/// A breadth-first search for the components of a live graph, which keeps
+/// its work space from one search to the next: which nodes it reached, and
+/// the reached nodes in the order it reached them, one component after the
+/// other.
+#[derive(Debug, Default)]
+pub(crate) struct ComponentSearch {
+    is_reached: Vec<bool>,
+    reached: Vec<NodeId>,
+    /// Where each component starts in `reached`.
+    starts: Vec<usize>,
+}
+
+impl ComponentSearch {
+    /// Searches the live graph of `graph` within `region` for its connected
+    /// components, and returns how many of them hold a node with more than
+    /// one live option.
+    ///
+    /// `region` lists nodes in ascending order, and no live edge may leave
+    /// its live nodes: it is the live graph, or a union of its components.
+    /// The work is linear in `region` and the live edges of its nodes.
+    pub(crate) fn search<C: Cost, Obs: Observer<C>>(
+        &mut self,
+        graph: &WorkingGraph<'_, C, Obs>,
+        region: &[NodeId],
+    ) -> usize {
+        self.is_reached.resize(graph.node_count(), false);
+        self.reached.clear();
+        self.starts.clear();
+        // A component's first node is its smallest, since the seeds ascend.
+        for &seed in region {
+            if graph.is_eliminated(seed) || self.is_reached[seed.index()] {
+                continue;
+            }
+            let start = self.reached.len();
+            self.starts.push(start);
+            self.is_reached[seed.index()] = true;
+            self.reached.push(seed);
+            let mut next = start;
+            while let Some(&node) = self.reached.get(next) {
+                next += 1;
+                for adjacent in graph.adjacent(node) {
+                    let neighbour = adjacent.neighbour;
+                    if !self.is_reached[neighbour.index()] {
+                        self.is_reached[neighbour.index()] = true;
+                        self.reached.push(neighbour);
+                    }
+                }
+            }
+        }
+        for node in &self.reached {
+            self.is_reached[node.index()] = false;
+        }
+        self.undecided(graph).count()
     }
-    components.retain(|component| component.members.iter().any(|&node| graph.domain(node).count() > 1));
-    components
+
+    /// Returns the components of the last search that hold a node with more
+    /// than one live option in `graph`, in ascending order of their
+    /// smallest node.
+    pub(crate) fn components<C: Cost, Obs: Observer<C>>(&self, graph: &WorkingGraph<'_, C, Obs>) -> Vec<Component> {
+        self.undecided(graph)
+            .map(|reached| {
+                let mut members = reached.to_vec();
+                members.sort_unstable();
+                Component { members }
+            })
+            .collect()
+    }
+
+    /// Returns the nodes of each component of the last search that holds a
+    /// node with more than one live option, in the order they were reached.
+    fn undecided<'s, C: Cost, Obs: Observer<C>>(
+        &'s self,
+        graph: &'s WorkingGraph<'_, C, Obs>,
+    ) -> impl Iterator<Item = &'s [NodeId]> {
+        let ends = self.starts.iter().skip(1).copied().chain([self.reached.len()]);
+        self.starts
+            .iter()
+            .zip(ends)
+            .map(|(&start, end)| &self.reached[start..end])
+            .filter(|reached| reached.iter().any(|&node| graph.domain(node).count() > 1))
+    }
 }
 
 /// Moves the component that holds `first` to the front of `components`,
@@ -161,7 +214,7 @@ pub(crate) fn split<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>)
 pub(crate) fn put_first(components: &mut [Component], first: NodeId) {
     let index = components
         .iter()
-        .position(|component| component.scope.contains(first.index()))
+        .position(|component| component.members.binary_search(&first).is_ok())
         .expect("a component holds the node that the order picks");
     components[..=index].rotate_right(1);
 }
@@ -206,7 +259,8 @@ impl<C> ComponentOutcome<C> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum AndEnd<C> {
     /// No solution of the region costs less than the incumbent's that the
-    /// step leaves, or than the budget.
+    /// step leaves, or than the budget, other than the composed leaf that
+    /// the step handed to the search around it below the root.
     Closed,
     /// The step stopped, and every solution of the region costs at least
     /// `bound`.
@@ -216,7 +270,9 @@ pub(crate) enum AndEnd<C> {
 /// Which solutions a component search offers to the incumbent.
 #[derive(Debug, Clone)]
 pub(crate) enum Offers {
-    /// None: a parallel component, whose master composes.
+    /// None: a parallel component, whose master composes, or a component
+    /// below the root, whose AND node hands the leaf that its components
+    /// make up to the search around it.
     Never,
     /// Each leaf, completed with the incumbent's options for `later`, the
     /// nodes of the components still to search, if the incumbent has a
@@ -363,8 +419,10 @@ fn search<'a, C: ExactCost, S: NodeOrder>(
     };
     let control = Control::new(limits, shared.cancel_signal);
     let mut quiet = NoObserver;
+    let first_elimination = state.graph().eliminations().len();
     let mut search = Dfs::with_state(state, shared.setup, order, &control, &mut view, &mut quiet);
-    let outcome = search.search_component(&shared.components[index], Offers::Never, shared.budget);
+    let component = &shared.components[index];
+    let outcome = search.search_component(component, Offers::Never, shared.budget, first_elimination);
     let finished = Finished {
         outcome,
         nodes: search.nodes(),

@@ -761,7 +761,9 @@ mod tests {
     /// Checks that `instance` reduces to the empty graph unless it has no
     /// assignment of finite cost, that c₀ is then its optimum and
     /// backpropagation gives a solution of that cost that the checker
-    /// accepts, and that the observer saw one event per elimination.
+    /// accepts, that replaying the eliminations from any point on gives the
+    /// nodes eliminated since then the same options, and that the observer
+    /// saw one event per elimination.
     fn check_full_reduction(instance: &Instance<i64>) -> Result<(), TestCaseError> {
         let optimum = optimum(instance);
         let mut graph = WorkingGraph::with_observer(instance, WORKER, Recorder::default());
@@ -777,6 +779,14 @@ mod tests {
         prop_assert_eq!(instance.offset().plus(graph.constant()), optimum);
         let mut assignment = vec![0; instance.node_count()];
         graph.backpropagate(&mut assignment);
+        for first in 0..graph.eliminations().len() {
+            let mut replayed = assignment.clone();
+            for elimination in &graph.eliminations()[first..] {
+                replayed[elimination.node.index()] = usize::MAX;
+            }
+            graph.backpropagate_since(first, &mut replayed);
+            prop_assert_eq!(&replayed, &assignment, "from elimination {}", first);
+        }
         let solution = Solution::new(assignment, optimum).unwrap();
         prop_assert_eq!(instance.check(&solution), Ok(()));
         check_elimination_events(&graph)

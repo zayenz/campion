@@ -164,6 +164,22 @@
 //!   order. Results, bounds and node counts are the same
 //!   for every thread count above 1, without a time limit, and differ from
 //!   one thread's, whose budgets are tighter.
+//! - **Below the root.** With [`Config::dds`], a solve that splits its
+//!   root on one thread also splits every stable search node below it
+//!   whose region, the component it lies in, falls apart, and solves the
+//!   node as an AND node in the same way: the components in the same
+//!   order, each under the node's budget, the incumbent's bound under the
+//!   cap of the component search around it. Components below the root
+//!   offer nothing on their own; the leaf that they make up goes to the
+//!   search around them, which offers it, checked, once it completes a
+//!   solution. [`Solved::nested_splits`] counts these AND nodes and their
+//!   components. With [`Inputs::threads`] above 1 only the root splits, as
+//!   under **Threads**, so such a result is not one of decomposition during
+//!   search; neither is any unsplit solve's, which ignores the flag. It is
+//!   sound for the reason the root's split is: normalisation and every
+//!   reduction keep each live cost non-negative, so with no live edge
+//!   between the components, a node's completions cost c₀ plus one
+//!   non-negative part per component, each chosen on its own.
 //! - **Ids, assumptions and warm starts.** The search splits the
 //!   instance's own working graph, so nodes and options keep their ids:
 //!   assumptions and the warm start are checked against the instance as for
@@ -221,7 +237,8 @@
 //!   with scale K at the root only, or `depth:D:K` for scale K down to
 //!   depth D ≥ 1, `lap` is `on` or `off` for [`Config::lap`], `subst` is
 //!   `on` or `off` for [`Config::subst`], `be` is `on` or `off` for
-//!   [`Config::bucket_elimination`], `ls` is `none`, `descent:MOVES` or `tabu:MOVES` for
+//!   [`Config::bucket_elimination`], `dds` is `on` or `off` for
+//!   [`Config::dds`], `ls` is `none`, `descent:MOVES` or `tabu:MOVES` for
 //!   [`LocalSearchSeed`], and `threads` is the smallest thread
 //!   count, 1 if left out. For example,
 //!   `pbqp.dfs_bab_wdeg_edac, pbqp.hbfs_wdeg_edac(seed=none,threads=2)`.
@@ -1318,6 +1335,16 @@ pub struct Config {
     ///   [`ProofError::BucketElimination`](crate::proof::ProofError::BucketElimination).
     ///   On f64 sums and minima round, and the result is not certified.
     pub bucket_elimination: bool,
+    /// Decomposition during search: whether every stable search node below
+    /// the root, not only the root, splits its region into independent
+    /// components and solves them as an AND node
+    /// ([Components](self#components)).
+    ///
+    /// Only a search that splits its root on one thread splits below it.
+    /// With [`Inputs::threads`] above 1 the components of the root are
+    /// searched in parallel, and none of them splits again. Every unsplit
+    /// solve ignores it, f64 among them.
+    pub dds: bool,
     /// How the search explores the tree.
     pub strategy: Strategy,
 }
@@ -1338,6 +1365,7 @@ impl Config {
         lap: false,
         subst: false,
         bucket_elimination: false,
+        dds: false,
         strategy: Strategy::Dfs,
     };
 
@@ -1614,6 +1642,14 @@ impl Config {
         ..Self::DFS_BAB_WDEG_EDAC
     };
 
+    /// [`DFS_BAB_WDEG_EDAC`](Self::DFS_BAB_WDEG_EDAC) with decomposition
+    /// during search ([`dds`](Self::dds)): `pbqp.dfs_bab_wdeg_edac_dds`. It
+    /// is registered at experimental.
+    pub const DFS_BAB_WDEG_EDAC_DDS: Self = Self {
+        dds: true,
+        ..Self::DFS_BAB_WDEG_EDAC
+    };
+
     /// Returns the id that run records show for a named configuration, or
     /// `None` for any other combination. `algorithms.toml` registers
     /// `pbqp.dfs_bab`, `pbqp.dfs_bab_wdeg_edac`,
@@ -1621,15 +1657,15 @@ impl Config {
     /// `pbqp.dhbfs_wdeg_edac`, `pbqp.dfs_bab_wdeg_vac_root`,
     /// `pbqp.dfs_bab_wdeg_vac`, `pbqp.dfs_bab_wdeg_edac_ls`,
     /// `pbqp.dfs_bab_wdeg_edac_lap`,
-    /// `pbqp.dfs_bab_wdeg_edac_subst` and `pbqp.dfs_bab_wdeg_edac_be`; the
-    /// others are benchmark ids.
+    /// `pbqp.dfs_bab_wdeg_edac_subst`, `pbqp.dfs_bab_wdeg_edac_be` and
+    /// `pbqp.dfs_bab_wdeg_edac_dds`; the others are benchmark ids.
     ///
     /// `pbqp.dfs_bab_wdeg_vac_root` is `pbqp.dfs_bab_wdeg_edac` with
     /// [`Vac::ROOT`]; its `vac_root` part stands in for `edac`.
     /// `pbqp.dfs_bab_wdeg_vac` is `pbqp.dfs_bab_wdeg_edac` with
     /// [`Vac::DEFAULT`]; its `vac` part stands in for `edac`. The
     /// benchmark ids follow
-    /// `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_dee|_dee_sns][_rii|_rii_root][_luby][_ls][_lap][_subst][_be]`, each part naming a
+    /// `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_dee|_dee_sns][_rii|_rii_root][_luby][_ls][_lap][_subst][_be][_dds]`, each part naming a
     /// change from [`DFS_BAB`](Self::DFS_BAB): `STRATEGY` is `dfs_bab`,
     /// `hbfs` for [`Strategy::Hbfs`], `phbfs` for
     /// [`Strategy::ParallelHbfs`] or `dhbfs` for
@@ -1642,8 +1678,9 @@ impl Config {
     /// search and `_rii_root` RII in the root's first propagation only, `_luby` restarts on the Luby schedule with a unit of 100
     /// failures, `_ls` improves the seed by 10,000 moves of descent,
     /// `_lap` keeps the LAP clique bound, `_subst` runs
-    /// improving-substitution pruning at the root, and `_be` solves a narrow
-    /// residual problem at the root by bucket elimination.
+    /// improving-substitution pruning at the root, `_be` solves a narrow
+    /// residual problem at the root by bucket elimination, and `_dds` splits
+    /// every stable search node into its components.
     /// Binary branching and the `pbqp.rn_llvm` seed are the same in all.
     pub fn id(self) -> Option<&'static str> {
         Self::NAMED
@@ -1664,7 +1701,7 @@ impl Config {
     /// The registry of named configurations and their ids, in the order
     /// that [`Portfolio`]'s text form prefers them. New entries go at the end,
     /// so that printed portfolios keep their text.
-    pub(crate) const NAMED: [(Self, &'static str); 31] = [
+    pub(crate) const NAMED: [(Self, &'static str); 32] = [
         (Self::DFS_BAB, "pbqp.dfs_bab"),
         (Self::DFS_BAB_RII, "pbqp.dfs_bab_rii"),
         (Self::DFS_BAB_WDEG, "pbqp.dfs_bab_wdeg"),
@@ -1696,6 +1733,7 @@ impl Config {
         (Self::DFS_BAB_WDEG_EDAC_SUBST, "pbqp.dfs_bab_wdeg_edac_subst"),
         (Self::DFS_BAB_WDEG_EDAC_BE, "pbqp.dfs_bab_wdeg_edac_be"),
         (Self::DFS_BAB_WDEG_EDAC_RII_ROOT, "pbqp.dfs_bab_wdeg_edac_rii_root"),
+        (Self::DFS_BAB_WDEG_EDAC_DDS, "pbqp.dfs_bab_wdeg_edac_dds"),
     ];
 }
 
@@ -1817,19 +1855,25 @@ pub struct Solved<C> {
     /// never splits, and when the root failed, did not propagate, or bucket
     /// elimination solved it.
     pub components: Option<ComponentCounts>,
+    /// The AND nodes below the root and their components, if the search
+    /// split below the root ([`Config::dds`]): `None` under any other
+    /// configuration and in a solve that splits only its root, and zero
+    /// counts when no search node below the root fell apart.
+    pub nested_splits: Option<NestedSplits>,
 }
 
 impl<C: ExactCost> Solved<C> {
     /// Returns the result of a solve of `instance` that ended with `report`,
     /// whose witness is the root bound that `certificate` proves, if the
     /// solve has one, after `stopped_by` stopped it, if anything did, with
-    /// the counts of its root's `components`.
+    /// the counts of its root's `components` and its `nested_splits`.
     pub(crate) fn new(
         report: Report<C, Assignment>,
         certificate: Option<Certificate>,
         instance: &Instance<C>,
         stopped_by: Option<StopReason>,
         components: Option<ComponentCounts>,
+        nested_splits: Option<NestedSplits>,
     ) -> Self {
         let root = certificate.map(|certificate| C::certified_bound(certificate, instance.offset()));
         let Report { outcome, statistics } = report;
@@ -1845,6 +1889,7 @@ impl<C: ExactCost> Solved<C> {
             },
             stop,
             components,
+            nested_splits,
         }
     }
 
@@ -1856,13 +1901,15 @@ impl<C: ExactCost> Solved<C> {
 }
 
 /// What one worker's search returns: its report, the certificate of its
-/// root if the root ended stable and has one, and the counts of the root's
-/// components if it split its root.
+/// root if the root ended stable and has one, the counts of the root's
+/// components if it split its root, and its splits below the root if it
+/// split there.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Searched<C> {
     pub(crate) report: Report<C, Assignment>,
     pub(crate) certificate: Option<Certificate>,
     pub(crate) components: Option<ComponentCounts>,
+    pub(crate) nested_splits: Option<NestedSplits>,
 }
 
 /// How many components a solve split its root into, and how many of them
@@ -1877,6 +1924,19 @@ pub struct ComponentCounts {
     /// budget. Components that an earlier proof or a stop left unsearched
     /// are not proved. With one component, 1 if the solve proved its result.
     pub proved: u32,
+}
+
+/// How often a search split below the root ([`Config::dds`]): the search
+/// nodes below the root that fell apart into two components or more, each
+/// solved as an AND node, and the components of those nodes in all. The
+/// root's split is counted in [`ComponentCounts`] alone.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct NestedSplits {
+    /// The search nodes below the root that were split.
+    pub and_nodes: u64,
+    /// The components of those nodes, summed over the nodes; each node has
+    /// at least two.
+    pub components: u64,
 }
 
 /// Why [`solve`] refused its inputs or ended without a result.
@@ -2187,6 +2247,7 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, P: Observer<C> + 
         instance,
         control.reason(),
         searched.components,
+        searched.nested_splits,
     ))
 }
 
@@ -2240,6 +2301,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
         subst: config.subst,
         bucket_elimination: config.bucket_elimination,
         stop,
+        dds: config.dds && composition == Composition::Sequential,
         worker,
     };
     let instance = scaled.unwrap_or(instance);

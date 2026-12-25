@@ -114,6 +114,7 @@ pub(crate) fn run<C: ExactCost, O: SearchObserver<C>>(
         },
         certificate: None,
         components: None,
+        nested_splits: None,
     }
 }
 

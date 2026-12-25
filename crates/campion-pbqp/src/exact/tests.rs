@@ -36,6 +36,7 @@ const fn unseeded(branching: Branching, order: Order) -> Config {
         lap: false,
         subst: false,
         bucket_elimination: false,
+        dds: false,
         strategy: super::Strategy::Dfs,
     }
 }
@@ -89,8 +90,8 @@ const fn with_luby(config: Config) -> Config {
 /// DAC root under DFS and HBFS, and dead-end elimination under AC*, FDAC and
 /// EDAC, with DFS and HBFS, with RII, and with the root's check of every
 /// pair, improving substitutions at the root, bucket elimination at the
-/// root, and RII at the root only.
-const CONFIGS: [Config; 42] = [
+/// root, RII at the root only, and decomposition during search.
+const CONFIGS: [Config; 43] = [
     unseeded(Branching::Binary, Order::Rule(Selection::Llvm)),
     unseeded(Branching::Binary, Order::Rule(Selection::Ratio)),
     unseeded(Branching::Binary, Order::Rule(Selection::MaxDegree)),
@@ -133,6 +134,7 @@ const CONFIGS: [Config; 42] = [
     Config::DFS_BAB_WDEG_EDAC_SUBST,
     Config::DFS_BAB_WDEG_EDAC_BE,
     Config::DFS_BAB_WDEG_EDAC_RII_ROOT,
+    Config::DFS_BAB_WDEG_EDAC_DDS,
 ];
 
 /// The configurations with dead-end elimination.
@@ -1307,6 +1309,7 @@ fn each_named_configuration_has_its_id() {
         Config::DFS_BAB_WDEG_EDAC_RII_ROOT.id(),
         Some("pbqp.dfs_bab_wdeg_edac_rii_root")
     );
+    assert_eq!(Config::DFS_BAB_WDEG_EDAC_DDS.id(), Some("pbqp.dfs_bab_wdeg_edac_dds"));
     assert_eq!(CONFIGS[34].id(), None);
     for (config, id) in Config::NAMED {
         assert_eq!(Config::from_id(id), Some(config));
@@ -1411,6 +1414,7 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
         subst: false,
         bucket_elimination: false,
         stop: Stop::AtFixpoint,
+        dds: false,
         worker: WorkerId(0),
     };
     let control = Control::new(Limits::default(), CancelSignal::default());
@@ -1540,6 +1544,7 @@ mod cancellation;
 mod clique_slot;
 mod deterministic_hbfs;
 mod discrepancies;
+mod nested_components;
 mod parallel_hbfs;
 mod portfolios;
 mod primal_workers;

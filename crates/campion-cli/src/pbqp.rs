@@ -82,7 +82,9 @@ pub(crate) struct SolveArgs {
     /// `dfs-bab-wdeg-edac-subst` prunes options by improving
     /// substitutions at the root, which writes no proof,
     /// `dfs-bab-wdeg-edac-be` solves a narrow residual problem at the root
-    /// by bucket elimination, which writes no proof either, and
+    /// by bucket elimination, which writes no proof either,
+    /// `dfs-bab-wdeg-edac-dds` also splits independent components at search
+    /// nodes below the root, and
     /// brute force
     /// prove optimality, and the RN heuristics find a solution fast without
     /// proving it optimal, as do `ls-descent`, which improves RN's solution
@@ -221,6 +223,7 @@ enum PbqpAlgorithm {
     DfsBabWdegEdacLap,
     DfsBabWdegEdacSubst,
     DfsBabWdegEdacBe,
+    DfsBabWdegEdacDds,
     LsDescent,
     Fusion,
 }
@@ -387,6 +390,7 @@ fn sequential_exact<C>(algorithm: PbqpAlgorithm) -> Option<Exact<C>> {
         PbqpAlgorithm::DfsBabWdegEdacLap => Exact::DFS_BAB_WDEG_EDAC_LAP,
         PbqpAlgorithm::DfsBabWdegEdacSubst => Exact::DFS_BAB_WDEG_EDAC_SUBST,
         PbqpAlgorithm::DfsBabWdegEdacBe => Exact::DFS_BAB_WDEG_EDAC_BE,
+        PbqpAlgorithm::DfsBabWdegEdacDds => Exact::DFS_BAB_WDEG_EDAC_DDS,
         PbqpAlgorithm::BruteForce
         | PbqpAlgorithm::RnLlvm
         | PbqpAlgorithm::RnEarlyLlvm

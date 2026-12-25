@@ -596,10 +596,11 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
 
     /// Limits the nodes that propagation prunes against the cutoff without
     /// a change waking them to `scope`, or lifts the limit with `None`
-    /// ([`Engine::set_pruning_scope`]). The scope is not trailed: it holds
-    /// until the next call, whatever is undone.
-    pub(crate) fn set_pruning_scope(&mut self, scope: Option<Bitset>) {
-        self.engine.set_pruning_scope(scope);
+    /// ([`Engine::set_pruning_scope`]), and returns the scope before. The
+    /// scope is not trailed: it holds until the next call, whatever is
+    /// undone, so a caller that nests scopes restores the one it replaced.
+    pub(crate) fn set_pruning_scope(&mut self, scope: Option<Bitset>) -> Option<Bitset> {
+        self.engine.set_pruning_scope(scope)
     }
 
     /// Stops RII in later propagation ([`Engine::stop_degree_two`]). The

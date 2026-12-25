@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 142
-- Ready: 7
+- Ready: 6
 - Blocked: 9
-- Done: 126
+- Done: 127
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -140,7 +140,7 @@
 | [pbqp-129](tasks/129-add-a-heap-allocated-lexicographic-cost.md) | Prototype and add a heap-allocated lexicographic cost | — | blocked | pbqp-128 |
 | [pbqp-130](tasks/130-give-campion-pbqp-node-limits-seeds-refusal-records-and-a-ch.md) | Give `campion pbqp` node limits, a descent seed, stop and refusal records and a check command | — | done | pbqp-071, structure-023 (structure: done) |
 | [pbqp-131](tasks/131-solve-independent-root-components-under-one-budget.md) | Solve independent root components under one budget | search | done | — |
-| [pbqp-132](tasks/132-decompose-into-independent-components-during-search.md) | Decompose into independent components during search | search | ready | pbqp-131, pbqp-088 |
+| [pbqp-132](tasks/132-decompose-into-independent-components-during-search.md) | Decompose into independent components during search | search | done | pbqp-131, pbqp-088 |
 | [pbqp-133](tasks/133-re-evaluate-rii-for-the-default-on-chain-heavy-layout-instan.md) | Re-evaluate RII for the default on chain-heavy layout instances | search | done | pbqp-123 |
 | [pbqp-134](tasks/134-break-interchangeable-register-symmetry-during-dfs.md) | Break interchangeable-register symmetry during DFS | search | ready | — |
 | [pbqp-135](tasks/135-align-register-labels-before-fusing.md) | Align register labels before fusing | primal | blocked | pbqp-134 |

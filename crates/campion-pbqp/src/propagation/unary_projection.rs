@@ -49,9 +49,9 @@ impl<C: Cost> UnaryProjection<C> {
     }
 
     /// Limits the nodes that the buckets' reads prune to `scope`, or lifts
-    /// the limit with `None`.
-    pub(super) fn set_scope(&mut self, scope: Option<Bitset>) {
-        self.scope = scope;
+    /// the limit with `None`, and returns the scope before.
+    pub(super) fn set_scope(&mut self, scope: Option<Bitset>) -> Option<Bitset> {
+        std::mem::replace(&mut self.scope, scope)
     }
 
     /// Runs the propagator of `node`, unless it is eliminated: prunes it,

@@ -28,6 +28,7 @@ experimental or benchmark-only configurations built from them:
 - [LAP clique bound](#lap-clique-bound)
 - [Improving substitutions](#improving-substitutions)
 - [Bucket elimination at the root](#bucket-elimination-at-the-root)
+- [Decomposition during search](#decomposition-during-search)
 - [Local-search seed and primal workers](#local-search-seed-and-primal-workers)
 - [Shared closed regions](#shared-closed-regions)
 
@@ -749,6 +750,93 @@ just bench benchmarks/pbqp-gap-wdeg-edac.toml > target/pbqp-gap-wdeg-edac.jsonl
 just bench benchmarks/pbqp-mid-wdeg-edac.toml > target/pbqp-mid-wdeg-edac.jsonl
 just bench benchmarks/pbqp-compiler-wdeg-edac.toml > target/pbqp-compiler-wdeg-edac.jsonl
 just crosscheck-toulbar2 benchmarks/pbqp-gap-be.toml benchmarks/pbqp-mid-be.toml benchmarks/pbqp-compiler-be.toml
+```
+
+## Decomposition during search
+
+`exact::Config::DFS_BAB_WDEG_EDAC_DDS`, with the id
+`pbqp.dfs_bab_wdeg_edac_dds` in run records, is `pbqp.dfs_bab_wdeg_edac`
+that splits every stable search node into its independent components, not
+only the root (`Config::dds`, `dds=on` in portfolio text; Mann, Tack and Will
+2007, with the budgets of AND/OR branch and bound, Marinescu and Dechter
+2005). The command line runs it with `--algorithm dfs-bab-wdeg-edac-dds`;
+the bindings do not offer it.
+
+**When a node splits.** Every DFS search of one exact worker on one thread
+splits its stable root into the connected components of its live graph that
+hold a node with more than one live option. With the flag, each search node
+that a branch's propagation leaves stable is checked the same way, from
+scratch, within its region: the component that the node lies in. Two or more
+such components make it an AND node, whatever their size. The check skips
+the root, which has its own split, a component's first node, which is
+connected, and the propagation that fixes a solved component. A node that 32
+AND nodes enclose branches without a check.
+
+**The AND step.** The component that holds the node the ordering picks over
+the region comes first, then the others by their smallest node id. Each is
+searched alone under the node's budget: the incumbent's cost, or the best
+leaf of the component search around the node if that is lower. Within a
+component the search caps its cutoff at each leaf it finds and limits
+unary projection's pruning to the component's nodes. Each optimal component
+is fixed at its best leaf before the next one starts, which raises c₀ by its
+cost and so tightens the next budget. An infeasible component, or one that
+ends in a cutoff, closes the node. Once every component but the last is
+fixed, the last one's best leaf completes a leaf of the node, which goes to
+the search around it: a component search keeps it as its best leaf, and the
+search of the whole instance offers it, priced by the checker. A limit that
+stops a component abandons the node's region with the component's bound,
+and the leaf goes on as well if every component has one.
+
+**Why it is sound.** The instance's normalisation makes every unary and edge
+cost non-negative, and every reduction and soft arc consistency move keeps
+the live costs so. With no live edge between the components, every
+completion of the node costs c₀ plus one non-negative part per component,
+each depending only on that component's options. Propagation and pruning
+inside a component change only that component, so its leaves price its part
+exactly, and its cutoff or infeasibility holds for the whole node. A lower
+bound reported from inside a component is the lower of the component's
+frontier and the open and abandoned regions around every enclosing AND node.
+
+**Heuristics and inputs.** dom/wdeg weights carry over between components
+and levels; last conflict picks its node only while that node is in the
+current region. Values come in the incumbent's order, as elsewhere.
+Assumptions are decided before the root, and a warm start only seeds the
+incumbent, which tightens every budget.
+
+**Where it does not split below the root.** With more than one thread the
+root's components are searched in parallel and none splits again, so such a
+run is not decomposition during search. HBFS and its parallel forms, Luby
+restarts, portfolios of more than one worker, a discrepancy limit, VAC, the
+LAP clique bound, f64 costs, proof mode, LNS and fusion keep the whole tree,
+as they do for the root's split, and ignore the flag.
+
+**Statistics.** `Solved::nested_splits` counts the AND nodes below the root
+and the components they had, summed; `Solved::components` still counts the
+root's. A solve that never splits below the root reports `None`. The fixing
+propagations count as search nodes; the checks do not.
+
+**Measured.** On 24 December 2026 (measured under load, two rounds), against
+`pbqp.dfs_bab_wdeg_edac` on the 8 gap, 30 compiler and 5 layout entries at
+60 s, both prove the same 38 entries with the same optima, and neither
+proves the five open compiler entries that `pbqp.dfs_bab_wdeg_edac_lap`
+proves. The split never costs nodes: it saves 5–8% on the three entries
+that split below the root (CELAR6-SUB0 110 against 116, CELAR6-SUB1 158,412
+against 171,171, layout-3153-full 147 against 160), and the other 35 take
+the same count. CPU time matches the default, median ratio 1.000, except on
+CELAR6-SUB1, 16.9 s against 17.9 s. On the open entries AND nodes make up
+2.3–6.4% of the search nodes, and RII during search leaves 2.9–7.8% on four
+of the five. There the bounds at 2,000,000 nodes do not move, and on
+`BZ2_compressBlock.2` the incumbent is worse at 60 s and at 2,000,000
+nodes, 27,000,000 against the optimum 26,000,000 that the default finds,
+since a component below the root offers no solution of its own. The figures
+and the split counts are in
+`.zdev/pbqp/background/decomposition-during-search.md`, §7.
+
+```sh
+just bench benchmarks/pbqp-gap-dds.toml > target/pbqp-gap-dds.jsonl
+just bench benchmarks/pbqp-compiler-dds.toml > target/pbqp-compiler-dds.jsonl
+just bench benchmarks/pbqp-layout-dds.toml > target/pbqp-layout-dds.jsonl
+just crosscheck-toulbar2 benchmarks/pbqp-gap-dds.toml benchmarks/pbqp-compiler-dds.toml
 ```
 
 ## Local-search seed and primal workers

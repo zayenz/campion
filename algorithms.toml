@@ -122,6 +122,13 @@ maturity = "experimental"
 source = "Bucket elimination: R. Dechter, Bucket elimination: a unifying framework for reasoning, Artificial Intelligence 113 (1999); U. Bertelè and F. Brioschi, Nonserial Dynamic Programming (1972); run along the min-fill order of campion-graph on the residual problem at the stable root of pbqp.dfs_bab_wdeg_edac when its messages and bag tuples fit fixed limits, written for Campion"
 
 [[algorithm]]
+id = "pbqp.dfs_bab_wdeg_edac_dds"
+family = "pbqp"
+module = "campion_pbqp::exact"
+maturity = "experimental"
+source = "Decomposition during search: Mann, Tack and Will, Decomposition during search for propagation-based constraint solvers, 2007; budgets and the four component outcomes after AND/OR branch and bound: Marinescu and Dechter, AND/OR branch-and-bound for graphical models, 2005; the AND step of the root split of pbqp.dfs_bab_wdeg_edac, rerun on one thread at every stable search node whose component falls apart, written for Campion"
+
+[[algorithm]]
 id = "pbqp.ls_descent"
 family = "pbqp"
 module = "campion_pbqp::local_search"

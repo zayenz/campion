@@ -75,6 +75,7 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Obser
         report,
         certificate,
         components: None,
+        nested_splits: None,
     }
 }
 

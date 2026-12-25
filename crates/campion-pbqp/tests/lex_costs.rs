@@ -23,9 +23,9 @@ const BUDGET: Limits = Limits {
 };
 
 /// The sequential exact configurations: plain search, each consistency, RII,
-/// dead-end elimination, HBFS, bucket elimination and improving
-/// substitutions.
-const SEQUENTIAL: [Config; 8] = [
+/// dead-end elimination, HBFS, bucket elimination, improving substitutions
+/// and decomposition during search.
+const SEQUENTIAL: [Config; 9] = [
     Config::DFS_BAB,
     Config::DFS_BAB_WDEG_EDAC,
     Config::DFS_BAB_FDAC,
@@ -34,6 +34,7 @@ const SEQUENTIAL: [Config; 8] = [
     Config::HBFS_WDEG_EDAC,
     Config::DFS_BAB_WDEG_EDAC_BE,
     Config::DFS_BAB_WDEG_EDAC_SUBST,
+    Config::DFS_BAB_WDEG_EDAC_DDS,
 ];
 
 /// Each exact run's status, cost and assignment.

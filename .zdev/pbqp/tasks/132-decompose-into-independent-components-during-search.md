@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-132"
 key = "dds"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -31,13 +31,24 @@ Restricting node selection to one component, as Gecode's decomposing brancher do
 
 ## Done when
 
-- [ ] The module docs state when a node splits (the check policy from pbqp-088), the component order, the budget rule and its tightening, the four component outcomes and how they compose into the node's result, how wdeg weights and last conflict behave across components, and how assumptions, warm starts and the incumbent's value ordering restrict to components.
-- [ ] A property test on small generated instances, with ∞ entries and negative costs, shows the optimum, status and interrupted lower bounds agree with brute force and the assignment passes the checker, on i64 and on dyadic f64 if f64 keeps the split; otherwise f64 keeps the unsplit search and the docs give D2's reason. The generator includes instances that stay connected after root propagation and split below the root into two still-undecided cyclic cores joined through a hub, and the test checks that non-root AND nodes occur.
-- [ ] Focused tests cover an AND node closed by an infeasible component, one closed by a cutoff under a feasible incumbent without an infeasible result, a nested split and restoration into a sibling branch, a limit stop inside a component with and without every component witnessed, a component finishing without stopping the solve, the unsplit fallback for HBFS, the portfolio, proof mode and a discrepancy limit, and identical node counts and results over two runs (D18).
-- [ ] Solve statistics report AND nodes and the components they created, and their docs state what the counts mean.
-- [ ] Manifests run the algorithm on the gap, compiler and generated layout (pbqp-123, runnable i64 entries) manifests; the task result reports proved count, PAR2 and nodes against `pbqp.dfs_bab_wdeg_edac`, and separately against `pbqp.dfs_bab_wdeg_edac_rii` and `pbqp.dfs_bab_wdeg_edac_lap`, by the brief's ranking rule, together with the number of substantial splits that remain under RII, measured from a clean snapshot on the M1 Max one run at a time, and decomposition-during-search.md gains the results.
+- [x] The module docs state when a node splits (the check policy from pbqp-088), the component order, the budget rule and its tightening, the four component outcomes and how they compose into the node's result, how wdeg weights and last conflict behave across components, and how assumptions, warm starts and the incumbent's value ordering restrict to components.
+- [x] A property test on small generated instances, with ∞ entries and negative costs, shows the optimum, status and interrupted lower bounds agree with brute force and the assignment passes the checker, on i64 and on dyadic f64 if f64 keeps the split; otherwise f64 keeps the unsplit search and the docs give D2's reason. The generator includes instances that stay connected after root propagation and split below the root into two still-undecided cyclic cores joined through a hub, and the test checks that non-root AND nodes occur.
+- [x] Focused tests cover an AND node closed by an infeasible component, one closed by a cutoff under a feasible incumbent without an infeasible result, a nested split and restoration into a sibling branch, a limit stop inside a component with and without every component witnessed, a component finishing without stopping the solve, the unsplit fallback for HBFS, the portfolio, proof mode and a discrepancy limit, and identical node counts and results over two runs (D18).
+- [x] Solve statistics report AND nodes and the components they created, and their docs state what the counts mean.
+- [x] Manifests run the algorithm on the gap, compiler and generated layout (pbqp-123, runnable i64 entries) manifests; the task result reports proved count, PAR2 and nodes against `pbqp.dfs_bab_wdeg_edac`, and separately against `pbqp.dfs_bab_wdeg_edac_rii` and `pbqp.dfs_bab_wdeg_edac_lap`, by the brief's ranking rule, together with the number of substantial splits that remain under RII, measured from a clean snapshot on the M1 Max one run at a time, and decomposition-during-search.md gains the results.
 
 ## Validation
 
 - Run `just check`.
 - Run the benchmark manifests from a clean checkout, one run at a time, recording the one-minute load before and after.
+
+## Result
+
+Depth-first branch and bound can split a stable search node into an AND node and solve its components under per-component budgets, as pbqp.dfs_bab_wdeg_edac_dds at experimental. It proves 38 of 43 entries, the same as the default, with PAR2 0.6% lower (a tie under the ranking rule), 5 to 8% fewer nodes on three entries and a median CPU ratio of 1.000; the default is unchanged.
+
+Validation:
+
+- just check: exit 0 (Rust, Python 929 passed, C++ 19/19 ctests)
+- Independent brute-force comparison: 20,000 instances, 140,000 runs and about 522,000 node-limited runs without a failure
+- Node counts of configurations without the split are identical before and after on the gate manifests
+- Benchmark manifests run twice from a clean snapshot, one run at a time; evidence in campion-evidence/campion/pbqp-132

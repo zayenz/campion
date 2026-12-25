@@ -84,6 +84,68 @@
 //! regions do not. Each run covers the whole tree, so the last one, which
 //! exhausts it, alone proves the result. Limits grow without bound, so some
 //! run exhausts the tree.
+//!
+//! **Decomposition during search.** With [`Setup::dds`], which only a
+//! search that splits its root on one thread has, the AND-node step of the
+//! root ([`components`]) runs below the root too.
+//!
+//! - **When a node splits.** Every search node that a branch's propagation
+//!   leaves stable is checked from scratch, the policy that pbqp-088
+//!   measured: a breadth-first search over the live graph of the node's
+//!   region, the members of the component it lies in, or of the root's one
+//!   component. Two or more components that hold a node with more than one
+//!   live option make the node an AND node, whatever their size. The root,
+//!   a component's first node, which is connected, and the propagation that
+//!   fixes a component are not checked. A node that 32 AND nodes enclose
+//!   branches without a check, which bounds the recursion.
+//! - **Order.** As at the root: the component that holds the node that the
+//!   order picks over the region comes first, then the others by their
+//!   smallest node id.
+//! - **Budget.** The node's budget B is the incumbent's bound under the cap
+//!   of the component search around it, adopted when it splits. Each
+//!   component is searched alone under B, with the pruning scope at its
+//!   members and the cap at B, then at the c₀ of each leaf it finds, so it
+//!   looks only for cheaper ones. Each optimal component is fixed at its
+//!   leaf before the next one starts, which raises c₀ by its cost and
+//!   tightens the next one's budget. The search keeps the enclosing scope,
+//!   focus and cap aside meanwhile and restores them, and undoes the state
+//!   to the AND node when the step ends.
+//! - **Why it is sound.** Every live unary and edge cost is non-negative:
+//!   the instance's normalisation makes it so, and every reduction and cost
+//!   move of the kernel keeps it so ([`crate::reduction`]). With no live
+//!   edge between the components K₁…Kₘ, every completion of the node costs
+//!   c₀ + Σ fⱼ, each fⱼ ≥ 0 depending only on Kⱼ's options. While Kᵢ is
+//!   searched, c₀ holds the fixed optima of K₁…Kᵢ₋₁ and whatever propagation
+//!   moved out of the later components, never more than they cost, and
+//!   propagation and pruning, scoped to Kᵢ, change only Kᵢ. So a leaf of Kᵢ
+//!   prices its part exactly, a region of Kᵢ that reaches B holds no
+//!   completion below B, and a bound of Kᵢ's frontier bounds the node.
+//! - **Outcomes.** A component ends infeasible, in a cutoff, optimal or
+//!   interrupted. An infeasible component, a cutoff or a fixing that fails
+//!   closes the node: nothing in it beats B. Once every component but the
+//!   last is fixed, the last one's best leaf, from an optimal search or an
+//!   interrupted one, completes a leaf of the node, whose c₀ is the leaf's.
+//!   It goes to the leaf path of the search around the node: a component
+//!   search records it as its best leaf and lowers its cap, and an
+//!   unfocused search completes it and offers it, checked, to the
+//!   incumbent. Components below the root never offer on their own. An
+//!   interrupted component ends the step with its bound, which the search
+//!   abandons as the node's region, without a leaf unless every component
+//!   had one. A component's end never stops the solve.
+//! - **Lower bounds.** Inside a component the frontier bounds only its AND
+//!   node's region. The search keeps aside the lowest bound of the regions
+//!   open or abandoned around every enclosing AND node, and reports the
+//!   lower of the two.
+//! - **Heuristics and inputs.** dom/wdeg weights are the search's own and
+//!   carry over between components and levels. Last conflict picks its node
+//!   only while it is a candidate of the current region, and is forgotten
+//!   otherwise. Values come in the order of the solve's incumbent, as
+//!   elsewhere. Assumptions are decided before the root, so they restrict a
+//!   component only through its domains, and a warm start only seeds the
+//!   incumbent, which tightens every budget.
+//! - **Counts.** The search counts the AND nodes below the root and their
+//!   components ([`NestedSplits`]); the fixing propagations count as search
+//!   nodes, and the checks do not.
 
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
@@ -94,14 +156,17 @@ use campion_core::{
 
 use super::board::Board;
 use super::bucket_elimination::{BucketLimits, Buckets};
-use super::components::{self, AndEnd, Component, ComponentLeaf, ComponentOutcome, Composition, Offers, Shared};
+use super::components::{
+    self, AndEnd, Component, ComponentLeaf, ComponentOutcome, ComponentSearch, Composition, Offers, Shared,
+};
 use super::events::{RootOutcome, SearchEvent, SearchEventKind, SearchObserver};
 use super::frontier::Opened;
 use super::incumbent::{Incumbent, Solution};
 use super::ordering::{Failure, NodeOrder};
 use super::{Checkpoint, Control, Decision, Outcome, Restriction, SearchState, Settings, SlotOutcome};
+use crate::bitset::Bitset;
 use crate::certificate::Certificate;
-use crate::exact::{Branching, ComponentCounts, ExactCost, RootDac, Searched, Vac};
+use crate::exact::{Branching, ComponentCounts, ExactCost, NestedSplits, RootDac, Searched, Vac};
 use crate::model::{Assignment, Instance, NodeId};
 use crate::propagation::{DacOrder, Stop};
 use crate::working::{GraphEdge, Observer, Scope, WorkerId};
@@ -140,9 +205,18 @@ pub(crate) struct Setup {
     /// When propagation at a search node below the root stops. The root
     /// always propagates to its fixpoint.
     pub(crate) stop: Stop,
+    /// Whether every stable search node below the root splits its region
+    /// into components ([`Config::dds`](crate::exact::Config::dds)), which
+    /// only a search under [`Composition::Sequential`] may.
+    pub(crate) dds: bool,
     /// The worker that runs the search, which tags its events.
     pub(crate) worker: WorkerId,
 }
+
+/// How many AND nodes may enclose a search node below the root. A search
+/// node beyond them branches without a split, which stays sound and bounds
+/// the recursion of the AND step.
+const MAX_NESTING: u32 = 32;
 
 /// The limits under which [`Setup::bucket_elimination`] solves the root's
 /// residual problem: messages of at most 2²⁰ costs, 8 MiB, and at most 2²⁴
@@ -166,7 +240,9 @@ pub(crate) const DFS_BUCKET_LIMITS: BucketLimits = BucketLimits {
 /// unless it runs dead-end elimination or improving substitutions. Under a
 /// `composition` other than [`Composition::Unsplit`], a stable root that
 /// bucket elimination does not solve is split into its components
-/// ([`components`]), and the result reports their counts.
+/// ([`components`]), and the result reports their counts. With
+/// [`Setup::dds`], every stable search node below the root splits too, and
+/// the result reports how often.
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is a separate service of the search; a struct would only regroup them"
@@ -199,6 +275,7 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserv
             report: search.finish(End::BeforeRoot),
             certificate: None,
             components: None,
+            nested_splits: None,
         };
     };
     let end = if search.branch_root_composed(&root, composition) {
@@ -217,6 +294,7 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserv
         }
     };
     let components = search.components;
+    let nested_splits = setup.dds.then_some(search.nested_splits);
     let report = search.finish(end);
     // A root of one component searches it unsplit, so its proof is the
     // component's.
@@ -234,6 +312,7 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserv
         report,
         certificate: root.certificate,
         components,
+        nested_splits,
     }
 }
 
@@ -510,13 +589,35 @@ pub(super) struct Dfs<'s, 'a, C: ExactCost, S, O, K> {
     focus: Option<Focus<C>>,
     /// The counts of the root's components, if the root was split.
     components: Option<ComponentCounts>,
+    /// The work space of the searches for components.
+    component_search: ComponentSearch,
+    /// Empty pruning scopes over every node, kept for the next component
+    /// search.
+    scopes: Vec<Bitset>,
+    /// An option for every node, the work space of
+    /// [`leaf_options`](Self::leaf_options).
+    leaf_scratch: Vec<usize>,
+    /// The lowest bound of the regions open or abandoned outside the
+    /// component that the search explores, at every level of nested AND
+    /// nodes around it, or ∞ ([`report_lower_bound`](Self::report_lower_bound)).
+    outside: C,
+    /// How many AND nodes below the root enclose the search node that
+    /// propagates.
+    nesting: u32,
+    /// The nodes of the root's one component, which a search below an
+    /// unsplit root splits ([`Setup::dds`]).
+    root_region: Vec<NodeId>,
+    /// The AND nodes below the root and their components.
+    nested_splits: NestedSplits,
 }
 
 /// The component that a search explores alone ([`components`]): its
-/// nodes, which solutions it offers, and its best leaf so far.
+/// nodes, which solutions it offers, the length of the elimination stack at
+/// its AND node, and its best leaf so far.
 struct Focus<C> {
     component: Component,
     offers: Offers,
+    first_elimination: usize,
     best: Option<ComponentLeaf<C>>,
 }
 
@@ -716,6 +817,13 @@ impl<'s, 'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> D
             sharing: None,
             focus: None,
             components: None,
+            component_search: ComponentSearch::default(),
+            scopes: Vec::new(),
+            leaf_scratch: Vec::new(),
+            outside: C::INFINITY,
+            nesting: 0,
+            root_region: Vec::new(),
+            nested_splits: NestedSplits::default(),
         }
     }
 
@@ -932,27 +1040,41 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
 
     /// Searches `component` of the stable state alone under `budget`, the
     /// normalised strict bound of its AND node, offering what `offers` asks
-    /// for, and returns its outcome. The search keeps the pruning scope at
-    /// the component, and caps the upper bound at the budget and then at
-    /// each leaf's c₀. It leaves the state where the search ended, for the
-    /// caller to undo, the cap at `budget`, and the stack, the abandoned
-    /// bound and the scope as it found them. It never stops the solve.
-    pub(super) fn search_component(&mut self, component: &Component, offers: Offers, budget: C) -> ComponentOutcome<C> {
+    /// for, and returns its outcome. `first_elimination` is the length of
+    /// the elimination stack at the AND node. The search keeps the pruning
+    /// scope at the component, and caps the upper bound at the budget and
+    /// then at each leaf's c₀. The regions open or abandoned around the AND
+    /// node join [`outside`](Self::outside) meanwhile. It leaves the state
+    /// where the search ended, for the caller to undo, and the cap, the
+    /// stack, the abandoned bound, the focus, the scope and `outside` as it
+    /// found them. It never stops the solve.
+    pub(super) fn search_component(
+        &mut self,
+        component: &Component,
+        offers: Offers,
+        budget: C,
+        first_elimination: usize,
+    ) -> ComponentOutcome<C> {
         let outer_stack = std::mem::take(&mut self.stack);
         let outer_abandoned = std::mem::replace(&mut self.abandoned, C::INFINITY);
-        self.state.set_pruning_scope(Some(component.scope.clone()));
-        self.view.set_cap(budget);
-        self.focus = Some(Focus {
+        let around = outer_stack
+            .last()
+            .map_or(outer_abandoned, |frame| lower(frame.open_bound(), outer_abandoned));
+        let outer_outside = self.outside;
+        self.outside = lower(outer_outside, around);
+        let scope = self.take_scope(&component.members);
+        let outer_scope = self.state.set_pruning_scope(Some(scope));
+        let outer_cap = self.view.set_cap(budget);
+        let outer_focus = self.focus.replace(Focus {
             component: component.clone(),
             offers,
+            first_elimination,
             best: None,
         });
         self.expand(false);
         let end = self.dive(DiveLimit::failures(u64::MAX));
         debug_assert_ne!(end, DiveEnd::Suspended, "a dive without limits never suspends");
-        let best = self
-            .focus
-            .take()
+        let best = std::mem::replace(&mut self.focus, outer_focus)
             .expect("the focus stays until the component ends")
             .best;
         self.view.refresh();
@@ -968,13 +1090,35 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             // Under the cap at the best leaf's c₀, which bounds the explored
             // regions.
             let bound = self.frontier_bound();
-            self.view.set_cap(budget);
             ComponentOutcome::Interrupted { bound, best }
         };
+        self.view.set_cap(outer_cap);
         self.stack = outer_stack;
         self.abandoned = outer_abandoned;
-        self.state.set_pruning_scope(None);
+        self.outside = outer_outside;
+        if let Some(scope) = self.state.set_pruning_scope(outer_scope) {
+            self.release_scope(scope, &component.members);
+        }
         outcome
+    }
+
+    /// Returns the set of `members` over every node of the graph, taking
+    /// the set from the search's pool of empty scopes if it holds one.
+    fn take_scope(&mut self, members: &[NodeId]) -> Bitset {
+        let node_count = self.state.graph().node_count();
+        let mut scope = self.scopes.pop().unwrap_or_else(|| Bitset::new(node_count));
+        for node in members {
+            scope.insert(node.index());
+        }
+        scope
+    }
+
+    /// Empties `scope`, the set of `members`, and keeps it in the pool.
+    fn release_scope(&mut self, mut scope: Bitset, members: &[NodeId]) {
+        for node in members {
+            scope.remove(node.index());
+        }
+        self.scopes.push(scope);
     }
 
     /// Counts `outcome` among the proved components if it is proved.
@@ -984,6 +1128,172 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         {
             counts.proved += 1;
         }
+    }
+
+    /// Searches `components` one after the other on the search's state
+    /// under `budget`, the AND node's normalised strict bound, and composes
+    /// their outcomes. Each optimal component but the last is fixed at its
+    /// best leaf by decisions, propagated under the incumbent's bound as a
+    /// search node, before the next one starts, so c₀ carries its cost into
+    /// the next budget. Any other outcome ends the step: infeasible, cutoff,
+    /// or a failed fixing close it, and an interrupted component interrupts
+    /// it with its bound, as a limit or a request to stop before a fixing
+    /// does with the leaf's c₀.
+    ///
+    /// At the root the components offer completed solutions and count among
+    /// the proved ones. Below it they offer nothing: once every component
+    /// but the last is fixed, the last one's best leaf, from an optimal or
+    /// an interrupted search, completes a leaf of the AND node's region,
+    /// which goes to the enclosing leaf path
+    /// ([`end_at_composed_leaf`](Self::end_at_composed_leaf)). Leaves the
+    /// state as it found it.
+    fn solve_components_in_turn(&mut self, components: &[Component], budget: C) -> AndEnd<C> {
+        let is_root = self.nesting == 0;
+        let start = self.state.checkpoint().expect("the AND node is stable");
+        let first_elimination = self.state.graph().eliminations().len();
+        let mut fixed: Option<Checkpoint> = None;
+        let mut end = AndEnd::Closed;
+        for (index, component) in components.iter().enumerate() {
+            let is_last = index + 1 == components.len();
+            let offers = if is_root {
+                let later = components[index + 1..]
+                    .iter()
+                    .flat_map(|later| later.members.iter().copied())
+                    .collect();
+                Offers::Completed { later }
+            } else {
+                Offers::Never
+            };
+            let outcome = self.search_component(component, offers, budget, first_elimination);
+            if is_root {
+                self.count_proved(&outcome);
+            }
+            self.state
+                .undo_to(fixed.as_ref().unwrap_or(&start))
+                .expect("the component searches never undo past the AND node");
+            match outcome {
+                ComponentOutcome::Infeasible | ComponentOutcome::Cutoff => break,
+                ComponentOutcome::Interrupted { bound, best } => {
+                    if is_last
+                        && !is_root
+                        && let Some(leaf) = best
+                    {
+                        self.end_at_composed_leaf(component, &leaf);
+                    }
+                    end = AndEnd::Interrupted { bound };
+                    break;
+                }
+                ComponentOutcome::Optimal { leaf } if is_last => {
+                    if !is_root {
+                        self.end_at_composed_leaf(component, &leaf);
+                    }
+                }
+                // Fixing the component propagates, which counts a search
+                // node, so the limits are checked first.
+                ComponentOutcome::Optimal { leaf } if self.must_stop() => {
+                    end = AndEnd::Interrupted { bound: leaf.constant };
+                    break;
+                }
+                ComponentOutcome::Optimal { leaf } => {
+                    self.assign_leaf(component, &leaf);
+                    match self.propagate(Stop::AtFixpoint) {
+                        Outcome::Stable => {
+                            fixed = Some(self.state.checkpoint().expect("a stable state takes a checkpoint"))
+                        }
+                        Outcome::Failed { .. } => break,
+                        // Only a range fault ends propagation to the
+                        // fixpoint early.
+                        Outcome::Partial => {
+                            end = AndEnd::Interrupted { bound: leaf.constant };
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        self.state
+            .undo_to(&start)
+            .expect("the AND node's checkpoint stays valid");
+        end
+    }
+
+    /// Assigns each member of `component` that no reduction eliminated its
+    /// option at `leaf`, without propagating.
+    fn assign_leaf(&mut self, component: &Component, leaf: &ComponentLeaf<C>) {
+        for (&node, &option) in component.members.iter().zip(&leaf.options) {
+            if !self.state.graph().is_eliminated(node) {
+                self.state
+                    .apply(Decision::Assign { node, option })
+                    .expect("a leaf's options are live where its search started");
+            }
+        }
+    }
+
+    /// Ends the region of an AND node below the root at the leaf that the
+    /// components fixed so far and `leaf`, the best leaf of the last one,
+    /// `component`, make up, and whose c₀ is `leaf`'s. It assigns the last
+    /// component's options without propagating, which would count a search
+    /// node beyond the limits, and runs the leaf path of the search around:
+    /// a component search records the leaf as its best, and an unfocused
+    /// search offers its completion to the checker and the incumbent.
+    fn end_at_composed_leaf(&mut self, component: &Component, leaf: &ComponentLeaf<C>) {
+        self.assign_leaf(component, leaf);
+        if self.focus.is_some() {
+            self.end_at_component_leaf(leaf.constant);
+        } else {
+            self.offer_leaf();
+        }
+    }
+
+    /// Splits the region of the stable search node into components if
+    /// [`Setup::dds`] asks for it, fewer than [`MAX_NESTING`] AND nodes
+    /// enclose the node and its region falls apart, and otherwise expands
+    /// it as [`expand`](Self::expand) does, as a spine node if `is_spine`.
+    fn split_or_expand(&mut self, is_spine: bool) {
+        let splits = self.setup.dds && self.nesting < MAX_NESTING && self.split_region();
+        if !splits {
+            self.expand(is_spine);
+        }
+    }
+
+    /// Splits the region of the stable search node, the focused component's
+    /// members or the root's one component, into the components that hold
+    /// a node with more than one live option, and returns whether there
+    /// were two or more. Then the node is an AND node: its components,
+    /// ordered as at the root, are searched in turn under the incumbent's
+    /// bound adopted now ([`solve_components_in_turn`]), and an interrupted
+    /// step abandons the node's region with its bound.
+    ///
+    /// [`solve_components_in_turn`]: Self::solve_components_in_turn
+    fn split_region(&mut self) -> bool {
+        let graph = self.state.graph();
+        let region = self
+            .focus
+            .as_ref()
+            .map_or(&self.root_region, |focus| &focus.component.members);
+        if self.component_search.search(graph, region) < 2 {
+            return false;
+        }
+        let mut components = self.component_search.components(graph);
+        let candidates = components
+            .iter()
+            .flat_map(|component| component.members.iter().copied())
+            .filter(|&node| graph.domain(node).count() > 1);
+        let first = self
+            .order
+            .select(graph, candidates)
+            .expect("a component has a branching node");
+        components::put_first(&mut components, first);
+        self.nested_splits.and_nodes += 1;
+        self.nested_splits.components += components.len() as u64;
+        let budget = self.upper_bound();
+        self.nesting += 1;
+        let end = self.solve_components_in_turn(&components, budget);
+        self.nesting -= 1;
+        if let AndEnd::Interrupted { bound } = end {
+            self.abandon(bound);
+        }
+        true
     }
 
     /// Explores from the stack until every region on it is closed or
@@ -1300,7 +1610,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             .apply(decision)
             .expect("a stable state takes a decision on a live node");
         match self.propagate(self.setup.stop) {
-            Outcome::Stable => self.expand(is_spine),
+            Outcome::Stable => self.split_or_expand(is_spine),
             Outcome::Failed { blamed } => self.record_failure(decision, blamed),
             Outcome::Partial => self.abandon(branch.bound),
         }
@@ -1395,15 +1705,20 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     /// [`end_at_component_leaf`]: Self::end_at_component_leaf
     fn expand(&mut self, is_spine: bool) {
         let graph = self.state.graph();
-        let scope = self.focus.as_ref().map(|focus| &focus.component.scope);
-        let candidates = (0..graph.node_count()).map(NodeId::new).filter(|&node| {
-            !graph.is_eliminated(node)
-                && graph.domain(node).count() > 1
-                && scope.is_none_or(|scope| scope.contains(node.index()))
-        });
-        let Some(node) = self.order.select(graph, candidates) else {
+        let is_candidate = |node: &NodeId| !graph.is_eliminated(*node) && graph.domain(*node).count() > 1;
+        let selected = match &self.focus {
+            Some(focus) => {
+                let candidates = focus.component.members.iter().copied().filter(is_candidate);
+                self.order.select(graph, candidates)
+            }
+            None => {
+                let candidates = (0..graph.node_count()).map(NodeId::new).filter(is_candidate);
+                self.order.select(graph, candidates)
+            }
+        };
+        let Some(node) = selected else {
             if self.focus.is_some() {
-                self.end_at_component_leaf();
+                self.end_at_component_leaf(self.state.graph().constant());
             } else {
                 self.offer_leaf();
             }
@@ -1523,25 +1838,25 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         self.emit_leaf();
     }
 
-    /// Records the leaf of the focused component as its best, since the
-    /// search reaches only leaves cheaper than the one before, and caps the
-    /// upper bound at its c₀, then offers what the focus asks for and ends
-    /// the search node with `Leaf`. The component's cost at the leaf is
-    /// exact: each of its nodes is eliminated or has one live option, whose
-    /// unary cost, and the costs of the live edges between such nodes, have
-    /// moved into c₀.
-    fn end_at_component_leaf(&mut self) {
+    /// Records the leaf of the focused component, whose c₀ is `constant`, as
+    /// its best, since the search reaches only leaves cheaper than the one
+    /// before, and caps the upper bound at `constant`, then offers what the
+    /// focus asks for and ends the search node with `Leaf`. The component's
+    /// cost at the leaf is exact: each of its nodes is eliminated or has one
+    /// live option, whose unary cost, and the costs of the live edges
+    /// between such nodes, have moved into c₀, or into `constant` at a
+    /// composed leaf ([`end_at_composed_leaf`](Self::end_at_composed_leaf)).
+    fn end_at_component_leaf(&mut self, constant: C) {
         let mut focus = self.focus.take().expect("a component search has a focus");
-        let leaf = self.completion(std::iter::empty());
-        let constant = self.state.graph().constant();
         focus.best = Some(ComponentLeaf {
             constant,
-            options: focus.component.members.iter().map(|node| leaf[node.index()]).collect(),
+            options: self.leaf_options(&focus),
         });
         self.view.set_cap(constant);
         match &focus.offers {
             Offers::Never => {}
             Offers::Completed { later } if later.is_empty() => {
+                let leaf = self.completion(std::iter::empty());
                 self.view.offer(&leaf, self.setup.worker, self.observer);
             }
             Offers::Completed { later } => {
@@ -1556,6 +1871,33 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         self.focus = Some(focus);
         self.view.refresh();
         self.emit_leaf();
+    }
+
+    /// Returns the option of each of `focus`'s members at a leaf of its
+    /// search, in their order: a live member's one option, and the option
+    /// that [`completion`](Self::completion) would give a member eliminated
+    /// since the AND node. Replaying only the eliminations since then keeps
+    /// the work within the region.
+    fn leaf_options(&mut self, focus: &Focus<C>) -> Vec<usize> {
+        let graph = self.state.graph();
+        let options = &mut self.leaf_scratch;
+        // Every entry holds an option of its node. Eliminations since the
+        // AND node in another component read and write only that
+        // component's entries, which nothing here reads.
+        options.resize(graph.node_count(), 0);
+        for &node in &focus.component.members {
+            if !graph.is_eliminated(node) {
+                let mut live = graph.domain(node).iter();
+                options[node.index()] = live.next().expect("a leaf leaves every node one live option");
+            }
+        }
+        graph.backpropagate_since(focus.first_elimination, options);
+        focus
+            .component
+            .members
+            .iter()
+            .map(|node| options[node.index()])
+            .collect()
     }
 
     fn emit_leaf(&mut self) {
@@ -1588,14 +1930,16 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         );
     }
 
-    /// Reports the frontier bound if it rose above every reported bound.
+    /// Reports the frontier bound of the whole problem
+    /// ([`global_bound`](Self::global_bound)) if it rose above every
+    /// reported bound.
     ///
     /// On a scaled instance a higher bound can round up to the bound already
     /// reported in the caller's scale; it is kept for the final bound but not
     /// reported again.
     pub(super) fn report_lower_bound(&mut self) {
         self.view.refresh();
-        let bound = self.frontier_bound();
+        let bound = self.global_bound();
         if self.reported.is_some_and(|reported| bound <= reported) {
             return;
         }
@@ -1626,6 +1970,14 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         let stack = self.stack.last().map_or(C::INFINITY, Frame::open_bound);
         let open = lower(stack, self.elsewhere);
         lower(lower(self.view.upper_bound(), open), self.abandoned)
+    }
+
+    /// Returns the frontier bound of the whole problem: the lower of
+    /// [`frontier_bound`](Self::frontier_bound), which inside a component
+    /// bounds only the region of its AND node, and the bound of the regions
+    /// outside it.
+    fn global_bound(&self) -> C {
+        lower(self.frontier_bound(), self.outside)
     }
 
     /// Returns whether the incumbent's bound, adopted now, prunes a region
@@ -1775,13 +2127,13 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
 
     /// Returns the lower bound of a search that ended without a proof, in
     /// the caller's scale: the highest of the reported bounds and the final
-    /// frontier bound.
+    /// frontier bound of the whole problem.
     fn final_lower_bound(&mut self, end: End) -> Option<C> {
         if end == End::BeforeRoot {
             return None;
         }
         self.view.refresh();
-        let bound = self.frontier_bound();
+        let bound = self.global_bound();
         let bound = self.reported.map_or(bound, |reported| higher(reported, bound));
         self.view.to_original(bound)
     }
@@ -1794,7 +2146,9 @@ impl<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K: Obs
     /// branched on as the whole root would be, and more go to the AND-node
     /// step ([`solve_components`](Self::solve_components)), which closes the
     /// root's region or abandons it with its bound. Returns whether the step
-    /// was interrupted, which ends the search as stopped.
+    /// was interrupted, which ends the search as stopped. One component is
+    /// the region that the search nodes below an unsplit root split under
+    /// [`Setup::dds`].
     pub(super) fn branch_root_composed(&mut self, root: &Root, composition: Composition) -> bool {
         if composition == Composition::Unsplit || root.outcome != RootOutcome::Stable {
             self.branch_root(root);
@@ -1804,10 +2158,18 @@ impl<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K: Obs
             self.report_lower_bound();
             return false;
         }
-        let mut components = components::split(self.state.graph());
+        let graph = self.state.graph();
+        let live: Vec<NodeId> = (0..graph.node_count())
+            .map(NodeId::new)
+            .filter(|&node| !graph.is_eliminated(node))
+            .collect();
+        let mut components = components::split(graph, &live, &mut self.component_search);
         let count = u32::try_from(components.len()).expect("a graph in memory has fewer than 2³² components");
         self.components = Some(ComponentCounts { count, proved: 0 });
         let is_interrupted = if components.len() < 2 {
+            if self.setup.dds {
+                self.root_region = components.pop().map(|component| component.members).unwrap_or_default();
+            }
             self.expand(self.publishes());
             false
         } else {
@@ -1853,70 +2215,6 @@ impl<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K: Obs
             Composition::Sequential | Composition::Unsplit => self.solve_components_in_turn(components, budget),
         };
         self.view.set_cap(outer_cap);
-        end
-    }
-
-    /// Searches `components` one after the other on the search's state.
-    /// Each optimal component but the last is fixed at its best leaf by
-    /// decisions, propagated under the incumbent's bound as a search node,
-    /// before the next one starts, so c₀ carries its cost into the next
-    /// budget. Any other outcome ends the step: infeasible, cutoff, or a
-    /// failed fixing close it, and an interrupted component interrupts it
-    /// with its bound, as a limit or a request to stop before a fixing does
-    /// with the leaf's c₀.
-    fn solve_components_in_turn(&mut self, components: &[Component], budget: C) -> AndEnd<C> {
-        let start = self.state.checkpoint().expect("the AND node is stable");
-        let mut fixed: Option<Checkpoint> = None;
-        let mut end = AndEnd::Closed;
-        for (index, component) in components.iter().enumerate() {
-            let later = components[index + 1..]
-                .iter()
-                .flat_map(|later| later.members.iter().copied())
-                .collect();
-            let outcome = self.search_component(component, Offers::Completed { later }, budget);
-            self.count_proved(&outcome);
-            self.state
-                .undo_to(fixed.as_ref().unwrap_or(&start))
-                .expect("the component searches never undo past the AND node");
-            match outcome {
-                ComponentOutcome::Infeasible | ComponentOutcome::Cutoff => break,
-                ComponentOutcome::Interrupted { bound, .. } => {
-                    end = AndEnd::Interrupted { bound };
-                    break;
-                }
-                ComponentOutcome::Optimal { .. } if index + 1 == components.len() => {}
-                // Fixing the component propagates, which counts a search
-                // node, so the limits are checked first.
-                ComponentOutcome::Optimal { leaf } if self.must_stop() => {
-                    end = AndEnd::Interrupted { bound: leaf.constant };
-                    break;
-                }
-                ComponentOutcome::Optimal { leaf } => {
-                    for (&node, &option) in component.members.iter().zip(&leaf.options) {
-                        if !self.state.graph().is_eliminated(node) {
-                            self.state
-                                .apply(Decision::Assign { node, option })
-                                .expect("a leaf's options are live where its search started");
-                        }
-                    }
-                    match self.propagate(Stop::AtFixpoint) {
-                        Outcome::Stable => {
-                            fixed = Some(self.state.checkpoint().expect("a stable state takes a checkpoint"))
-                        }
-                        Outcome::Failed { .. } => break,
-                        // Only a range fault ends propagation to the
-                        // fixpoint early.
-                        Outcome::Partial => {
-                            end = AndEnd::Interrupted { bound: leaf.constant };
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-        self.state
-            .undo_to(&start)
-            .expect("the AND node's checkpoint stays valid");
         end
     }
 
