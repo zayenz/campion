@@ -70,7 +70,13 @@ pub fn best_accepted_cost<M: SolutionChecker>(model: &M, assignments: &[M::Assig
     assignments
         .iter()
         .filter_map(|assignment| model.recompute_cost(assignment).ok())
-        .reduce(|best, cost| if direction.is_better(cost, best) { cost } else { best })
+        .reduce(|best, cost| {
+            if direction.is_better(cost.clone(), best.clone()) {
+                cost
+            } else {
+                best
+            }
+        })
 }
 
 /// Asserts that a possibly limited solve claims nothing that contradicts the
@@ -87,21 +93,21 @@ where
     let direction = model.direction();
     if let Some(solution) = outcome.solution() {
         model.check(solution).unwrap();
-        let optimum = optimum.expect("a model with a solution has an optimum");
+        let optimum = optimum.as_ref().expect("a model with a solution has an optimum");
         assert!(
-            !direction.is_better(solution.cost(), optimum),
+            !direction.is_better(solution.cost(), optimum.clone()),
             "solution {:?} beats the optimum {optimum:?}",
             solution.cost()
         );
     }
     match outcome.status() {
-        Status::Optimal => assert_eq!(outcome.bound(), optimum),
-        Status::Infeasible => assert_eq!(optimum, None, "a model with an optimum is claimed infeasible"),
+        Status::Optimal => assert_eq!(outcome.bound(), optimum.clone()),
+        Status::Infeasible => assert!(optimum.is_none(), "a model with an optimum is claimed infeasible"),
         Status::Feasible | Status::Unknown => {}
     }
     if let (Some(bound), Some(optimum)) = (outcome.bound(), optimum) {
         assert!(
-            !direction.is_better(optimum, bound),
+            !direction.is_better(optimum.clone(), bound.clone()),
             "bound {bound:?} passes the optimum {optimum:?}"
         );
     }

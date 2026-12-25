@@ -19,7 +19,7 @@ use crate::kmedoids::nearest_labels;
 /// unknown outcome if it has none.
 ///
 /// An instance of more than [`MAX_OBJECTS`] objects is [`TooManyObjects`].
-pub fn solve_kcenter<C: Cost>(
+pub fn solve_kcenter<C: Cost + Copy>(
     instance: &Instance<'_, C>,
     limits: Limits,
 ) -> Result<Report<C, Clustering>, TooManyObjects> {

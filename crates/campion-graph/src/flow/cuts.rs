@@ -15,7 +15,7 @@ const IN_RANGE: &str = "the range check on entry covers the value of a flow";
 /// cut is unique. `closest_to_source` gets the nodes the source reaches along open
 /// arcs, and `closest_to_sink` every node except those that reach the sink along them.
 /// Both hold a flag per node, and `queue` is a buffer that is left holding no meaning.
-pub(super) fn record_closest_cuts<C: Cost>(
+pub(super) fn record_closest_cuts<C: Cost + Copy>(
     instance: &Instance<'_, C>,
     residuals: &[C],
     queue: &mut Vec<NodeId>,
@@ -29,7 +29,7 @@ pub(super) fn record_closest_cuts<C: Cost>(
 
 /// Sets `reached` on exactly the nodes the source reaches along arcs with open residuals,
 /// by a breadth-first search.
-fn mark_nodes_the_source_reaches<C: Cost>(
+fn mark_nodes_the_source_reaches<C: Cost + Copy>(
     instance: &Instance<'_, C>,
     residuals: &[C],
     queue: &mut Vec<NodeId>,
@@ -56,7 +56,7 @@ fn mark_nodes_the_source_reaches<C: Cost>(
 /// Clears `closest_to_sink` on exactly the nodes with a path of open arcs to the sink, and
 /// sets it on every other node, by a breadth-first search from the sink along arcs that
 /// run the other way.
-fn clear_nodes_that_reach_the_sink<C: Cost>(
+fn clear_nodes_that_reach_the_sink<C: Cost + Copy>(
     instance: &Instance<'_, C>,
     residuals: &[C],
     queue: &mut Vec<NodeId>,
@@ -82,7 +82,7 @@ fn clear_nodes_that_reach_the_sink<C: Cost>(
 
 /// Returns the net flow out of the source under `flows`, one per edge, summed in
 /// ascending edge id order.
-pub(super) fn net_outflow<C: Cost>(instance: &Instance<'_, C>, flows: &[C]) -> C {
+pub(super) fn net_outflow<C: Cost + Copy>(instance: &Instance<'_, C>, flows: &[C]) -> C {
     let source = instance.source;
     let gains = instance
         .edges()

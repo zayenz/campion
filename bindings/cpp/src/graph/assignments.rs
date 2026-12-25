@@ -41,7 +41,7 @@ struct Bottleneck<C> {
     violator: Vec<u32>,
 }
 
-impl<C: Cost> From<AssignmentOutcome<BottleneckAssignment<C>>> for Bottleneck<C> {
+impl<C: Cost + Copy> From<AssignmentOutcome<BottleneckAssignment<C>>> for Bottleneck<C> {
     fn from(outcome: AssignmentOutcome<BottleneckAssignment<C>>) -> Self {
         match outcome {
             AssignmentOutcome::Optimal(found) => Self {
@@ -60,7 +60,7 @@ impl<C: Cost> From<AssignmentOutcome<BottleneckAssignment<C>>> for Bottleneck<C>
     }
 }
 
-fn bottleneck_assignment<C: Cost>(
+fn bottleneck_assignment<C: Cost + Copy>(
     graph: &Graph,
     is_right: &[bool],
     costs: &[C],
@@ -79,7 +79,7 @@ struct FlatAssignments<C> {
     violator: Vec<u32>,
 }
 
-impl<C: Cost> From<AssignmentOutcome<Vec<CostedAssignment<C>>>> for FlatAssignments<C> {
+impl<C: Cost + Copy> From<AssignmentOutcome<Vec<CostedAssignment<C>>>> for FlatAssignments<C> {
     fn from(outcome: AssignmentOutcome<Vec<CostedAssignment<C>>>) -> Self {
         let mut flat = Self {
             status: Status::Optimal,
@@ -106,7 +106,7 @@ impl<C: Cost> From<AssignmentOutcome<Vec<CostedAssignment<C>>>> for FlatAssignme
     }
 }
 
-fn k_best_assignments<C: Cost>(
+fn k_best_assignments<C: Cost + Copy>(
     graph: &Graph,
     is_right: &[bool],
     costs: &[C],
@@ -118,7 +118,7 @@ fn k_best_assignments<C: Cost>(
 
 /// Copies, per pair, whether its forced cost is finite, which is whether some complete
 /// assignment uses it, into `buffer`.
-fn copy_completable<C: Cost>(buffer: &mut Vec<bool>, forced_costs: &[C]) {
+fn copy_completable<C: Cost + Copy>(buffer: &mut Vec<bool>, forced_costs: &[C]) {
     buffer.clear();
     buffer.extend(forced_costs.iter().map(|cost| !cost.is_infinite()));
 }
@@ -162,7 +162,7 @@ struct SparseWorkspace<C> {
     completable: Vec<bool>,
 }
 
-impl<C: Cost> SparseWorkspace<C> {
+impl<C: Cost + Copy> SparseWorkspace<C> {
     fn new() -> Self {
         Self {
             solver: AssignmentWorkspace::new(),
@@ -233,7 +233,7 @@ struct DenseWorkspace<C> {
     completable: Vec<bool>,
 }
 
-impl<C: Cost> DenseWorkspace<C> {
+impl<C: Cost + Copy> DenseWorkspace<C> {
     fn new() -> Self {
         Self {
             solver: DenseAssignmentWorkspace::new(),

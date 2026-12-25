@@ -13,7 +13,7 @@ use crate::dissimilarity::Dissimilarity;
 ///
 /// Any centre of least dissimilarity passes, whatever the solver's tie-breaking. The
 /// radius comes from the labels and the matrix alone.
-impl<C: Cost> SolutionChecker for Instance<'_, C> {
+impl<C: Cost + Copy> SolutionChecker for Instance<'_, C> {
     type Cost = C;
     type Assignment = Clustering;
     type Violation = Violation;
@@ -29,7 +29,7 @@ impl<C: Cost> SolutionChecker for Instance<'_, C> {
     }
 }
 
-impl<C: Cost> Instance<'_, C> {
+impl<C: Cost + Copy> Instance<'_, C> {
     /// Confirms that there are k centres, each an object, and none repeated.
     fn check_centres(&self, centres: &[usize]) -> Result<(), Violation> {
         if centres.len() != self.clusters() {
@@ -133,7 +133,7 @@ fn first_repeated(indices: &[usize], bound: usize) -> Option<usize> {
 /// to the centre of its label, or zero.
 ///
 /// The labels must number one per object, each a position in `centres`.
-pub(crate) fn radius<C: Cost>(dissimilarity: &Dissimilarity<C>, centres: &[usize], labels: &[usize]) -> C {
+pub(crate) fn radius<C: Cost + Copy>(dissimilarity: &Dissimilarity<C>, centres: &[usize], labels: &[usize]) -> C {
     zip(0..dissimilarity.object_count(), labels).fold(C::ZERO, |largest, (object, &label)| {
         let distance = dissimilarity.dissimilarity(object, centres[label]);
         if distance > largest { distance } else { largest }

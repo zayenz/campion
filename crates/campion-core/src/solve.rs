@@ -50,7 +50,7 @@ impl<C: Cost, A> Solution<C, A> {
 
     /// Returns the cost of the assignment.
     pub fn cost(&self) -> C {
-        self.cost
+        self.cost.clone()
     }
 }
 
@@ -166,7 +166,7 @@ impl<C: Cost, A, W> Outcome<C, A, W> {
     pub fn bound(&self) -> Option<C> {
         match self {
             Self::Optimal { solution, .. } => Some(solution.cost()),
-            Self::Feasible { bound, .. } | Self::Unknown { bound } => bound.as_ref().map(|bound| bound.value),
+            Self::Feasible { bound, .. } | Self::Unknown { bound } => bound.as_ref().map(|bound| bound.value.clone()),
             Self::Infeasible => None,
         }
     }

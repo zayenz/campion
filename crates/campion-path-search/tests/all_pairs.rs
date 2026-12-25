@@ -71,7 +71,7 @@ fn non_negative_weight() -> impl Strategy<Value = i64> + Clone {
 
 type Solver<C> = fn(&Instance<'_, C>) -> Result<ShortestPathsOutcome<C>, AllPairsError>;
 
-fn solvers<C: Cost>() -> [(&'static str, Solver<C>); 2] {
+fn solvers<C: Cost + Copy>() -> [(&'static str, Solver<C>); 2] {
     [
         ("Floyd-Warshall", floyd_warshall::shortest_paths),
         ("Johnson", johnson::shortest_paths),
@@ -80,7 +80,7 @@ fn solvers<C: Cost>() -> [(&'static str, Solver<C>); 2] {
 
 /// Asserts that a checked result holds `expected`, or a checked cycle when `expected` is
 /// `None`, and that every rebuilt path adds up to its distance.
-fn assert_outcome<C: Cost>(
+fn assert_outcome<C: Cost + Copy>(
     instance: &Instance<'_, C>,
     weights: &[C],
     outcome: &ShortestPathsOutcome<C>,
@@ -104,7 +104,7 @@ fn assert_outcome<C: Cost>(
 
 /// Asserts that the path that [`Instance::path`] rebuilds for every pair adds up to the
 /// reported distance, in path order, and that unreachable pairs have none.
-fn assert_paths_add_up<C: Cost>(instance: &Instance<'_, C>, weights: &[C], paths: &ShortestPaths<C>) {
+fn assert_paths_add_up<C: Cost + Copy>(instance: &Instance<'_, C>, weights: &[C], paths: &ShortestPaths<C>) {
     let nodes = instance.node_count();
     for source in (0..nodes).map(NodeId::new) {
         for target in (0..nodes).map(NodeId::new) {
@@ -174,7 +174,7 @@ fn negative_cycle<C: std::fmt::Debug>(outcome: ShortestPathsOutcome<C>) -> Negat
 
 /// The verdict of a solve, with the sum of the distances that is its cost when there are
 /// shortest paths.
-fn optimal_value<C: Cost>(outcome: &ShortestPathsOutcome<C>) -> Option<C> {
+fn optimal_value<C: Cost + Copy>(outcome: &ShortestPathsOutcome<C>) -> Option<C> {
     match outcome {
         ShortestPathsOutcome::Optimal(paths) => Some(distance_sum(&paths.distances).unwrap()),
         ShortestPathsOutcome::Infeasible { .. } => None,

@@ -450,7 +450,7 @@ impl Display for Variable {
 /// its costs are not exact.
 ///
 /// The trait is sealed; other crates cannot implement it.
-pub trait ProofCost: exact::ExactCost + sealed::Sealed {}
+pub trait ProofCost: exact::ExactCost + Copy + sealed::Sealed {}
 
 impl ProofCost for i64 {}
 impl ProofCost for i128 {}
@@ -460,7 +460,7 @@ impl ProofCost for f64 {}
 /// An exact cost type whose solves the proof logs. Each cost maps to an
 /// `i128`, the proof's number for it, and the log computes in `i128` with
 /// checked arithmetic (see the [module documentation](self)).
-pub(crate) trait LoggedCost: exact::ExactCost + Ord {
+pub(crate) trait LoggedCost: exact::ExactCost + Copy + Ord {
     /// What maps a cost to the proof's number: nothing for `i64` and `i128`,
     /// which widen, and the proof's weights for [`Lex`], which folds.
     type Weights;

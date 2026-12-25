@@ -10,7 +10,7 @@ use super::{Cycle, Instance, NegativeCycle, ShortestPaths, distance_sum, magnitu
 
 /// Confirms that a result holds the shortest paths of the instance, as
 /// [`Instance::check_shortest_paths`] does, and returns its [`distance_sum`].
-impl<C: Cost> SolutionChecker for Instance<'_, C> {
+impl<C: Cost + Copy> SolutionChecker for Instance<'_, C> {
     type Cost = C;
     type Assignment = ShortestPaths<C>;
     type Violation = Violation;
@@ -25,7 +25,7 @@ impl<C: Cost> SolutionChecker for Instance<'_, C> {
     }
 }
 
-impl<C: Cost> Instance<'_, C> {
+impl<C: Cost + Copy> Instance<'_, C> {
     /// Checks that `distances` are the shortest distances from the source and that
     /// `parents` trace shortest paths, both indexed by [`NodeId`]. The
     /// [module documentation](super#checking) gives the conditions and says why they
@@ -203,7 +203,7 @@ impl<C: Cost> Instance<'_, C> {
     }
 }
 
-impl<C: Cost> Instance<'_, C> {
+impl<C: Cost + Copy> Instance<'_, C> {
     /// Checks that `cycle` is a cycle of negative total weight that the source reaches,
     /// which on `i64` proves that no shortest paths exist. The
     /// [module documentation](super#checking) gives the conditions. On `f64` it proves

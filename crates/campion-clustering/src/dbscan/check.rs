@@ -15,7 +15,7 @@ use crate::points::Coordinate;
 /// gaps, every border object is in the cluster of a core object within `eps`, and every
 /// noise object has no core object within `eps`. Any border object's cluster that the
 /// definitions allow passes, whatever the solver's order.
-impl<C: Cost> SolutionChecker for Instance<'_, C> {
+impl<C: Cost + Copy> SolutionChecker for Instance<'_, C> {
     type Cost = i64;
     type Assignment = Clustering;
     type Violation = Violation;

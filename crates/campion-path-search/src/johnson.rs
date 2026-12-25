@@ -101,7 +101,7 @@ use crate::single_source;
 /// before anything else. [`AllPairsError::Rounding`] if rounding on `f64` gave a result
 /// that fails its check, as [the module documentation](self#rounding) explains. That cannot
 /// happen on `i64`.
-pub fn shortest_paths<C: Cost>(instance: &Instance<'_, C>) -> Result<ShortestPathsOutcome<C>, AllPairsError> {
+pub fn shortest_paths<C: Cost + Copy>(instance: &Instance<'_, C>) -> Result<ShortestPathsOutcome<C>, AllPairsError> {
     let (distances, mut parents) = matrices::<C>(instance.node_count())?;
     if instance.node_count() == 0 {
         return Ok(ShortestPathsOutcome::Optimal(ShortestPaths { distances, parents }));
@@ -137,7 +137,7 @@ pub fn shortest_paths<C: Cost>(instance: &Instance<'_, C>) -> Result<ShortestPat
 /// only `f64` can give. An undirected edge would need a weight per direction, so an
 /// undirected graph gives `None` too. Its potentials are all zero unless it has a negative
 /// edge, which is a negative cycle, so that cannot happen on `i64`.
-fn reweight<C: Cost>(instance: &single_source::Instance<'_, C>, potentials: &[C]) -> Option<Vec<C>> {
+fn reweight<C: Cost + Copy>(instance: &single_source::Instance<'_, C>, potentials: &[C]) -> Option<Vec<C>> {
     let network = instance.network();
     if !network.is_directed() {
         return None;

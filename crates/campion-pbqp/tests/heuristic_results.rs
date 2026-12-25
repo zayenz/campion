@@ -112,7 +112,7 @@ fn render() -> String {
     lines
 }
 
-fn render_solves<C: Cost>(lines: &mut String, family: &str, seed: u64, instance: &Instance<C>) {
+fn render_solves<C: Cost + Copy>(lines: &mut String, family: &str, seed: u64, instance: &Instance<C>) {
     for timing in [Timing::Late, Timing::Early] {
         for selection in [Selection::Llvm, Selection::Ratio, Selection::MaxDegree] {
             let report = heuristic::solve(instance, Config { timing, selection });
@@ -128,7 +128,7 @@ fn render_solves<C: Cost>(lines: &mut String, family: &str, seed: u64, instance:
     }
 }
 
-fn render_solve<C: Cost>(lines: &mut String, solve: &str, report: &Report<C, Assignment>) {
+fn render_solve<C: Cost + Copy>(lines: &mut String, solve: &str, report: &Report<C, Assignment>) {
     let outcome = &report.outcome;
     write!(
         lines,

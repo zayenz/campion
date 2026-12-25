@@ -287,7 +287,7 @@ pub enum FlowOutcome<C> {
 /// assert_eq!(instance.check(&claimed), Ok(()));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn maximum_flow<C: Cost>(instance: &Instance<'_, C>) -> FlowOutcome<C> {
+pub fn maximum_flow<C: Cost + Copy>(instance: &Instance<'_, C>) -> FlowOutcome<C> {
     let mut workspace = FlowWorkspace::new();
     let status = workspace.maximum_flow(instance);
     workspace.into_outcome(status)
@@ -307,7 +307,7 @@ pub struct Instance<'a, C> {
     sink: NodeId,
 }
 
-impl<'a, C: Cost> Instance<'a, C> {
+impl<'a, C: Cost + Copy> Instance<'a, C> {
     /// Checks that `capacities` holds one valid capacity per edge of `graph`, all of them
     /// in the range the [module documentation](self#range) gives, and that `source` and
     /// `sink` are two different nodes of it.
@@ -410,7 +410,7 @@ impl<'a> Network<'a> {
     }
 }
 
-fn confirm_capacities<C: Cost>(network: Network<'_>, capacities: &[C]) -> Result<(), FlowError> {
+fn confirm_capacities<C: Cost + Copy>(network: Network<'_>, capacities: &[C]) -> Result<(), FlowError> {
     let expected = network.edges().len();
     if capacities.len() != expected {
         return Err(FlowError::CapacityCount {
@@ -440,7 +440,7 @@ pub(crate) fn confirm_terminals(network: Network<'_>, source: NodeId, sink: Node
 }
 
 /// Confirms the rule of the [module documentation](self#range).
-pub(crate) fn confirm_range<C: Cost>(network: Network<'_>, capacities: &[C]) -> Result<(), FlowError> {
+pub(crate) fn confirm_range<C: Cost + Copy>(network: Network<'_>, capacities: &[C]) -> Result<(), FlowError> {
     if !components_fit(network.edges(), capacities, 4) {
         return Err(FlowError::Overflow);
     }
@@ -457,13 +457,13 @@ pub(crate) fn confirm_range<C: Cost>(network: Network<'_>, capacities: &[C]) -> 
 /// self-loops of their largest absolute component. Scalar costs always pass, because
 /// their rule sums the costs themselves. A small leading component can hide a large
 /// trailing one, and [`Cost::plus`] does not saturate trailing components.
-pub(crate) fn components_fit<C: Cost>(edges: &[[NodeId; 2]], capacities: &[C], factor: u64) -> bool {
+pub(crate) fn components_fit<C: Cost + Copy>(edges: &[[NodeId; 2]], capacities: &[C], factor: u64) -> bool {
     component_total(edges, capacities).is_none_or(|total| total.saturating_mul(u128::from(factor)) < i64::MAX as u128)
 }
 
 /// Returns the sum that [`components_fit`] bounds, exactly, or `None` for a scalar
 /// cost.
-pub(crate) fn component_total<C: Cost>(edges: &[[NodeId; 2]], capacities: &[C]) -> Option<u128> {
+pub(crate) fn component_total<C: Cost + Copy>(edges: &[[NodeId; 2]], capacities: &[C]) -> Option<u128> {
     C::ZERO.components()?;
     let total = zip(edges, capacities)
         .filter(|&(&[first, second], capacity)| first != second && !capacity.is_infinite())
@@ -474,7 +474,7 @@ pub(crate) fn component_total<C: Cost>(edges: &[[NodeId; 2]], capacities: &[C]) 
 
 /// Returns T of the [module documentation](self#range): the total of the finite
 /// capacities of edges that are not self-loops, summed in ascending edge id order.
-pub(crate) fn finite_total<C: Cost>(network: Network<'_>, capacities: &[C]) -> C {
+pub(crate) fn finite_total<C: Cost + Copy>(network: Network<'_>, capacities: &[C]) -> C {
     zip(network.edges(), capacities)
         .filter(|&(&[first, second], capacity)| first != second && !capacity.is_infinite())
         .fold(C::ZERO, |sum, (_, &capacity)| sum.plus(capacity))
@@ -491,7 +491,7 @@ pub(crate) fn global_relabelling_threshold(network: Network<'_>) -> usize {
 
 /// Returns whether `arc` has infinite capacity, as an edge's forward arc or either arc of
 /// an undirected edge does when the edge's capacity is infinite.
-pub(crate) fn is_infinite_arc<C: Cost>(network: Network<'_>, capacities: &[C], arc: ArcId) -> bool {
+pub(crate) fn is_infinite_arc<C: Cost + Copy>(network: Network<'_>, capacities: &[C], arc: ArcId) -> bool {
     let is_open = arc.is_forward() || !network.is_directed();
     is_open && capacities[arc.edge().index()].is_infinite()
 }

@@ -179,7 +179,7 @@ impl<C: Cost> Explanation<'_, C> {
         match self {
             Explanation::Bound { top } | Explanation::Dominance { top, .. } | Explanation::CliqueBound { top } => {
                 Scope {
-                    cutoff: *top,
+                    cutoff: top.clone(),
                     is_assumed: false,
                 }
             }
@@ -187,7 +187,7 @@ impl<C: Cost> Explanation<'_, C> {
                 cutoff: C::INFINITY,
                 is_assumed: true,
             },
-            Explanation::Shared { guard } => *guard,
+            Explanation::Shared { guard } => guard.clone(),
             Explanation::Decision { .. }
             | Explanation::InfiniteUnary
             | Explanation::InfiniteSupport(_)

@@ -76,6 +76,7 @@ use campion_core::{Cost, Lex};
 
 use crate::bitset::Bitset;
 use crate::model::NodeId;
+use crate::search::clique_slot::{CliqueSlot, Slot};
 use crate::working::{GraphChange, GraphEdge, HistoryToken, Observer, Side, WorkingGraph};
 use dead_end_elimination::DeadEndElimination;
 pub(crate) use directional_projection::DacOrder;
@@ -92,6 +93,9 @@ pub(crate) const DEFAULT_EPSILON: f64 = 1e-9;
 
 /// The `top` that a run of the [`Engine`] prunes against, for a cost type.
 pub(crate) trait PruningTop: Cost {
+    /// The LAP clique slot that a search state of this cost type holds.
+    type Slot: Slot<Self>;
+
     /// Returns the `top` for the incumbent cost `upper_bound`, both in the
     /// normalised scale. On i64, i128 and [`Lex`] it is the upper bound itself. On f64 it is
     /// UB + ε·max(1, |UB|), so that the rounding of cost moves cannot prune an
@@ -100,24 +104,32 @@ pub(crate) trait PruningTop: Cost {
 }
 
 impl PruningTop for i64 {
+    type Slot = CliqueSlot<Self>;
+
     fn pruning_top(upper_bound: Self, _epsilon: f64) -> Self {
         upper_bound
     }
 }
 
 impl PruningTop for i128 {
+    type Slot = CliqueSlot<Self>;
+
     fn pruning_top(upper_bound: Self, _epsilon: f64) -> Self {
         upper_bound
     }
 }
 
 impl<const K: usize> PruningTop for Lex<K> {
+    type Slot = CliqueSlot<Self>;
+
     fn pruning_top(upper_bound: Self, _epsilon: f64) -> Self {
         upper_bound
     }
 }
 
 impl PruningTop for f64 {
+    type Slot = CliqueSlot<Self>;
+
     fn pruning_top(upper_bound: Self, epsilon: f64) -> Self {
         if upper_bound.is_infinite() {
             // ε·∞ would be NaN for ε = 0.
@@ -495,7 +507,7 @@ impl<C: Cost> Engine<C> {
             {
                 return Ok(Propagated::Stopped);
             }
-            let Some(ran) = self.step(graph, top)? else {
+            let Some(ran) = self.step(graph, top.clone())? else {
                 return Ok(Propagated::Fixpoint);
             };
             steps += 1;
@@ -512,32 +524,32 @@ impl<C: Cost> Engine<C> {
     ) -> Result<Option<Class>, Wipeout> {
         let blamed = &mut self.blamed;
         if let Some(hard) = &mut self.hard
-            && hard.step(graph, top, blamed)?
+            && hard.step(graph, top.clone(), blamed)?
         {
             return Ok(Some(Class::Hard));
         }
         if let Some(reductions) = &mut self.reductions
-            && reductions.step(graph, top, blamed)?
+            && reductions.step(graph, top.clone(), blamed)?
         {
             return Ok(Some(Class::Reductions));
         }
         if let Some(unary_projection) = &mut self.unary_projection
-            && unary_projection.step(graph, top, blamed)?
+            && unary_projection.step(graph, top.clone(), blamed)?
         {
             return Ok(Some(Class::UnaryProjection));
         }
         if let Some(edge_projection) = &mut self.edge_projection
-            && edge_projection.step(graph, top, blamed)?
+            && edge_projection.step(graph, top.clone(), blamed)?
         {
             return Ok(Some(Class::EdgeProjection));
         }
         if let Some(directional_projection) = &mut self.directional_projection
-            && directional_projection.step(graph, top, blamed)?
+            && directional_projection.step(graph, top.clone(), blamed)?
         {
             return Ok(Some(Class::DirectionalProjection));
         }
         if let Some(existential_projection) = &mut self.existential_projection
-            && existential_projection.step(graph, top, blamed)?
+            && existential_projection.step(graph, top.clone(), blamed)?
         {
             // A repair raises unary costs, and directional projection must
             // revise those nodes even at or after the last one of its wave,
@@ -904,7 +916,7 @@ mod tests {
     /// Removes the option that `draw` picks, as a decision, if its node is
     /// not eliminated and has another live option, and `is_allowed` accepts
     /// the node and option. Returns the node and option it removed.
-    fn decide_where<C: Cost, Obs: Observer<C>>(
+    fn decide_where<C: Cost + Copy, Obs: Observer<C>>(
         graph: &mut WorkingGraph<'_, C, Obs>,
         (node, option): Draw,
         is_allowed: impl Fn(NodeId, usize) -> bool,
@@ -997,7 +1009,7 @@ mod tests {
     /// Checks that every assignment in `finite` that costs less than `top`
     /// keeps all its options live, and that `result` wipes out only if there
     /// is none.
-    fn check_soundness<C: Cost>(
+    fn check_soundness<C: Cost + Copy>(
         graph: &WorkingGraph<'_, C>,
         result: Result<Propagated, Wipeout>,
         finite: &[Priced<C>],
@@ -1013,7 +1025,7 @@ mod tests {
     /// less than `top`, and otherwise that one of least cost below `top`
     /// keeps all its options live: the weaker soundness of dead-end
     /// elimination.
-    fn check_keeps_an_optimum<C: Cost>(
+    fn check_keeps_an_optimum<C: Cost + Copy>(
         graph: &WorkingGraph<'_, C>,
         result: Result<Propagated, Wipeout>,
         finite: &[Priced<C>],

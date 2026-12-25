@@ -12,7 +12,7 @@ use crate::{EdgeId, NodeId};
 /// Decides whether a claimed set of edges is a complete assignment, and returns its
 /// cost, summed in ascending id order as the solver sums it. This does not prove
 /// the assignment optimal: see [`Instance::check_potentials`] for what does.
-impl<C: Cost> SolutionChecker for Instance<'_, C> {
+impl<C: Cost + Copy> SolutionChecker for Instance<'_, C> {
     type Cost = C;
     type Assignment = Vec<EdgeId>;
     type Violation = Violation;
@@ -32,7 +32,7 @@ impl<C: Cost> SolutionChecker for Instance<'_, C> {
 /// its cost, summed in ascending row order as the solver sums it. This does not
 /// prove the assignment optimal: see [`DenseInstance::check_potentials`] for what
 /// does.
-impl<C: Cost> SolutionChecker for DenseInstance<'_, C> {
+impl<C: Cost + Copy> SolutionChecker for DenseInstance<'_, C> {
     type Cost = C;
     type Assignment = Vec<Option<u32>>;
     type Violation = Violation;
@@ -48,7 +48,7 @@ impl<C: Cost> SolutionChecker for DenseInstance<'_, C> {
     }
 }
 
-impl<C: Cost> Instance<'_, C> {
+impl<C: Cost + Copy> Instance<'_, C> {
     /// Checks that `edges` is an optimal assignment, with `potentials`, one per
     /// node, as the certificate. The [module documentation](super#checking) gives
     /// the conditions and says why they suffice. On `i64` this is a proof, and on
@@ -199,7 +199,7 @@ impl<C: Cost> Instance<'_, C> {
     }
 }
 
-impl<C: Cost> DenseInstance<'_, C> {
+impl<C: Cost + Copy> DenseInstance<'_, C> {
     /// Checks that `columns`, which holds a column or `None` per row, is an optimal
     /// assignment, with the potentials of the rows and columns as the certificate.
     /// On `i64` this is a proof, and on `f64` only when the arithmetic is exact.
@@ -255,7 +255,7 @@ impl<C: Cost> DenseInstance<'_, C> {
 /// Confirms that `chosen` share no node and cover the smaller side, and returns a
 /// flag per node for the nodes they use. This also refuses a repeated pair, which
 /// shares its own ends.
-fn confirm_complete<C: Cost>(model: &impl Model<C>, chosen: &[Pair<C>]) -> Result<Vec<bool>, Violation> {
+fn confirm_complete<C: Cost + Copy>(model: &impl Model<C>, chosen: &[Pair<C>]) -> Result<Vec<bool>, Violation> {
     let node_count = model.node_count();
     let mut is_used = vec![false; node_count as usize];
     for node in chosen.iter().flat_map(|pair| pair.ends) {
@@ -272,7 +272,7 @@ fn confirm_complete<C: Cost>(model: &impl Model<C>, chosen: &[Pair<C>]) -> Resul
 }
 
 /// Returns the total of `chosen`, a complete assignment, in their order.
-fn total_of<C: Cost>(chosen: &[Pair<C>]) -> C {
+fn total_of<C: Cost + Copy>(chosen: &[Pair<C>]) -> C {
     checked_total(chosen.iter().map(|pair| pair.cost)).expect(IN_RANGE)
 }
 
@@ -288,7 +288,7 @@ fn confirm_potential_count<C>(expected: u32, potentials: &[C]) -> Result<(), Vio
 
 /// Confirms the conditions of the [module documentation](super#checking) on a
 /// complete assignment, with one potential per node.
-fn confirm_optimal<C: Cost>(
+fn confirm_optimal<C: Cost + Copy>(
     model: &impl Model<C>,
     chosen: &[Pair<C>],
     is_used: &[bool],
@@ -321,7 +321,7 @@ fn confirm_optimal<C: Cost>(
 /// they stay below 4rM*, with M* the largest magnitude among the instances since the
 /// last solve from scratch, and four times that is the 16rM* that
 /// [`confirm_range`](super::confirm_range) allows.
-fn confirm_potential_range<C: Cost>(potentials: &[C]) -> Result<(), Violation> {
+fn confirm_potential_range<C: Cost + Copy>(potentials: &[C]) -> Result<(), Violation> {
     let is_in_range = |potential: C| {
         if !potential.is_valid() || potential.is_infinite() {
             return false;
@@ -340,7 +340,11 @@ fn confirm_potential_range<C: Cost>(potentials: &[C]) -> Result<(), Violation> {
 
 /// Confirms that no node of the larger side has a positive potential, and that its
 /// free nodes have none at all. This is what makes a rectangular proof sound.
-fn confirm_larger_side<C: Cost>(model: &impl Model<C>, is_used: &[bool], potentials: &[C]) -> Result<(), Violation> {
+fn confirm_larger_side<C: Cost + Copy>(
+    model: &impl Model<C>,
+    is_used: &[bool],
+    potentials: &[C],
+) -> Result<(), Violation> {
     for node in (0..model.node_count()).map(NodeId::new) {
         if model.is_on_smaller_side(node) {
             continue;
@@ -359,7 +363,7 @@ fn confirm_larger_side<C: Cost>(model: &impl Model<C>, is_used: &[bool], potenti
 /// Confirms that `violator` is a set of the smaller side with fewer neighbours than
 /// members along `pairs`. The side matters, because only the smaller side has to be
 /// covered.
-fn confirm_violator<C: Cost>(
+fn confirm_violator<C: Cost + Copy>(
     model: &impl Model<C>,
     violator: &[NodeId],
     pairs: impl Iterator<Item = Pair<C>>,

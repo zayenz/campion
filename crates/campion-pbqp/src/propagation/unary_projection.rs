@@ -68,7 +68,7 @@ impl<C: Cost> UnaryProjection<C> {
         }
         let range = prune(graph, node, top)?;
         let amount = at_least_zero(range.least);
-        graph.project_unary(node, amount);
+        graph.project_unary(node, amount.clone());
         // Projecting zero changes no cost, so the largest cost still holds.
         if amount == C::ZERO {
             graph.refile_with_largest(node, range.largest);
@@ -87,8 +87,8 @@ impl<C: Cost> UnaryProjection<C> {
         top: C,
     ) -> Result<(), Wipeout> {
         let constant = graph.constant();
-        self.pruned_at = Some(constant);
-        let mut reaching = graph.nodes_reaching(top.minus(constant));
+        self.pruned_at = Some(constant.clone());
+        let mut reaching = graph.nodes_reaching(top.clone().minus(constant));
         if let Some(scope) = &self.scope {
             reaching.intersect_with(scope);
         }
@@ -98,7 +98,7 @@ impl<C: Cost> UnaryProjection<C> {
                 continue;
             }
             let options = graph.domain(node).count();
-            let range = prune(graph, node, top)?;
+            let range = prune(graph, node, top.clone())?;
             graph.refile_with_largest(node, range.largest);
             if graph.domain(node).count() < options {
                 self.nodes.push(index);
@@ -110,7 +110,11 @@ impl<C: Cost> UnaryProjection<C> {
     /// Returns whether the nodes that the buckets name may have options to
     /// prune that no revision has seen.
     fn is_pruning_due<Obs: Observer<C>>(&self, graph: &WorkingGraph<'_, C, Obs>, top: C) -> bool {
-        !top.is_infinite() && self.pruned_at.is_none_or(|constant| graph.constant() > constant)
+        !top.is_infinite()
+            && self
+                .pruned_at
+                .as_ref()
+                .is_none_or(|constant| graph.constant() > *constant)
     }
 
     /// Drops all queued work and forgets this run's pruning.
@@ -148,7 +152,7 @@ impl<C: Cost> PropagatorClass<C> for UnaryProjection<C> {
     ) -> Result<bool, Wipeout> {
         if let Some(index) = self.nodes.pop() {
             self.revise(graph, NodeId::new(index), top)?;
-        } else if self.is_pruning_due(graph, top) {
+        } else if self.is_pruning_due(graph, top.clone()) {
             self.prune_reaching(graph, top)?;
         } else {
             return Ok(false);
@@ -169,7 +173,7 @@ fn prune<C: Cost, Obs: Observer<C>>(
     top: C,
 ) -> Result<UnaryCostRange<C>, Wipeout> {
     let mut range = graph.unary_cost_range(node);
-    if may_prune(graph, range.largest, top) {
+    if may_prune(graph, range.largest.clone(), top.clone()) {
         remove_reaching_top(graph, node, top);
         range = graph.unary_cost_range(node);
     }
@@ -198,7 +202,7 @@ fn remove_reaching_top<C: Cost, Obs: Observer<C>>(graph: &mut WorkingGraph<'_, C
         if cost.is_infinite() {
             graph.remove_option(node, option, Reason::InfiniteUnary);
         } else if !top.is_infinite() && graph.constant().plus(cost) >= top {
-            graph.remove_option(node, option, Reason::Bound { top });
+            graph.remove_option(node, option, Reason::Bound { top: top.clone() });
         }
     }
 }

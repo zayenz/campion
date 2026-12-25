@@ -118,7 +118,7 @@ use crate::bellman_ford;
 /// before anything else. [`AllPairsError::Rounding`] if rounding on `f64` gave a result
 /// that fails its check, as [the module documentation](self#rounding) explains. That cannot
 /// happen on `i64`.
-pub fn shortest_paths<C: Cost>(instance: &Instance<'_, C>) -> Result<ShortestPathsOutcome<C>, AllPairsError> {
+pub fn shortest_paths<C: Cost + Copy>(instance: &Instance<'_, C>) -> Result<ShortestPathsOutcome<C>, AllPairsError> {
     let (mut distances, mut parents) = matrices::<C>(instance.node_count())?;
     let mut search = Search {
         instance,
@@ -154,7 +154,7 @@ struct Search<'s, 'a, C> {
     parents: &'s mut [Option<EdgeId>],
 }
 
-impl<C: Cost> Search<'_, '_, C> {
+impl<C: Cost + Copy> Search<'_, '_, C> {
     /// Sets zero from each node to itself, and the lightest edge between each pair, the
     /// first among equals, in each direction it can be used.
     fn start(&mut self) {

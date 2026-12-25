@@ -132,7 +132,7 @@ fn node_literals(instance: &Instance<i64>, assignment: &Assignment) -> Vec<Liter
     literals
 }
 
-fn all_assignments<C: campion_core::Cost>(instance: &Instance<C>) -> Vec<Assignment> {
+fn all_assignments<C: campion_core::Cost + Copy>(instance: &Instance<C>) -> Vec<Assignment> {
     let mut assignments = vec![vec![]];
     for index in 0..instance.node_count() {
         let options = 0..instance.domain_size(NodeId::new(index));

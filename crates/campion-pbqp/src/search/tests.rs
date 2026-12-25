@@ -79,7 +79,7 @@ fn decision(node: NodeId, option: usize, assign: bool) -> Decision {
 /// `settings`, propagating after each decision. Each draw picks a node that is
 /// not eliminated and has more than one live option, and one of its live
 /// options. The path ends when propagation fails or no node can be picked.
-fn explored_path<C: PruningTop>(instance: &Instance<C>, settings: Settings, draws: &[Draw]) -> Vec<Decision> {
+fn explored_path<C: PruningTop + Copy>(instance: &Instance<C>, settings: Settings, draws: &[Draw]) -> Vec<Decision> {
     let mut state = SearchState::new(instance, settings, &[]);
     if state.propagate(C::INFINITY, Stop::AtFixpoint) != Ok(Outcome::Stable) {
         return Vec::new();
@@ -99,7 +99,7 @@ fn explored_path<C: PruningTop>(instance: &Instance<C>, settings: Settings, draw
 /// Applies the decision that `draw` picks on `state`, on a node that is not
 /// eliminated and has more than one live option, at one of its live options.
 /// Returns `None` if no node can be picked.
-fn apply_draw<C: PruningTop, Obs: Observer<C>>(
+fn apply_draw<C: PruningTop + Copy, Obs: Observer<C>>(
     state: &mut SearchState<'_, C, Obs>,
     (node, option, assign): Draw,
 ) -> Option<Result<DecisionId, StateError<C>>> {
@@ -171,7 +171,7 @@ fn check_certificate(graph: &WorkingGraph<'_, i64>, finite: &[Priced<i64>]) -> R
 /// Returns every assignment that backpropagation completes from an
 /// assignment of the nodes that are not eliminated within their live
 /// options.
-fn completions<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>) -> Vec<Assignment> {
+fn completions<C: Cost + Copy, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>) -> Vec<Assignment> {
     let mut assignments = vec![vec![0; graph.node_count()]];
     for node in (0..graph.node_count()).map(NodeId::new) {
         if graph.is_eliminated(node) {
@@ -756,7 +756,7 @@ enum Taken {
 
 /// Takes `step` on `state`, picking upper bounds from `bounds` and
 /// checkpoints from `checkpoints`, to which it adds the checkpoints it takes.
-fn take_step<C: PruningTop, Obs: Observer<C>>(
+fn take_step<C: PruningTop + Copy, Obs: Observer<C>>(
     state: &mut SearchState<'_, C, Obs>,
     step: &Step,
     bounds: &[C],
@@ -797,7 +797,7 @@ fn take_step<C: PruningTop, Obs: Observer<C>>(
 /// Walks `steps` from a checkpoint of the root propagated under the first of
 /// `bounds`, ignoring refused steps, then checks that undo to that checkpoint
 /// restores the graph, the path, the status and the cutoff.
-fn check_undo_restores<C: PruningTop>(
+fn check_undo_restores<C: PruningTop + Copy>(
     instance: &Instance<C>,
     bounds: &[C],
     steps: &[Step],
@@ -825,7 +825,7 @@ fn check_undo_restores<C: PruningTop>(
 /// Checks that replaying the path explored by `draws` with each upper bound
 /// gives identical states on two new states, and again on one state that
 /// checkpointed its root, replaying twice.
-fn check_replay_repeats<C: PruningTop>(
+fn check_replay_repeats<C: PruningTop + Copy>(
     instance: &Instance<C>,
     bounds: &[C],
     draws: &[Draw],
@@ -870,7 +870,7 @@ fn f64_bounds(instance: &Instance<f64>) -> Vec<f64> {
 /// Instances from [`generated`], or dense ones from [`uniform`] whose nodes
 /// mostly have degree three or more, so that reductions leave nodes to
 /// decide and paths can be long enough for retreat.
-fn instances<C: Cost + 'static>(to_cost: fn(i64) -> C) -> impl Strategy<Value = Instance<C>> {
+fn instances<C: Cost + Copy + 'static>(to_cost: fn(i64) -> C) -> impl Strategy<Value = Instance<C>> {
     let dense = (4..=6_usize, 2..=4_usize, 70..=100_u32, 0..=20_u32, any::<u64>()).prop_map(
         move |(nodes, max_options, edge_percent, forbidden_percent, seed)| {
             let parameters = Uniform {
@@ -1147,7 +1147,7 @@ struct ObservedEdge<C> {
     costs: Vec<C>,
 }
 
-impl<C: Cost> Observed<C> {
+impl<C: Cost + Copy> Observed<C> {
     fn of<Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>) -> Self {
         let nodes = (0..graph.node_count())
             .map(NodeId::new)
@@ -1412,7 +1412,7 @@ const DEE: Classes = Classes {
 /// Walks `before` on a state of `classes` from a checkpoint of its root,
 /// forks it, and walks `after` on both, checking that each step gives the
 /// same result and leaves the same graph.
-fn check_fork_behaves_as_its_parent<C: PruningTop>(
+fn check_fork_behaves_as_its_parent<C: PruningTop + Copy>(
     instance: &Instance<C>,
     classes: Classes,
     bounds: &[C],

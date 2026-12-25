@@ -44,7 +44,7 @@ fn exact_configs(workers: &[Worker]) -> Vec<Config> {
 
 /// Runs the workers that `inputs.threads` selects from `portfolio`, under
 /// `stop` below the root.
-fn run_portfolio<C: ExactCost>(
+fn run_portfolio<C: ExactCost + Copy>(
     instance: &Instance<C>,
     portfolio: &Portfolio,
     stop: Stop,
@@ -117,7 +117,7 @@ impl<C> Observer<C> for Watcher<C> {
 
 /// Checks that each portfolio proves the brute-force optimum at 1, 2 and 4
 /// threads.
-fn check_portfolio_optimum<C: ExactCost>(instance: &Instance<C>) -> Result<(), TestCaseError> {
+fn check_portfolio_optimum<C: ExactCost + Copy>(instance: &Instance<C>) -> Result<(), TestCaseError> {
     let expected = optimum(instance);
     for portfolio in portfolios() {
         for count in [1, 2, 4] {
@@ -945,7 +945,7 @@ fn published<C: Copy>(board: &Board<SharedRemoval<C>>) -> Vec<SharedRemoval<C>> 
 
 /// Runs exact worker `worker` of `config` to its end or `limits`, on
 /// `incumbent` and `board`.
-fn run_sharing_worker<C: ExactCost, K: working::Observer<C>>(
+fn run_sharing_worker<C: ExactCost + Copy, K: working::Observer<C>>(
     instance: &Instance<C>,
     config: Config,
     limits: Limits,

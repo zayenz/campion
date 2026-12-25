@@ -77,7 +77,7 @@ fn any_case() -> impl Strategy<Value = Case> {
 
 /// Solves `instance`, compares the distances with the oracle, and confirms that the
 /// checks accept the result.
-fn assert_agrees_with_oracle<C: Cost>(instance: &Instance<'_, C>) -> ShortestPaths<C> {
+fn assert_agrees_with_oracle<C: Cost + Copy>(instance: &Instance<'_, C>) -> ShortestPaths<C> {
     let paths = shortest_paths(instance).unwrap();
     assert_eq!(paths.distances, brute_force::shortest_distances(instance).unwrap());
     assert_eq!(instance.check_shortest_paths(&paths.distances, &paths.parents), Ok(()));

@@ -47,14 +47,14 @@ fn fork() -> (Graph, Sides) {
     (graph, sides)
 }
 
-fn optimal_sparse<C: Cost>(graph: &Graph, sides: &Sides, costs: &[C]) -> Assignment<C> {
+fn optimal_sparse<C: Cost + Copy>(graph: &Graph, sides: &Sides, costs: &[C]) -> Assignment<C> {
     match minimum_assignment(graph, sides, costs).unwrap() {
         AssignmentOutcome::Optimal(found) => found,
         AssignmentOutcome::Infeasible { violator } => panic!("infeasible with violator {violator:?}"),
     }
 }
 
-fn optimal_dense<C: Cost>(rows: u32, columns: u32, costs: &[C]) -> DenseAssignment<C> {
+fn optimal_dense<C: Cost + Copy>(rows: u32, columns: u32, costs: &[C]) -> DenseAssignment<C> {
     match dense_minimum_assignment(rows, columns, costs).unwrap() {
         AssignmentOutcome::Optimal(found) => found,
         AssignmentOutcome::Infeasible { violator } => panic!("infeasible with violator {violator:?}"),
@@ -69,7 +69,7 @@ struct Matrix<C> {
     costs: Vec<C>,
 }
 
-impl<C: Cost> Matrix<C> {
+impl<C: Cost + Copy> Matrix<C> {
     fn instance(&self) -> DenseInstance<'_, C> {
         DenseInstance::new(self.rows, self.columns, &self.costs).unwrap()
     }
@@ -163,7 +163,7 @@ fn bipartite_from(seed: u64) -> Bipartite {
 }
 
 /// Asserts everything a dense result promises, against the oracle and the checker.
-fn assert_dense_result_holds<C: Cost>(matrix: &Matrix<C>) {
+fn assert_dense_result_holds<C: Cost + Copy>(matrix: &Matrix<C>) {
     let oracle = dense_assignment_cost(matrix.rows, matrix.columns, &matrix.costs).unwrap();
     let instance = matrix.instance();
     match matrix.solve() {

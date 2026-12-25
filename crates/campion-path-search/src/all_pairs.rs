@@ -110,7 +110,7 @@ pub struct Instance<'a, C> {
     rows: single_source::Instance<'a, C>,
 }
 
-impl<'a, C: Cost> Instance<'a, C> {
+impl<'a, C: Cost + Copy> Instance<'a, C> {
     /// Prepares a solve on `graph`, whose edges run from source to target. It checks, in
     /// this order, that there is one weight per edge, that every weight is valid, that the
     /// cost is scalar, and that the weights are in the range [the module](self#range)
@@ -246,7 +246,7 @@ impl<'a, C: Cost> Instance<'a, C> {
 /// Confirms that a result holds the shortest paths of the instance, as
 /// [`Instance::check_shortest_paths`] does, and returns the [`distance_sum`] of the whole
 /// matrix, which leaves out the pairs whose target the source cannot reach.
-impl<C: Cost> SolutionChecker for Instance<'_, C> {
+impl<C: Cost + Copy> SolutionChecker for Instance<'_, C> {
     type Cost = C;
     type Assignment = ShortestPaths<C>;
     type Violation = MatrixViolation;
@@ -290,7 +290,7 @@ impl PathSums {
     /// sum has at most n − 1 weights, so the range rule keeps it finite. Returns `None` if
     /// the parents of a node do not lead back to the source, which on `f64` rounding can
     /// cause.
-    fn sum_along<C: Cost>(
+    fn sum_along<C: Cost + Copy>(
         &mut self,
         instance: &single_source::Instance<'_, C>,
         parents: &[Option<EdgeId>],
@@ -336,7 +336,7 @@ impl PathSums {
 
 /// Returns n² buffers of distances and parents, filled with infinity and `None`, or
 /// [`AllPairsError::TooLarge`] if either cannot be allocated.
-pub(crate) fn matrices<C: Cost>(nodes: u32) -> Result<(Vec<C>, Vec<Option<EdgeId>>), AllPairsError> {
+pub(crate) fn matrices<C: Cost + Copy>(nodes: u32) -> Result<(Vec<C>, Vec<Option<EdgeId>>), AllPairsError> {
     let too_large = AllPairsError::TooLarge { nodes };
     let entries = (nodes as usize).checked_mul(nodes as usize).ok_or(too_large)?;
     let distances = filled(entries, C::INFINITY).ok_or(too_large)?;

@@ -11,7 +11,7 @@ const PAPA_FIXTURE: &[u8] = include_bytes!("fixtures/tiny-papa.json");
 const INF: i64 = i64::MAX;
 
 /// Returns the optimum of `instance`, after the checker has accepted it.
-fn optimum<C: Cost>(instance: &Instance<C>) -> (C, Assignment) {
+fn optimum<C: Cost + Copy>(instance: &Instance<C>) -> (C, Assignment) {
     match brute_force::solve(instance, Limits::default()).unwrap().outcome {
         Outcome::Optimal { solution, .. } => {
             instance.check(&solution).unwrap();
@@ -21,11 +21,11 @@ fn optimum<C: Cost>(instance: &Instance<C>) -> (C, Assignment) {
     }
 }
 
-fn node_costs<C: Cost>(instance: &Instance<C>, node: usize) -> &[C] {
+fn node_costs<C: Cost + Copy>(instance: &Instance<C>, node: usize) -> &[C] {
     instance.vector(instance.node(NodeId::new(node)).original_costs())
 }
 
-fn edge_costs<C: Cost>(instance: &Instance<C>, edge: usize) -> &[C] {
+fn edge_costs<C: Cost + Copy>(instance: &Instance<C>, edge: usize) -> &[C] {
     instance.matrix(instance.edges()[edge].original_matrix()).costs()
 }
 

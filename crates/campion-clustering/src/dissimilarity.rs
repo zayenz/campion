@@ -82,7 +82,7 @@ pub enum Distance {
     SquaredEuclidean,
 }
 
-impl<C: Cost> Dissimilarity<C> {
+impl<C: Cost + Copy> Dissimilarity<C> {
     /// Takes `entries`, an `objects` × `objects` matrix in row-major order, which is not
     /// declared metric.
     ///
@@ -250,7 +250,7 @@ impl Dissimilarity<i64> {
     }
 }
 
-impl<C: Cost + Send> Dissimilarity<C> {
+impl<C: Cost + Copy + Send> Dissimilarity<C> {
     /// Builds the matrix of `distance` between `points`, converting each `f64` distance
     /// with `convert`, which returns `None` for a distance out of range. The matrix is not
     /// declared metric.
@@ -299,7 +299,7 @@ fn row_start(row: usize, objects: usize) -> usize {
 
 /// Returns n(n − 1)/2 zeros for n = `objects`, or `None` if they need more than
 /// `isize::MAX` bytes or the allocation fails.
-fn zeroed_triangle<C: Cost>(objects: usize) -> Option<Vec<C>> {
+fn zeroed_triangle<C: Cost + Copy>(objects: usize) -> Option<Vec<C>> {
     let entries = objects.checked_mul(objects - 1)? / 2;
     let mut triangle = Vec::new();
     triangle.try_reserve_exact(entries).ok()?;

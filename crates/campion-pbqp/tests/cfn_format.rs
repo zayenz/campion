@@ -13,7 +13,7 @@ const FIXTURE: &[u8] = include_bytes!("fixtures/tiny.cfn");
 const INF: i64 = i64::MAX;
 
 /// Returns every assignment, with the last node changing fastest.
-fn assignments<C: Cost>(instance: &Instance<C>) -> Vec<Assignment> {
+fn assignments<C: Cost + Copy>(instance: &Instance<C>) -> Vec<Assignment> {
     let domains = (0..instance.node_count()).map(|node| instance.domain_size(NodeId::new(node)));
     domains.fold(vec![vec![]], |prefixes, size| {
         let extended = prefixes
@@ -24,7 +24,7 @@ fn assignments<C: Cost>(instance: &Instance<C>) -> Vec<Assignment> {
 }
 
 /// Returns each assignment with its cost, or with `None` if it is forbidden.
-fn costs<C: Cost>(instance: &Instance<C>) -> Vec<(Assignment, Option<C>)> {
+fn costs<C: Cost + Copy>(instance: &Instance<C>) -> Vec<(Assignment, Option<C>)> {
     let cost_of = |assignment: Assignment| {
         let cost = instance.recompute_cost(&assignment).ok();
         (assignment, cost)
@@ -55,7 +55,7 @@ fn write_error<C: FileCost>(instance: &Instance<C>) -> WriteError {
     error
 }
 
-fn nodes_only<C: Cost>(vectors: Vec<Vec<C>>) -> Instance<C> {
+fn nodes_only<C: Cost + Copy>(vectors: Vec<Vec<C>>) -> Instance<C> {
     let mut builder = Instance::builder();
     for costs in vectors {
         builder.add_node(costs).unwrap();
@@ -63,7 +63,7 @@ fn nodes_only<C: Cost>(vectors: Vec<Vec<C>>) -> Instance<C> {
     builder.build().unwrap()
 }
 
-fn node_costs<C: Cost>(instance: &Instance<C>, node: usize) -> &[C] {
+fn node_costs<C: Cost + Copy>(instance: &Instance<C>, node: usize) -> &[C] {
     instance.vector(instance.node(NodeId::new(node)).original_costs())
 }
 

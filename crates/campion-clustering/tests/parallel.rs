@@ -158,7 +158,7 @@ fn e_means_matches_serial_in_f64() {
 
 /// Returns the bits of the entries above the diagonal of `matrix`, row by row, with
 /// `to_bits` giving the bits of one entry.
-fn upper_triangle_bits<C: Cost>(matrix: &Dissimilarity<C>, to_bits: impl Fn(C) -> u64) -> Vec<u64> {
+fn upper_triangle_bits<C: Cost + Copy>(matrix: &Dissimilarity<C>, to_bits: impl Fn(C) -> u64) -> Vec<u64> {
     let objects = matrix.object_count();
     (0..objects)
         .flat_map(|first| (first + 1..objects).map(move |second| (first, second)))

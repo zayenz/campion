@@ -29,7 +29,9 @@ impl From<campion_pbqp::BuildError> for ffi::BuildError {
             Refusal::MatrixShape { .. } => Self::MatrixShape,
             Refusal::OptionLabelCount { .. } => Self::OptionLabelCount,
             Refusal::CostRange => Self::CostRange,
-            Refusal::ComponentRange { .. } => unreachable!("the C++ bridge has no lexicographic costs"),
+            Refusal::ComponentRange { .. } | Refusal::MixedWidths { .. } => {
+                unreachable!("the C++ bridge has no lexicographic costs")
+            }
         }
     }
 }

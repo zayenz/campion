@@ -43,7 +43,7 @@ pub enum Selection {
 /// }
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn push_relabel<C: Cost>(instance: &Instance<'_, C>, selection: Selection) -> FlowOutcome<C> {
+pub fn push_relabel<C: Cost + Copy>(instance: &Instance<'_, C>, selection: Selection) -> FlowOutcome<C> {
     let mut workspace = PushRelabelWorkspace::new();
     let status = workspace.maximum_flow(instance, selection);
     workspace.into_outcome(status)
@@ -108,7 +108,7 @@ pub struct PushRelabelWorkspace<C> {
     phases: u32,
 }
 
-impl<C: Cost> Default for PushRelabelWorkspace<C> {
+impl<C: Cost + Copy> Default for PushRelabelWorkspace<C> {
     fn default() -> Self {
         Self {
             residuals: Vec::new(),
@@ -132,7 +132,7 @@ impl<C: Cost> Default for PushRelabelWorkspace<C> {
     }
 }
 
-impl<C: Cost> PushRelabelWorkspace<C> {
+impl<C: Cost + Copy> PushRelabelWorkspace<C> {
     pub fn new() -> Self {
         Self::default()
     }

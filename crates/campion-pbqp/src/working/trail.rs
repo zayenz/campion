@@ -3,9 +3,15 @@
 //! Each change is one 8-byte header. The values a cost move overwrote go on a
 //! separate value stack, two per move, and the adjacency positions of a
 //! disconnected edge on a position stack. A change takes 8, 16 or 24 bytes
-//! instead of the 48 of an unpacked entry. Undo pops the saved values, never
-//! recomputes them, so i64 and f64 costs restore bit for bit, including after
-//! repeated writes to one entry.
+//! instead of the 48 of an unpacked entry. Undo copies the saved values back,
+//! never recomputes them, so i64 and f64 costs restore bit for bit, including
+//! after repeated writes to one entry.
+//!
+//! The value stack keeps its slots when changes are popped, until history is
+//! dropped. A push overwrites the next slot with `clone_from` and undo
+//! copies a slot back the same way, so a cost type whose values own heap
+//! storage reuses that storage: after the stack first reaches a depth,
+//! saving and restoring values there allocates nothing.
 //!
 //! A header packs, from the least significant bit:
 //!
@@ -35,12 +41,13 @@ const _: () = assert!(SIDE_SHIFT == 63, "the header fills 64 bits");
 const _: () = assert!(size_of::<Entry>() == 8, "a header is 8 bytes");
 
 /// A reversible change of a working graph, as it is pushed onto and popped
-/// from the trail.
+/// from the trail. A push passes the overwritten values by reference as
+/// `Change<&C>`, and a pop returns where they are saved as `Change<Saved>`.
 ///
 /// Cost moves keep the values they overwrote, because subtracting the moved
 /// amount again is not exact in f64.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum Change<C> {
+pub(super) enum Change<V> {
     OptionRemoved {
         node: NodeId,
         option: usize,
@@ -57,15 +64,15 @@ pub(super) enum Change<C> {
         edge: GraphEdge,
         side: Side,
         option: usize,
-        delta: C,
-        unary: C,
+        delta: V,
+        unary: V,
     },
     /// `projected` and `constant` are the node's projected amount and c₀
     /// before the move.
     UnaryProjected {
         node: NodeId,
-        projected: C,
-        constant: C,
+        projected: V,
+        constant: V,
     },
     /// The latest created edge was added.
     EdgeCreated,
@@ -78,14 +85,22 @@ pub(super) enum Change<C> {
     },
 }
 
+/// Where the trail saved a value that a popped cost move overwrote. It
+/// stays valid until the next push.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Saved(usize);
+
 /// The undo trail: packed headers, the values that cost moves overwrote and
 /// the positions of disconnected edges, each a stack.
 ///
-/// Equality compares the changes held, not the epoch.
+/// Equality compares the changes held, not the epoch or the reused slots.
 #[derive(Debug, Clone)]
 pub(super) struct Trail<C> {
     entries: Vec<Entry>,
+    /// The saved values below `saved`, then slots kept for reuse.
     values: Vec<C>,
+    /// How many values the changes held saved.
+    saved: usize,
     positions: Vec<[u32; 2]>,
     /// How many times the trail dropped its changes.
     epoch: u64,
@@ -96,6 +111,7 @@ impl<C> Default for Trail<C> {
         Self {
             entries: Vec::new(),
             values: Vec::new(),
+            saved: 0,
             positions: Vec::new(),
             epoch: 0,
         }
@@ -104,11 +120,13 @@ impl<C> Default for Trail<C> {
 
 impl<C: PartialEq> PartialEq for Trail<C> {
     fn eq(&self, other: &Self) -> bool {
-        self.entries == other.entries && self.values == other.values && self.positions == other.positions
+        self.entries == other.entries
+            && self.values[..self.saved] == other.values[..other.saved]
+            && self.positions == other.positions
     }
 }
 
-impl<C: Copy> Trail<C> {
+impl<C: Clone> Trail<C> {
     /// Returns the number of changes held.
     pub(super) fn len(&self) -> usize {
         self.entries.len()
@@ -131,7 +149,7 @@ impl<C: Copy> Trail<C> {
     /// Panics if an index, option, bucket or position does not fit its field.
     // Forced inline into the kernel writes, as `pop` is into undo.
     #[inline(always)]
-    pub(super) fn push(&mut self, change: Change<C>) {
+    pub(super) fn push(&mut self, change: Change<&C>) {
         let entry = match change {
             Change::OptionRemoved { node, option } => {
                 Entry::new(Kind::OptionRemoved, node_id(node)).with_option(option)
@@ -147,7 +165,8 @@ impl<C: Copy> Trail<C> {
                 delta,
                 unary,
             } => {
-                self.values.extend([delta, unary]);
+                self.save(delta);
+                self.save(unary);
                 Entry::new(Kind::EdgeMoved, edge_id(edge))
                     .with_option(option)
                     .with_side(side)
@@ -157,7 +176,8 @@ impl<C: Copy> Trail<C> {
                 projected,
                 constant,
             } => {
-                self.values.extend([projected, constant]);
+                self.save(projected);
+                self.save(constant);
                 Entry::new(Kind::UnaryProjected, node_id(node))
             }
             Change::EdgeCreated => Entry::new(Kind::EdgeCreated, 0),
@@ -172,7 +192,7 @@ impl<C: Copy> Trail<C> {
     // Measured: left out of line, the decoding made undo about 15 % slower
     // per change than the unpacked trail; inlined, it is no slower.
     #[inline(always)]
-    pub(super) fn pop(&mut self) -> Option<Change<C>> {
+    pub(super) fn pop(&mut self) -> Option<Change<Saved>> {
         let entry = self.entries.pop()?;
         Some(match entry.kind() {
             Kind::OptionRemoved => Change::OptionRemoved {
@@ -213,8 +233,14 @@ impl<C: Copy> Trail<C> {
         })
     }
 
-    /// Drops every change and releases the trail's memory, and starts a new
-    /// epoch.
+    /// Returns the value saved at `saved`.
+    #[inline(always)]
+    pub(super) fn value(&self, saved: Saved) -> &C {
+        &self.values[saved.0]
+    }
+
+    /// Drops every change and releases the trail's memory, the reused
+    /// slots included, and starts a new epoch.
     pub(super) fn drop_all(&mut self) {
         *self = Self {
             epoch: self.epoch + 1,
@@ -222,17 +248,23 @@ impl<C: Copy> Trail<C> {
         };
     }
 
-    /// Removes the two values that the latest cost move saved, in the order
-    /// it saved them.
-    fn pop_values(&mut self) -> [C; 2] {
-        let start = self
-            .values
-            .len()
-            .checked_sub(2)
-            .expect("each cost move saved two values");
-        let values = [self.values[start], self.values[start + 1]];
-        self.values.truncate(start);
-        values
+    /// Saves `value` in the next slot, reusing the slot's storage if the
+    /// stack was this deep before.
+    #[inline(always)]
+    fn save(&mut self, value: &C) {
+        match self.values.get_mut(self.saved) {
+            Some(slot) => slot.clone_from(value),
+            None => self.values.push(value.clone()),
+        }
+        self.saved += 1;
+    }
+
+    /// Pops the two values that the latest cost move saved, in the order it
+    /// saved them, and keeps their slots.
+    fn pop_values(&mut self) -> [Saved; 2] {
+        let start = self.saved.checked_sub(2).expect("each cost move saved two values");
+        self.saved = start;
+        [Saved(start), Saved(start + 1)]
     }
 }
 
@@ -375,9 +407,8 @@ mod tests {
 
     use super::*;
 
-    /// A change with its f64 values replaced by their bits, so that changes
-    /// compare bit for bit.
-    fn bits(change: Change<f64>) -> Change<u64> {
+    /// Returns `change` with each saved value replaced by `f` of it.
+    fn map<V, W>(change: Change<V>, mut f: impl FnMut(V) -> W) -> Change<W> {
         match change {
             Change::OptionRemoved { node, option } => Change::OptionRemoved { node, option },
             Change::EdgeDisconnected { edge, positions } => Change::EdgeDisconnected { edge, positions },
@@ -391,8 +422,8 @@ mod tests {
                 edge,
                 side,
                 option,
-                delta: delta.to_bits(),
-                unary: unary.to_bits(),
+                delta: f(delta),
+                unary: f(unary),
             },
             Change::UnaryProjected {
                 node,
@@ -400,8 +431,8 @@ mod tests {
                 constant,
             } => Change::UnaryProjected {
                 node,
-                projected: projected.to_bits(),
-                constant: constant.to_bits(),
+                projected: f(projected),
+                constant: f(constant),
             },
             Change::EdgeCreated => Change::EdgeCreated,
             Change::NodeEliminated => Change::NodeEliminated,
@@ -409,8 +440,12 @@ mod tests {
         }
     }
 
-    /// Changes with every field in width: the extremes of each field and
-    /// random values within it, and f64 values of any bit pattern.
+    /// Returns the change that `change` describes, with values `values`
+    /// holds, from the bits of its values.
+    fn bits(values: &[f64], change: Change<usize>) -> Change<u64> {
+        map(change, |index| values[index].to_bits())
+    }
+
     fn changes() -> impl Strategy<Value = Change<f64>> {
         let field = |bits: u32| prop_oneof![Just(0), Just((1_usize << bits) - 1), 0..(1_usize << bits)];
         let node = move || field(ID_BITS).prop_map(NodeId::new);
@@ -451,16 +486,29 @@ mod tests {
 
         #[test]
         fn changes_pop_in_reverse_bit_for_bit(changes in prop::collection::vec(changes(), 0..40)) {
+            // Each change's values, indexed by the change and its value.
+            let values: Vec<f64> = changes.iter().flat_map(|&change| {
+                let mut values = Vec::new();
+                map(change, |value| values.push(value));
+                values
+            }).collect();
+            let mut next = 0;
+            let indexed: Vec<Change<usize>> = changes.iter().map(|&change| map(change, |_| { next += 1; next - 1 })).collect();
             let mut trail = Trail::default();
-            for &change in &changes {
-                trail.push(change);
+            for _ in 0..2 {
+                for &change in &indexed {
+                    trail.push(map(change, |index| &values[index]));
+                }
+                prop_assert_eq!(trail.len(), changes.len());
+                for &change in indexed.iter().rev() {
+                    let popped = trail.pop().map(|popped| map(popped, |saved| trail.value(saved).to_bits()));
+                    prop_assert_eq!(popped, Some(bits(&values, change)));
+                }
+                prop_assert_eq!(trail.pop(), None);
+                prop_assert_eq!(&trail, &Trail::default());
             }
-            prop_assert_eq!(trail.len(), changes.len());
-            for &change in changes.iter().rev() {
-                prop_assert_eq!(trail.pop().map(bits), Some(bits(change)));
-            }
-            prop_assert_eq!(trail.pop().map(bits), None);
-            prop_assert_eq!(trail, Trail::default());
+            // The second round reused the first round's slots.
+            prop_assert_eq!(trail.values.len(), values.len());
         }
     }
 
@@ -474,8 +522,8 @@ mod tests {
         });
         trail.push(Change::UnaryProjected {
             node: NodeId::new(0),
-            projected: 1,
-            constant: 2,
+            projected: &1,
+            constant: &2,
         });
         let bytes = trail.entries.len() * size_of::<Entry>()
             + trail.values.len() * size_of::<i64>()
@@ -488,8 +536,8 @@ mod tests {
         let mut trail = Trail::<i64>::default();
         trail.push(Change::UnaryProjected {
             node: NodeId::new(0),
-            projected: 1,
-            constant: 2,
+            projected: &1,
+            constant: &2,
         });
 
         trail.drop_all();
@@ -529,8 +577,8 @@ mod tests {
                 edge: GraphEdge::new(0),
                 side: Side::Second,
                 option: 1 << 28,
-                delta: 0,
-                unary: 0,
+                delta: &0,
+                unary: &0,
             });
         }
 

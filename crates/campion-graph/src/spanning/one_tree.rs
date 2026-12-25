@@ -39,7 +39,11 @@ pub struct OneTree<C> {
 /// assert_eq!(one_tree.weight, 9);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn minimum_one_tree<C: Cost>(graph: &Graph, weights: &[C], special: NodeId) -> Result<OneTree<C>, OneTreeError> {
+pub fn minimum_one_tree<C: Cost + Copy>(
+    graph: &Graph,
+    weights: &[C],
+    special: NodeId,
+) -> Result<OneTree<C>, OneTreeError> {
     let instance = Instance::new(graph, weights)?;
     let node_count = graph.node_count() as usize;
     if special.index() >= node_count {

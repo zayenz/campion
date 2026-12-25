@@ -182,7 +182,7 @@ impl<C: Cost> Entry<'_, C> {
         Self {
             graph,
             engine,
-            decided_cost: self.decided_cost,
+            decided_cost: self.decided_cost.clone(),
             depth: self.depth,
         }
     }
@@ -229,7 +229,7 @@ fn kept_children<C: Cost>(open: &[Open<'_, C>], width: NonZeroUsize) -> Vec<Chil
         .enumerate()
         .flat_map(|(parent, open)| {
             early_scores(&open.entry.graph, open.node).map(move |(option, score)| Child {
-                key: open.entry.decided_cost.plus(score),
+                key: open.entry.decided_cost.clone().plus(score.clone()),
                 parent,
                 score,
                 option,

@@ -74,6 +74,7 @@ pub(crate) const STAGES: u32 = 32;
 /// i128. Its methods are the inherent integer methods of the same name.
 pub(crate) trait IntegerCost:
     PruningTop
+    + Copy
     + Ord
     + From<u32>
     + TryFrom<u64>

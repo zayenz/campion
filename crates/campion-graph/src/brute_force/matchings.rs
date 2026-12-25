@@ -85,7 +85,10 @@ pub struct BestMatching<C> {
 /// saturating, so this returns [`ForestError::Overflow`] if that sum overflows, even when
 /// the matching's total would fit. It returns [`BruteForceError::TooManyEdges`] without
 /// searching if there are more than [`MAX_EDGES`] candidates.
-pub fn maximum_weight_matching<C: Cost>(graph: &Graph, weights: &[C]) -> Result<BestMatching<C>, BruteForceError> {
+pub fn maximum_weight_matching<C: Cost + Copy>(
+    graph: &Graph,
+    weights: &[C],
+) -> Result<BestMatching<C>, BruteForceError> {
     best_matching(graph, weights, |with, without| with.weight > without.weight)
 }
 
@@ -103,7 +106,10 @@ pub fn maximum_weight_matching<C: Cost>(graph: &Graph, weights: &[C]) -> Result<
 /// assert_eq!(matching.weight, 2);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn maximum_cardinality_matching<C: Cost>(graph: &Graph, weights: &[C]) -> Result<BestMatching<C>, BruteForceError> {
+pub fn maximum_cardinality_matching<C: Cost + Copy>(
+    graph: &Graph,
+    weights: &[C],
+) -> Result<BestMatching<C>, BruteForceError> {
     best_matching(graph, weights, |with, without| {
         with.size > without.size || (with.size == without.size && with.weight > without.weight)
     })
@@ -124,7 +130,7 @@ pub fn maximum_cardinality_matching<C: Cost>(graph: &Graph, weights: &[C]) -> Re
 /// assert_eq!(matching.weight, 7);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn minimum_perfect_matching<C: Cost>(
+pub fn minimum_perfect_matching<C: Cost + Copy>(
     graph: &Graph,
     weights: &[C],
 ) -> Result<Option<BestMatching<C>>, BruteForceError> {
@@ -135,7 +141,7 @@ pub fn minimum_perfect_matching<C: Cost>(
 }
 
 /// Returns the matching of the candidate edges that `is_better` prefers.
-fn best_matching<C: Cost>(
+fn best_matching<C: Cost + Copy>(
     graph: &Graph,
     weights: &[C],
     is_better: fn(&PickedEdges<C>, &PickedEdges<C>) -> bool,
@@ -180,7 +186,7 @@ struct PickedEdges<C> {
     weight: C,
 }
 
-impl<C: Cost> MatchingSearch<'_, C> {
+impl<C: Cost + Copy> MatchingSearch<'_, C> {
     /// Returns the best matching of the edges from `position` on that avoids the nodes
     /// set in `used`. At most [`MAX_EDGES`] edges touch at most 48 compact nodes, so one
     /// bit per node and per position fits, and the recursion is no deeper than the edges.

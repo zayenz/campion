@@ -436,7 +436,7 @@ pub enum AssignmentOutcome<A> {
 /// );
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn minimum_assignment<C: Cost>(
+pub fn minimum_assignment<C: Cost + Copy>(
     graph: &Graph,
     sides: &Sides,
     costs: &[C],
@@ -466,7 +466,7 @@ pub fn minimum_assignment<C: Cost>(
 /// assert_eq!(certified, Ok(()));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn dense_minimum_assignment<C: Cost>(
+pub fn dense_minimum_assignment<C: Cost + Copy>(
     rows: u32,
     columns: u32,
     costs: &[C],
@@ -492,7 +492,7 @@ pub struct Instance<'a, C> {
     right: u32,
 }
 
-impl<'a, C: Cost> Instance<'a, C> {
+impl<'a, C: Cost + Copy> Instance<'a, C> {
     /// Checks that `sides` fits `graph`, and that `costs` holds one valid cost per
     /// edge, all of them in the range the [module documentation](self#range) gives.
     pub fn new(graph: &'a Graph, sides: &'a Sides, costs: &'a [C]) -> Result<Self, AssignmentError> {
@@ -547,7 +547,7 @@ impl<'a, C: Cost> Instance<'a, C> {
     }
 }
 
-impl<C: Cost> Model<C> for Instance<'_, C> {
+impl<C: Cost + Copy> Model<C> for Instance<'_, C> {
     fn side_sizes(&self) -> [u32; 2] {
         let (right, left) = (self.right, self.graph.node_count() - self.right);
         [right.min(left), right.max(left)]
@@ -573,7 +573,7 @@ pub struct DenseInstance<'a, C> {
     costs: &'a [C],
 }
 
-impl<'a, C: Cost> DenseInstance<'a, C> {
+impl<'a, C: Cost + Copy> DenseInstance<'a, C> {
     /// Checks that rows and columns together fit the `u32` range of node ids, and
     /// that `costs` holds one valid cost per pair in row-major order, all of them in
     /// the range the [module documentation](self#range) gives.
@@ -614,7 +614,7 @@ impl<'a, C: Cost> DenseInstance<'a, C> {
     }
 }
 
-impl<C: Cost> Model<C> for DenseInstance<'_, C> {
+impl<C: Cost + Copy> Model<C> for DenseInstance<'_, C> {
     fn side_sizes(&self) -> [u32; 2] {
         [self.rows.min(self.columns), self.rows.max(self.columns)]
     }
@@ -658,7 +658,7 @@ pub(crate) struct Pair<C> {
 }
 
 /// Confirms that `costs` holds `expected` valid costs.
-fn confirm_costs<C: Cost>(expected: u64, costs: &[C]) -> Result<(), AssignmentError> {
+fn confirm_costs<C: Cost + Copy>(expected: u64, costs: &[C]) -> Result<(), AssignmentError> {
     if costs.len() as u64 != expected {
         return Err(AssignmentError::CostCount {
             expected,
@@ -709,7 +709,7 @@ fn confirm_costs<C: Cost>(expected: u64, costs: &[C]) -> Result<(), AssignmentEr
 /// of 0. In the forced cost, the detour minus u lies within (6r + 2)M of 0, then minus v
 /// (10r + 1)M, plus the optimum (11r + 1)M, and plus the pair's cost (11r + 2)M. So all
 /// values stay below 13rM, and so below 16rM.
-fn confirm_range<C: Cost>(rows: u32, costs: impl Iterator<Item = C>) -> Result<(), AssignmentError> {
+fn confirm_range<C: Cost + Copy>(rows: u32, costs: impl Iterator<Item = C>) -> Result<(), AssignmentError> {
     if fits_range(rows, costs) {
         Ok(())
     } else {
@@ -720,7 +720,7 @@ fn confirm_range<C: Cost>(rows: u32, costs: impl Iterator<Item = C>) -> Result<(
 /// Returns whether kM stays finite, for M the largest magnitude of the finite `costs`
 /// and k the product of 16 and `count`, rounded up to a power of two. [`Cost`] has no
 /// multiplication, so this doubles M.
-pub(crate) fn fits_range<C: Cost>(count: u32, mut costs: impl Iterator<Item = C>) -> bool {
+pub(crate) fn fits_range<C: Cost + Copy>(count: u32, mut costs: impl Iterator<Item = C>) -> bool {
     let factor = (16 * u64::from(count.max(1))).next_power_of_two();
     if C::ZERO.components().is_some() {
         let limit = (i64::MAX as u64 - 1) / factor;
@@ -738,7 +738,7 @@ pub(crate) fn fits_range<C: Cost>(count: u32, mut costs: impl Iterator<Item = C>
 
 /// Returns `cost` added to itself `count` times, by doubling and adding, or zero for
 /// a count of zero. [`Cost`] has no multiplication, and the sum saturates.
-pub(crate) fn times<C: Cost>(cost: C, count: u64) -> C {
+pub(crate) fn times<C: Cost + Copy>(cost: C, count: u64) -> C {
     let (mut total, mut power) = (C::ZERO, cost);
     let mut remaining = count;
     while remaining > 0 {
@@ -755,7 +755,7 @@ pub(crate) fn times<C: Cost>(cost: C, count: u64) -> C {
 
 /// Returns the magnitude of a finite cost. With `i64` that is infinite for `i64::MIN`
 /// and `-i64::MAX`, which have no finite magnitude.
-pub(crate) fn magnitude<C: Cost>(cost: C) -> C {
+pub(crate) fn magnitude<C: Cost + Copy>(cost: C) -> C {
     if cost < C::ZERO { C::ZERO.minus(cost) } else { cost }
 }
 

@@ -84,13 +84,13 @@ fn non_negative_weight() -> impl Strategy<Value = i64> + Clone {
 
 /// Solves `instance` where rounding cannot break the result: on `i64`, or on `f64` with
 /// integer weights or weights that are not negative.
-fn shortest_paths<C: Cost>(instance: &Instance<'_, C>) -> ShortestPathsOutcome<C> {
+fn shortest_paths<C: Cost + Copy>(instance: &Instance<'_, C>) -> ShortestPathsOutcome<C> {
     bellman_ford::shortest_paths(instance).unwrap()
 }
 
 /// Solves `instance`, compares the outcome with the oracle's, and confirms that the
 /// checks accept it.
-fn assert_agrees_with_oracle<C: Cost>(instance: &Instance<'_, C>) -> ShortestPathsOutcome<C> {
+fn assert_agrees_with_oracle<C: Cost + Copy>(instance: &Instance<'_, C>) -> ShortestPathsOutcome<C> {
     let outcome = shortest_paths(instance);
     match (&outcome, brute_force::shortest_distances(instance)) {
         (ShortestPathsOutcome::Optimal(paths), Ok(distances)) => {
@@ -123,7 +123,7 @@ fn negative_cycle<C: std::fmt::Debug>(outcome: ShortestPathsOutcome<C>) -> Negat
 
 /// The verdict of a solve, with the sum of the distances that is its cost when there are
 /// shortest paths.
-fn optimal_value<C: Cost>(outcome: &ShortestPathsOutcome<C>) -> Option<C> {
+fn optimal_value<C: Cost + Copy>(outcome: &ShortestPathsOutcome<C>) -> Option<C> {
     match outcome {
         ShortestPathsOutcome::Optimal(paths) => Some(distance_sum(&paths.distances).unwrap()),
         ShortestPathsOutcome::Infeasible { .. } => None,

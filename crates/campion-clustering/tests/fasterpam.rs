@@ -24,7 +24,7 @@ fn uncapped(initialisation: Initialisation, seed: u64) -> Options {
 }
 
 /// Returns FasterPAM's solution, which the outcome must report as feasible.
-fn feasible<C: Cost>(instance: &Instance<'_, C>, options: Options, limits: Limits) -> Solution<C, Clustering> {
+fn feasible<C: Cost + Copy>(instance: &Instance<'_, C>, options: Options, limits: Limits) -> Solution<C, Clustering> {
     let Outcome::Feasible { solution, bound: None } = fasterpam::solve(instance, options, limits).outcome else {
         panic!("FasterPAM reported another outcome than feasible without a bound");
     };
@@ -33,7 +33,7 @@ fn feasible<C: Cost>(instance: &Instance<'_, C>, options: Options, limits: Limit
 
 /// Asserts that FasterPAM, with each initialisation and a few seeds, gives a clustering
 /// that the checker accepts and that is never below the oracle's optimum.
-fn assert_never_below_the_optimum<C: Cost>(matrix: &Dissimilarity<C>) {
+fn assert_never_below_the_optimum<C: Cost + Copy>(matrix: &Dissimilarity<C>) {
     for clusters in 1..=matrix.object_count() {
         let instance = Instance::new(matrix, clusters).unwrap();
         let oracle = solve_kmedoids(&instance, Limits::default()).unwrap();
@@ -59,7 +59,7 @@ fn assert_never_below_the_optimum<C: Cost>(matrix: &Dissimilarity<C>) {
 
 /// Returns the cost of `medoids` with each object at its nearest medoid, computed apart
 /// from the crate.
-fn nearest_medoid_cost<C: Cost>(matrix: &Dissimilarity<C>, medoids: &[usize]) -> C {
+fn nearest_medoid_cost<C: Cost + Copy>(matrix: &Dissimilarity<C>, medoids: &[usize]) -> C {
     (0..matrix.object_count()).fold(C::ZERO, |sum, object| {
         let nearest =
             medoids
@@ -75,7 +75,7 @@ fn nearest_medoid_cost<C: Cost>(matrix: &Dissimilarity<C>, medoids: &[usize]) ->
 
 /// Asserts that no swap of one medoid with one other object lowers the cost of an
 /// uncapped run, from each initialisation. The matrix's costs must add up exactly.
-fn assert_no_swap_improves<C: Cost>(matrix: &Dissimilarity<C>, clusters: usize) {
+fn assert_no_swap_improves<C: Cost + Copy>(matrix: &Dissimilarity<C>, clusters: usize) {
     let instance = Instance::new(matrix, clusters).unwrap();
     for initialisation in INITIALISATIONS {
         for seed in 0..3 {

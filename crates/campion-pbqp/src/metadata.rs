@@ -57,8 +57,8 @@ impl MatrixMetadata {
             }
         }
 
-        let first = costs.first().copied().unwrap_or(C::ZERO);
-        let is_constant = !first.is_infinite() && costs.iter().all(|&cost| cost == first);
+        let first = costs.first().cloned().unwrap_or(C::ZERO);
+        let is_constant = !first.is_infinite() && costs.iter().all(|cost| *cost == first);
         Self {
             is_zero: is_constant && first == C::ZERO,
             is_constant,

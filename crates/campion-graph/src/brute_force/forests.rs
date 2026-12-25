@@ -22,7 +22,7 @@ use crate::{EdgeId, Graph, NodeId, arborescence};
 ///
 /// Returns [`BruteForceError::TooManyEdges`] without searching if there are more
 /// than [`MAX_EDGES`] candidates.
-pub fn minimum_spanning_forest<C: Cost>(graph: &Graph, weights: &[C]) -> Result<Forest<C>, BruteForceError> {
+pub fn minimum_spanning_forest<C: Cost + Copy>(graph: &Graph, weights: &[C]) -> Result<Forest<C>, BruteForceError> {
     let instance = Instance::new(graph, weights)?;
     let mut candidates = instance.candidates();
     if candidates.len() > MAX_EDGES {
@@ -45,7 +45,7 @@ pub fn minimum_spanning_forest<C: Cost>(graph: &Graph, weights: &[C]) -> Result<
 /// Returns the positions and the total of the cheapest spanning forest, keeping
 /// the first of equal totals in lexicographic order. `costs` is parallel to the
 /// edges of `ends`.
-fn cheapest_forest<C: Cost>(ends: &CompactEnds, costs: &[C]) -> (Vec<usize>, C) {
+fn cheapest_forest<C: Cost + Copy>(ends: &CompactEnds, costs: &[C]) -> (Vec<usize>, C) {
     let mut positions: Vec<usize> = (0..ends.forest_size()).collect();
     let mut best: Option<(Vec<usize>, C)> = None;
     loop {
@@ -88,7 +88,7 @@ fn advance(positions: &mut [usize], candidates: usize) -> bool {
 ///
 /// Returns [`BruteForceError::TooManyEdges`] without searching if there are more than
 /// [`MAX_EDGES`] candidates. Panics if `special` is not a node of `graph`.
-pub fn minimum_one_tree_weight<C: Cost>(
+pub fn minimum_one_tree_weight<C: Cost + Copy>(
     graph: &Graph,
     weights: &[C],
     special: NodeId,
@@ -157,7 +157,7 @@ pub fn minimum_one_tree_weight<C: Cost>(
 ///
 /// Returns [`BruteForceError::TooManyArborescenceChoices`] without searching if there are
 /// more than [`MAX_ARBORESCENCE_CHOICES`] ways to choose.
-pub fn minimum_arborescence_weight<C: Cost>(
+pub fn minimum_arborescence_weight<C: Cost + Copy>(
     instance: &arborescence::Instance<'_, C>,
 ) -> Result<Option<C>, BruteForceError> {
     let (graph, weights, root) = (instance.graph(), instance.weights(), instance.root().index());

@@ -97,7 +97,10 @@ and formats of its own, as `campion-path-search` and `campion-flow` did.
   are the primary choice and are required for proofs; PBQP proofs for
   `Lex<K>` fold it into integers
   ([ADR 0012](adr/0012-generic-costs-exact-integers-first.md)). `HalvableCost`
-  adds exact halving for blossom duals.
+  adds exact halving for blossom duals. `Cost` requires `Clone` rather than
+  `Copy`, so a cost may own heap storage of a width chosen at run time; its
+  documentation gives the rules for such costs and lists the code that still
+  requires `Copy`.
 - **Solving vocabulary.** Solve status (`Optimal`, `Feasible`, `Infeasible`,
   `Unknown`), `Outcome` with a proven bound and optional solver-chosen dual
   witness (`()` when absent), `Direction` (`Minimise` or `Maximise`), `Limits`

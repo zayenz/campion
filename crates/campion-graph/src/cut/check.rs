@@ -10,7 +10,7 @@ use crate::{Digraph, EdgeId, Graph, components, scc};
 /// Decides whether a claimed side is a cut, and returns its value, summed in ascending
 /// id order as the solver sums it. This does not prove the cut minimum, as the
 /// [module documentation](super#checking) says.
-impl<C: Cost> SolutionChecker for Instance<'_, C> {
+impl<C: Cost + Copy> SolutionChecker for Instance<'_, C> {
     type Cost = C;
     type Assignment = Vec<bool>;
     type Violation = Violation;
@@ -37,7 +37,7 @@ impl<C: Cost> SolutionChecker for Instance<'_, C> {
     }
 }
 
-impl<C: Cost> Instance<'_, C> {
+impl<C: Cost + Copy> Instance<'_, C> {
     /// Checks that `edges` proves an outcome infeasible: all of them must be infinite,
     /// and together they must connect all the nodes, because every cut crosses such a
     /// set. This is a proof on `i64` and on `f64` alike.
@@ -71,7 +71,7 @@ impl<C: Cost> Instance<'_, C> {
 /// that enter it, summed in ascending id order as the solver sums it. On a graph an edge
 /// enters either side when its ends differ. This does not prove the cut minimum, as the
 /// [module documentation](super#checking) says.
-impl<C: Cost> SolutionChecker for Network<'_, C> {
+impl<C: Cost + Copy> SolutionChecker for Network<'_, C> {
     type Cost = C;
     type Assignment = Vec<bool>;
     type Violation = Violation;
@@ -104,7 +104,7 @@ impl<C: Cost> SolutionChecker for Network<'_, C> {
     }
 }
 
-impl<C: Cost> Network<'_, C> {
+impl<C: Cost + Copy> Network<'_, C> {
     /// Checks that `edges` proves an outcome infeasible: all of them must be infinite,
     /// and along them every node must reach every other, along forward arcs only on a
     /// digraph, because every cut crosses such a set. This is a proof on `i64` and on
@@ -157,7 +157,7 @@ fn confirm_side(node_count: u32, side: &[bool]) -> Result<(), Violation> {
 }
 
 /// Confirms that every edge of `edges` exists and has an infinite weight.
-fn confirm_infinite<C: Cost>(weights: &[C], edges: &[EdgeId]) -> Result<(), Violation> {
+fn confirm_infinite<C: Cost + Copy>(weights: &[C], edges: &[EdgeId]) -> Result<(), Violation> {
     for &edge in edges {
         let Some(weight) = weights.get(edge.index()) else {
             return Err(Violation::UnknownEdge { edge });

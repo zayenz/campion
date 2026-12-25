@@ -251,7 +251,7 @@ impl<C: HalvableCost> WeightedMatchingWorkspace<C> {
 /// weight needs only 6W for its duals, because D ≤ M, but its total still needs a factor
 /// of n / 2, so one rule serves both. The checks of [`WeightedInstance`] fit too, as their
 /// positive terms stay within (12n + 9)W, and a blossom needs n ≥ 3.
-pub(super) fn confirm_input<'a, C: Cost>(
+pub(super) fn confirm_input<'a, C: Cost + Copy>(
     graph: &'a Graph,
     weights: &'a [C],
 ) -> Result<WeightedInstance<'a, C>, WeightError> {

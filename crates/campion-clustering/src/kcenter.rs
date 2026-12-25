@@ -58,7 +58,7 @@ pub struct Instance<'a, C> {
     clusters: usize,
 }
 
-impl<'a, C: Cost> Instance<'a, C> {
+impl<'a, C: Cost + Copy> Instance<'a, C> {
     /// Creates an instance that splits the objects of `dissimilarity` into `clusters`
     /// clusters, of which there must be at least one and no more than there are objects.
     pub fn new(dissimilarity: &'a Dissimilarity<C>, clusters: usize) -> Result<Self, InstanceError> {
@@ -133,7 +133,7 @@ mod sealed {
 /// assert_eq!(8_i64.half_up(), 4);
 /// assert_eq!(7.0_f64.half_up(), 3.5);
 /// ```
-pub trait HalfUp: Cost + sealed::Sealed {
+pub trait HalfUp: Cost + Copy + sealed::Sealed {
     /// Returns half of this cost, rounded up. Infinity stays infinity.
     fn half_up(self) -> Self;
 }

@@ -48,7 +48,7 @@ pub struct CostedAssignment<C> {
 /// assert_eq!(instance.check_k_best(&claimed), Ok(found_costs));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn k_best_assignments<C: Cost>(
+pub fn k_best_assignments<C: Cost + Copy>(
     graph: &Graph,
     sides: &Sides,
     costs: &[C],
@@ -75,7 +75,7 @@ struct PartitionSearch<'a, C> {
     is_taken: Vec<bool>,
 }
 
-impl<'a, C: Cost> PartitionSearch<'a, C> {
+impl<'a, C: Cost + Copy> PartitionSearch<'a, C> {
     fn new(instance: Instance<'a, C>) -> Self {
         Self {
             instance,
@@ -237,7 +237,7 @@ impl Constraints {
     /// every forbidden edge infinite, and every other edge at either end of a forced
     /// edge infinite, parallel edges included. Costs only rise, so the checks of
     /// [`Instance::new`] still hold.
-    fn refill_costs<C: Cost>(&self, instance: &Instance<'_, C>, costs: &mut Vec<C>) {
+    fn refill_costs<C: Cost + Copy>(&self, instance: &Instance<'_, C>, costs: &mut Vec<C>) {
         costs.clear();
         costs.extend_from_slice(instance.costs);
         for &edge in &self.forbidden {
@@ -289,7 +289,7 @@ impl<C> State<C> {
 
 /// Candidates order by key, then solved before bounded, then by sequence, so the least
 /// comes first. Validated costs are never NaN, so the keys are ordered.
-impl<C: Cost> Ord for Candidate<C> {
+impl<C: Cost + Copy> Ord for Candidate<C> {
     fn cmp(&self, other: &Self) -> Ordering {
         self.key
             .partial_cmp(&other.key)
@@ -299,16 +299,16 @@ impl<C: Cost> Ord for Candidate<C> {
     }
 }
 
-impl<C: Cost> PartialOrd for Candidate<C> {
+impl<C: Cost + Copy> PartialOrd for Candidate<C> {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
 
-impl<C: Cost> PartialEq for Candidate<C> {
+impl<C: Cost + Copy> PartialEq for Candidate<C> {
     fn eq(&self, other: &Self) -> bool {
         self.cmp(other) == Ordering::Equal
     }
 }
 
-impl<C: Cost> Eq for Candidate<C> {}
+impl<C: Cost + Copy> Eq for Candidate<C> {}

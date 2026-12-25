@@ -430,7 +430,7 @@ impl<C: Cost> Residual<C> {
             let costs = (0..unary.len())
                 .map(|index| {
                     if set.contains(index) {
-                        unary[index].minus(unary[target])
+                        unary[index].clone().minus(unary[target].clone())
                     } else {
                         C::ZERO
                     }
@@ -440,7 +440,7 @@ impl<C: Cost> Residual<C> {
         }
         for edge in &self.edges {
             let costs = self.reduced_edge(edge, test, substituted);
-            if costs.iter().all(|&cost| cost == C::ZERO) {
+            if costs.iter().all(|cost| *cost == C::ZERO) {
                 continue;
             }
             let rows = self.options[edge.first].len();
@@ -458,11 +458,12 @@ impl<C: Cost> Residual<C> {
         let image = |index: usize, set: &Bitset, target: usize| if set.contains(index) { target } else { index };
         // g; after the closure an ∞ image has an ∞ entry, so g is ∞ there.
         let difference = |row: usize, col: usize| {
-            let mapped = edge.costs[image(row, first, test[edge.first]) * cols + image(col, second, test[edge.second])];
+            let mapped =
+                edge.costs[image(row, first, test[edge.first]) * cols + image(col, second, test[edge.second])].clone();
             if mapped.is_infinite() {
                 C::INFINITY
             } else {
-                edge.costs[row * cols + col].minus(mapped)
+                edge.costs[row * cols + col].clone().minus(mapped)
             }
         };
         // Δᵤᵥ(i) for the rows and Δᵥᵤ(j) for the columns; K is never empty.
@@ -485,13 +486,13 @@ impl<C: Cost> Residual<C> {
             })
             .collect();
         let mut costs = Vec::with_capacity(rows * cols);
-        for (row, &at_row) in row_least.iter().enumerate() {
-            for (col, &at_col) in col_least.iter().enumerate() {
+        for (row, at_row) in row_least.iter().enumerate() {
+            for (col, at_col) in col_least.iter().enumerate() {
                 costs.push(match (first.contains(row), second.contains(col)) {
                     (false, false) => C::ZERO,
-                    (false, true) => at_col,
-                    (true, false) => at_row,
-                    (true, true) => lowest([at_row.plus(at_col), difference(row, col)].into_iter()),
+                    (false, true) => at_col.clone(),
+                    (true, false) => at_row.clone(),
+                    (true, true) => lowest([at_row.clone().plus(at_col.clone()), difference(row, col)].into_iter()),
                 });
             }
         }

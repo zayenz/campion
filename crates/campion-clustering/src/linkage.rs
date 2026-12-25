@@ -216,7 +216,7 @@ mod sealed {
 
 /// A cost type that merge heights can have: `i64` for single and complete linkage, and
 /// `f64` for every method.
-pub trait Height: Cost + sealed::Real {}
+pub trait Height: Cost + Copy + sealed::Real {}
 
 impl Height for i64 {}
 
@@ -283,7 +283,7 @@ impl<'a> Instance<'a, f64> {
 }
 
 /// Returns the largest entry of `dissimilarity`, zero for a single object.
-fn largest_entry<C: Cost>(dissimilarity: &Dissimilarity<C>) -> C {
+fn largest_entry<C: Cost + Copy>(dissimilarity: &Dissimilarity<C>) -> C {
     dissimilarity
         .upper_triangle()
         .iter()
@@ -411,7 +411,7 @@ struct ObjectMerge<C> {
 /// Returns the merges of single linkage: the edges of a minimum spanning tree of the
 /// complete graph that Prim's algorithm grows from object 0, each with the tree object
 /// it joins, in the order it adds them. On ties it adds the lowest object.
-fn prim<C: Cost>(matrix: &Dissimilarity<C>) -> Vec<ObjectMerge<C>> {
+fn prim<C: Cost + Copy>(matrix: &Dissimilarity<C>) -> Vec<ObjectMerge<C>> {
     let objects = matrix.object_count();
     let mut in_tree = vec![false; objects];
     in_tree[0] = true;
@@ -452,7 +452,7 @@ fn prim<C: Cost>(matrix: &Dissimilarity<C>) -> Vec<ObjectMerge<C>> {
 /// A union-find over the objects and the formed clusters tracks the cluster that holds
 /// each object. The heights must be in an order in which every merge comes after the
 /// merges that formed its clusters, which they are for the reducible linkages here.
-fn renumber<C: Cost>(mut merges: Vec<ObjectMerge<C>>, objects: usize) -> Dendrogram<C> {
+fn renumber<C: Cost + Copy>(mut merges: Vec<ObjectMerge<C>>, objects: usize) -> Dendrogram<C> {
     merges.sort_by(|a, b| a.height.partial_cmp(&b.height).expect("heights are never NaN"));
     // Each object's or formed cluster's parent, itself until a merge joins it.
     let mut parents: Vec<usize> = (0..2 * objects - 1).collect();
@@ -492,7 +492,7 @@ fn current_cluster(parents: &mut [usize], cluster: usize) -> usize {
 }
 
 /// Returns the sum of the heights of `dendrogram`, in merge order, which is its cost.
-pub(crate) fn height_sum<C: Cost>(dendrogram: &Dendrogram<C>) -> C {
+pub(crate) fn height_sum<C: Cost + Copy>(dendrogram: &Dendrogram<C>) -> C {
     dendrogram
         .merges
         .iter()

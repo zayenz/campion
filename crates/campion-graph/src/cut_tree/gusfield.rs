@@ -27,7 +27,7 @@ use crate::spanning::checked_total;
 /// assert_eq!(instance.check(&claimed), Ok(()));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn minimum_cut_tree<C: Cost>(instance: &Instance<'_, C>) -> CutTree<C> {
+pub fn minimum_cut_tree<C: Cost + Copy>(instance: &Instance<'_, C>) -> CutTree<C> {
     let node_count = instance.graph.node_count();
     let mut draft = Draft::new(node_count);
     let mut workspace = FlowWorkspace::new();
@@ -46,7 +46,7 @@ struct Draft<C> {
     values: Vec<C>,
 }
 
-impl<C: Cost> Draft<C> {
+impl<C: Cost + Copy> Draft<C> {
     fn new(node_count: u32) -> Self {
         Self {
             parents: vec![NodeId::new(0); node_count as usize],

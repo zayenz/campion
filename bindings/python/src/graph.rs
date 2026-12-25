@@ -289,7 +289,7 @@ struct Forest {
 
 fn solve_forest<'py, C>(py: Python<'py>, graph: &Graph, weights: &[C]) -> PyResult<Forest>
 where
-    C: Cost + Send + Sync + IntoPyObject<'py>,
+    C: Cost + Copy + Send + Sync + IntoPyObject<'py>,
 {
     let forest = py
         .detach(|| spanning::minimum_spanning_forest(&graph.0, weights))
@@ -361,7 +361,7 @@ fn solve_flow<'py, C>(
     algorithm: FlowAlgorithm,
 ) -> PyResult<Py<PyAny>>
 where
-    C: Cost + ArrayElement + Send + Sync + IntoPyObject<'py>,
+    C: Cost + Copy + ArrayElement + Send + Sync + IntoPyObject<'py>,
 {
     let instance = match network {
         Network::Directed(graph) => flow::Instance::directed(&graph.get().0, capacities, source, sink),
@@ -447,7 +447,7 @@ fn solve_global_cut<'py, C>(
     algorithm: CutAlgorithm,
 ) -> PyResult<Py<PyAny>>
 where
-    C: Cost + Send + Sync + IntoPyObject<'py>,
+    C: Cost + Copy + Send + Sync + IntoPyObject<'py>,
 {
     let outcome = match (algorithm, graph) {
         (CutAlgorithm::StoerWagner, Network::Undirected(graph)) => {
@@ -556,7 +556,7 @@ fn solve_cut_tree<'py, C>(
     into_tree: fn(cut_tree::CutTree<C>) -> Tree,
 ) -> PyResult<CutTree>
 where
-    C: Cost + ArrayElement + Send + Sync + IntoPyObject<'py>,
+    C: Cost + Copy + ArrayElement + Send + Sync + IntoPyObject<'py>,
 {
     let instance = cut_tree::Instance::new(&graph.0, weights).map_err(value_error)?;
     let found = py.detach(|| cut_tree::minimum_cut_tree(&instance));
@@ -648,7 +648,7 @@ struct HallViolator {
 
 fn solve_assignment<'py, C>(py: Python<'py>, graph: &Graph, sides: &Sides, costs: &[C]) -> PyResult<Py<PyAny>>
 where
-    C: Cost + ArrayElement + Send + Sync + IntoPyObject<'py>,
+    C: Cost + Copy + ArrayElement + Send + Sync + IntoPyObject<'py>,
 {
     let outcome = py
         .detach(|| assignment::minimum_assignment(&graph.0, sides, costs))
@@ -914,7 +914,7 @@ struct Unreachable {
 
 fn solve_arborescence<'py, C>(py: Python<'py>, graph: &Digraph, weights: &[C], root: NodeId) -> PyResult<Py<PyAny>>
 where
-    C: Cost + ArrayElement + Send + Sync + IntoPyObject<'py>,
+    C: Cost + Copy + ArrayElement + Send + Sync + IntoPyObject<'py>,
 {
     let instance = arborescence::Instance::new(&graph.0, weights, root).map_err(value_error)?;
     match py.detach(|| arborescence::minimum_arborescence(&instance)) {

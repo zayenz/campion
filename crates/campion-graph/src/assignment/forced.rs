@@ -52,7 +52,7 @@ pub(super) struct DetourSearch<C> {
     is_padding_scanned: bool,
 }
 
-impl<C: Cost> Default for DetourSearch<C> {
+impl<C: Cost + Copy> Default for DetourSearch<C> {
     fn default() -> Self {
         Self {
             detours: Vec::new(),
@@ -66,7 +66,7 @@ impl<C: Cost> Default for DetourSearch<C> {
     }
 }
 
-impl<C: Cost> DetourSearch<C> {
+impl<C: Cost + Copy> DetourSearch<C> {
     /// Calls `visit` once with each column of `search` and what prices forcing a row
     /// onto it. `search` must hold an optimal matching of `choices` that costs
     /// `optimum`, with its potentials. If a row is free, the instance is infeasible,
@@ -237,7 +237,7 @@ pub(super) struct ForcedColumn<'a, C> {
     optimum: C,
 }
 
-impl<C: Cost> ForcedColumn<'_, C> {
+impl<C: Cost + Copy> ForcedColumn<'_, C> {
     /// Returns the least cost of a complete assignment that pairs `row` with this
     /// column at `pair_cost`, or infinity if there is none. The order of the sums
     /// keeps every partial sum within the bound that
@@ -255,6 +255,6 @@ impl<C: Cost> ForcedColumn<'_, C> {
     }
 }
 
-fn matched_column<C: Cost>(search: &Search<C>, row: usize) -> usize {
+fn matched_column<C: Cost + Copy>(search: &Search<C>, row: usize) -> usize {
     search.column_of_row()[row].expect("every row is matched") as usize
 }

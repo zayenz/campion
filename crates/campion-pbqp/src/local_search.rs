@@ -445,7 +445,7 @@ impl<C: ExactCost> Incumbent<C> {
             }
         }
         let cost = solution.cost();
-        let flow = observer.on_solution(cost, solution.assignment());
+        let flow = observer.on_solution(cost.clone(), solution.assignment());
         let is_optimal = has_zero_cost(graph, solution.assignment());
         self.solution = Some(solution);
         match (is_optimal, flow) {
@@ -588,7 +588,7 @@ impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Descent<'g, 'o, C, O> {
         let Some(best) = self.shared.and_then(|shared| shared.newer_best(&mut self.seen_epoch)) else {
             return false;
         };
-        if !self.incumbent.is_beaten_by(best.cost) {
+        if !self.incumbent.is_beaten_by(best.cost.clone()) {
             return false;
         }
         for node in (0..self.graph.node_count()).map(NodeId::new) {
@@ -605,7 +605,7 @@ impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Descent<'g, 'o, C, O> {
         self.best_score = self.state.score();
         self.moved.clear();
         self.restarts.reset();
-        self.incumbent.solution = Solution::new(best.assignment.clone(), best.cost);
+        self.incumbent.solution = Solution::new(best.assignment.clone(), best.cost.clone());
         true
     }
 
@@ -1003,7 +1003,7 @@ mod tests {
         }
     }
 
-    fn observed_solve<C: ExactCost>(
+    fn observed_solve<C: ExactCost + Copy>(
         instance: &Instance<C>,
         config: Config,
         limits: Limits,
@@ -1018,7 +1018,7 @@ mod tests {
 
     /// Instances from [`uniform`], small enough for brute force, with
     /// forbidden entries so that RN can end on an infinite cost.
-    fn generated<C: Cost>(to_cost: fn(i64) -> C) -> impl Strategy<Value = Instance<C>> {
+    fn generated<C: Cost + Copy>(to_cost: fn(i64) -> C) -> impl Strategy<Value = Instance<C>> {
         (4..=8_usize, 2..=4_usize, 40..=100_u32, 0..=25_u32, any::<u64>()).prop_map(
             move |(nodes, max_options, edge_percent, forbidden_percent, seed)| {
                 let parameters = Uniform {
@@ -1041,7 +1041,11 @@ mod tests {
 
     /// Checks every claim of a solve under `config` and a move limit against
     /// brute force, RN and the checker, and that a second run repeats it.
-    fn check_solve<C: ExactCost>(instance: &Instance<C>, config: Config, move_limit: u64) -> Result<(), TestCaseError> {
+    fn check_solve<C: ExactCost + Copy>(
+        instance: &Instance<C>,
+        config: Config,
+        move_limit: u64,
+    ) -> Result<(), TestCaseError> {
         let optimum = proven_optimum(
             instance,
             &brute_force::solve(instance, Limits::default()).unwrap().outcome,

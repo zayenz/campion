@@ -71,7 +71,7 @@ pub(super) fn merges<C: Height>(matrix: &Dissimilarity<C>, method: Method) -> Ve
 /// A cluster's nearest neighbour is the current cluster of least linkage to it. On a tie
 /// it is the cluster before it in the chain, which guarantees that the chain ends, or
 /// else the lowest slot.
-fn reciprocal_pair<C: Cost>(chain: &mut Vec<usize>, linkages: &Linkages<C>, sizes: &[usize]) -> (usize, usize) {
+fn reciprocal_pair<C: Cost + Copy>(chain: &mut Vec<usize>, linkages: &Linkages<C>, sizes: &[usize]) -> (usize, usize) {
     loop {
         let tip = *chain.last().expect("the chain is not empty");
         let previous = chain.len().checked_sub(2).map(|position| chain[position]);
@@ -128,7 +128,7 @@ fn lance_williams<C: Height>(method: Method, to_x: C, to_y: C, between: C, sizes
 }
 
 /// Returns the largest of `values`.
-fn largest<C: Cost, const N: usize>(values: [C; N]) -> C {
+fn largest<C: Cost + Copy, const N: usize>(values: [C; N]) -> C {
     values
         .into_iter()
         .reduce(|largest, value| if value > largest { value } else { largest })
@@ -141,7 +141,7 @@ struct Linkages<C> {
     values: Vec<C>,
 }
 
-impl<C: Cost> Linkages<C> {
+impl<C: Cost + Copy> Linkages<C> {
     fn get(&self, first: usize, second: usize) -> C {
         self.values[triangle_position(first, second, self.objects)]
     }

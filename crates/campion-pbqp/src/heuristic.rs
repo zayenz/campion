@@ -185,6 +185,7 @@ impl<C: Cost> Run<C> {
     pub(crate) fn outcome(&self, instance: &Instance<C>) -> Outcome<C, Assignment> {
         let bound = self
             .root_bound
+            .clone()
             .map(|constant| Bound::from(constant.plus(instance.offset())));
         match &self.assignment {
             Ok(assignment) => {
@@ -495,7 +496,7 @@ mod tests {
 
         if let Some(solution) = report.outcome.solution() {
             prop_assert!(instance.check(solution).is_ok());
-            prop_assert!(optimum.is_some_and(|optimum| optimum <= solution.cost()));
+            prop_assert!(optimum.clone().is_some_and(|optimum| optimum <= solution.cost()));
         }
         match &report.outcome {
             Outcome::Optimal { solution, .. } => {
@@ -511,7 +512,10 @@ mod tests {
                 let bound = report.outcome.bound();
                 prop_assert!(bound.is_some(), "an RN step left no root bound");
                 if let Some(optimum) = optimum {
-                    prop_assert!(bound <= Some(optimum), "bound {bound:?} above the optimum {optimum:?}");
+                    prop_assert!(
+                        bound <= Some(optimum.clone()),
+                        "bound {bound:?} above the optimum {optimum:?}"
+                    );
                 }
                 if let Some(solution) = report.outcome.solution() {
                     prop_assert!(bound <= Some(solution.cost()), "bound {bound:?} above the cost");

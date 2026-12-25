@@ -111,7 +111,7 @@ fn signed_weight() -> impl Strategy<Value = i64> + Clone {
 }
 
 /// Solves both ways, confirms that the checks accept both results, and returns them.
-fn solve_and_check<C: Cost>(instance: &Instance<'_, C>) -> (ShortestPaths<C>, LongestPaths<C>) {
+fn solve_and_check<C: Cost + Copy>(instance: &Instance<'_, C>) -> (ShortestPaths<C>, LongestPaths<C>) {
     let shortest = shortest_paths(instance).unwrap();
     assert_eq!(
         instance.check_shortest_paths(&shortest.distances, &shortest.parents),

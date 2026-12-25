@@ -38,7 +38,7 @@ fn tenths(draw: i64) -> f64 {
 }
 
 /// Lists every assignment, without the solver's enumeration.
-fn all_assignments<C: Cost>(instance: &Instance<C>) -> Vec<Assignment> {
+fn all_assignments<C: Cost + Copy>(instance: &Instance<C>) -> Vec<Assignment> {
     let mut assignments = vec![vec![]];
     for index in 0..instance.node_count() {
         let options = 0..instance.domain_size(NodeId::new(index));
@@ -52,23 +52,23 @@ fn all_assignments<C: Cost>(instance: &Instance<C>) -> Vec<Assignment> {
 
 /// Returns the lowest cost the checker gives any assignment, or `None` if it
 /// rejects them all.
-fn checked_optimum<C: Cost>(instance: &Instance<C>) -> Option<C> {
+fn checked_optimum<C: Cost + Copy>(instance: &Instance<C>) -> Option<C> {
     best_accepted_cost(instance, &all_assignments(instance))
 }
 
 /// Solves to completion and returns the optimum, after checking it.
-fn optimum<C: Cost>(instance: &Instance<C>) -> Option<C> {
+fn optimum<C: Cost + Copy>(instance: &Instance<C>) -> Option<C> {
     proven_optimum(
         instance,
         &brute_force::solve(instance, Limits::default()).unwrap().outcome,
     )
 }
 
-fn assert_solver_and_checker_agree<C: Cost>(instance: &Instance<C>) {
+fn assert_solver_and_checker_agree<C: Cost + Copy>(instance: &Instance<C>) {
     assert_eq!(optimum(instance), checked_optimum(instance));
 }
 
-fn assert_limited_solve_claims_only_what_it_established<C: Cost>(instance: &Instance<C>, nodes: u64) {
+fn assert_limited_solve_claims_only_what_it_established<C: Cost + Copy>(instance: &Instance<C>, nodes: u64) {
     let limits = Limits {
         nodes: Some(nodes),
         ..Limits::default()
@@ -101,13 +101,13 @@ struct EdgeTable<C> {
     costs: Vec<C>,
 }
 
-impl<C: Cost> EdgeTable<C> {
+impl<C: Cost + Copy> EdgeTable<C> {
     fn cost(&self, row: usize, col: usize) -> C {
         self.costs[row * self.cols + col]
     }
 }
 
-impl<C: Cost> Tables<C> {
+impl<C: Cost + Copy> Tables<C> {
     fn of(instance: &Instance<C>) -> Self {
         let nodes = instance
             .nodes()
@@ -152,7 +152,7 @@ fn salted_draw(salt: u64, index: usize) -> i64 {
 }
 
 /// Renumbers the nodes and the options of each node.
-fn relabelled<C: Cost>(tables: &Tables<C>, salt: u64) -> Tables<C> {
+fn relabelled<C: Cost + Copy>(tables: &Tables<C>, salt: u64) -> Tables<C> {
     let old_node_at = shuffled(tables.nodes.len(), salt);
     let mut new_node_of = vec![0; tables.nodes.len()];
     for (new, &old) in old_node_at.iter().enumerate() {
@@ -190,7 +190,7 @@ fn relabelled<C: Cost>(tables: &Tables<C>, salt: u64) -> Tables<C> {
     Tables { nodes, edges }
 }
 
-fn with_constant_on_node<C: Cost>(tables: &Tables<C>, node: usize, constant: C) -> Tables<C> {
+fn with_constant_on_node<C: Cost + Copy>(tables: &Tables<C>, node: usize, constant: C) -> Tables<C> {
     let mut changed = tables.clone();
     for cost in &mut changed.nodes[node] {
         *cost = cost.plus(constant);
@@ -198,7 +198,7 @@ fn with_constant_on_node<C: Cost>(tables: &Tables<C>, node: usize, constant: C) 
     changed
 }
 
-fn with_constant_on_edge<C: Cost>(tables: &Tables<C>, edge: usize, constant: C) -> Tables<C> {
+fn with_constant_on_edge<C: Cost + Copy>(tables: &Tables<C>, edge: usize, constant: C) -> Tables<C> {
     let mut changed = tables.clone();
     for cost in &mut changed.edges[edge].costs {
         *cost = cost.plus(constant);
@@ -207,7 +207,7 @@ fn with_constant_on_edge<C: Cost>(tables: &Tables<C>, edge: usize, constant: C) 
 }
 
 /// Replaces each edge with two parallel edges whose matrices add up to it.
-fn with_split_edges<C: Cost>(tables: &Tables<C>, salt: u64, scale: fn(i64) -> C) -> Tables<C> {
+fn with_split_edges<C: Cost + Copy>(tables: &Tables<C>, salt: u64, scale: fn(i64) -> C) -> Tables<C> {
     let edges = tables
         .edges
         .iter()
@@ -231,7 +231,7 @@ fn with_split_edges<C: Cost>(tables: &Tables<C>, salt: u64, scale: fn(i64) -> C)
 }
 
 /// Gives each edge with its endpoints swapped and its matrix transposed.
-fn with_transposed_edges<C: Cost>(tables: &Tables<C>) -> Tables<C> {
+fn with_transposed_edges<C: Cost + Copy>(tables: &Tables<C>) -> Tables<C> {
     let edges = tables
         .edges
         .iter()
@@ -251,12 +251,12 @@ fn with_transposed_edges<C: Cost>(tables: &Tables<C>) -> Tables<C> {
     }
 }
 
-fn assert_relabelling_keeps_the_optimum<C: Cost>(instance: &Instance<C>, salt: u64) {
+fn assert_relabelling_keeps_the_optimum<C: Cost + Copy>(instance: &Instance<C>, salt: u64) {
     let changed = relabelled(&Tables::of(instance), salt).build();
     assert_eq!(optimum(&changed), optimum(instance));
 }
 
-fn assert_node_constant_shifts_the_optimum<C: Cost>(instance: &Instance<C>, salt: u64, scale: fn(i64) -> C) {
+fn assert_node_constant_shifts_the_optimum<C: Cost + Copy>(instance: &Instance<C>, salt: u64, scale: fn(i64) -> C) {
     let tables = Tables::of(instance);
     let node = salt as usize % tables.nodes.len();
     let constant = scale(salted_draw(salt, 0));
@@ -264,7 +264,7 @@ fn assert_node_constant_shifts_the_optimum<C: Cost>(instance: &Instance<C>, salt
     assert_eq!(optimum(&changed), optimum(instance).map(|cost| cost.plus(constant)));
 }
 
-fn assert_edge_constant_shifts_the_optimum<C: Cost>(instance: &Instance<C>, salt: u64, scale: fn(i64) -> C) {
+fn assert_edge_constant_shifts_the_optimum<C: Cost + Copy>(instance: &Instance<C>, salt: u64, scale: fn(i64) -> C) {
     let tables = Tables::of(instance);
     if tables.edges.is_empty() {
         return;
@@ -275,13 +275,13 @@ fn assert_edge_constant_shifts_the_optimum<C: Cost>(instance: &Instance<C>, salt
     assert_eq!(optimum(&changed), optimum(instance).map(|cost| cost.plus(constant)));
 }
 
-fn assert_splitting_edges_keeps_the_optimum<C: Cost>(instance: &Instance<C>, salt: u64, scale: fn(i64) -> C) {
+fn assert_splitting_edges_keeps_the_optimum<C: Cost + Copy>(instance: &Instance<C>, salt: u64, scale: fn(i64) -> C) {
     let changed = with_split_edges(&Tables::of(instance), salt, scale).build();
     assert_eq!(changed.edge_count(), 2 * instance.edge_count());
     assert_eq!(optimum(&changed), optimum(instance));
 }
 
-fn assert_transposing_edges_keeps_the_optimum<C: Cost>(instance: &Instance<C>) {
+fn assert_transposing_edges_keeps_the_optimum<C: Cost + Copy>(instance: &Instance<C>) {
     let changed = with_transposed_edges(&Tables::of(instance)).build();
     assert_eq!(optimum(&changed), optimum(instance));
 }

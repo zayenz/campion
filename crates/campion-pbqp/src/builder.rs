@@ -145,9 +145,11 @@ impl<C: Cost> InstanceBuilder<C> {
     /// either scale and in any order, stays clear of infinity and of the
     /// saturation floor. Solvers and checkers can then add costs freely.
     ///
-    /// For [`Lex`](campion_core::Lex) costs it first checks the range rule
-    /// of each component and returns [`BuildError::ComponentRange`] for the
-    /// first that breaks it.
+    /// For costs with components, such as [`Lex`](campion_core::Lex), it
+    /// first returns [`BuildError::MixedWidths`] unless every finite cost has
+    /// the same number of components, then checks the range rule of each
+    /// component and returns [`BuildError::ComponentRange`] for the first
+    /// that breaks it.
     pub fn build(mut self) -> Result<Instance<C>, BuildError> {
         // Before any span: normalising an unsafe table could take a trailing
         // component out of range.
@@ -162,8 +164,14 @@ impl<C: Cost> InstanceBuilder<C> {
 
         // The check comes first: shifting an unsafe table could saturate a
         // finite cost into infinity.
-        let node_spans = self.nodes.iter().map(|node| vector_spans[node.original_costs.0]);
-        let edge_spans = self.edges.iter().map(|edge| matrix_spans[edge.original_matrix.0]);
+        let node_spans = self
+            .nodes
+            .iter()
+            .map(|node| vector_spans[node.original_costs.0].clone());
+        let edge_spans = self
+            .edges
+            .iter()
+            .map(|edge| matrix_spans[edge.original_matrix.0].clone());
         let offset = checked_offset(node_spans.chain(edge_spans))?;
 
         let normalised_vectors = normalise(&mut self.vectors, &vector_spans, |costs, shift| shifted(costs, shift));
@@ -215,6 +223,7 @@ impl<C: Cost> InstanceBuilder<C> {
         if C::ZERO.components().is_none() {
             return Ok(());
         }
+        self.check_widths()?;
         let vector_magnitudes: Vec<_> = self.vectors.items().iter().map(|costs| magnitudes(costs)).collect();
         let matrix_magnitudes: Vec<_> = self
             .matrices
@@ -242,6 +251,26 @@ impl<C: Cost> InstanceBuilder<C> {
         }
         match sums.iter().position(|&sum| sum > i128::from(COMPONENT_LIMIT)) {
             Some(component) => Err(BuildError::ComponentRange { component }),
+            None => Ok(()),
+        }
+    }
+
+    /// Returns [`BuildError::MixedWidths`] unless every finite cost with
+    /// components has as many as the first one. Widthless costs fit any width.
+    fn check_widths(&self) -> Result<(), BuildError> {
+        let vectors = self.vectors.items().iter().map(Vec::as_slice);
+        let matrices = self.matrices.items().iter().map(Matrix::costs);
+        let mut widths = vectors
+            .chain(matrices)
+            .flatten()
+            .filter(|cost| !cost.is_infinite())
+            .filter_map(|cost| cost.components().map(<[i64]>::len))
+            .filter(|&width| width > 0);
+        let Some(expected) = widths.next() else {
+            return Ok(());
+        };
+        match widths.find(|&width| width != expected) {
+            Some(found) => Err(BuildError::MixedWidths { expected, found }),
             None => Ok(()),
         }
     }
@@ -321,6 +350,10 @@ pub enum BuildError {
     /// range rule: the sum over every table use, and every unused table
     /// once, of the table's largest finite |component| is above 2⁴⁷.
     ComponentRange { component: usize },
+    /// Two finite costs have different widths: `expected` components in
+    /// the first and `found` in a later one. A widthless
+    /// [`ZERO`](campion_core::Cost::ZERO) or infinity fits every width.
+    MixedWidths { expected: usize, found: usize },
     /// A decimal scale is above 18.
     Digits(u32),
 }
@@ -359,6 +392,10 @@ impl Display for BuildError {
                 formatter,
                 "component {component} of the lexicographic costs sums to more than 2^47 in magnitude"
             ),
+            Self::MixedWidths { expected, found } => write!(
+                formatter,
+                "a cost has {found} components where the earlier costs have {expected}"
+            ),
             Self::Digits(digits) => write!(formatter, "{digits} digits is above the limit of {MAX_DIGITS}"),
         }
     }
@@ -375,7 +412,8 @@ fn reject_invalid<C: Cost>(costs: &[C]) -> Result<(), BuildError> {
 }
 
 /// Returns the largest |component k| of the finite lexicographic `costs`,
-/// for each component k, or nothing for scalar costs.
+/// for each component k, or nothing for scalar costs. A widthless cost counts
+/// as zero in every component.
 fn magnitudes<C: Cost>(costs: &[C]) -> Vec<i128> {
     let mut largest = Vec::new();
     for components in costs
@@ -383,7 +421,7 @@ fn magnitudes<C: Cost>(costs: &[C]) -> Vec<i128> {
         .filter(|cost| !cost.is_infinite())
         .filter_map(|cost| cost.components())
     {
-        largest.resize(components.len(), 0);
+        largest.resize(largest.len().max(components.len()), 0);
         for (magnitude, &component) in largest.iter_mut().zip(components) {
             *magnitude = (*magnitude).max(i128::from(component).abs());
         }
@@ -404,7 +442,7 @@ struct Span<C> {
 
 impl<C: Cost> Span<C> {
     fn of(costs: &[C]) -> Self {
-        let mut finite = costs.iter().copied().filter(|cost| !cost.is_infinite());
+        let mut finite = costs.iter().filter(|cost| !cost.is_infinite());
         let Some(first) = finite.next() else {
             return Self {
                 shift: C::ZERO,
@@ -420,10 +458,10 @@ impl<C: Cost> Span<C> {
                 highest = cost;
             }
         }
-        let shift = if lowest < C::ZERO { lowest } else { C::ZERO };
+        let shift = if *lowest < C::ZERO { lowest.clone() } else { C::ZERO };
         Self {
+            width: highest.clone().minus(shift.clone()),
             shift,
-            width: highest.minus(shift),
         }
     }
 }
@@ -461,14 +499,14 @@ fn normalise<T: Clone + PartialOrd, C: Cost>(
             if span.shift == C::ZERO {
                 return index;
             }
-            let table = shift_table(&tables.items()[index], span.shift);
+            let table = shift_table(&tables.items()[index], span.shift.clone());
             tables.intern(table)
         })
         .collect()
 }
 
 fn shifted<C: Cost>(costs: &[C], shift: C) -> Vec<C> {
-    costs.iter().map(|cost| cost.minus(shift)).collect()
+    costs.iter().map(|cost| cost.clone().minus(shift.clone())).collect()
 }
 
 #[cfg(test)]

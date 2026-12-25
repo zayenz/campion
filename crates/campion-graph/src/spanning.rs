@@ -98,7 +98,7 @@ pub struct Forest<C> {
 /// assert_eq!(forest.weight, 4);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn minimum_spanning_forest<C: Cost>(graph: &Graph, weights: &[C]) -> Result<Forest<C>, ForestError> {
+pub fn minimum_spanning_forest<C: Cost + Copy>(graph: &Graph, weights: &[C]) -> Result<Forest<C>, ForestError> {
     let instance = Instance::new(graph, weights)?;
     let mut edges = instance.candidates();
     edges.sort_unstable_by(|&first, &second| instance.edge_order(first, second));
@@ -112,7 +112,7 @@ pub fn minimum_spanning_forest<C: Cost>(graph: &Graph, weights: &[C]) -> Result<
 }
 
 /// Returns the forest of `edges`, which may be in any order.
-fn forest_of<C: Cost>(mut edges: Vec<EdgeId>, weights: &[C]) -> Result<Forest<C>, ForestError> {
+fn forest_of<C: Cost + Copy>(mut edges: Vec<EdgeId>, weights: &[C]) -> Result<Forest<C>, ForestError> {
     edges.sort_unstable();
     let weight = checked_total(edges.iter().map(|edge| weights[edge.index()])).ok_or(ForestError::Overflow)?;
     Ok(Forest { edges, weight })
@@ -130,7 +130,7 @@ pub struct Instance<'a, C> {
     weights: &'a [C],
 }
 
-impl<'a, C: Cost> Instance<'a, C> {
+impl<'a, C: Cost + Copy> Instance<'a, C> {
     /// Checks that `weights` holds one valid weight per edge of `graph`.
     pub fn new(graph: &'a Graph, weights: &'a [C]) -> Result<Self, ForestError> {
         let edges = graph.edge_count() as usize;
@@ -199,7 +199,7 @@ impl Error for ForestError {}
 
 /// Sums `costs`, none of which may be infinite, or returns `None` if the sum
 /// could have saturated, as the [module documentation](self#totals) describes.
-pub(crate) fn checked_total<C: Cost>(costs: impl Iterator<Item = C>) -> Option<C> {
+pub(crate) fn checked_total<C: Cost + Copy>(costs: impl Iterator<Item = C>) -> Option<C> {
     let mut remaining = i64::MAX as u64 - 1;
     let mut gains = C::ZERO;
     let mut losses = C::ZERO;

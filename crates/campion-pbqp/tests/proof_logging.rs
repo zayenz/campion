@@ -164,7 +164,7 @@ fn solve_logged<C: ProofCost>(instance: &Instance<C>, config: Config, inputs: &I
     )
 }
 
-fn all_assignments<C: Cost>(instance: &Instance<C>) -> Vec<Assignment> {
+fn all_assignments<C: Cost + Copy>(instance: &Instance<C>) -> Vec<Assignment> {
     let mut assignments = vec![vec![]];
     for index in 0..instance.node_count() {
         let options = 0..instance.domain_size(NodeId::new(index));
@@ -178,7 +178,7 @@ fn all_assignments<C: Cost>(instance: &Instance<C>) -> Vec<Assignment> {
 
 /// Returns the least cost among the solutions that satisfy `assumptions`, by
 /// brute force.
-fn optimum<C: Cost + Ord>(instance: &Instance<C>, assumptions: &[Decision]) -> Option<C> {
+fn optimum<C: Cost + Copy + Ord>(instance: &Instance<C>, assumptions: &[Decision]) -> Option<C> {
     all_assignments(instance)
         .into_iter()
         .filter(|assignment| assumptions.iter().all(|&assumption| permits(assumption, assignment)))

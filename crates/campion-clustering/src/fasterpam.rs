@@ -88,7 +88,7 @@ impl Default for Options {
 ///
 /// The cost is the sum of each object's dissimilarity to its medoid, as the checker
 /// computes it, so the two agree exactly.
-pub fn solve<C: Cost>(instance: &Instance<'_, C>, options: Options, limits: Limits) -> Report<C, Clustering> {
+pub fn solve<C: Cost + Copy>(instance: &Instance<'_, C>, options: Options, limits: Limits) -> Report<C, Clustering> {
     let start = Instant::now();
     let dissimilarity = instance.dissimilarity();
     let initial = initial_medoids(instance, options.initialisation, options.seed);
@@ -120,7 +120,7 @@ pub fn solve<C: Cost>(instance: &Instance<'_, C>, options: Options, limits: Limi
 
 /// Returns the best single medoid in one pass, unless `must_stop` stops it before the
 /// pass, with the passes run. Swapping has no second-nearest medoid to work with here.
-fn single_medoid<C: Cost>(
+fn single_medoid<C: Cost + Copy>(
     dissimilarity: &Dissimilarity<C>,
     initial: Vec<usize>,
     must_stop: impl Fn(u64) -> bool,
@@ -166,7 +166,7 @@ struct SwapSearch<'a, C> {
     removal_losses: Vec<C>,
 }
 
-impl<'a, C: Cost> SwapSearch<'a, C> {
+impl<'a, C: Cost + Copy> SwapSearch<'a, C> {
     /// Starts from `medoids`, at least two distinct objects.
     fn new(dissimilarity: &'a Dissimilarity<C>, medoids: Vec<usize>) -> Self {
         let objects = dissimilarity.object_count();
@@ -308,7 +308,7 @@ impl<'a, C: Cost> SwapSearch<'a, C> {
 
 /// Returns the medoid nearest `object`, other than the one at `excluded`, the lowest
 /// position on ties. There must be a medoid besides the excluded one.
-fn nearest_medoid<C: Cost>(
+fn nearest_medoid<C: Cost + Copy>(
     dissimilarity: &Dissimilarity<C>,
     medoids: &[usize],
     object: usize,
@@ -329,7 +329,7 @@ fn nearest_medoid<C: Cost>(
 
 /// Returns each medoid's removal loss: the sum, over the objects nearest it, of the
 /// rise in distance from their nearest to their second-nearest medoid.
-fn removal_losses<C: Cost>(neighbours: &[Neighbours<C>], medoids: usize) -> Vec<C> {
+fn removal_losses<C: Cost + Copy>(neighbours: &[Neighbours<C>], medoids: usize) -> Vec<C> {
     let mut losses = vec![C::ZERO; medoids];
     for &Neighbours { nearest, second } in neighbours {
         let loss = &mut losses[nearest.position];

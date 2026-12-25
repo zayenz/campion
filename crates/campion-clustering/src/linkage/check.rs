@@ -285,7 +285,7 @@ pub enum Violation<C> {
     NotClosest { step: usize, first: usize, second: usize },
 }
 
-impl<C: Cost> Display for Violation<C> {
+impl<C: Cost + Copy> Display for Violation<C> {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::WrongMergeCount { expected, actual } => {
@@ -318,4 +318,4 @@ impl<C: Cost> Display for Violation<C> {
     }
 }
 
-impl<C: Cost> Error for Violation<C> {}
+impl<C: Cost + Copy> Error for Violation<C> {}

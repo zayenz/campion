@@ -139,7 +139,7 @@ fn negate_odd<const K: usize>(cost: Lex<K>) -> Lex<K> {
     Lex::new(components)
 }
 
-fn brute_optimum<C: Cost>(instance: &Instance<C>) -> Option<C> {
+fn brute_optimum<C: Cost + Copy>(instance: &Instance<C>) -> Option<C> {
     let report = brute_force::solve(instance, Limits::default()).unwrap();
     report.outcome.solution().map(|solution| solution.cost())
 }

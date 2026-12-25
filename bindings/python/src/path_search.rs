@@ -25,7 +25,7 @@ use crate::graph::{
 };
 
 /// A cost type that a path solve takes from Python and gives back.
-trait PathCost: Cost + ArrayElement + Send + Sync + for<'py> IntoPyObject<'py> {
+trait PathCost: Cost + Copy + ArrayElement + Send + Sync + for<'py> IntoPyObject<'py> {
     /// The length of a node that no longest path reaches, which is below every length.
     const UNREACHED: Self;
 }
@@ -39,7 +39,7 @@ impl PathCost for f64 {
 }
 
 /// Prepares a single-source solve on either kind of graph.
-fn single_source_instance<'a, C: Cost>(
+fn single_source_instance<'a, C: Cost + Copy>(
     graph: &'a Network<'_>,
     weights: &'a [C],
     source: NodeId,

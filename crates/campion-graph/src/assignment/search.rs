@@ -81,7 +81,7 @@ pub(super) struct Search<C> {
     searches: u64,
 }
 
-impl<C: Cost> Default for Search<C> {
+impl<C: Cost + Copy> Default for Search<C> {
     fn default() -> Self {
         Self {
             row_potentials: Vec::new(),
@@ -104,7 +104,7 @@ impl<C: Cost> Default for Search<C> {
     }
 }
 
-impl<C: Cost> Search<C> {
+impl<C: Cost + Copy> Search<C> {
     /// Empties the matching and the potentials, and sizes every buffer for `rows`
     /// and `columns`. Each list reserves its limit, so that a later search or repair
     /// never grows it.
@@ -632,7 +632,7 @@ struct Reductions<C> {
 }
 
 /// Returns the lower of two costs.
-fn cheaper<C: Cost>(first: C, second: C) -> C {
+fn cheaper<C: Cost + Copy>(first: C, second: C) -> C {
     if second < first { second } else { first }
 }
 

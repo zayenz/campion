@@ -417,7 +417,7 @@ impl<'a, C: ExactCost> IncumbentView<'a, C> {
     /// the cap if that is lower. It never rises while the cap does not,
     /// because the incumbent's cost never does.
     pub(super) fn upper_bound(&self) -> C {
-        lower(self.cutoff(self.cost()), self.cap)
+        lower(self.cutoff(self.cost()), self.cap.clone())
     }
 
     /// Caps the upper bound at `cap`, normalised, and returns the cap
@@ -433,7 +433,9 @@ impl<'a, C: ExactCost> IncumbentView<'a, C> {
 
     /// Returns the adopted cost in the caller's scale, or ∞ without one.
     fn cost(&self) -> C {
-        self.adopted.as_ref().map_or(C::INFINITY, |solution| solution.cost)
+        self.adopted
+            .as_ref()
+            .map_or(C::INFINITY, |solution| solution.cost.clone())
     }
 
     /// Returns the bound that the search prunes with for `cost`, in the
@@ -491,7 +493,7 @@ impl<'a, C: ExactCost> IncumbentView<'a, C> {
     /// bug that could otherwise end the search on a wrong optimum.
     pub(crate) fn offer(&mut self, assignment: &Assignment, worker: WorkerId, observer: &mut impl SearchObserver<C>) {
         let cost = self.checked_cost(assignment);
-        if self.incumbent.offer(cost, assignment) {
+        if self.incumbent.offer(cost.clone(), assignment) {
             self.report_solution(cost, assignment, worker, observer);
         }
     }
@@ -507,7 +509,7 @@ impl<'a, C: ExactCost> IncumbentView<'a, C> {
         observer: &mut impl SearchObserver<C>,
     ) {
         if cost < self.reported_cost {
-            self.reported_cost = cost;
+            self.reported_cost = cost.clone();
             emit(observer, worker, SearchEventKind::Solution { cost, assignment });
         }
     }
@@ -522,7 +524,7 @@ impl<'a, C: ExactCost> IncumbentView<'a, C> {
         observer: &mut impl SearchObserver<C>,
     ) {
         if let Ok(cost) = self.instance.recompute_cost(assignment)
-            && self.incumbent.offer(cost, assignment)
+            && self.incumbent.offer(cost.clone(), assignment)
         {
             self.report_solution(cost, assignment, worker, observer);
         }
@@ -759,8 +761,8 @@ impl<C: Cost> Frame<C> {
     fn open_bound(&self) -> C {
         self.branches
             .iter()
-            .map(|branch| branch.bound)
-            .fold(self.ancestors_bound, lower)
+            .map(|branch| branch.bound.clone())
+            .fold(self.ancestors_bound.clone(), lower)
     }
 }
 
@@ -887,23 +889,23 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         // gives the strongest root bound and certificate.
         let mut outcome = self
             .state
-            .propagate(upper_bound, Stop::AtFixpoint)
+            .propagate(upper_bound.clone(), Stop::AtFixpoint)
             .expect("a new state takes any bound");
         if self.setup.rii_at_root_only {
             self.state.stop_degree_two();
         }
         if outcome == Outcome::Stable && self.setup.root_dac == RootDac::Alternating {
-            outcome = self.alternate_dac_orders(upper_bound);
+            outcome = self.alternate_dac_orders(upper_bound.clone());
         }
         if outcome == Outcome::Stable && self.setup.root_checks_every_pair {
             self.state.check_every_pair();
             outcome = self
                 .state
-                .propagate(upper_bound, Stop::AtFixpoint)
+                .propagate(upper_bound.clone(), Stop::AtFixpoint)
                 .expect("the root's cutoff is `upper_bound`");
         }
         if outcome == Outcome::Stable && self.setup.vac.is_some() {
-            outcome = C::enforce_vac(&mut self.state, upper_bound, Stop::AtFixpoint);
+            outcome = C::enforce_vac(&mut self.state, upper_bound.clone(), Stop::AtFixpoint);
         }
         if outcome == Outcome::Stable && self.setup.subst {
             let incumbent = self.view.best();
@@ -916,13 +918,13 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                 .expect("the root is stable");
             outcome = self
                 .state
-                .propagate(upper_bound, Stop::AtFixpoint)
+                .propagate(upper_bound.clone(), Stop::AtFixpoint)
                 .expect("the root's cutoff is `upper_bound`");
         }
         if outcome == Outcome::Stable && self.setup.lap {
             self.state.select_clique_slot().expect("the root is stable");
             outcome = self.evaluate_slot(upper_bound, Stop::AtFixpoint);
-            self.root_slot_floor = self.slot_floor;
+            self.root_slot_floor = self.slot_floor.clone();
         }
         let outcome = match outcome {
             Outcome::Stable => RootOutcome::Stable,
@@ -969,7 +971,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                 self.state.set_dac_order(order);
                 let outcome = self
                     .state
-                    .propagate(upper_bound, Stop::AtFixpoint)
+                    .propagate(upper_bound.clone(), Stop::AtFixpoint)
                     .expect("the root's cutoff is `upper_bound`");
                 if outcome != Outcome::Stable {
                     return outcome;
@@ -1057,14 +1059,14 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     ) -> ComponentOutcome<C> {
         let outer_stack = std::mem::take(&mut self.stack);
         let outer_abandoned = std::mem::replace(&mut self.abandoned, C::INFINITY);
-        let around = outer_stack
-            .last()
-            .map_or(outer_abandoned, |frame| lower(frame.open_bound(), outer_abandoned));
-        let outer_outside = self.outside;
-        self.outside = lower(outer_outside, around);
+        let around = outer_stack.last().map_or(outer_abandoned.clone(), |frame| {
+            lower(frame.open_bound(), outer_abandoned.clone())
+        });
+        let outer_outside = self.outside.clone();
+        self.outside = lower(outer_outside.clone(), around);
         let scope = self.take_scope(&component.members);
         let outer_scope = self.state.set_pruning_scope(Some(scope));
-        let outer_cap = self.view.set_cap(budget);
+        let outer_cap = self.view.set_cap(budget.clone());
         let outer_focus = self.focus.replace(Focus {
             component: component.clone(),
             offers,
@@ -1164,7 +1166,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             } else {
                 Offers::Never
             };
-            let outcome = self.search_component(component, offers, budget, first_elimination);
+            let outcome = self.search_component(component, offers, budget.clone(), first_elimination);
             if is_root {
                 self.count_proved(&outcome);
             }
@@ -1239,7 +1241,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     fn end_at_composed_leaf(&mut self, component: &Component, leaf: &ComponentLeaf<C>) {
         self.assign_leaf(component, leaf);
         if self.focus.is_some() {
-            self.end_at_component_leaf(leaf.constant);
+            self.end_at_component_leaf(leaf.constant.clone());
         } else {
             self.offer_leaf();
         }
@@ -1321,8 +1323,8 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             }
             let frame = self.stack.last_mut().expect("a frame remains");
             let branch = frame.branches.pop().expect("the top frame has a branch left");
-            let is_child_spine = self.open_region(branch);
-            if self.is_pruned(branch.bound) || self.is_covered(branch.decision) {
+            let is_child_spine = self.open_region(branch.clone());
+            if self.is_pruned(branch.bound.clone()) || self.is_covered(branch.decision) {
                 self.emit_prune(branch);
             } else if branch.discrepancies > limit.discrepancies {
                 self.cut(branch);
@@ -1363,9 +1365,9 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                     SearchEventKind::Suspend {
                         path,
                         decision: branch.decision,
-                        bound: branch.bound,
-                        constant,
-                        upper_bound,
+                        bound: branch.bound.clone(),
+                        constant: constant.clone(),
+                        upper_bound: upper_bound.clone(),
                     },
                 );
                 each(Opened {
@@ -1380,7 +1382,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                 SearchEventKind::Park {
                     path,
                     constant,
-                    upper_bound,
+                    upper_bound: upper_bound.clone(),
                 },
             );
         }
@@ -1397,7 +1399,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         self.stack.clear();
         self.abandoned = C::INFINITY;
         self.discrepancies = 0;
-        self.slot_floor = self.root_slot_floor;
+        self.slot_floor = self.root_slot_floor.clone();
         self.state
             .undo_to(root)
             .expect("search never undoes past the root, so its checkpoint stays valid");
@@ -1436,7 +1438,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             SearchEventKind::Restore {
                 path: prefix,
                 decision,
-                bound,
+                bound: bound.clone(),
                 upper_bound,
             },
         );
@@ -1529,7 +1531,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                 return true;
             }
             let path = &self.state.path()[..frame.depth];
-            let constant = frame.constant;
+            let constant = frame.constant.clone();
             let upper_bound = self.view.upper_bound();
             emit(
                 self.observer,
@@ -1550,7 +1552,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     fn emit_prune(&mut self, branch: Branch<C>) {
         let frame = self.stack.last().expect("a frame remains");
         let path = &self.state.path()[..frame.depth];
-        let constant = frame.constant;
+        let constant = frame.constant.clone();
         let upper_bound = self.view.upper_bound();
         emit(
             self.observer,
@@ -1568,7 +1570,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     /// Leaves `branch` of the top frame unexplored, since its path has more
     /// discrepancies than the dive allows, and abandons its region.
     fn cut(&mut self, branch: Branch<C>) {
-        self.abandon(branch.bound);
+        self.abandon(branch.bound.clone());
         let frame = self.stack.last().expect("a frame remains");
         let path = &self.state.path()[..frame.depth];
         emit(
@@ -1601,7 +1603,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             SearchEventKind::Branch {
                 path,
                 decision,
-                bound: branch.bound,
+                bound: branch.bound.clone(),
                 constant,
                 upper_bound,
             },
@@ -1620,7 +1622,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     /// lower bound, and counts it.
     fn abandon(&mut self, bound: C) {
         self.abandonments += 1;
-        self.abandoned = lower(self.abandoned, bound);
+        self.abandoned = lower(self.abandoned.clone(), bound);
     }
 
     /// Reports the failure of the search node that `decision` led to, blamed
@@ -1647,10 +1649,10 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         let upper_bound = self.view.upper_bound();
         let mut outcome = self
             .state
-            .propagate(upper_bound, stop)
+            .propagate(upper_bound.clone(), stop)
             .expect("the incumbent's bound never rises above the cutoff");
         if outcome == Outcome::Stable && self.is_within_vac_depth() {
-            outcome = C::enforce_vac(&mut self.state, upper_bound, stop);
+            outcome = C::enforce_vac(&mut self.state, upper_bound.clone(), stop);
         }
         if outcome == Outcome::Stable && self.setup.lap {
             outcome = self.evaluate_slot(upper_bound, stop);
@@ -1733,7 +1735,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             depth: self.state.path().len(),
             branches,
             ancestors_bound,
-            constant,
+            constant: constant.clone(),
             has_explored: false,
             is_spine,
             closing: None,
@@ -1778,10 +1780,10 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         // The branch to the value at `position` departs from the value order
         // that many times.
         let discrepancies = |position: usize| self.discrepancies.saturating_add(position as u64);
-        let floor = higher(self.floor, self.slot_floor);
-        let assign = |position: usize, &(option, bound): &(usize, C)| Branch {
-            decision: Decision::Assign { node, option },
-            bound: higher(bound, floor),
+        let floor = higher(self.floor.clone(), self.slot_floor.clone());
+        let assign = |position: usize, (option, bound): &(usize, C)| Branch {
+            decision: Decision::Assign { node, option: *option },
+            bound: higher(bound.clone(), floor.clone()),
             discrepancies: discrepancies(position),
         };
         match self.setup.branching {
@@ -1795,7 +1797,10 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                 let (first, rest) = values.split_first().expect("a branching node has live options");
                 let remove = Branch {
                     decision: Decision::Remove { node, option: first.0 },
-                    bound: higher(rest.iter().map(|&(_, bound)| bound).fold(C::INFINITY, lower), floor),
+                    bound: higher(
+                        rest.iter().map(|(_, bound)| bound.clone()).fold(C::INFINITY, lower),
+                        floor.clone(),
+                    ),
                     discrepancies: discrepancies(1),
                 };
                 vec![remove, assign(0, first)]
@@ -1849,7 +1854,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     fn end_at_component_leaf(&mut self, constant: C) {
         let mut focus = self.focus.take().expect("a component search has a focus");
         focus.best = Some(ComponentLeaf {
-            constant,
+            constant: constant.clone(),
             options: self.leaf_options(&focus),
         });
         self.view.set_cap(constant);
@@ -1940,15 +1945,16 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     pub(super) fn report_lower_bound(&mut self) {
         self.view.refresh();
         let bound = self.global_bound();
-        if self.reported.is_some_and(|reported| bound <= reported) {
+        if self.reported.as_ref().is_some_and(|reported| bound <= *reported) {
             return;
         }
-        let Some(original) = self.view.to_original(bound) else {
+        let Some(original) = self.view.to_original(bound.clone()) else {
             return;
         };
         let rounds_to_reported = self.view.scale.is_some()
             && self
                 .reported
+                .clone()
                 .and_then(|reported| self.view.to_original(reported))
                 .is_some_and(|last| original <= last);
         self.reported = Some(bound);
@@ -1968,8 +1974,8 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     /// solution, which only the incumbent may know.
     fn frontier_bound(&self) -> C {
         let stack = self.stack.last().map_or(C::INFINITY, Frame::open_bound);
-        let open = lower(stack, self.elsewhere);
-        lower(lower(self.view.upper_bound(), open), self.abandoned)
+        let open = lower(stack, self.elsewhere.clone());
+        lower(lower(self.view.upper_bound(), open), self.abandoned.clone())
     }
 
     /// Returns the frontier bound of the whole problem: the lower of
@@ -1977,7 +1983,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     /// bounds only the region of its AND node, and the bound of the regions
     /// outside it.
     fn global_bound(&self) -> C {
-        lower(self.frontier_bound(), self.outside)
+        lower(self.frontier_bound(), self.outside.clone())
     }
 
     /// Returns whether the incumbent's bound, adopted now, prunes a region
@@ -2098,7 +2104,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             self.control.stop();
         }
         let solution = self.view.best().map(|best| {
-            CoreSolution::new(best.assignment.clone(), best.cost).expect("the incumbent holds finite costs")
+            CoreSolution::new(best.assignment.clone(), best.cost.clone()).expect("the incumbent holds finite costs")
         });
         let outcome = match (is_proof, solution) {
             (true, Some(solution)) => {
@@ -2134,7 +2140,10 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         }
         self.view.refresh();
         let bound = self.global_bound();
-        let bound = self.reported.map_or(bound, |reported| higher(reported, bound));
+        let bound = self
+            .reported
+            .clone()
+            .map_or(bound.clone(), |reported| higher(reported, bound));
         self.view.to_original(bound)
     }
 }
@@ -2209,7 +2218,7 @@ impl<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K: Obs
         composition: Composition,
     ) -> AndEnd<C> {
         debug_assert_ne!(composition, Composition::Unsplit, "an unsplit search has no AND node");
-        let outer_cap = self.view.set_cap(budget);
+        let outer_cap = self.view.set_cap(budget.clone());
         let end = match composition {
             Composition::Parallel { threads } => self.solve_components_together(components, budget, threads),
             Composition::Sequential | Composition::Unsplit => self.solve_components_in_turn(components, budget),
@@ -2313,16 +2322,16 @@ impl<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K: Obs
     fn summed_bound(&self, outcomes: &[&ComponentOutcome<C>]) -> C {
         let constant = self.state.graph().constant();
         let bounds = outcomes.iter().map(|outcome| match outcome {
-            ComponentOutcome::Optimal { leaf } => leaf.constant,
-            ComponentOutcome::Interrupted { bound, .. } => *bound,
+            ComponentOutcome::Optimal { leaf } => leaf.constant.clone(),
+            ComponentOutcome::Interrupted { bound, .. } => bound.clone(),
             ComponentOutcome::Infeasible | ComponentOutcome::Cutoff => {
                 unreachable!("an infeasible or cutoff component closes the AND node")
             }
         });
-        let (sum, highest) = bounds.fold((constant, constant), |(sum, highest), bound| {
-            (sum.plus(bound.minus(constant)), higher(highest, bound))
+        let (sum, highest) = bounds.fold((constant.clone(), constant.clone()), |(sum, highest), bound| {
+            (sum.plus(bound.clone().minus(constant.clone())), higher(highest, bound))
         });
-        if sum.is_infinite() || crate::working::RangeFault::of(sum).is_some() {
+        if sum.is_infinite() || crate::working::RangeFault::of(&sum).is_some() {
             highest
         } else {
             sum

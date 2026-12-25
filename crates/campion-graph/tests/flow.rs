@@ -45,7 +45,7 @@ struct Network<C> {
     sink: NodeId,
 }
 
-impl<C: Cost> Network<C> {
+impl<C: Cost + Copy> Network<C> {
     fn directed(node_count: u32, ends: &[(u32, u32)], capacities: &[C], source: u32, sink: u32) -> Self {
         let (sources, targets): (Vec<u32>, Vec<u32>) = ends.iter().copied().unzip();
         Self {
@@ -226,7 +226,7 @@ fn network_from(seed: u64) -> Network<i64> {
 }
 
 /// Asserts that a result names the cuts the oracle found, by value and by set.
-fn assert_agrees_with_the_oracle<C: Cost>(network: &Network<C>) {
+fn assert_agrees_with_the_oracle<C: Cost + Copy>(network: &Network<C>) {
     let oracle = network.oracle();
     match (network.solve(), oracle) {
         (FlowOutcome::Optimal(found), Some(summary)) => {
@@ -241,7 +241,7 @@ fn assert_agrees_with_the_oracle<C: Cost>(network: &Network<C>) {
 }
 
 /// Asserts that the checker accepts a result, with every certificate it comes with.
-fn assert_passes_its_checks<C: Cost>(network: &Network<C>) {
+fn assert_passes_its_checks<C: Cost + Copy>(network: &Network<C>) {
     let instance = network.instance();
     match network.solve() {
         FlowOutcome::Optimal(found) => {
@@ -279,7 +279,7 @@ fn large_network_from(seed: u64) -> Network<i64> {
 
 /// Asserts that push-relabel, with each selection, gives Dinic's outcome, value, closest
 /// cuts and uniqueness, with certificates that pass their checks.
-fn assert_push_relabel_agrees_with_dinic<C: Cost>(network: &Network<C>) {
+fn assert_push_relabel_agrees_with_dinic<C: Cost + Copy>(network: &Network<C>) {
     let instance = network.instance();
     for selection in [Selection::HighestLabel, Selection::Fifo] {
         match (network.push_relabel(selection), network.solve()) {

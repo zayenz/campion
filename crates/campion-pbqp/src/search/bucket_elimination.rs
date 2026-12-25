@@ -128,7 +128,7 @@ pub(crate) fn solve<C: ExactCost, Obs: Observer<C>>(
     if !elimination.eliminate(must_stop) {
         return Buckets::Stopped;
     }
-    let least = elimination.scalar;
+    let least = elimination.scalar.clone();
     if least.is_infinite() {
         return Buckets::Infeasible;
     }
@@ -158,7 +158,7 @@ pub(crate) fn solve<C: ExactCost, Obs: Observer<C>>(
 /// Returns whether every sum of `constant`, c₀, and one finite entry of each
 /// of some tables of `residual` keeps its trailing components within `i64`,
 /// as the [module documentation](self) describes. Scalar costs have no
-/// trailing components.
+/// trailing components, and a widthless cost's are zero.
 fn sums_stay_in_range<C: Cost>(residual: &Residual<C>, constant: C) -> bool {
     let Some(components) = constant.components() else {
         return true;
@@ -173,21 +173,23 @@ fn sums_stay_in_range<C: Cost>(residual: &Residual<C>, constant: C) -> bool {
         .map(Vec::as_slice)
         .chain(residual.edges.iter().map(|edge| edge.costs.as_slice()));
     for table in tables {
-        let mut largest = vec![0_u64; totals.len()];
+        let mut largest: Vec<u64> = Vec::new();
         for components in table
             .iter()
             .filter(|cost| !cost.is_infinite())
             .filter_map(Cost::components)
         {
+            largest.resize(largest.len().max(components.len()), 0);
             for (largest, component) in largest.iter_mut().zip(components) {
                 *largest = (*largest).max(component.unsigned_abs());
             }
         }
+        totals.resize(totals.len().max(largest.len()), 0);
         for (total, largest) in totals.iter_mut().zip(largest) {
             *total += u128::from(largest);
         }
     }
-    totals[1..].iter().all(|&total| total <= i64::MAX as u128)
+    totals.iter().skip(1).all(|&total| total <= i64::MAX as u128)
 }
 
 /// Returns the live domain size of each node of R, in id order, and the
@@ -274,7 +276,7 @@ impl<C: Cost> Table<C> {
             .zip(self.strides(sizes))
             .map(|(&node, stride)| choices[node] * stride)
             .sum::<usize>();
-        self.costs[offset]
+        self.costs[offset].clone()
     }
 }
 
@@ -304,7 +306,7 @@ impl<C: ExactCost> Elimination<C> {
                     .iter()
                     .flatten()
                     .chain(residual.edges.iter().flat_map(|edge| &edge.costs))
-                    .all(|&cost| cost >= C::ZERO),
+                    .all(|cost| *cost >= C::ZERO),
             "every live reparametrised cost of a stable root is non-negative"
         );
         let sizes: Vec<usize> = residual.options.iter().map(Vec::len).collect();
@@ -316,7 +318,7 @@ impl<C: ExactCost> Elimination<C> {
         let mut scalar = C::ZERO;
         for (node, costs) in unary.iter().enumerate() {
             if places[node].is_none() {
-                scalar = scalar.plus(costs[0]);
+                scalar = scalar.plus(costs[0].clone());
             }
         }
         let mut binary = Vec::new();
@@ -333,7 +335,7 @@ impl<C: ExactCost> Elimination<C> {
                 )),
                 (Some(_), None) => add_costs(&mut unary[edge.first], &edge.costs),
                 (None, Some(_)) => add_costs(&mut unary[edge.second], &edge.costs),
-                (None, None) => scalar = scalar.plus(edge.costs[0]),
+                (None, None) => scalar = scalar.plus(edge.costs[0].clone()),
             }
         }
         let mut buckets: Vec<Vec<Table<C>>> = order
@@ -368,7 +370,7 @@ impl<C: ExactCost> Elimination<C> {
                 return false;
             };
             match message.scope.first() {
-                None => self.scalar = self.scalar.plus(message.costs[0]),
+                None => self.scalar.plus_assign(&message.costs[0]),
                 Some(&next) => {
                     let next = self.places[next].expect("a message's scope holds branching nodes");
                     self.buckets[next].push(message);
@@ -439,8 +441,8 @@ impl<C: ExactCost> Elimination<C> {
 
 /// Adds `terms`, one per live option, to `costs`.
 fn add_costs<C: Cost>(costs: &mut [C], terms: &[C]) {
-    for (cost, &term) in costs.iter_mut().zip(terms) {
-        *cost = cost.plus(term);
+    for (cost, term) in costs.iter_mut().zip(terms) {
+        cost.plus_assign(term);
     }
 }
 
@@ -510,7 +512,7 @@ impl<'t, C: Cost> Tuples<'t, C> {
     /// node at `option`, added in the bucket's order.
     fn sum_at(&self, option: usize) -> C {
         self.factors.iter().fold(C::ZERO, |sum, factor| {
-            sum.plus(factor.costs[factor.offset + option * factor.own])
+            sum.plus(factor.costs[factor.offset + option * factor.own].clone())
         })
     }
 

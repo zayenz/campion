@@ -149,12 +149,19 @@ impl<const K: usize> Cost for Lex<K> {
     };
 
     #[inline]
-    fn is_infinite(self) -> bool {
+    fn is_infinite(&self) -> bool {
         self.0[0] == i64::MAX
     }
 
-    fn is_valid(self) -> bool {
+    fn is_valid(&self) -> bool {
         true
+    }
+
+    /// Compares, because doubling could take a trailing component out of
+    /// `i64`.
+    #[inline]
+    fn is_lowest(&self) -> bool {
+        self.0 == [i64::MIN; K]
     }
 
     #[inline]
@@ -183,7 +190,7 @@ impl<const K: usize> Cost for Lex<K> {
     /// method does. In every build, panics if a trailing component of the
     /// result leaves `i64`, as the [arithmetic](Lex#arithmetic) describes.
     #[inline]
-    fn minus_sum(self, a: Self, b: Self) -> Self {
+    fn minus_sum(&self, a: &Self, b: &Self) -> Self {
         debug_assert!(!a.is_infinite() && !b.is_infinite(), "cannot subtract infinity");
         if self.is_infinite() {
             return Self::INFINITY;
@@ -237,6 +244,13 @@ mod tests {
     }
 
     #[test]
+    fn only_the_least_components_are_the_lowest_cost() {
+        assert!(Lex::new([i64::MIN; 2]).is_lowest());
+        assert!(!Lex::new([i64::MIN, 0]).is_lowest());
+        assert!(!Lex::new([-1, i64::MAX]).is_lowest());
+    }
+
+    #[test]
     fn a_leading_maximum_is_the_one_infinity() {
         assert_eq!(Lex::new([i64::MAX, 3, -2]), Lex::<3>::INFINITY);
         assert_eq!(Lex::<3>::padded(&[i64::MAX]), Some(Lex::INFINITY));
@@ -254,7 +268,7 @@ mod tests {
     fn minus_sum_is_exact_where_a_partial_result_overflows() {
         let near_top = Lex::new([0, i64::MAX - 10]);
         assert_eq!(
-            near_top.minus_sum(Lex::new([0, -20]), Lex::new([0, 25])),
+            near_top.minus_sum(&Lex::new([0, -20]), &Lex::new([0, 25])),
             Lex::new([0, i64::MAX - 15])
         );
     }
@@ -278,7 +292,7 @@ mod tests {
             let (x, y, z) = (wide(a), wide(b), wide(c));
             prop_assert_eq!(wide(a.plus(b)), std::array::from_fn(|k| x[k] + y[k]));
             prop_assert_eq!(wide(a.minus(b)), std::array::from_fn(|k| x[k] - y[k]));
-            prop_assert_eq!(wide(a.minus_sum(b, c)), std::array::from_fn(|k| x[k] - y[k] - z[k]));
+            prop_assert_eq!(wide(a.minus_sum(&b, &c)), std::array::from_fn(|k| x[k] - y[k] - z[k]));
         }
 
         #[test]
@@ -291,7 +305,7 @@ mod tests {
         fn infinity_absorbs_every_finite_cost(a in finite()) {
             prop_assert_eq!(a.plus(Lex::INFINITY), Lex::INFINITY);
             prop_assert_eq!(Lex::INFINITY.minus(a), Lex::INFINITY);
-            prop_assert_eq!(Lex::INFINITY.minus_sum(a, a), Lex::INFINITY);
+            prop_assert_eq!(Lex::INFINITY.minus_sum(&a, &a), Lex::INFINITY);
             prop_assert!(a < Lex::INFINITY);
         }
     }

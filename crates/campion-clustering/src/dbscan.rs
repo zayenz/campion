@@ -120,7 +120,7 @@ pub struct Instance<'a, C> {
     min_points: usize,
 }
 
-impl<'a, C: Cost> Instance<'a, C> {
+impl<'a, C: Cost + Copy> Instance<'a, C> {
     /// Creates an instance over the objects of `dissimilarity` whose neighbourhoods have
     /// radius `eps`, which must be a valid cost and not negative, and whose core objects
     /// have at least `min_points` objects in their neighbourhoods, which must be at least
@@ -162,7 +162,7 @@ impl<'a, C: Cost> Instance<'a, C> {
     }
 }
 
-impl<C: Cost> Neighbourhoods for Instance<'_, C> {
+impl<C: Cost + Copy> Neighbourhoods for Instance<'_, C> {
     fn object_count(&self) -> usize {
         self.dissimilarity.object_count()
     }
@@ -199,7 +199,7 @@ impl Clustering {
 /// and the noise, and its cost is the number of noise objects. The statistics count the
 /// range queries as search nodes: one per object to find the core objects, and one per
 /// core object to grow its cluster.
-pub fn solve<C: Cost>(instance: &Instance<'_, C>) -> Report<i64, Clustering> {
+pub fn solve<C: Cost + Copy>(instance: &Instance<'_, C>) -> Report<i64, Clustering> {
     cluster(instance)
 }
 

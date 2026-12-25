@@ -189,8 +189,8 @@ fn check_restricted_pairs<C: Cost, Obs: Observer<C>>(
     let mut removed = false;
     while graph.domain(node).count() >= 2 {
         let (cheapest, dearest) = restricted_pair(graph, node);
-        if !(remove_dominated(graph, node, cheapest, dearest, top)
-            || remove_dominated(graph, node, dearest, cheapest, top))
+        if !(remove_dominated(graph, node, cheapest, dearest, top.clone())
+            || remove_dominated(graph, node, dearest, cheapest, top.clone()))
         {
             break;
         }
@@ -210,7 +210,7 @@ fn restricted_pair<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>, 
     for option in options {
         let cost = graph.unary_cost(node, option);
         if cost < least {
-            (cheapest, least) = (option, cost);
+            (cheapest, least) = (option, cost.clone());
         }
         if cost >= greatest {
             (dearest, greatest) = (option, cost);
@@ -233,8 +233,8 @@ fn check_every_pair<C: Cost, Obs: Observer<C>>(graph: &mut WorkingGraph<'_, C, O
                 break;
             }
             if domain.contains(higher)
-                && (remove_dominated(graph, node, lower, higher, top)
-                    || remove_dominated(graph, node, higher, lower, top))
+                && (remove_dominated(graph, node, lower, higher, top.clone())
+                    || remove_dominated(graph, node, higher, lower, top.clone()))
             {
                 removed = true;
             }
@@ -253,14 +253,21 @@ fn remove_dominated<C: Cost, Obs: Observer<C>>(
     candidate: usize,
     top: C,
 ) -> bool {
-    let Some(worst) = dominating_worst_cost(graph, node, witness, candidate, top) else {
+    let Some(worst) = dominating_worst_cost(graph, node, witness, candidate, top.clone()) else {
         return false;
     };
     for option in 0..graph.domain(node).len() {
         let is_replaced = option == candidate
             || (!worst.is_infinite() && graph.unary_cost(node, option) >= worst && option != witness);
         if is_replaced && graph.domain(node).contains(option) {
-            graph.remove_option(node, option, Reason::Dominance { witness, top });
+            graph.remove_option(
+                node,
+                option,
+                Reason::Dominance {
+                    witness,
+                    top: top.clone(),
+                },
+            );
         }
     }
     true
@@ -285,10 +292,10 @@ fn dominating_worst_cost<C: Cost, Obs: Observer<C>>(
     let pair = Pair {
         witness,
         candidate,
-        floor: graph.constant().plus(candidate_cost),
+        floor: graph.constant().plus(candidate_cost.clone()),
         top,
     };
-    let (mut delta, mut worst) = (witness_cost, witness_cost);
+    let (mut delta, mut worst) = (witness_cost.clone(), witness_cost);
     for &entry in graph.adjacent(node) {
         let across = match entry.side {
             Side::First => pair.across::<AtFirst, _>(graph, entry),
@@ -306,7 +313,7 @@ fn dominating_worst_cost<C: Cost, Obs: Observer<C>>(
 /// Returns `sum`, or ∞ if a trailing component of it passes the working
 /// range, as the [module documentation](self) describes.
 fn infinite_beyond_range<C: Cost>(sum: C) -> C {
-    if RangeFault::of(sum).is_some() {
+    if RangeFault::of(&sum).is_some() {
         C::INFINITY
     } else {
         sum
@@ -344,12 +351,17 @@ impl<C: Cost> Pair<C> {
         for other in graph.domain(partner).iter() {
             let witness_cost = witness_line.cost(other);
             if witness_cost > worst {
-                worst = witness_cost;
+                worst = witness_cost.clone();
             }
             let candidate_cost = candidate_line.cost(other);
             // An ∞ candidate cost is never below `top`, so the subtraction
             // below never meets ∞.
-            let is_admissible = self.floor.plus(graph.unary_cost(partner, other)).plus(candidate_cost) < self.top;
+            let is_admissible = self
+                .floor
+                .clone()
+                .plus(graph.unary_cost(partner, other))
+                .plus(candidate_cost.clone())
+                < self.top;
             if is_admissible {
                 let gain = witness_cost.minus(candidate_cost);
                 if gain > excess {

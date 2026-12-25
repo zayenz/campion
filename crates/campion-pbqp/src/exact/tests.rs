@@ -174,7 +174,7 @@ const DIRECTIONAL: [Config; 9] = [
 ];
 
 /// Instances of every generator, small enough for brute force.
-fn instances<C: Cost + 'static>(to_cost: fn(i64) -> C) -> impl Strategy<Value = Instance<C>> {
+fn instances<C: Cost + Copy + 'static>(to_cost: fn(i64) -> C) -> impl Strategy<Value = Instance<C>> {
     let regalloc = (
         (2..=6_usize, 3..=10_u32, 1..=5_u32, 1..=2_usize),
         (0..=100_u32, 0..=100_u32, 0..=100_u32, 1..=9_u32, any::<u64>()),
@@ -239,7 +239,7 @@ fn instances<C: Cost + 'static>(to_cost: fn(i64) -> C) -> impl Strategy<Value = 
     prop_oneof![generated(to_cost), regalloc, grid, isel]
 }
 
-fn optimum<C: Cost>(instance: &Instance<C>) -> Option<C> {
+fn optimum<C: Cost + Copy>(instance: &Instance<C>) -> Option<C> {
     let report = brute_force::solve(instance, Limits::default()).unwrap();
     proven_optimum(instance, &report.outcome)
 }
@@ -256,7 +256,7 @@ fn least_optimal(instance: &Instance<i64>) -> Option<Assignment> {
         .map(|priced| priced.assignment)
 }
 
-fn solve_default<C: ExactCost>(instance: &Instance<C>, config: Config) -> Solved<C> {
+fn solve_default<C: ExactCost + Copy>(instance: &Instance<C>, config: Config) -> Solved<C> {
     solve(instance, config, &Inputs::default()).unwrap()
 }
 
@@ -287,7 +287,7 @@ fn root_certificate<'a>(
 
 /// Solves with a fresh incumbent and returns the result with every search
 /// event.
-fn solve_recorded<C: ExactCost>(
+fn solve_recorded<C: ExactCost + Copy>(
     instance: &Instance<C>,
     config: Config,
     stop: Stop,
@@ -461,7 +461,7 @@ fn check_open_nodes<C: Copy + PartialOrd + std::fmt::Debug>(events: &[RecordedSe
 
 /// Checks that every configuration proves the brute-force optimum, and that
 /// a second run repeats the result and node count.
-fn check_optimum<C: ExactCost>(instance: &Instance<C>) -> Result<(), TestCaseError> {
+fn check_optimum<C: ExactCost + Copy>(instance: &Instance<C>) -> Result<(), TestCaseError> {
     let expected = optimum(instance);
     for config in CONFIGS {
         let solved = solve_default(instance, config);

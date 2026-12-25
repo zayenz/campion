@@ -86,7 +86,11 @@ impl Error for ParseInitialisationError {}
 ///
 /// BUILD sums the dissimilarities in object order, so its choices are exact in `i64`
 /// and repeatable in `f64`.
-pub fn initial_medoids<C: Cost>(instance: &Instance<'_, C>, initialisation: Initialisation, seed: u64) -> Vec<usize> {
+pub fn initial_medoids<C: Cost + Copy>(
+    instance: &Instance<'_, C>,
+    initialisation: Initialisation,
+    seed: u64,
+) -> Vec<usize> {
     let objects = instance.dissimilarity().object_count();
     match initialisation {
         Initialisation::Build => build(instance),
@@ -95,7 +99,7 @@ pub fn initial_medoids<C: Cost>(instance: &Instance<'_, C>, initialisation: Init
 }
 
 /// Chooses the medoids by BUILD, as [`Initialisation::Build`] describes.
-fn build<C: Cost>(instance: &Instance<'_, C>) -> Vec<usize> {
+fn build<C: Cost + Copy>(instance: &Instance<'_, C>) -> Vec<usize> {
     let dissimilarity = instance.dissimilarity();
     let first = least_total_object(dissimilarity);
     let mut medoids = vec![first];
@@ -117,7 +121,7 @@ fn build<C: Cost>(instance: &Instance<'_, C>) -> Vec<usize> {
 
 /// Returns the object of least total dissimilarity to all objects, the lowest index on
 /// ties, which is the best single medoid.
-pub(crate) fn least_total_object<C: Cost>(dissimilarity: &Dissimilarity<C>) -> usize {
+pub(crate) fn least_total_object<C: Cost + Copy>(dissimilarity: &Dissimilarity<C>) -> usize {
     let objects = dissimilarity.object_count();
     let total = |candidate: usize| {
         (0..objects).fold(C::ZERO, |sum, object| {
@@ -137,7 +141,11 @@ pub(crate) fn least_total_object<C: Cost>(dissimilarity: &Dissimilarity<C>) -> u
 /// Returns the object, not among `medoids`, whose addition most lowers the total of
 /// `nearest_distances`, each object's dissimilarity to its nearest medoid, the lowest
 /// index on ties.
-fn best_addition<C: Cost>(dissimilarity: &Dissimilarity<C>, medoids: &[usize], nearest_distances: &[C]) -> usize {
+fn best_addition<C: Cost + Copy>(
+    dissimilarity: &Dissimilarity<C>,
+    medoids: &[usize],
+    nearest_distances: &[C],
+) -> usize {
     let mut best: Option<(usize, C)> = None;
     for candidate in (0..dissimilarity.object_count()).filter(|candidate| !medoids.contains(candidate)) {
         let reduction = nearest_distances

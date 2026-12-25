@@ -30,7 +30,7 @@ use crate::{EdgeId, FourAryHeap, NodeId, UnionFind};
 /// assert_eq!(instance.check(&claimed), Ok(()));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn global_minimum_cut<C: Cost>(instance: &Instance<'_, C>) -> CutOutcome<C> {
+pub fn global_minimum_cut<C: Cost + Copy>(instance: &Instance<'_, C>) -> CutOutcome<C> {
     let (groups, infinite_tree) = Groups::joined_by_infinite_edges(instance);
     if groups.count == 1 {
         return CutOutcome::Infeasible { edges: infinite_tree };
@@ -42,7 +42,7 @@ pub fn global_minimum_cut<C: Cost>(instance: &Instance<'_, C>) -> CutOutcome<C> 
 
 /// Runs phases until one group is left, and returns the side of the lightest cut. Ties
 /// go to the earliest phase.
-fn lightest_side<C: Cost>(instance: &Instance<'_, C>, mut groups: Groups) -> Vec<bool> {
+fn lightest_side<C: Cost + Copy>(instance: &Instance<'_, C>, mut groups: Groups) -> Vec<bool> {
     let mut lightest: Option<(C, Vec<bool>)> = None;
     loop {
         let phase = Phase::run(instance, &groups);
@@ -63,7 +63,7 @@ fn lightest_side<C: Cost>(instance: &Instance<'_, C>, mut groups: Groups) -> Vec
 
 /// Returns the total weight of the edges that cross `side`, in ascending id order. No
 /// infinite edge crosses, because its ends share a group.
-fn crossing_total<C: Cost>(instance: &Instance<'_, C>, side: &[bool]) -> C {
+fn crossing_total<C: Cost + Copy>(instance: &Instance<'_, C>, side: &[bool]) -> C {
     zip(instance.edges(), instance.weights())
         .filter(|&(&[first, second], _)| side[first.index()] != side[second.index()])
         .fold(C::ZERO, |total, (_, &weight)| total.plus(weight))
@@ -83,7 +83,7 @@ struct Groups {
 impl Groups {
     /// Puts the two ends of every infinite edge in one group, and returns the groups
     /// with the edges that joined them, which are a spanning forest of infinite edges.
-    fn joined_by_infinite_edges<C: Cost>(instance: &Instance<'_, C>) -> (Self, Vec<EdgeId>) {
+    fn joined_by_infinite_edges<C: Cost + Copy>(instance: &Instance<'_, C>) -> (Self, Vec<EdgeId>) {
         let node_count = instance.node_count();
         let mut sets = UnionFind::new(node_count);
         let mut forest = Vec::new();
@@ -134,7 +134,7 @@ struct Phase<C> {
     attachment: C,
 }
 
-impl<C: Cost> Phase<C> {
+impl<C: Cost + Copy> Phase<C> {
     /// Adds groups from the group of node 0 onwards, the most attached first and the
     /// highest id among equals, until no group with an attachment is left. Those not
     /// added then have no edge of positive weight to those added.

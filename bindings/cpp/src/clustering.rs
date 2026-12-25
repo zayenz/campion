@@ -161,7 +161,7 @@ impl From<ReadError> for ffi::ReadError {
 }
 
 /// Returns the solution of a solve that ran without limits, which always has one.
-fn solution<C: Cost, A, W>(report: Report<C, A, W>) -> Solution<C, A> {
+fn solution<C: Cost + Copy, A, W>(report: Report<C, A, W>) -> Solution<C, A> {
     match report.outcome {
         Outcome::Optimal { solution, .. } | Outcome::Feasible { solution, .. } => solution,
         Outcome::Infeasible | Outcome::Unknown { .. } => {
@@ -231,7 +231,7 @@ struct KMedoidsOutcome<C> {
     cost: C,
 }
 
-fn solve_kmedoids<C: Cost>(
+fn solve_kmedoids<C: Cost + Copy>(
     entries: &[C],
     objects: usize,
     clusters: usize,
@@ -280,7 +280,7 @@ fn solve_kcenter<C: HalfUp>(
 }
 
 /// Returns each object's DBSCAN cluster, or -1 for noise.
-fn solve_dbscan<C: Cost>(
+fn solve_dbscan<C: Cost + Copy>(
     entries: &[C],
     objects: usize,
     eps: C,

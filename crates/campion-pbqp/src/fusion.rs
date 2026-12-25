@@ -297,7 +297,9 @@ impl<'a, C: ExactCost, O: Observer<C> + ?Sized> Search<'a, '_, C, O> {
             }
             let cost = self.pool.best().map(Solution::cost);
             if self.refills > 0 {
-                let improved = cost.is_some_and(|cost| cost_at_refill.is_none_or(|before| cost < before));
+                let improved = cost
+                    .clone()
+                    .is_some_and(|cost| cost_at_refill.is_none_or(|before| cost < before));
                 stalled = if improved { 0 } else { stalled + 1 };
             }
             if stalled == STALLED_REFILLS {
@@ -387,7 +389,7 @@ impl<'a, C: ExactCost, O: Observer<C> + ?Sized> Search<'a, '_, C, O> {
         let Some(best) = self.shared.and_then(|shared| shared.newer_best(&mut self.seen_epoch)) else {
             return;
         };
-        let Some(solution) = Solution::new(best.assignment.clone(), best.cost) else {
+        let Some(solution) = Solution::new(best.assignment.clone(), best.cost.clone()) else {
             return;
         };
         if self.pool.best().is_none_or(|pool_best| precedes(&solution, pool_best)) {

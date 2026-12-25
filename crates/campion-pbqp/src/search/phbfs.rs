@@ -100,7 +100,7 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserv
                     assumptions,
                     control,
                     incumbent,
-                    root_cutoff,
+                    root_cutoff: root_cutoff.clone(),
                     reports: report_sender.clone(),
                 };
                 let order = order.clone();
@@ -213,12 +213,12 @@ impl<'m, 'a, C: ExactCost, O: SearchObserver<C>> Master<'m, 'a, C, O> {
     /// after its root node, and one stopped first hands the lease back.
     pub(super) fn dispatch(&mut self, mut send: impl FnMut(WorkerId, Lease<Decision, C>)) {
         let upper_bound = self.upper_bound();
-        let top = C::pruning_top(upper_bound, self.setup.settings.epsilon);
+        let top = C::pruning_top(upper_bound.clone(), self.setup.settings.epsilon);
         if self.is_stopping {
             self.pool.close_pruned(upper_bound, top);
         } else {
             while let Some(&worker) = self.idle.last() {
-                match self.pool.take(upper_bound, top) {
+                match self.pool.take(upper_bound.clone(), top.clone()) {
                     Take::Lease(lease) => {
                         self.idle.pop();
                         send(worker, lease);
@@ -350,10 +350,10 @@ impl<C: ExactCost> GlobalBound<C> {
         observer: &mut impl SearchObserver<C>,
     ) {
         let bound = global_bound(pool, view);
-        if self.reported.is_some_and(|reported| bound <= reported) {
+        if self.reported.as_ref().is_some_and(|reported| bound <= *reported) {
             return;
         }
-        if let Some(original) = view.to_original(bound) {
+        if let Some(original) = view.to_original(bound.clone()) {
             self.reported = Some(bound);
             observer.observe(SearchEvent {
                 worker: self.worker,
@@ -373,7 +373,7 @@ impl<C: ExactCost> GlobalBound<C> {
         observer: &mut impl SearchObserver<C>,
     ) -> SolveOutcome<C, Assignment> {
         let solution = view.best().map(|best| {
-            CoreSolution::new(best.assignment.clone(), best.cost).expect("the incumbent holds finite costs")
+            CoreSolution::new(best.assignment.clone(), best.cost.clone()).expect("the incumbent holds finite costs")
         });
         match (is_proof, solution) {
             (true, Some(solution)) => {
@@ -404,9 +404,10 @@ impl<C: ExactCost> GlobalBound<C> {
             return None;
         }
         let bound = global_bound(pool, view);
-        let bound = self
-            .reported
-            .map_or(bound, |reported| if reported > bound { reported } else { bound });
+        let bound = self.reported.clone().map_or(
+            bound.clone(),
+            |reported| if reported > bound { reported } else { bound },
+        );
         view.to_original(bound)
     }
 }
@@ -522,7 +523,7 @@ struct Forward<C> {
     reports: Sender<Message<C>>,
 }
 
-impl<C: Copy> SearchObserver<C> for Forward<C> {
+impl<C: Clone> SearchObserver<C> for Forward<C> {
     fn observe(&mut self, event: SearchEvent<'_, C>) {
         if let SearchEventKind::Solution { cost, assignment } = event.kind {
             let report = Report::Solution {

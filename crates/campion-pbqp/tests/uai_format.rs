@@ -113,7 +113,7 @@ fn assert_costs_match(file: &[u8], domains: &[usize], factors: &[Factor]) {
     }
 }
 
-fn optimum<C: Cost>(instance: &Instance<C>) -> Assignment {
+fn optimum<C: Cost + Copy>(instance: &Instance<C>) -> Assignment {
     match brute_force::solve(instance, Limits::default()).unwrap().outcome {
         Outcome::Optimal { solution, .. } => {
             instance.check(&solution).unwrap();
@@ -123,7 +123,7 @@ fn optimum<C: Cost>(instance: &Instance<C>) -> Assignment {
     }
 }
 
-fn node_costs<C: Cost>(instance: &Instance<C>, node: usize) -> &[C] {
+fn node_costs<C: Cost + Copy>(instance: &Instance<C>, node: usize) -> &[C] {
     instance.vector(instance.node(NodeId::new(node)).original_costs())
 }
 

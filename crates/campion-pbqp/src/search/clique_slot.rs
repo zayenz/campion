@@ -83,6 +83,74 @@ pub(crate) struct CliqueSlot<C> {
     restricted: Option<Box<RestrictedSolve<C>>>,
 }
 
+/// The clique slot of a cost type, which a search state holds once the LAP
+/// clique bound is on: [`CliqueSlot`] for the scalar costs that the
+/// assignment solvers take, and an uninhabited slot for costs that
+/// [`exact::solve`](crate::exact::solve) refuses the bound for.
+pub(crate) trait Slot<C>: Clone + std::fmt::Debug + Send {
+    /// Selects the slot's cliques on the stable root `graph`.
+    fn select<O: Observer<C>>(graph: &WorkingGraph<'_, C, O>) -> Self;
+
+    /// Returns the slot on `graph`'s residual unary costs.
+    fn evaluate<O: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, O>) -> SlotValue<C>;
+
+    /// Records the options that forced-pair costs price at `top` or above,
+    /// given `slot_bound`, c₀ plus the slot of the last evaluation.
+    fn record_forced_prunes<O: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, O>, slot_bound: C, top: C);
+
+    /// Returns the options that the last forced-pair pass pruned.
+    fn pruned(&self) -> &[(NodeId, usize)];
+
+    /// Resets the duals to 0, for a state whose costs moved after the last
+    /// evaluation.
+    fn forget_duals(&mut self);
+
+    /// Returns what the last evaluation rests on.
+    fn evidence(&self) -> SlotEvidence<'_, C>;
+
+    /// Returns what the pruning of `option` of `node` by the last forced-pair
+    /// pass rests on.
+    fn forced_evidence(&mut self, node: NodeId, option: usize) -> SlotEvidence<'_, C>;
+}
+
+/// The slot of a cost type without one. It has no values: the solver
+/// refuses the LAP clique bound for such costs, so no slot is ever selected.
+/// Only the test cost type uses it so far.
+#[cfg(test)]
+#[derive(Debug, Clone)]
+pub(crate) enum NoSlot {}
+
+#[cfg(test)]
+impl<C> Slot<C> for NoSlot {
+    fn select<O: Observer<C>>(_graph: &WorkingGraph<'_, C, O>) -> Self {
+        unreachable!("the solver refuses the LAP clique bound for costs without a clique slot")
+    }
+
+    fn evaluate<O: Observer<C>>(&mut self, _graph: &WorkingGraph<'_, C, O>) -> SlotValue<C> {
+        match *self {}
+    }
+
+    fn record_forced_prunes<O: Observer<C>>(&mut self, _graph: &WorkingGraph<'_, C, O>, _slot_bound: C, _top: C) {
+        match *self {}
+    }
+
+    fn pruned(&self) -> &[(NodeId, usize)] {
+        match *self {}
+    }
+
+    fn forget_duals(&mut self) {
+        match *self {}
+    }
+
+    fn evidence(&self) -> SlotEvidence<'_, C> {
+        match *self {}
+    }
+
+    fn forced_evidence(&mut self, _node: NodeId, _option: usize) -> SlotEvidence<'_, C> {
+        match *self {}
+    }
+}
+
 /// What one evaluation of the slot found.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum SlotValue<C> {
@@ -137,10 +205,10 @@ pub(crate) enum Restricted<'d, C> {
     Hall(HallSet<'d>),
 }
 
-impl<C: PruningTop> CliqueSlot<C> {
+impl<C: PruningTop + Copy + Send> Slot<C> for CliqueSlot<C> {
     /// Selects the slot's cliques on the stable root `graph`, as the
     /// [module documentation](self) describes.
-    pub(crate) fn select<O: Observer<C>>(graph: &WorkingGraph<'_, C, O>) -> Self {
+    fn select<O: Observer<C>>(graph: &WorkingGraph<'_, C, O>) -> Self {
         let conflicts = Conflicts::new(graph.instance());
         let candidates = conflicts.candidates(graph);
         let mut is_taken = vec![false; graph.node_count()];
@@ -188,7 +256,7 @@ impl<C: PruningTop> CliqueSlot<C> {
 
     /// Returns the slot on `graph`'s residual unary costs, and keeps each
     /// clique's duals for [`duals`](Self::duals).
-    pub(crate) fn evaluate<O: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, O>) -> SlotValue<C> {
+    fn evaluate<O: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, O>) -> SlotValue<C> {
         let mut total = C::ZERO;
         self.infeasible = None;
         for (index, clique) in self.cliques.iter_mut().enumerate() {
@@ -207,12 +275,7 @@ impl<C: PruningTop> CliqueSlot<C> {
     /// nodes that forced-pair costs price at `top` or above, given
     /// `slot_bound`, c₀ plus the slot of the last [`evaluate`](Self::evaluate)
     /// on the same `graph`.
-    pub(crate) fn record_forced_prunes<O: Observer<C>>(
-        &mut self,
-        graph: &WorkingGraph<'_, C, O>,
-        slot_bound: C,
-        top: C,
-    ) {
+    fn record_forced_prunes<O: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, O>, slot_bound: C, top: C) {
         self.pruned.clear();
         for clique in &mut self.cliques {
             clique.append_forced_prunes(graph, slot_bound, top, &mut self.pruned);
@@ -220,13 +283,13 @@ impl<C: PruningTop> CliqueSlot<C> {
     }
 
     /// Returns the options that the last forced-pair pass pruned.
-    pub(crate) fn pruned(&self) -> &[(NodeId, usize)] {
+    fn pruned(&self) -> &[(NodeId, usize)] {
         &self.pruned
     }
 
     /// Resets every clique's duals to 0, for a state whose costs moved after
     /// the last evaluation. Zero duals prove a value of 0.
-    pub(crate) fn forget_duals(&mut self) {
+    fn forget_duals(&mut self) {
         for clique in &mut self.cliques {
             clique.duals.forget();
         }
@@ -234,7 +297,7 @@ impl<C: PruningTop> CliqueSlot<C> {
 
     /// Returns what the last evaluation rests on: every clique's duals, or
     /// the Hall set of the clique without an assignment.
-    pub(crate) fn evidence(&self) -> SlotEvidence<'_, C> {
+    fn evidence(&self) -> SlotEvidence<'_, C> {
         match self.infeasible {
             Some(index) => {
                 let clique = &self.cliques[index];
@@ -251,7 +314,7 @@ impl<C: PruningTop> CliqueSlot<C> {
     /// # Panics
     ///
     /// Panics unless the pass pruned the option.
-    pub(crate) fn forced_evidence(&mut self, node: NodeId, option: usize) -> SlotEvidence<'_, C> {
+    fn forced_evidence(&mut self, node: NodeId, option: usize) -> SlotEvidence<'_, C> {
         debug_assert!(self.pruned.contains(&(node, option)), "the pass pruned the option");
         let (clique, row) = self
             .cliques
@@ -266,7 +329,9 @@ impl<C: PruningTop> CliqueSlot<C> {
             restricted,
         }
     }
+}
 
+impl<C: PruningTop + Copy> CliqueSlot<C> {
     /// Returns the duals of each clique from the last evaluation.
     pub(crate) fn duals(&self) -> impl Iterator<Item = CliqueDuals<'_, C>> {
         self.cliques.iter().map(Clique::duals)
@@ -306,7 +371,7 @@ struct Clique<C> {
     fallen: Vec<MatrixNode>,
 }
 
-impl<C: PruningTop> Clique<C> {
+impl<C: PruningTop + Copy> Clique<C> {
     /// Returns the clique over `nodes`, with its resources recognised among
     /// the options live in `graph`.
     fn new<O: Observer<C>>(graph: &WorkingGraph<'_, C, O>, conflicts: &Conflicts, nodes: Vec<NodeId>) -> Self {
@@ -546,7 +611,7 @@ struct Duals<C> {
     is_matched: Vec<bool>,
 }
 
-impl<C: PruningTop> Duals<C> {
+impl<C: PruningTop + Copy> Duals<C> {
     fn new(rows: usize, resources: usize) -> Self {
         Self {
             rows: vec![C::ZERO; rows],
@@ -657,7 +722,7 @@ struct RestrictedSolve<C> {
     duals: Duals<C>,
 }
 
-impl<C: PruningTop> RestrictedSolve<C> {
+impl<C: PruningTop + Copy> RestrictedSolve<C> {
     fn new() -> Self {
         Self {
             workspace: DenseAssignmentWorkspace::new(),

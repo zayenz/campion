@@ -172,10 +172,10 @@ struct Forward<'o, O: ?Sized, C> {
 
 impl<C: ExactCost, O: Observer<C> + ?Sized> Observer<C> for Forward<'_, O, C> {
     fn on_solution(&mut self, cost: C, assignment: &[usize]) -> ControlFlow<()> {
-        if self.best.is_some_and(|best| cost >= best) {
+        if self.best.as_ref().is_some_and(|best| cost >= *best) {
             return ControlFlow::Continue(());
         }
-        self.best = Some(cost);
+        self.best = Some(cost.clone());
         let flow = self.observer.on_solution(cost, assignment);
         self.is_stopped |= flow.is_break();
         flow

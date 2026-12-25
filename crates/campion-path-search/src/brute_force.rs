@@ -72,7 +72,7 @@ pub const MAX_PATH_STEPS: u64 = 1 << 20;
 ///
 /// Each arc examined is a step. Beyond [`MAX_PATH_STEPS`] steps it returns
 /// [`BruteForceError::TooManyPathSteps`].
-pub fn shortest_distances<C: Cost>(instance: &Instance<'_, C>) -> Result<Vec<C>, BruteForceError> {
+pub fn shortest_distances<C: Cost + Copy>(instance: &Instance<'_, C>) -> Result<Vec<C>, BruteForceError> {
     let network = instance.network();
     let weights = instance.weights();
     let source = instance.source();

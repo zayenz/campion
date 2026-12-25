@@ -46,7 +46,7 @@ pub struct BottleneckAssignment<C> {
 /// assert_eq!(instance.check_bottleneck(&found.edges, &found.violator), Ok(3));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn bottleneck_assignment<C: Cost>(
+pub fn bottleneck_assignment<C: Cost + Copy>(
     graph: &Graph,
     sides: &Sides,
     costs: &[C],
@@ -63,7 +63,7 @@ struct ThresholdSearch<'a, C> {
     shown: Mask,
 }
 
-impl<'a, C: Cost> ThresholdSearch<'a, C> {
+impl<'a, C: Cost + Copy> ThresholdSearch<'a, C> {
     fn new(instance: Instance<'a, C>) -> Self {
         Self {
             instance,
@@ -192,7 +192,7 @@ impl<'a, C: Cost> ThresholdSearch<'a, C> {
 }
 
 /// Returns the distinct costs of the pairs, in ascending order.
-fn distinct_finite_costs<C: Cost>(instance: &Instance<'_, C>) -> Vec<C> {
+fn distinct_finite_costs<C: Cost + Copy>(instance: &Instance<'_, C>) -> Vec<C> {
     let mut costs: Vec<C> = instance.pairs().map(|pair| pair.cost).collect();
     costs.sort_unstable_by(|first, second| first.partial_cmp(second).expect("valid finite costs are ordered"));
     costs.dedup();

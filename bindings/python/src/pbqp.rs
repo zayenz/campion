@@ -83,7 +83,8 @@ fn build_error(error: campion_pbqp::BuildError) -> PyErr {
         Refusal::MatrixSize { .. }
         | Refusal::UnknownMatrix(_)
         | Refusal::Digits(_)
-        | Refusal::ComponentRange { .. } => BuildError::new_err(message),
+        | Refusal::ComponentRange { .. }
+        | Refusal::MixedWidths { .. } => BuildError::new_err(message),
     }
 }
 

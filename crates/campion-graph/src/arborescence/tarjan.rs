@@ -43,7 +43,7 @@ struct Contraction<'a, C> {
 
 /// Returns the edges of a minimum arborescence in ascending id order, and its duals. The
 /// root must reach every node.
-pub(super) fn contract_and_expand<C: Cost>(instance: &Instance<'_, C>) -> (Vec<EdgeId>, Duals<C>) {
+pub(super) fn contract_and_expand<C: Cost + Copy>(instance: &Instance<'_, C>) -> (Vec<EdgeId>, Duals<C>) {
     let mut contraction = Contraction::new(instance);
     for node in (0..instance.graph.node_count()).map(NodeId::new) {
         let start = contraction.set_of(node);
@@ -52,7 +52,7 @@ pub(super) fn contract_and_expand<C: Cost>(instance: &Instance<'_, C>) -> (Vec<E
     (contraction.expand(), contraction.into_duals())
 }
 
-impl<'a, C: Cost> Contraction<'a, C> {
+impl<'a, C: Cost + Copy> Contraction<'a, C> {
     fn new(instance: &'a Instance<'a, C>) -> Self {
         let nodes = instance.graph.node_count();
         let mut sets: Vec<Set<C>> = (0..nodes).map(NodeId::new).map(Set::single).collect();
@@ -213,7 +213,7 @@ impl<'a, C: Cost> Contraction<'a, C> {
     }
 }
 
-impl<C: Cost> Set<C> {
+impl<C: Cost + Copy> Set<C> {
     /// Returns a waiting set of `node` alone, with no arcs yet.
     fn single(node: NodeId) -> Self {
         Self {

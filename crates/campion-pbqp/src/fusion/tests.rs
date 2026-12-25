@@ -37,7 +37,11 @@ impl<C> Observer<C> for Observed<C> {
     }
 }
 
-fn observed_solve<C: ExactCost>(instance: &Instance<C>, config: Config, limits: Limits) -> (Solved<C>, Observed<C>) {
+fn observed_solve<C: ExactCost + Copy>(
+    instance: &Instance<C>,
+    config: Config,
+    limits: Limits,
+) -> (Solved<C>, Observed<C>) {
     let mut observed = Observed::default();
     let solved = solve_observed(instance, config, limits, &mut observed);
     (solved, observed)
@@ -52,7 +56,7 @@ fn node_limit(nodes: u64) -> Limits {
 
 /// Instances from [`uniform`], small enough for brute force, with forbidden
 /// entries so that some are infeasible and RN can end on an infinite cost.
-fn generated<C: Cost>(to_cost: fn(i64) -> C) -> impl Strategy<Value = Instance<C>> {
+fn generated<C: Cost + Copy>(to_cost: fn(i64) -> C) -> impl Strategy<Value = Instance<C>> {
     (4..=8_usize, 2..=4_usize, 40..=100_u32, 0..=30_u32, any::<u64>()).prop_map(
         move |(nodes, max_options, edge_percent, forbidden_percent, seed)| {
             let parameters = Uniform {
@@ -69,7 +73,7 @@ fn generated<C: Cost>(to_cost: fn(i64) -> C) -> impl Strategy<Value = Instance<C
 
 /// Checks every claim of a solve under a node limit against brute force and
 /// the checker, and that a second run repeats it.
-fn check_solve<C: ExactCost>(instance: &Instance<C>, config: Config, nodes: u64) -> Result<(), TestCaseError> {
+fn check_solve<C: ExactCost + Copy>(instance: &Instance<C>, config: Config, nodes: u64) -> Result<(), TestCaseError> {
     let optimum = proven_optimum(
         instance,
         &brute_force::solve(instance, Limits::default()).unwrap().outcome,
@@ -121,7 +125,7 @@ fn work<C: Clone>(solved: &Solved<C>) -> (Outcome<C, Assignment>, u64, u64, u64)
 
 /// Returns the assignment that `seed` draws uniformly over every node's
 /// options, as a solution, or `None` if it has an infinite cost.
-fn drawn_solution<C: ExactCost>(instance: &Instance<C>, seed: u64) -> Option<Solution<C, Assignment>> {
+fn drawn_solution<C: ExactCost + Copy>(instance: &Instance<C>, seed: u64) -> Option<Solution<C, Assignment>> {
     let mut random = SplitMix64::new(seed);
     let assignment: Assignment = (0..instance.node_count())
         .map(|node| random.below(instance.domain_size(NodeId::new(node)) as u64) as usize)

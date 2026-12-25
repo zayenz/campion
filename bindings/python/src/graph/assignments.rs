@@ -37,7 +37,7 @@ pub(crate) fn forced_pair_costs(
 
 fn solve_forced_per_edge<'py, C>(py: Python<'py>, graph: &Graph, sides: &Sides, costs: &[C]) -> PyResult<Py<PyAny>>
 where
-    C: Cost + Send + Sync + IntoPyObject<'py>,
+    C: Cost + Copy + Send + Sync + IntoPyObject<'py>,
 {
     let forced = py
         .detach(|| {
@@ -65,7 +65,7 @@ pub(crate) fn dense_forced_pair_costs(py: Python<'_>, costs: &Bound<'_, PyAny>) 
 
 fn solve_forced_per_pair<'py, C>(py: Python<'py>, rows: u32, columns: u32, costs: &[C]) -> PyResult<Py<PyAny>>
 where
-    C: Cost + Send + Sync + IntoPyObject<'py>,
+    C: Cost + Copy + Send + Sync + IntoPyObject<'py>,
 {
     let forced = py
         .detach(|| {
@@ -84,7 +84,7 @@ where
 }
 
 /// Returns each cost, or `None` for an infinite one.
-fn finite_or_none<C: Cost>(costs: &[C]) -> Vec<Option<C>> {
+fn finite_or_none<C: Cost + Copy>(costs: &[C]) -> Vec<Option<C>> {
     costs
         .iter()
         .map(|&cost| (!cost.is_infinite()).then_some(cost))
@@ -161,7 +161,7 @@ pub(crate) fn bottleneck_assignment(
 
 fn solve_bottleneck<'py, C>(py: Python<'py>, graph: &Graph, sides: &Sides, costs: &[C]) -> PyResult<Py<PyAny>>
 where
-    C: Cost + Send + Sync + IntoPyObject<'py>,
+    C: Cost + Copy + Send + Sync + IntoPyObject<'py>,
 {
     let outcome = py
         .detach(|| assignment::bottleneck_assignment(&graph.0, sides, costs))
@@ -204,7 +204,7 @@ pub(crate) fn k_best_assignments(
 
 fn solve_k_best<'py, C>(py: Python<'py>, graph: &Graph, sides: &Sides, costs: &[C], k: usize) -> PyResult<Py<PyAny>>
 where
-    C: Cost + Send + Sync + IntoPyObject<'py>,
+    C: Cost + Copy + Send + Sync + IntoPyObject<'py>,
 {
     let outcome = py
         .detach(|| assignment::k_best_assignments(&graph.0, sides, costs, k))

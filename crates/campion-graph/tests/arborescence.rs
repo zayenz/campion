@@ -34,7 +34,7 @@ fn node_ids(ids: &[u32]) -> Vec<NodeId> {
     ids.iter().copied().map(NodeId::new).collect()
 }
 
-fn solved<C: Cost>(instance: &Instance<'_, C>) -> Arborescence<C> {
+fn solved<C: Cost + Copy>(instance: &Instance<'_, C>) -> Arborescence<C> {
     match minimum_arborescence(instance) {
         ArborescenceOutcome::Optimal(found) => found,
         ArborescenceOutcome::Infeasible { unreachable } => panic!("{unreachable:?} are unreachable"),

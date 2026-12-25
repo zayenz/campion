@@ -115,7 +115,7 @@ impl<C: Cost> OpenList<C> {
     /// Returns the least bound of the open nodes, or `None` if there are
     /// none.
     pub(crate) fn least_bound(&self) -> Option<C> {
-        self.heap.peek().map(|queued| queued.node.bound)
+        self.heap.peek().map(|queued| queued.node.bound.clone())
     }
 }
 

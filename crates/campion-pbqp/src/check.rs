@@ -32,14 +32,14 @@ impl<C: Cost> SolutionChecker for Instance<C> {
         for (index, node) in self.nodes().iter().enumerate() {
             let option = assignment[index];
             let id = NodeId::new(index);
-            let cost = *self
+            let cost = self
                 .vector(node.original_costs())
                 .get(option)
                 .ok_or(Violation::OutOfDomain { node: id, option })?;
             if cost.is_infinite() {
                 return Err(Violation::ForbiddenOption { node: id, option });
             }
-            total = total.plus(cost);
+            total = total.plus(cost.clone());
         }
 
         for (index, edge) in self.edges().iter().enumerate() {

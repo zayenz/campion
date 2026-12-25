@@ -72,9 +72,9 @@ impl<C, O: SearchObserver<C> + ?Sized> SearchObserver<C> for &mut O {
 
 /// Two observers of one search: each event goes to the first, then to the
 /// second, and the search stops when either asks.
-impl<C: Copy, A: SearchObserver<C>, B: SearchObserver<C>> SearchObserver<C> for (A, B) {
+impl<C: Clone, A: SearchObserver<C>, B: SearchObserver<C>> SearchObserver<C> for (A, B) {
     fn observe(&mut self, event: SearchEvent<'_, C>) {
-        self.0.observe(event);
+        self.0.observe(event.clone());
         self.1.observe(event);
     }
 
@@ -311,7 +311,7 @@ pub(crate) enum RecordedSearch<C> {
 }
 
 #[cfg(test)]
-impl<C: Copy> SearchObserver<C> for SearchRecorder<C> {
+impl<C: Clone> SearchObserver<C> for SearchRecorder<C> {
     fn observe(&mut self, event: SearchEvent<'_, C>) {
         self.0.push(match event.kind {
             SearchEventKind::Open {

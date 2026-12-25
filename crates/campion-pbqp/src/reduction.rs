@@ -76,7 +76,7 @@ pub(crate) fn remove_independent_edge<C: Cost, Obs: Observer<C>>(
     let cost = at_least_zero(cost);
     for option in 0..graph.domain(first).len() {
         if graph.domain(first).contains(option) {
-            graph.project_edge(edge, Side::First, option, cost);
+            graph.project_edge(edge, Side::First, option, cost.clone());
         }
     }
     graph.disconnect(edge);
@@ -493,7 +493,7 @@ mod tests {
     };
 
     /// Runs a fresh engine with `classes` on `graph` until `stop`.
-    fn propagate<C: Cost, Obs: Observer<C>>(
+    fn propagate<C: Cost + Copy, Obs: Observer<C>>(
         graph: &mut WorkingGraph<'_, C, Obs>,
         classes: Classes,
         stop: Stop,
@@ -503,7 +503,7 @@ mod tests {
 
     /// Applies every elimination rule until none applies, as the heuristic
     /// does between RN steps.
-    fn reduce<C: Cost, Obs: Observer<C>>(graph: &mut WorkingGraph<'_, C, Obs>) -> Result<(), Wipeout> {
+    fn reduce<C: Cost + Copy, Obs: Observer<C>>(graph: &mut WorkingGraph<'_, C, Obs>) -> Result<(), Wipeout> {
         propagate(graph, Classes::HEURISTIC, Stop::AtFixpoint).map(|_| ())
     }
 
@@ -645,7 +645,7 @@ mod tests {
     }
 
     /// Instances from [`uniform`], small enough for brute force.
-    fn generated<C: Cost>(to_cost: fn(i64) -> C) -> impl Strategy<Value = Instance<C>> {
+    fn generated<C: Cost + Copy>(to_cost: fn(i64) -> C) -> impl Strategy<Value = Instance<C>> {
         (1..=6_usize, 1..=3_usize, 0..=70_u32, 0..=25_u32, any::<u64>()).prop_map(
             move |(nodes, max_options, edge_percent, forbidden_percent, seed)| {
                 let parameters = Uniform {
@@ -660,12 +660,14 @@ mod tests {
         )
     }
 
-    fn optimum<C: Cost>(instance: &Instance<C>) -> Option<C> {
+    fn optimum<C: Cost + Copy>(instance: &Instance<C>) -> Option<C> {
         let report = brute_force::solve(instance, Limits::default()).unwrap();
         proven_optimum(instance, &report.outcome)
     }
 
-    fn graph_edges<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>) -> impl Iterator<Item = GraphEdge> {
+    fn graph_edges<C: Cost + Copy, Obs: Observer<C>>(
+        graph: &WorkingGraph<'_, C, Obs>,
+    ) -> impl Iterator<Item = GraphEdge> {
         (0..graph.edge_count()).map(GraphEdge::new)
     }
 
@@ -673,7 +675,7 @@ mod tests {
     /// each of its nodes. Its nodes are the uneliminated nodes in id order,
     /// with their reparametrised unary costs, and its edges are the live
     /// edges, with their reparametrised matrices. Removed options cost ∞.
-    fn residual<C: Cost>(graph: &WorkingGraph<'_, C>) -> (Instance<C>, Vec<NodeId>) {
+    fn residual<C: Cost + Copy>(graph: &WorkingGraph<'_, C>) -> (Instance<C>, Vec<NodeId>) {
         let remaining: Vec<NodeId> = (0..graph.node_count())
             .map(NodeId::new)
             .filter(|&node| !graph.is_eliminated(node))
@@ -720,7 +722,11 @@ mod tests {
     /// backpropagating an optimal assignment of what remains gives an optimal
     /// assignment. Then checks that undo restores the graph exactly, and that
     /// propagating again gives the same graph.
-    fn check_propagation<C: Cost>(instance: &Instance<C>, classes: Classes, stop: Stop) -> Result<(), TestCaseError> {
+    fn check_propagation<C: Cost + Copy>(
+        instance: &Instance<C>,
+        classes: Classes,
+        stop: Stop,
+    ) -> Result<(), TestCaseError> {
         let optimum = optimum(instance);
         let mut graph = WorkingGraph::new(instance);
         let (start, unreduced) = (graph.mark(), graph.clone());
@@ -754,7 +760,7 @@ mod tests {
 
     /// [`check_propagation`] for the heuristic's reductions, to their
     /// fixpoint.
-    fn check_reduction<C: Cost>(instance: &Instance<C>) -> Result<(), TestCaseError> {
+    fn check_reduction<C: Cost + Copy>(instance: &Instance<C>) -> Result<(), TestCaseError> {
         check_propagation(instance, Classes::HEURISTIC, Stop::AtFixpoint)
     }
 

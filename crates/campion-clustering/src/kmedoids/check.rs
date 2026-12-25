@@ -13,7 +13,7 @@ use crate::dissimilarity::Dissimilarity;
 /// Any medoid of least dissimilarity passes, whatever the solver's tie-breaking. The
 /// cost comes from the labels and the matrix alone, by the one computation that the
 /// solvers also use for the cost they report, so a correct solver's cost agrees exactly.
-impl<C: Cost> SolutionChecker for Instance<'_, C> {
+impl<C: Cost + Copy> SolutionChecker for Instance<'_, C> {
     type Cost = C;
     type Assignment = Clustering;
     type Violation = Violation;
@@ -33,7 +33,7 @@ impl<C: Cost> SolutionChecker for Instance<'_, C> {
     }
 }
 
-impl<C: Cost> Instance<'_, C> {
+impl<C: Cost + Copy> Instance<'_, C> {
     /// Confirms that there are k medoids, each an object, and none repeated.
     fn check_medoids(&self, medoids: &[usize]) -> Result<(), Violation> {
         if medoids.len() != self.clusters() {
@@ -89,7 +89,7 @@ impl<C: Cost> Instance<'_, C> {
 ///
 /// The labels must number one per object, each a position in `medoids`. The instance's
 /// [cost range](super#cost-range) keeps the sum finite.
-pub(crate) fn medoid_cost<C: Cost>(dissimilarity: &Dissimilarity<C>, medoids: &[usize], labels: &[usize]) -> C {
+pub(crate) fn medoid_cost<C: Cost + Copy>(dissimilarity: &Dissimilarity<C>, medoids: &[usize], labels: &[usize]) -> C {
     zip(0..dissimilarity.object_count(), labels).fold(C::ZERO, |sum, (object, &label)| {
         sum.plus(dissimilarity.dissimilarity(object, medoids[label]))
     })

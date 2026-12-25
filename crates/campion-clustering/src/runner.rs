@@ -902,7 +902,7 @@ impl Adapter for FasterPamPoints {
 
 /// Runs [`fasterpam::solve`] on `matrix` for `clusters` clusters, which is an error if
 /// the matrix does not make an instance.
-fn solve_fasterpam<C: Cost>(
+fn solve_fasterpam<C: Cost + Copy>(
     matrix: &Dissimilarity<C>,
     clusters: usize,
     options: fasterpam::Options,

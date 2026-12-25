@@ -52,7 +52,7 @@ pub struct Matrix<C> {
     costs: Vec<C>,
 }
 
-impl<C: Copy> Matrix<C> {
+impl<C: Clone> Matrix<C> {
     /// Creates a matrix. `costs` must hold `rows * cols` entries.
     pub(crate) fn new(rows: usize, cols: usize, costs: Vec<C>) -> Self {
         Self { rows, cols, costs }
@@ -76,7 +76,7 @@ impl<C: Copy> Matrix<C> {
     #[inline]
     pub fn cost(&self, row: usize, col: usize) -> C {
         assert!(row < self.rows && col < self.cols, "matrix position out of range");
-        self.costs[row * self.cols + col]
+        self.costs[row * self.cols + col].clone()
     }
 
     /// Returns all costs in row-major order.
@@ -263,7 +263,7 @@ impl<C: Cost> Instance<C> {
     /// This is exact for `i64` and `i128`. An `f64` sum rounds differently in
     /// the two scales, so recompute an `f64` cost from the original tables.
     pub fn offset(&self) -> C {
-        self.offset
+        self.offset.clone()
     }
 
     /// Returns the decimal scale of the costs: a stored cost is the real cost
@@ -281,7 +281,7 @@ impl<C: Cost> Instance<C> {
     /// in the same order, so that an `f64` cost passes its exact comparison.
     pub(crate) fn total_cost(&self, options: &[usize]) -> C {
         let node_total = zip(&self.nodes, options).fold(C::ZERO, |total, (node, &option)| {
-            total.plus(self.vector(node.original_costs())[option])
+            total.plus(self.vector(node.original_costs())[option].clone())
         });
         self.edges.iter().fold(node_total, |total, edge| {
             let row = options[edge.first().index()];

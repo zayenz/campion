@@ -196,7 +196,7 @@ pub fn regalloc<C: Cost>(
                 let benefit = to_cost(-1 - random.below_biased(max_cost) as i64);
                 a.option_pairs(b)
                     .map(|pair| match pair {
-                        (Some(x), Some(y)) if x == y => benefit,
+                        (Some(x), Some(y)) if x == y => benefit.clone(),
                         _ => to_cost(0),
                     })
                     .collect()

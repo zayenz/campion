@@ -187,7 +187,7 @@ struct Part<C> {
     edges: Vec<(usize, usize, Vec<C>)>,
 }
 
-impl<C: Cost + 'static> Part<C> {
+impl<C: Cost + Copy + 'static> Part<C> {
     /// The instance of this part alone.
     fn instance(&self) -> Instance<C> {
         disjoint(std::slice::from_ref(self))
@@ -196,7 +196,7 @@ impl<C: Cost + 'static> Part<C> {
 
 /// The instance whose components are `parts`, with their nodes numbered
 /// part after part.
-fn disjoint<C: Cost + 'static>(parts: &[Part<C>]) -> Instance<C> {
+fn disjoint<C: Cost + Copy + 'static>(parts: &[Part<C>]) -> Instance<C> {
     let mut builder = Instance::builder();
     for part in parts {
         let nodes: Vec<NodeId> = part
@@ -216,7 +216,7 @@ fn disjoint<C: Cost + 'static>(parts: &[Part<C>]) -> Instance<C> {
 
 /// A triangle of two-option nodes, each with the unary costs `unary`,
 /// whose edges all have the row-major matrix `matrix`.
-fn triangle<C: Cost>(unary: [C; 2], matrix: [C; 4]) -> Part<C> {
+fn triangle<C: Cost + Copy>(unary: [C; 2], matrix: [C; 4]) -> Part<C> {
     Part {
         unary: vec![unary.to_vec(); 3],
         edges: [(0, 1), (1, 2), (0, 2)]

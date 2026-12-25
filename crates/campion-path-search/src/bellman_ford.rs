@@ -126,7 +126,7 @@ use crate::single_source::{Instance, NegativeCycle, Network, ShortestPaths};
 ///
 /// [`Rounding`] if rounding on `f64` gave a result that fails its check, as
 /// [the module documentation](self#rounding) explains. That cannot happen on `i64`.
-pub fn shortest_paths<C: Cost>(instance: &Instance<'_, C>) -> Result<ShortestPathsOutcome<C>, Rounding> {
+pub fn shortest_paths<C: Cost + Copy>(instance: &Instance<'_, C>) -> Result<ShortestPathsOutcome<C>, Rounding> {
     let nodes = instance.network().node_count();
     let mut search = Search::new(instance);
     for pass in 1..=nodes {
@@ -167,7 +167,7 @@ pub(crate) enum PotentialsOutcome<C> {
 ///
 /// [`Rounding`] if rounding on `f64` gave a cycle that fails its check. On `i64` a cycle
 /// always passes.
-pub(crate) fn potentials<C: Cost>(instance: &Instance<'_, C>) -> Result<PotentialsOutcome<C>, Rounding> {
+pub(crate) fn potentials<C: Cost + Copy>(instance: &Instance<'_, C>) -> Result<PotentialsOutcome<C>, Rounding> {
     let nodes = instance.network().node_count();
     let mut search = Search::new(instance);
     search.distances.fill(C::ZERO);
@@ -233,7 +233,7 @@ enum Pass {
     BelowLimit(NodeId),
 }
 
-impl<'i, 'a, C: Cost> Search<'i, 'a, C> {
+impl<'i, 'a, C: Cost + Copy> Search<'i, 'a, C> {
     fn new(instance: &'i Instance<'a, C>) -> Self {
         let nodes = instance.network().node_count() as usize;
         let mut distances = vec![C::INFINITY; nodes];

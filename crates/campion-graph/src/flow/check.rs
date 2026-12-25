@@ -11,7 +11,7 @@ use crate::{ArcId, EdgeId, NodeId};
 /// Decides whether a claimed flow per edge is feasible, and returns its value, summed
 /// in ascending id order as the solver sums it. This does not prove the flow maximum:
 /// see [`Instance::check_cut`] for what does.
-impl<C: Cost> SolutionChecker for Instance<'_, C> {
+impl<C: Cost + Copy> SolutionChecker for Instance<'_, C> {
     type Cost = C;
     type Assignment = Vec<C>;
     type Violation = Violation;
@@ -25,7 +25,7 @@ impl<C: Cost> SolutionChecker for Instance<'_, C> {
     }
 }
 
-impl<C: Cost> Instance<'_, C> {
+impl<C: Cost + Copy> Instance<'_, C> {
     /// Checks that `flows` is a maximum flow and that `source_side` is a minimum cut, by
     /// confirming that the flow is feasible and that the two have the same value. The
     /// [module documentation](super#checking) says why that suffices. On `i64` this is a

@@ -27,7 +27,49 @@ pub use lex::Lex;
 /// Callers compare costs with the ordinary operators. The order is total on
 /// [valid](Cost::is_valid) costs, because `plus` and `minus` never turn valid
 /// costs into NaN.
-pub trait Cost: Copy + PartialOrd + Debug {
+///
+/// # Clone, not Copy
+///
+/// `Cost` requires [`Clone`] rather than [`Copy`], so that a cost may own
+/// heap storage. Code that keeps costs in working state updates them in
+/// place: [`plus_assign`](Cost::plus_assign) and
+/// [`minus_assign`](Cost::minus_assign) reuse the target's storage, and
+/// [`Clone::clone_from`] copies into storage that already exists. Once warm,
+/// a solver's cost moves, the trail that undoes them and its shared
+/// incumbent then allocate no storage for costs. The PBQP working graph moves
+/// costs in place, its trail keeps the slots of popped values for the next
+/// push, and its incumbent stores with `clone_from` and compares in place.
+/// Reads that compute a cost, such as a reparametrised cost, still return a
+/// new value. For a `Copy` type every clone is a plain copy, so none of this
+/// costs anything.
+///
+/// Code written for small scalar costs states `Copy` as an extra bound:
+/// campion-graph, campion-path-search, campion-flow and campion-clustering,
+/// [`HalvableCost`], campion-runner's recorded costs, the bindings, and in
+/// campion-pbqp the proof logs, VAC, the LAP clique slot and the file
+/// formats.
+///
+/// # Run-time widths
+///
+/// A cost type may fix its number of components when it makes a value
+/// rather than in its type, as a lexicographic cost on the heap does. Such a
+/// type follows these rules.
+///
+/// - [`ZERO`](Cost::ZERO) and [`INFINITY`](Cost::INFINITY) are constants, so
+///   they have no width. An operation reads a widthless value at the other
+///   operand's width: zero is the identity and equals the all-zero cost of
+///   every width, and infinity absorbs every cost and equals every infinite
+///   cost. [`components`](Cost::components) returns `Some(&[])` for a
+///   widthless value, so a test for a type with components still finds
+///   them. Callers rule out infinity first and then read missing components
+///   as 0.
+/// - All finite costs of one instance have the same width. A family checks
+///   this when it builds an instance and returns a typed error, as PBQP's
+///   `BuildError::MixedWidths` does.
+/// - Two values of different widths that meet later, in an operation or a
+///   comparison, are a bug in the caller, and the type panics in every
+///   build with a message that names both widths.
+pub trait Cost: Clone + PartialOrd + Debug {
     /// The cost of a free choice, and the identity of [`plus`](Cost::plus).
     const ZERO: Self;
 
@@ -35,11 +77,11 @@ pub trait Cost: Copy + PartialOrd + Debug {
     const INFINITY: Self;
 
     /// Returns whether this cost is [`INFINITY`](Cost::INFINITY).
-    fn is_infinite(self) -> bool;
+    fn is_infinite(&self) -> bool;
 
     /// Returns whether this cost is finite or infinity. NaN and negative
     /// infinity are not valid costs.
-    fn is_valid(self) -> bool;
+    fn is_valid(&self) -> bool;
 
     /// Adds two costs.
     ///
@@ -60,6 +102,48 @@ pub trait Cost: Copy + PartialOrd + Debug {
     /// call is a bug in the caller.
     fn minus(self, finite: Self) -> Self;
 
+    /// Returns whether this cost is the lowest finite cost, which finite sums
+    /// below it saturate to.
+    ///
+    /// ```
+    /// use campion_core::Cost;
+    ///
+    /// assert!(i64::MIN.is_lowest());
+    /// assert!(!(i64::MIN + 1).is_lowest());
+    /// ```
+    ///
+    /// The provided method doubles a clone: the lowest cost is the only
+    /// negative cost that doubling leaves unchanged. A type whose clone
+    /// allocates, or whose `plus` can panic, overrides it.
+    #[inline]
+    fn is_lowest(&self) -> bool {
+        *self < Self::ZERO && self.clone().plus(self.clone()) == *self
+    }
+
+    /// Adds `other` to this cost in place, as [`plus`](Cost::plus) does.
+    ///
+    /// The provided method computes `self.plus(other)` on clones, which
+    /// costs nothing for a `Copy` type. A type whose clone allocates
+    /// overrides it to reuse its own storage.
+    #[inline]
+    fn plus_assign(&mut self, other: &Self) {
+        *self = self.clone().plus(other.clone());
+    }
+
+    /// Subtracts the finite cost `finite` from this cost in place, as
+    /// [`minus`](Cost::minus) does.
+    ///
+    /// The provided method works on clones, as
+    /// [`plus_assign`](Cost::plus_assign) does.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `finite` is infinity, as [`minus`](Cost::minus) does.
+    #[inline]
+    fn minus_assign(&mut self, finite: &Self) {
+        *self = self.clone().minus(finite.clone());
+    }
+
     /// Subtracts the sum of two finite costs from this cost, `self − (a + b)`,
     /// saturating only the whole: a partial result that the whole brings back
     /// into range does not saturate.
@@ -67,8 +151,8 @@ pub trait Cost: Copy + PartialOrd + Debug {
     /// ```
     /// use campion_core::Cost;
     ///
-    /// assert_eq!(5_i64.minus_sum(i64::MIN + 10, i64::MAX - 20), 16);
-    /// assert!(i64::INFINITY.minus_sum(1, -1).is_infinite());
+    /// assert_eq!(5_i64.minus_sum(&(i64::MIN + 10), &(i64::MAX - 20)), 16);
+    /// assert!(i64::INFINITY.minus_sum(&1, &-1).is_infinite());
     /// ```
     ///
     /// On `i64` and `i128` the result is exact wherever the whole is a finite
@@ -86,11 +170,11 @@ pub trait Cost: Copy + PartialOrd + Debug {
     /// [`minus`](Cost::minus) does. The `i64` and `i128` implementations check
     /// this only in debug builds.
     #[inline]
-    fn minus_sum(self, a: Self, b: Self) -> Self {
-        if (a < Self::ZERO) == (b < Self::ZERO) {
-            self.minus(a).minus(b)
+    fn minus_sum(&self, a: &Self, b: &Self) -> Self {
+        if (*a < Self::ZERO) == (*b < Self::ZERO) {
+            self.clone().minus(a.clone()).minus(b.clone())
         } else {
-            self.minus(a.plus(b))
+            self.clone().minus(a.clone().plus(b.clone()))
         }
     }
 
@@ -114,11 +198,11 @@ impl Cost for i64 {
     const INFINITY: Self = i64::MAX;
 
     #[inline]
-    fn is_infinite(self) -> bool {
-        self == Self::INFINITY
+    fn is_infinite(&self) -> bool {
+        *self == Self::INFINITY
     }
 
-    fn is_valid(self) -> bool {
+    fn is_valid(&self) -> bool {
         true
     }
 
@@ -152,14 +236,14 @@ impl Cost for i64 {
     ///
     /// In debug builds, panics if `a` or `b` is infinity.
     #[inline]
-    fn minus_sum(self, a: Self, b: Self) -> Self {
+    fn minus_sum(&self, &a: &Self, &b: &Self) -> Self {
         debug_assert!(a != Self::INFINITY && b != Self::INFINITY, "cannot subtract infinity");
-        if self == Self::INFINITY {
+        if *self == Self::INFINITY {
             return Self::INFINITY;
         }
         match self.checked_sub(a).and_then(|partial| partial.checked_sub(b)) {
             Some(whole) => whole,
-            None => minus_sum_wide(self, a, b),
+            None => minus_sum_wide(*self, a, b),
         }
     }
 }
@@ -177,11 +261,11 @@ impl Cost for i128 {
     const INFINITY: Self = i128::MAX;
 
     #[inline]
-    fn is_infinite(self) -> bool {
-        self == Self::INFINITY
+    fn is_infinite(&self) -> bool {
+        *self == Self::INFINITY
     }
 
-    fn is_valid(self) -> bool {
+    fn is_valid(&self) -> bool {
         true
     }
 
@@ -212,14 +296,14 @@ impl Cost for i128 {
     ///
     /// In debug builds, panics if `a` or `b` is infinity.
     #[inline]
-    fn minus_sum(self, a: Self, b: Self) -> Self {
+    fn minus_sum(&self, &a: &Self, &b: &Self) -> Self {
         debug_assert!(a != Self::INFINITY && b != Self::INFINITY, "cannot subtract infinity");
-        if self == Self::INFINITY {
+        if *self == Self::INFINITY {
             return Self::INFINITY;
         }
         match self.checked_sub(a).and_then(|partial| partial.checked_sub(b)) {
             Some(whole) => whole,
-            None => minus_sum_sign_ordered(self, a, b),
+            None => minus_sum_sign_ordered(*self, a, b),
         }
     }
 }
@@ -243,12 +327,12 @@ impl Cost for f64 {
     // Compares rather than calling `f64::is_infinite`, which is also true for
     // negative infinity.
     #[inline]
-    fn is_infinite(self) -> bool {
-        self == Self::INFINITY
+    fn is_infinite(&self) -> bool {
+        *self == Self::INFINITY
     }
 
-    fn is_valid(self) -> bool {
-        !self.is_nan() && self != f64::NEG_INFINITY
+    fn is_valid(&self) -> bool {
+        !self.is_nan() && *self != f64::NEG_INFINITY
     }
 
     #[inline]
@@ -274,7 +358,7 @@ impl Cost for f64 {
 /// assert_eq!((-6_i64).half(), -3);
 /// assert_eq!(1.5_f64.half(), 0.75);
 /// ```
-pub trait HalvableCost: Cost {
+pub trait HalvableCost: Cost + Copy {
     /// Returns half of this cost.
     ///
     /// On `i64` the result is exact. On `f64` it is exact unless it is subnormal,
@@ -317,18 +401,28 @@ mod tests {
     /// Checks the rules that every cost type shares. `finite` holds negative,
     /// zero and positive costs.
     pub(super) fn assert_shared_rules<C: Cost>(finite: &[C]) {
-        for &cost in finite {
+        for cost in finite {
             assert!(cost.is_valid());
             assert!(!cost.is_infinite());
-            assert!(cost < C::INFINITY);
+            assert!(*cost < C::INFINITY);
 
-            assert!(C::INFINITY.plus(cost).is_infinite());
-            assert!(cost.plus(C::INFINITY).is_infinite());
-            assert!(C::INFINITY.minus(cost).is_infinite());
+            assert!(C::INFINITY.plus(cost.clone()).is_infinite());
+            assert!(cost.clone().plus(C::INFINITY).is_infinite());
+            assert!(C::INFINITY.minus(cost.clone()).is_infinite());
 
-            assert_eq!(cost.plus(C::ZERO), cost);
-            assert_eq!(C::ZERO.plus(cost), cost);
-            assert_eq!(cost.minus(C::ZERO), cost);
+            assert_eq!(cost.clone().plus(C::ZERO), *cost);
+            assert_eq!(C::ZERO.plus(cost.clone()), *cost);
+            assert_eq!(cost.clone().minus(C::ZERO), *cost);
+
+            let mut sum = cost.clone();
+            sum.plus_assign(&C::INFINITY);
+            assert!(sum.is_infinite());
+            sum.minus_assign(cost);
+            assert!(sum.is_infinite());
+            let mut difference = cost.clone();
+            difference.minus_assign(&C::ZERO);
+            difference.plus_assign(&C::ZERO);
+            assert_eq!(difference, *cost);
         }
         assert!(C::INFINITY.is_valid());
         assert!(C::INFINITY.plus(C::INFINITY).is_infinite());
@@ -363,71 +457,71 @@ mod tests {
 
     #[test]
     fn i64_minus_sum_is_exact_where_a_partial_result_overflows() {
-        assert_eq!(5_i64.minus_sum(i64::MIN + 10, i64::MAX - 20), 16);
-        assert_eq!(5_i64.minus_sum(i64::MAX - 20, i64::MIN + 10), 16);
+        assert_eq!(5_i64.minus_sum(&(i64::MIN + 10), &(i64::MAX - 20)), 16);
+        assert_eq!(5_i64.minus_sum(&(i64::MAX - 20), &(i64::MIN + 10)), 16);
     }
 
     #[test]
     fn i64_minus_sum_keeps_infinity() {
-        assert!(i64::INFINITY.minus_sum(i64::MAX - 1, i64::MIN).is_infinite());
+        assert!(i64::INFINITY.minus_sum(&(i64::MAX - 1), &i64::MIN).is_infinite());
     }
 
     #[test]
     fn i64_minus_sum_saturates_the_whole() {
-        assert!((i64::MAX - 1).minus_sum(-1, 0).is_infinite());
-        assert_eq!(i64::MIN.minus_sum(1, 1), i64::MIN);
+        assert!((i64::MAX - 1).minus_sum(&-1, &0).is_infinite());
+        assert_eq!(i64::MIN.minus_sum(&1, &1), i64::MIN);
     }
 
     #[test]
     #[cfg(debug_assertions)]
     #[should_panic(expected = "cannot subtract infinity")]
     fn i64_minus_sum_refuses_to_subtract_infinity() {
-        1_i64.minus_sum(0, i64::INFINITY);
+        1_i64.minus_sum(&0, &i64::INFINITY);
     }
 
     #[test]
     fn i128_minus_sum_is_exact_where_a_partial_result_overflows() {
-        assert_eq!(5_i128.minus_sum(i128::MIN + 10, i128::MAX - 20), 16);
-        assert_eq!(5_i128.minus_sum(i128::MAX - 20, i128::MIN + 10), 16);
+        assert_eq!(5_i128.minus_sum(&(i128::MIN + 10), &(i128::MAX - 20)), 16);
+        assert_eq!(5_i128.minus_sum(&(i128::MAX - 20), &(i128::MIN + 10)), 16);
         // The first partial result overflows near each end of the range.
-        assert_eq!((i128::MAX - 1).minus_sum(-2, 3), i128::MAX - 2);
-        assert_eq!((i128::MIN + 1).minus_sum(2, -5), i128::MIN + 4);
+        assert_eq!((i128::MAX - 1).minus_sum(&-2, &3), i128::MAX - 2);
+        assert_eq!((i128::MIN + 1).minus_sum(&2, &-5), i128::MIN + 4);
     }
 
     #[test]
     fn i128_minus_sum_keeps_infinity() {
-        assert!(i128::INFINITY.minus_sum(i128::MAX - 1, i128::MIN).is_infinite());
+        assert!(i128::INFINITY.minus_sum(&(i128::MAX - 1), &i128::MIN).is_infinite());
     }
 
     #[test]
     fn i128_minus_sum_saturates_the_whole() {
-        assert!((i128::MAX - 1).minus_sum(-1, 0).is_infinite());
-        assert!((i128::MAX - 1).minus_sum(-1, -1).is_infinite());
-        assert!(0_i128.minus_sum(i128::MIN + 1, -5).is_infinite());
-        assert_eq!(i128::MIN.minus_sum(1, 1), i128::MIN);
-        assert_eq!((-5_i128).minus_sum(i128::MAX - 1, 3), i128::MIN);
+        assert!((i128::MAX - 1).minus_sum(&-1, &0).is_infinite());
+        assert!((i128::MAX - 1).minus_sum(&-1, &-1).is_infinite());
+        assert!(0_i128.minus_sum(&(i128::MIN + 1), &-5).is_infinite());
+        assert_eq!(i128::MIN.minus_sum(&1, &1), i128::MIN);
+        assert_eq!((-5_i128).minus_sum(&(i128::MAX - 1), &3), i128::MIN);
     }
 
     #[test]
     #[cfg(debug_assertions)]
     #[should_panic(expected = "cannot subtract infinity")]
     fn i128_minus_sum_refuses_to_subtract_infinity() {
-        1_i128.minus_sum(0, i128::INFINITY);
+        1_i128.minus_sum(&0, &i128::INFINITY);
     }
 
     #[test]
     #[should_panic(expected = "cannot subtract infinity")]
     fn f64_minus_sum_refuses_to_subtract_infinity() {
-        1.0_f64.minus_sum(f64::INFINITY, -1.0);
+        1.0_f64.minus_sum(&f64::INFINITY, &-1.0);
     }
 
     #[test]
     fn f64_minus_sum_rounds_in_the_documented_order() {
         // Opposite signs: 1 − (1e16 + −1e16), where (1 − 1e16) + 1e16 is 0.
-        assert_eq!(1.0_f64.minus_sum(1e16, -1e16), 1.0);
+        assert_eq!(1.0_f64.minus_sum(&1e16, &-1e16), 1.0);
         // Equal signs: (1 − 2⁵³) − 1, where 1 − (2⁵³ + 1) is 1 − 2⁵³.
         let two_53 = 9_007_199_254_740_992.0_f64;
-        assert_eq!(1.0_f64.minus_sum(two_53, 1.0), -two_53);
+        assert_eq!(1.0_f64.minus_sum(&two_53, &1.0), -two_53);
     }
 
     #[test]
@@ -456,8 +550,8 @@ mod tests {
 
     #[test]
     fn f64_overflow_reaches_infinity() {
-        assert!(Cost::is_infinite(f64::MAX.plus(f64::MAX)));
-        assert!(Cost::is_infinite(f64::MAX.minus(f64::MIN)));
+        assert!(Cost::is_infinite(&f64::MAX.plus(f64::MAX)));
+        assert!(Cost::is_infinite(&f64::MAX.minus(f64::MIN)));
     }
 
     #[test]
@@ -470,7 +564,7 @@ mod tests {
     fn f64_nan_and_negative_infinity_are_invalid() {
         assert!(!f64::NAN.is_valid());
         assert!(!f64::NEG_INFINITY.is_valid());
-        assert!(!Cost::is_infinite(f64::NEG_INFINITY));
+        assert!(!Cost::is_infinite(&f64::NEG_INFINITY));
     }
 
     #[test]

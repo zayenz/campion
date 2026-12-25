@@ -124,23 +124,29 @@ impl<C: Cost> PartialOrd for SpillRatio<C> {
     /// compared exactly, component by component in `i128`.
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         let (Some(left), Some(right)) = (self.cost.components(), other.cost.components()) else {
-            return times(self.cost, other.degree).partial_cmp(&times(other.cost, self.degree));
+            return times(self.cost.clone(), other.degree).partial_cmp(&times(other.cost.clone(), self.degree));
         };
         let ordering = match (self.cost.is_infinite(), other.cost.is_infinite()) {
             (true, true) => Ordering::Equal,
             (true, false) => Ordering::Greater,
             (false, true) => Ordering::Less,
-            (false, false) => scaled(left, other.degree).cmp(scaled(right, self.degree)),
+            (false, false) => {
+                let width = left.len().max(right.len());
+                scaled(left, other.degree, width).cmp(scaled(right, self.degree, width))
+            }
         };
         Some(ordering)
     }
 }
 
-/// Returns each component times `factor`, exactly: a component is below 2⁶³
-/// in magnitude and `factor` below 2⁶⁴, so the product fits `i128`.
-fn scaled(components: &[i64], factor: usize) -> impl Iterator<Item = i128> + '_ {
+/// Returns each of `width` components times `factor`, exactly: a component is
+/// below 2⁶³ in magnitude and `factor` below 2⁶⁴, so the product fits `i128`.
+/// The components that a widthless cost lacks are zero.
+fn scaled(components: &[i64], factor: usize, width: usize) -> impl Iterator<Item = i128> + '_ {
     components
         .iter()
+        .chain(std::iter::repeat(&0))
+        .take(width)
         .map(move |&component| i128::from(component) * factor as i128)
 }
 
@@ -150,9 +156,9 @@ fn times<C: Cost>(cost: C, count: usize) -> C {
     let (mut product, mut power, mut count) = (C::ZERO, cost, count);
     while count > 0 {
         if count & 1 == 1 {
-            product = product.plus(power);
+            product = product.plus(power.clone());
         }
-        power = power.plus(power);
+        power = power.clone().plus(power);
         count >>= 1;
     }
     product
@@ -340,5 +346,14 @@ mod tests {
         assert!(ratio([1, -5], 1 << 20) > ratio(large, 1));
         assert!(ratio([i64::MAX, 0], 1 << 20) > ratio(large, 1));
         assert_eq!(ratio(large, 2), ratio([0, 1 << 46], 1));
+    }
+
+    #[test]
+    fn a_widthless_zero_ties_with_a_wide_zero() {
+        use crate::testing::heap_cost::HeapCost;
+
+        let ratio = |cost, degree| SpillRatio { cost, degree };
+        assert_eq!(ratio(HeapCost::ZERO, 1), ratio(HeapCost::new(&[0, 0]), 2));
+        assert!(ratio(HeapCost::ZERO, 1) < ratio(HeapCost::new(&[0, 1]), 2));
     }
 }

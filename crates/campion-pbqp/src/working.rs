@@ -261,7 +261,7 @@ impl<'g, C: Cost, O: Orientation> ReparametrisedMatrix<'g, C, O> {
             Side::First => own * matrix.cols() + other,
             Side::Second => other * matrix.cols() + own,
         };
-        reparametrised_entry(matrix.costs()[index], self.own_delta[own], self.other_delta[other])
+        reparametrised_entry(&matrix.costs()[index], &self.own_delta[own], &self.other_delta[other])
     }
 
     /// Returns the costs of `own` at this endpoint with each option of the
@@ -280,7 +280,7 @@ impl<'g, C: Cost, O: Orientation> ReparametrisedMatrix<'g, C, O> {
         ReparametrisedLine {
             costs,
             cols: matrix.cols(),
-            own_delta: self.own_delta[own],
+            own_delta: self.own_delta[own].clone(),
             other_delta: self.other_delta,
             orientation: PhantomData,
         }
@@ -330,7 +330,7 @@ impl<C: Cost, O: Orientation> ReparametrisedLine<'_, C, O> {
             Side::First => other,
             Side::Second => other * self.cols,
         };
-        reparametrised_entry(self.costs[index], self.own_delta, self.other_delta[other])
+        reparametrised_entry(&self.costs[index], &self.own_delta, &self.other_delta[other])
     }
 }
 
@@ -338,7 +338,7 @@ impl<C: Cost, O: Orientation> ReparametrisedLine<'_, C, O> {
 /// one expression that line and matrix reads share, so that both round
 /// alike on f64.
 #[inline]
-fn reparametrised_entry<C: Cost>(base: C, own_delta: C, other_delta: C) -> C {
+fn reparametrised_entry<C: Cost>(base: &C, own_delta: &C, other_delta: &C) -> C {
     let cost = base.minus_sum(own_delta, other_delta);
     debug_assert!(cost.is_infinite() || !base.is_infinite(), "an ∞ base cost stays ∞");
     cost
@@ -377,17 +377,26 @@ pub(crate) struct RangeFault {
 }
 
 impl RangeFault {
+    /// Returns the fault of the first of `first` and `second` that lies
+    /// beyond the working range.
+    #[inline]
+    fn of_either<C: Cost>(first: &C, second: &C) -> Option<Self> {
+        Self::of(first).or_else(|| Self::of(second))
+    }
+
     /// Returns the fault that storing `cost` would be: its first trailing
     /// component beyond W in magnitude. Returns `None` for a scalar cost,
     /// for ∞ and for a cost within the range.
     #[inline]
-    pub(crate) fn of<C: Cost>(cost: C) -> Option<Self> {
+    pub(crate) fn of<C: Cost>(cost: &C) -> Option<Self> {
         let components = cost.components()?;
         if cost.is_infinite() {
             return None;
         }
-        let position = components[1..]
+        // A widthless cost has no components at all.
+        let position = components
             .iter()
+            .skip(1)
             .position(|component| component.unsigned_abs() > WORKING_LIMIT)?;
         Some(Self {
             component: position + 1,
@@ -475,6 +484,11 @@ pub(crate) struct WorkingGraph<'a, C, Obs = NoObserver> {
     /// Whether each node is on `eliminations`.
     eliminated: Bitset,
     trail: Trail<C>,
+    /// Storage that a projection computes the reparametrised unary cost in,
+    /// to refile its node, reused so that a move allocates nothing for a
+    /// cost type whose values own heap storage. Not part of the graph's
+    /// state.
+    scratch: C,
     /// The cost moves since the journal started or history was last dropped,
     /// if the journal is enabled. Undo truncates it with the trail. History,
     /// like the feed: not part of the graph's state.
@@ -515,6 +529,7 @@ impl<C: PartialEq, Obs: PartialEq> PartialEq for WorkingGraph<'_, C, Obs> {
             eliminations,
             eliminated,
             trail,
+            scratch: _,
             journal: _,
             feed: _,
             next_inference: _,
@@ -584,7 +599,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         let (unary, unary_starts) = flat_unary_costs(instance);
         let buckets = Buckets::new(
             instance,
-            nodes().map(|node| highest(instance.vector(instance.node(node).costs()).iter().copied())),
+            nodes().map(|node| highest(instance.vector(instance.node(node).costs()).iter().cloned())),
         );
         Self {
             instance,
@@ -603,6 +618,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             eliminations: Vec::new(),
             eliminated: Bitset::new(instance.node_count()),
             trail: Trail::default(),
+            scratch: C::ZERO,
             journal: None,
             feed: ChangeFeed::default(),
             next_inference: InferenceId::FIRST,
@@ -645,6 +661,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             eliminations,
             eliminated,
             trail: _,
+            scratch: _,
             journal,
             feed,
             next_inference,
@@ -665,11 +682,12 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             unary: unary.clone(),
             unary_starts: unary_starts.clone(),
             projected: projected.clone(),
-            constant: *constant,
+            constant: constant.clone(),
             buckets: buckets.clone(),
             eliminations: eliminations.clone(),
             eliminated: eliminated.clone(),
             trail: Trail::default(),
+            scratch: C::ZERO,
             journal: journal.as_ref().map(|_| Vec::new()),
             feed: feed.fork(),
             next_inference: *next_inference,
@@ -768,7 +786,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     /// Returns c₀, the cost every assignment pays whatever it chooses, in the
     /// normalised scale of the instance.
     pub(crate) fn constant(&self) -> C {
-        self.constant
+        self.constant.clone()
     }
 
     /// Returns the eliminated nodes, oldest first.
@@ -784,7 +802,9 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     /// not, in O(1).
     #[inline]
     pub(crate) fn unary_cost(&self, node: NodeId, option: usize) -> C {
-        self.unary[self.unary_index(node, option)].minus(self.projected[node.0])
+        self.unary[self.unary_index(node, option)]
+            .clone()
+            .minus(self.projected[node.0].clone())
     }
 
     /// Returns the reparametrised unary costs c̃ of the options of `node`,
@@ -793,7 +813,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     pub(crate) fn unary_costs(&self, node: NodeId) -> UnaryCosts<'_, C> {
         UnaryCosts {
             raw: &self.unary[self.unary_starts[node.0]..self.unary_starts[node.0 + 1]],
-            projected: self.projected[node.0],
+            projected: self.projected[node.0].clone(),
         }
     }
 
@@ -815,7 +835,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         self.domains[node.0].iter().fold(start, |range, option| {
             let cost = self.unary_cost(node, option);
             UnaryCostRange {
-                least: if cost < range.least { cost } else { range.least },
+                least: if cost < range.least { cost.clone() } else { range.least },
                 largest: if cost > range.largest { cost } else { range.largest },
             }
         })
@@ -924,23 +944,21 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     ///
     /// Panics if `amount` is negative or ∞.
     pub(crate) fn project_unary(&mut self, node: NodeId, amount: C) {
-        assert_movable(amount);
+        assert_movable(&amount);
         if amount == C::ZERO {
             return;
         }
-        let projected = self.projected[node.0];
-        let constant = self.constant;
-        let (projected_after, constant_after) = (projected.plus(amount), constant.plus(amount));
-        if self.record_range_fault(&[projected_after, constant_after]) {
-            return;
-        }
-        self.projected[node.0] = projected_after;
-        self.constant = constant_after;
         self.trail.push(Change::UnaryProjected {
             node,
-            projected,
-            constant,
+            projected: &self.projected[node.0],
+            constant: &self.constant,
         });
+        self.projected[node.0].plus_assign(&amount);
+        self.constant.plus_assign(&amount);
+        if let Some(fault) = RangeFault::of_either(&self.projected[node.0], &self.constant) {
+            self.reject_latest_move(fault);
+            return;
+        }
         self.record_move(CostMove::UnaryProjected { node, amount });
     }
 
@@ -965,7 +983,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         if !self.observer.is_active() {
             return true;
         }
-        let (constant, unary) = (self.constant, self.unary_cost(node, option));
+        let (constant, unary) = (self.constant.clone(), self.unary_cost(node, option));
         // The explanation borrows the edge tables, so the event cannot go
         // through `emit`.
         let tables = EdgeTables {
@@ -1133,7 +1151,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     /// change has touched since.
     pub(crate) fn refile_with_largest(&mut self, node: NodeId, largest: C) {
         debug_assert_eq!(largest, self.largest_unary_cost(node), "a stale largest cost");
-        self.file(node, self.buckets.bucket_holding(largest));
+        self.file(node, self.buckets.bucket_holding(&largest));
     }
 
     /// Returns every node that may have a live option whose reparametrised
@@ -1200,7 +1218,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         self.feed.drop_history();
         self.trail.drop_all();
         self.emit(EventKind::HistoryDropped {
-            constant: self.constant,
+            constant: self.constant.clone(),
         });
         self.journal.as_mut().map(std::mem::take)
     }
@@ -1253,36 +1271,44 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             journal.truncate(mark.moves);
         }
         while self.trail.len() > mark.trail {
-            match self.trail.pop().expect("the trail is longer than the mark") {
-                Change::OptionRemoved { node, option } => self.domains[node.0].insert(option),
-                Change::EdgeDisconnected { edge, positions } => self.reconnect(edge, positions),
-                Change::EdgeCreated => self.remove_created_edge(),
-                Change::NodeEliminated => {
-                    let elimination = self.eliminations.pop().expect("each elimination is on the stack");
-                    self.eliminated.remove(elimination.node.0);
-                }
-                Change::EdgeMoved {
-                    edge,
-                    side,
-                    option,
-                    delta,
-                    unary,
-                } => {
-                    let delta_index = self.delta_index(edge, side, option);
-                    let unary_index = self.unary_index(self.endpoint(edge, side), option);
-                    self.deltas[delta_index] = delta;
-                    self.unary[unary_index] = unary;
-                }
-                Change::UnaryProjected {
-                    node,
-                    projected,
-                    constant,
-                } => {
-                    self.projected[node.0] = projected;
-                    self.constant = constant;
-                }
-                Change::Refiled { node, previous } => self.buckets.file(node, previous),
+            self.undo_latest();
+        }
+    }
+
+    /// Pops the latest change off the trail and undoes it. A cost move
+    /// copies its saved values back into the storage that it changed.
+    // Forced inline into `undo_to`, as `Trail::pop` is.
+    #[inline(always)]
+    fn undo_latest(&mut self) {
+        match self.trail.pop().expect("the trail holds a change") {
+            Change::OptionRemoved { node, option } => self.domains[node.0].insert(option),
+            Change::EdgeDisconnected { edge, positions } => self.reconnect(edge, positions),
+            Change::EdgeCreated => self.remove_created_edge(),
+            Change::NodeEliminated => {
+                let elimination = self.eliminations.pop().expect("each elimination is on the stack");
+                self.eliminated.remove(elimination.node.0);
             }
+            Change::EdgeMoved {
+                edge,
+                side,
+                option,
+                delta,
+                unary,
+            } => {
+                let delta_index = self.delta_index(edge, side, option);
+                let unary_index = self.unary_index(self.endpoint(edge, side), option);
+                self.deltas[delta_index].clone_from(self.trail.value(delta));
+                self.unary[unary_index].clone_from(self.trail.value(unary));
+            }
+            Change::UnaryProjected {
+                node,
+                projected,
+                constant,
+            } => {
+                self.projected[node.0].clone_from(self.trail.value(projected));
+                self.constant.clone_from(self.trail.value(constant));
+            }
+            Change::Refiled { node, previous } => self.buckets.file(node, previous),
         }
     }
 
@@ -1296,7 +1322,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     /// `side` endpoint: [`project_edge`](Self::project_edge) and
     /// [`extend_edge`](Self::extend_edge).
     fn move_edge_cost(&mut self, edge: GraphEdge, side: Side, option: usize, direction: Direction, amount: C) {
-        assert_movable(amount);
+        assert_movable(&amount);
         if amount == C::ZERO {
             return;
         }
@@ -1304,34 +1330,48 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         let node = self.endpoint(edge, side);
         let delta_index = self.delta_index(edge, side, option);
         let unary_index = self.unary_index(node, option);
-        let (delta, unary) = (self.deltas[delta_index], self.unary[unary_index]);
-        let (delta_after, unary_after) = match direction {
-            Direction::Project => (delta.plus(amount), unary.plus(amount)),
-            Direction::Extend => (delta.minus(amount), unary.minus(amount)),
-        };
-        // The builder bounds every assignment's cost, but repeated moves can
-        // still push Δ, and the unary costs that hold it, to the end of the
-        // range, where a saturated value would silently change costs.
-        assert!(
-            stays_in_range(delta, delta_after) && stays_in_range(unary, unary_after),
-            "moving {amount:?} would take a cost to the end of its range"
+        let position = self.trail.len();
+        // The values before the move go on the trail, which undoes the move
+        // below if its results are out of range.
+        let was_infinite = (
+            self.deltas[delta_index].is_infinite(),
+            self.unary[unary_index].is_infinite(),
         );
-        if self.record_range_fault(&[delta_after, unary_after]) {
-            return;
-        }
-        (self.deltas[delta_index], self.unary[unary_index]) = (delta_after, unary_after);
-        self.feed
-            .record(self.trail.len(), direction.graph_change(edge, side, option));
         self.trail.push(Change::EdgeMoved {
             edge,
             side,
             option,
-            delta,
-            unary,
+            delta: &self.deltas[delta_index],
+            unary: &self.unary[unary_index],
         });
+        let (delta, unary) = (&mut self.deltas[delta_index], &mut self.unary[unary_index]);
+        match direction {
+            Direction::Project => {
+                delta.plus_assign(&amount);
+                unary.plus_assign(&amount);
+            }
+            Direction::Extend => {
+                delta.minus_assign(&amount);
+                unary.minus_assign(&amount);
+            }
+        }
+        // The builder bounds every assignment's cost, but repeated moves can
+        // still push Δ, and the unary costs that hold it, to the end of the
+        // range, where a saturated value would silently change costs.
+        if !(stays_in_range(was_infinite.0, delta) && stays_in_range(was_infinite.1, unary)) {
+            self.undo_latest();
+            panic!("moving {amount:?} would take a cost to the end of its range");
+        }
+        if let Some(fault) = RangeFault::of_either(delta, unary) {
+            self.reject_latest_move(fault);
+            return;
+        }
+        self.feed.record(position, direction.graph_change(edge, side, option));
         // A projection raises a unary cost, which the node's bucket must hold.
         if direction == Direction::Project && self.domains[node.0].contains(option) {
-            let bucket = self.buckets.bucket_holding(self.unary_cost(node, option));
+            self.scratch.clone_from(&self.unary[unary_index]);
+            self.scratch.minus_assign(&self.projected[node.0]);
+            let bucket = self.buckets.bucket_holding(&self.scratch);
             if bucket > self.buckets.bucket(node) {
                 self.file(node, bucket);
             }
@@ -1341,19 +1381,26 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
 
     /// Records the fault of the first of `costs` that lies beyond the
     /// [working range](self#working-range), unless the graph holds a fault
-    /// already, and returns whether one did.
-    fn record_range_fault(&mut self, costs: &[C]) -> bool {
-        let Some(fault) = costs.iter().find_map(|&cost| RangeFault::of(cost)) else {
-            return false;
-        };
+    /// already.
+    fn record_range_fault(&mut self, costs: &[C]) {
+        if let Some(fault) = costs.iter().find_map(RangeFault::of) {
+            self.range_fault.get_or_insert(fault);
+        }
+    }
+
+    /// Undoes the latest change, a cost move whose result lies beyond the
+    /// working range as `fault` says, and records the fault unless the graph
+    /// holds one already.
+    #[cold]
+    fn reject_latest_move(&mut self, fault: RangeFault) {
+        self.undo_latest();
         self.range_fault.get_or_insert(fault);
-        true
     }
 
     /// Lists `cost_move` in the move journal, if it is enabled, and emits it.
     fn record_move(&mut self, cost_move: CostMove<C>) {
         if let Some(journal) = &mut self.journal {
-            journal.push(cost_move);
+            journal.push(cost_move.clone());
         }
         self.emit(EventKind::CostMoved(cost_move));
     }
@@ -1436,7 +1483,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         self.slots.pop();
         let span = self.delta_spans.pop().expect("each edge has Δ");
         debug_assert!(
-            self.deltas[span.first..].iter().all(|&delta| delta == C::ZERO),
+            self.deltas[span.first..].iter().all(|delta| *delta == C::ZERO),
             "a created edge has no moved cost"
         );
         self.deltas.truncate(span.first);
@@ -1584,24 +1631,18 @@ fn push_zero_deltas<C: Cost>(deltas: &mut Vec<C>, instance: &Instance<C>, first:
     }
 }
 
+/// Returns whether a cost that is `after` a move, and was infinite before it
+/// exactly when `was_infinite`, has not saturated: ∞ stays ∞, and a finite
+/// cost reaches neither ∞ nor the lowest finite cost.
+fn stays_in_range<C: Cost>(was_infinite: bool, after: &C) -> bool {
+    was_infinite || !(after.is_infinite() || after.is_lowest())
+}
+
 /// Checks that `amount` can be moved: cost moves are finite and their
 /// direction is in the operation, so amounts are never negative.
-/// Returns whether a cost that was `before` can be `after` without having
-/// saturated: ∞ stays ∞, and a finite cost reaches neither ∞ nor the lowest
-/// finite cost.
-fn stays_in_range<C: Cost>(before: C, after: C) -> bool {
-    before.is_infinite() || !(after.is_infinite() || is_lowest(after))
-}
-
-/// Returns whether `cost` is the lowest finite cost, the only negative cost
-/// that doubling leaves unchanged, because sums below it saturate to it.
-fn is_lowest<C: Cost>(cost: C) -> bool {
-    cost < C::ZERO && cost.plus(cost) == cost
-}
-
-fn assert_movable<C: Cost>(amount: C) {
+fn assert_movable<C: Cost>(amount: &C) {
     assert!(
-        !amount.is_infinite() && amount >= C::ZERO,
+        !amount.is_infinite() && *amount >= C::ZERO,
         "a moved amount must be finite and non-negative"
     );
 }
@@ -1712,12 +1753,19 @@ impl PartialEq for Origin {
 /// The edge tables of a graph, borrowed apart from its other fields, so that
 /// a removal's evidence can be read from them while the observer is borrowed
 /// mutably.
-#[derive(Clone, Copy)]
 struct EdgeTables<'g, C> {
     instance: &'g Instance<C>,
     merged: &'g MergedEdges<C>,
     created: &'g [Arc<CreatedEdge<C>>],
 }
+
+impl<C> Clone for EdgeTables<'_, C> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<C> Copy for EdgeTables<'_, C> {}
 
 impl<'g, C: Cost> EdgeTables<'g, C> {
     /// Returns the first and the second endpoint of `edge`, without looking
@@ -1897,8 +1945,8 @@ fn sum_of_matrices<C: Cost>(instance: &Instance<C>, sources: &[EdgeId]) -> Matri
     let first = matrices.next().expect("a merged edge has sources");
     let mut costs = first.costs().to_vec();
     for matrix in matrices {
-        for (sum, &cost) in zip(&mut costs, matrix.costs()) {
-            *sum = sum.plus(cost);
+        for (sum, cost) in zip(&mut costs, matrix.costs()) {
+            sum.plus_assign(cost);
         }
     }
     Matrix::new(first.rows(), first.cols(), costs)
@@ -1916,7 +1964,7 @@ impl<C: Cost> UnaryCosts<'_, C> {
     /// Returns c̃ of `option`, as [`WorkingGraph::unary_cost`] computes it.
     #[inline]
     pub(crate) fn cost(&self, option: usize) -> C {
-        self.raw[option].minus(self.projected)
+        self.raw[option].clone().minus(self.projected.clone())
     }
 }
 
@@ -1962,7 +2010,7 @@ mod tests {
     const MAX_OPTIONS: usize = 4;
 
     /// A cost type the tests build instances of from drawn i64 costs.
-    trait TestCost: Cost {
+    trait TestCost: Cost + Copy {
         /// The sum of an assignment's cost terms, as the checks compare it.
         type Sum: PartialEq + std::fmt::Debug;
 
@@ -2078,11 +2126,11 @@ mod tests {
         builder.build().unwrap()
     }
 
-    fn graph_edges<C: Cost>(graph: &WorkingGraph<'_, C>) -> impl Iterator<Item = GraphEdge> {
+    fn graph_edges<C: Cost + Copy>(graph: &WorkingGraph<'_, C>) -> impl Iterator<Item = GraphEdge> {
         (0..graph.edge_count()).map(GraphEdge)
     }
 
-    fn assignments<C: Cost>(instance: &Instance<C>) -> Vec<Assignment> {
+    fn assignments<C: Cost + Copy>(instance: &Instance<C>) -> Vec<Assignment> {
         let mut assignments = vec![vec![]];
         for index in 0..instance.node_count() {
             let options = 0..instance.domain_size(NodeId::new(index));
@@ -2095,7 +2143,7 @@ mod tests {
     }
 
     /// The sum over the instance's normalised edge matrices.
-    fn instance_edge_cost<C: Cost>(instance: &Instance<C>, assignment: &[usize]) -> C {
+    fn instance_edge_cost<C: Cost + Copy>(instance: &Instance<C>, assignment: &[usize]) -> C {
         instance.edges().iter().fold(C::ZERO, |sum, edge| {
             let cost = instance
                 .matrix(edge.matrix())
@@ -2105,7 +2153,7 @@ mod tests {
     }
 
     /// The terms of the instance's normalised unary costs and edge matrices.
-    fn normalised_terms<C: Cost>(instance: &Instance<C>, assignment: &[usize]) -> Vec<C> {
+    fn normalised_terms<C: Cost + Copy>(instance: &Instance<C>, assignment: &[usize]) -> Vec<C> {
         let unary = (0..instance.node_count()).map(|index| {
             let costs = instance.vector(instance.node(NodeId::new(index)).costs());
             costs[assignment[index]]
@@ -2130,7 +2178,7 @@ mod tests {
 
     /// The terms c₀, the reparametrised unary costs and the reparametrised
     /// matrices of every edge, connected or not.
-    fn reparametrised_terms<C: Cost>(graph: &WorkingGraph<'_, C>, assignment: &[usize]) -> Vec<C> {
+    fn reparametrised_terms<C: Cost + Copy>(graph: &WorkingGraph<'_, C>, assignment: &[usize]) -> Vec<C> {
         let unary = (0..graph.node_count()).map(|index| graph.unary_cost(NodeId::new(index), assignment[index]));
         let edges = graph_edges(graph).map(|edge| {
             let (first, second) = graph.endpoints(edge);
@@ -2143,7 +2191,7 @@ mod tests {
 
     /// Returns each created edge of `graph` with the matrix it was created
     /// with, given those matrices oldest first.
-    fn created_edges<'m, C: Cost>(
+    fn created_edges<'m, C: Cost + Copy>(
         graph: &WorkingGraph<'_, C>,
         created: &'m [Matrix<C>],
     ) -> impl Iterator<Item = (GraphEdge, &'m Matrix<C>)> {
@@ -2201,7 +2249,7 @@ mod tests {
     /// Checks the adjacency lists and oriented matrices against a
     /// recomputation from the live edges, the instance and the `created`
     /// matrices, oldest first.
-    fn assert_adjacency_matches<C: Cost>(graph: &WorkingGraph<'_, C>, created: &[Matrix<C>]) {
+    fn assert_adjacency_matches<C: Cost + Copy>(graph: &WorkingGraph<'_, C>, created: &[Matrix<C>]) {
         let mut expected = vec![Vec::new(); graph.node_count()];
         for edge in graph_edges(graph).filter(|&edge| graph.is_live(edge)) {
             let (first, second) = graph.endpoints(edge);
@@ -2234,7 +2282,7 @@ mod tests {
     /// Checks every entry of the matrix of `entry` read from `node` against
     /// the sum of its sources, or the matrix it was created with, oriented by
     /// which endpoint `node` is.
-    fn assert_oriented_matrix<C: Cost, O: Orientation>(
+    fn assert_oriented_matrix<C: Cost + Copy, O: Orientation>(
         graph: &WorkingGraph<'_, C>,
         created: &[Matrix<C>],
         node: NodeId,
@@ -2527,7 +2575,7 @@ mod tests {
     /// move journal since `start` holds more than the `made` moves before it.
     /// Checks that a move of a positive amount that was not applied recorded
     /// a range fault.
-    fn is_applied<C: Cost>(
+    fn is_applied<C: Cost + Copy>(
         graph: &WorkingGraph<'_, C>,
         start: Mark,
         made: usize,
@@ -2540,17 +2588,19 @@ mod tests {
 
     /// Checks that every Δ entry, stored unary cost, projected amount and c₀
     /// lies within the working range.
-    fn assert_within_working_range<C: Cost>(graph: &WorkingGraph<'_, C>) -> Result<(), TestCaseError> {
+    fn assert_within_working_range<C: Cost + Copy>(graph: &WorkingGraph<'_, C>) -> Result<(), TestCaseError> {
         let stored = (graph.deltas.iter().chain(&graph.unary).chain(&graph.projected)).chain([&graph.constant]);
         for &cost in stored {
-            prop_assert_eq!(RangeFault::of(cost), None, "at {:?}", cost);
+            prop_assert_eq!(RangeFault::of(&cost), None, "at {:?}", cost);
         }
         Ok(())
     }
 
     /// Checks that the bucket index names each node among the nodes that
     /// reach its largest live reparametrised unary cost.
-    fn assert_buckets_reach_every_largest_cost<C: Cost>(graph: &WorkingGraph<'_, C>) -> Result<(), TestCaseError> {
+    fn assert_buckets_reach_every_largest_cost<C: Cost + Copy>(
+        graph: &WorkingGraph<'_, C>,
+    ) -> Result<(), TestCaseError> {
         for node in (0..graph.node_count()).map(NodeId::new) {
             let largest = highest(graph.domain(node).iter().map(|option| graph.unary_cost(node, option)));
             prop_assert!(graph.nodes_reaching(largest).contains(node.index()), "at {:?}", node);
@@ -2558,7 +2608,7 @@ mod tests {
         Ok(())
     }
 
-    fn pick_live_edge<C: Cost>(graph: &WorkingGraph<'_, C>, index: Index) -> Option<GraphEdge> {
+    fn pick_live_edge<C: Cost + Copy>(graph: &WorkingGraph<'_, C>, index: Index) -> Option<GraphEdge> {
         let live: Vec<GraphEdge> = graph_edges(graph).filter(|&edge| graph.is_live(edge)).collect();
         (!live.is_empty()).then(|| *index.get(&live))
     }
@@ -3021,5 +3071,38 @@ mod tests {
         graph.remove_option(NodeId::new(0), 1, Reason::ANY_DECISION);
 
         graph.drop_history();
+    }
+
+    /// Once warm, cost moves, their undo and their replay allocate nothing
+    /// for a cost type whose values own heap storage.
+    #[test]
+    fn moves_undo_and_replay_reuse_storage() {
+        use crate::testing::heap_cost::{HeapCost, allocations_in};
+
+        let cost = |first, second| HeapCost::new(&[first, second]);
+        let mut builder = Instance::builder();
+        let first = builder.add_node(vec![cost(3, 1), cost(5, 0)]).unwrap();
+        let second = builder.add_node(vec![cost(2, 2), cost(4, 1)]).unwrap();
+        let matrix = builder
+            .add_matrix(2, 2, vec![cost(1, 0), cost(2, 1), cost(0, 3), cost(1, 1)])
+            .unwrap();
+        builder.add_edge(first, second, matrix).unwrap();
+        let instance = builder.build().unwrap();
+        let mut graph = WorkingGraph::new(&instance);
+        let edge = GraphEdge(0);
+        let round = |graph: &mut WorkingGraph<'_, HeapCost>, [projected, extended, unary]: [HeapCost; 3]| {
+            let mark = graph.mark();
+            graph.project_edge(edge, Side::First, 0, projected);
+            graph.extend_edge(edge, Side::Second, 1, extended);
+            graph.project_unary(first, unary);
+            graph.undo_to(mark);
+        };
+        let amounts = || [cost(1, 0), cost(1, 0), cost(1, 0)];
+        // The first round gives the zero Δ entries, c₀ and the trail slots
+        // storage, the second the slots that saved widthless values.
+        round(&mut graph, amounts());
+        round(&mut graph, amounts());
+        let amounts = amounts();
+        assert_eq!(allocations_in(|| round(&mut graph, amounts)), 0);
     }
 }

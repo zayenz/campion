@@ -33,7 +33,7 @@ const SORT_LIMIT: usize = 64;
 /// assert_eq!(forest.weight, 3);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn filter_kruskal<C: Cost>(graph: &Graph, weights: &[C]) -> Result<Forest<C>, ForestError> {
+pub fn filter_kruskal<C: Cost + Copy>(graph: &Graph, weights: &[C]) -> Result<Forest<C>, ForestError> {
     let instance = Instance::new(graph, weights)?;
     let order = |first: &EdgeId, second: &EdgeId| instance.edge_order(*first, *second);
     let mut candidates = instance.candidates();

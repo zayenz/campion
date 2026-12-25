@@ -1,6 +1,8 @@
 //! Brute-force oracles and instance strategies that the propagation and
 //! search tests share.
 
+pub(crate) mod heap_cost;
+
 use campion_core::Cost;
 use proptest::prelude::*;
 

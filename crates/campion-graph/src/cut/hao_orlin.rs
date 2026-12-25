@@ -31,7 +31,7 @@ use crate::{ArcId, EdgeId, NodeId};
 /// assert_eq!(network.check(&claimed), Ok(()));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn hao_orlin<C: Cost>(network: &Network<'_, C>) -> CutOutcome<C> {
+pub fn hao_orlin<C: Cost + Copy>(network: &Network<'_, C>) -> CutOutcome<C> {
     let side = match reach_along_infinite_arcs(network) {
         InfiniteReach::Everywhere { edges } => return CutOutcome::Infeasible { edges },
         InfiniteReach::Closed { side } => side,
@@ -63,7 +63,7 @@ enum InfiniteReach {
 /// that the forward search misses gives the side it does not reach, and one that the
 /// backward search misses gives the side it does reach. If neither misses a node, the
 /// two trees of the searches connect every node to every other.
-fn reach_along_infinite_arcs<C: Cost>(network: &Network<'_, C>) -> InfiniteReach {
+fn reach_along_infinite_arcs<C: Cost + Copy>(network: &Network<'_, C>) -> InfiniteReach {
     let forward = InfiniteSearch::from_first_node(network, ArcDirection::Forward);
     if forward.reached.contains(&false) {
         let side = forward.reached.iter().map(|&reached| !reached).collect();
@@ -96,7 +96,7 @@ struct InfiniteSearch {
 
 impl InfiniteSearch {
     /// Searches from node 0 along infinite arcs followed in `direction`.
-    fn from_first_node<C: Cost>(network: &Network<'_, C>, direction: ArcDirection) -> Self {
+    fn from_first_node<C: Cost + Copy>(network: &Network<'_, C>, direction: ArcDirection) -> Self {
         let graph = network.graph();
         let mut reached = vec![false; network.node_count() as usize];
         let mut tree = Vec::new();
@@ -124,7 +124,7 @@ impl InfiniteSearch {
 
 /// Returns the total capacity of the edges that enter the side of `true`, in ascending
 /// id order. No infinite edge crosses the sides this module finds.
-fn crossing_total<C: Cost>(network: &Network<'_, C>, side: &[bool]) -> C {
+fn crossing_total<C: Cost + Copy>(network: &Network<'_, C>, side: &[bool]) -> C {
     let is_directed = network.is_directed();
     let crosses = |&[tail, head]: &[NodeId; 2]| {
         let (is_tail_inside, is_head_inside) = (side[tail.index()], side[head.index()]);
@@ -210,7 +210,7 @@ struct Run<'a, C> {
     threshold: usize,
 }
 
-impl<'a, C: Cost> Run<'a, C> {
+impl<'a, C: Cost + Copy> Run<'a, C> {
     /// Sets up a run of `orientation`. Each infinite capacity counts as 2T, where T is
     /// [the total of the finite ones](super#range), and on reversed arcs each edge's
     /// capacity lies on its backward arc.

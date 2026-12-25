@@ -107,7 +107,7 @@ enum FlowSolver {
     PushRelabel,
 }
 
-impl<C: campion_core::Cost> FlowSolvers<C> {
+impl<C: campion_core::Cost + Copy> FlowSolvers<C> {
     fn new() -> Self {
         Self {
             dinic: flow::FlowWorkspace::new(),

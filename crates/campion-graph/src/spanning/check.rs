@@ -17,7 +17,7 @@ use crate::{EdgeId, UnionFind};
 /// The cost is summed in id order, however the claim is ordered, so an `f64`
 /// solver must add in that order to pass the exact comparison in
 /// [`SolutionChecker::check`].
-impl<C: Cost> SolutionChecker for Instance<'_, C> {
+impl<C: Cost + Copy> SolutionChecker for Instance<'_, C> {
     type Cost = C;
     type Assignment = Vec<EdgeId>;
     type Violation = Violation;
@@ -38,7 +38,7 @@ impl<C: Cost> SolutionChecker for Instance<'_, C> {
     }
 }
 
-impl<C: Cost> Instance<'_, C> {
+impl<C: Cost + Copy> Instance<'_, C> {
     /// Returns the sets that `claimed` joins, if it is a forest of usable edges.
     fn sets_of_forest(&self, claimed: &[EdgeId]) -> Result<UnionFind, Violation> {
         let mut sets = UnionFind::new(self.graph.node_count());

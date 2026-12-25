@@ -96,7 +96,7 @@ use crate::single_source::{Cycle, Instance, LongestPaths, Network, ShortestPaths
 ///
 /// A [`Cycle`] of edges of finite weight, if the graph has one, which
 /// [`Instance::check_cycle`] confirms.
-pub fn shortest_paths<C: Cost>(instance: &Instance<'_, C>) -> Result<ShortestPaths<C>, Cycle> {
+pub fn shortest_paths<C: Cost + Copy>(instance: &Instance<'_, C>) -> Result<ShortestPaths<C>, Cycle> {
     let order = topological_order(instance)?;
     Ok(relax_in_order(instance, &order))
 }
@@ -108,7 +108,7 @@ pub fn shortest_paths<C: Cost>(instance: &Instance<'_, C>) -> Result<ShortestPat
 ///
 /// A [`Cycle`] of edges of finite weight, if the graph has one, which
 /// [`Instance::check_cycle`] confirms.
-pub fn longest_paths<C: Cost>(instance: &Instance<'_, C>) -> Result<LongestPaths<C>, Cycle> {
+pub fn longest_paths<C: Cost + Copy>(instance: &Instance<'_, C>) -> Result<LongestPaths<C>, Cycle> {
     let negated_weights = instance.negated_weights();
     let ShortestPaths { distances, parents } = shortest_paths(&instance.reweighted(&negated_weights))?;
     let lengths = distances
@@ -120,7 +120,7 @@ pub fn longest_paths<C: Cost>(instance: &Instance<'_, C>) -> Result<LongestPaths
 
 /// Returns the nodes in an order that runs every edge of finite weight forward, or a cycle
 /// of such edges, the lowest self-loop first.
-fn topological_order<C: Cost>(instance: &Instance<'_, C>) -> Result<Vec<NodeId>, Cycle> {
+fn topological_order<C: Cost + Copy>(instance: &Instance<'_, C>) -> Result<Vec<NodeId>, Cycle> {
     let weights = instance.weights();
     let network = instance.network();
     let finite_edges = || {
@@ -179,7 +179,7 @@ fn topological_order<C: Cost>(instance: &Instance<'_, C>) -> Result<Vec<NodeId>,
 
 /// Relaxes the arcs out of each node at a finite distance, taking the nodes in `order`,
 /// which runs every arc of finite weight forward.
-fn relax_in_order<C: Cost>(instance: &Instance<'_, C>, order: &[NodeId]) -> ShortestPaths<C> {
+fn relax_in_order<C: Cost + Copy>(instance: &Instance<'_, C>, order: &[NodeId]) -> ShortestPaths<C> {
     let network = instance.network();
     let weights = instance.weights();
     let nodes = network.node_count() as usize;

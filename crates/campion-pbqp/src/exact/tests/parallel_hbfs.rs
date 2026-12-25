@@ -10,7 +10,7 @@ const PHBFS: Config = Config::PHBFS_WDEG_EDAC;
 
 /// Solves with parallel HBFS on `count` threads under `stop` below the root
 /// and `limits`.
-fn solve_parallel<C: ExactCost>(instance: &Instance<C>, count: usize, stop: Stop, limits: Limits) -> Solved<C> {
+fn solve_parallel<C: ExactCost + Copy>(instance: &Instance<C>, count: usize, stop: Stop, limits: Limits) -> Solved<C> {
     let inputs = Inputs {
         limits,
         threads: threads(count),
@@ -22,7 +22,7 @@ fn solve_parallel<C: ExactCost>(instance: &Instance<C>, count: usize, stop: Stop
 /// Checks that parallel HBFS proves the brute-force optimum on 1, 2 and 4
 /// threads, with the root certificate of sequential HBFS: every worker
 /// propagates its root under the same bound.
-fn check_parallel_optimum<C: ExactCost>(instance: &Instance<C>) -> Result<(), TestCaseError> {
+fn check_parallel_optimum<C: ExactCost + Copy>(instance: &Instance<C>) -> Result<(), TestCaseError> {
     let expected = optimum(instance);
     let sequential = solve_default(instance, Config::HBFS_WDEG_EDAC);
     for count in [1, 2, 4] {

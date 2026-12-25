@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-128"
 key = "clone-costs"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 blocked_by = ["pbqp-126", "pbqp-141"]
@@ -35,12 +35,22 @@ The specification answers what a fixed K gets for free. `Cost::ZERO` and `Cost::
 
 ## Done when
 
-- [ ] campion-core's `Cost` docs specify, for a run-time-width cost, the meaning of `ZERO` and `INFINITY` without a width, the typed rejection of mixed widths at instance construction, and how PBQP's working state, trail and incumbent reuse component storage so that a move allocates nothing.
-- [ ] `Cost` requires `Clone`; generic code in other crates that relies on `Copy` states `Copy` explicitly, and the docs say how hot paths avoid clones for `Copy` types and which crates still require `Copy`.
-- [ ] A test-only cost type that is `Clone` but not `Copy` solves generated PBQP instances through the exact solvers, heuristics and checker, and agrees with i64 in status and cost.
-- [ ] benchmarks/pbqp-gap.toml and the lexicographic pbqp-layout entries give identical node counts for deterministic runs that finish before the limit; unfinished searches are compared under the same node budget. Retired instructions and allocation counts on fixed i64 and `Lex<K>` cases are recorded before and after on equal work, and i64 stays within noise.
+- [x] campion-core's `Cost` docs specify, for a run-time-width cost, the meaning of `ZERO` and `INFINITY` without a width, the typed rejection of mixed widths at instance construction, and how PBQP's working state, trail and incumbent reuse component storage so that a move allocates nothing.
+- [x] `Cost` requires `Clone`; generic code in other crates that relies on `Copy` states `Copy` explicitly, and the docs say how hot paths avoid clones for `Copy` types and which crates still require `Copy`.
+- [x] A test-only cost type that is `Clone` but not `Copy` solves generated PBQP instances through the exact solvers, heuristics and checker, and agrees with i64 in status and cost.
+- [x] benchmarks/pbqp-gap.toml and the lexicographic pbqp-layout entries give identical node counts for deterministic runs that finish before the limit; unfinished searches are compared under the same node budget. Retired instructions and allocation counts on fixed i64 and `Lex<K>` cases are recorded before and after on equal work, and i64 stays within noise.
 
 ## Validation
 
 - Run `just check`.
 - Run `just bench` on benchmarks/pbqp-gap.toml and the lexicographic pbqp-layout entries from a clean checkout, one run at a time, as the brief's load rule allows.
+
+## Result
+
+Cost requires Clone instead of Copy, so a cost can own heap storage. The Cost docs and ADR 0012 specify widthless zero and infinity, the typed rejection of mixed widths at construction, the panic when two widths meet later, and in-place reuse of cost storage by moves, undo, trail and incumbent. Code that needs Copy states it. A test-only heap cost runs the PBQP solvers and checker. Results, node counts and allocation counts are unchanged; retired instructions change by -0.3% to +1.1% on i64 under a node budget (+1.4% in one full CELAR6-SUB1 run), -2.4% to -3.2% on Lex and +0.2% to +0.4% on i128.
+
+Validation:
+
+- just rust, just python and just cpp: exit 0 (315 Rust test binaries, 929 Python tests, 19/19 ctests; generated headers unchanged)
+- Instruction, node and allocation counts recomputed independently from the raw logs in campion-evidence/campion/pbqp-128
+- Each regression test for widthless costs fails without its fix

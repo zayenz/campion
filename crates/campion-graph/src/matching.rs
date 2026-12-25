@@ -515,7 +515,7 @@ pub fn minimum_weight_perfect_matching<C: HalvableCost>(
 }
 
 /// Negates the finite `weights`. An infinite weight stays, so its edge stays absent.
-fn negated<C: Cost>(weights: &[C]) -> Vec<C> {
+fn negated<C: Cost + Copy>(weights: &[C]) -> Vec<C> {
     let negate = |&weight: &C| {
         if weight.is_infinite() {
             weight

@@ -124,7 +124,7 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserv
                         ..setup
                     },
                     assumptions,
-                    root_cutoff,
+                    root_cutoff: root_cutoff.clone(),
                     reports: report_sender.clone(),
                 };
                 let order = order.clone();
@@ -253,14 +253,14 @@ impl<'m, 'a, C: ExactCost, S: NodeOrder + Clone, O: SearchObserver<C>> Rounds<'m
         }
         self.view.refresh();
         let upper_bound = self.view.upper_bound();
-        let top = C::pruning_top(upper_bound, self.setup.settings.epsilon);
+        let top = C::pruning_top(upper_bound.clone(), self.setup.settings.epsilon);
         let nodes_left = self.control.nodes_left();
         let most = nodes_left.map_or(self.lanes.len(), |left| {
             usize::try_from(left).map_or(self.lanes.len(), |left| left.min(self.lanes.len()))
         });
         let mut leases = Vec::with_capacity(most);
         while leases.len() < most {
-            match self.pool.take(upper_bound, top) {
+            match self.pool.take(upper_bound.clone(), top.clone()) {
                 Take::Lease(lease) => leases.push(lease),
                 // Between rounds no lease is outstanding, so the pool is
                 // exhausted once nothing is queued.
@@ -294,10 +294,14 @@ impl<'m, 'a, C: ExactCost, S: NodeOrder + Clone, O: SearchObserver<C>> Rounds<'m
     pub(super) fn merge(&mut self, reports: Vec<TaskReport<C, S>>) {
         for report in reports {
             if let Some(solution) = report.solution {
-                let is_accepted = self.view.incumbent().offer(solution.cost, &solution.assignment);
+                let is_accepted = self.view.incumbent().offer(solution.cost.clone(), &solution.assignment);
                 if is_accepted && !self.observer.is_stop_requested() {
-                    self.view
-                        .report_solution(solution.cost, &solution.assignment, self.setup.worker, self.observer);
+                    self.view.report_solution(
+                        solution.cost.clone(),
+                        &solution.assignment,
+                        self.setup.worker,
+                        self.observer,
+                    );
                 }
             }
             self.pool.merge(report.probe);
@@ -426,7 +430,7 @@ impl<C: ExactCost, S: NodeOrder> Worker<'_, '_, C, S> {
         for task in tasks {
             if root.is_none() {
                 // Only a range fault stops a worker's own control.
-                root = search.propagate_root(self.root_cutoff);
+                root = search.propagate_root(self.root_cutoff.clone());
             }
             let report = match &root {
                 Some(root) => explore(&mut search, &incumbent, root, task),
@@ -465,7 +469,7 @@ fn explore<C: ExactCost, S: NodeOrder>(
     incumbent.reset(
         round_incumbent
             .as_deref()
-            .map(|best| (best.cost, best.assignment.as_slice())),
+            .map(|best| (best.cost.clone(), best.assignment.as_slice())),
     );
     let first_epoch = incumbent.epoch();
     let first_node = search.nodes();

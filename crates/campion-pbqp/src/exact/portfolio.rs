@@ -576,11 +576,14 @@ impl<'o, C: ExactCost, O: Observer<C> + ?Sized> Coordinator<'o, C, O> {
 
     /// Passes on a solution better than every one passed on before.
     fn on_solution(&mut self, cost: C, assignment: &[usize]) {
-        let is_improvement = self.best.is_none_or(|best| self.direction.is_better(cost, best));
+        let is_improvement = self
+            .best
+            .clone()
+            .is_none_or(|best| self.direction.is_better(cost.clone(), best));
         if self.is_stopped || !is_improvement {
             return;
         }
-        self.best = Some(cost);
+        self.best = Some(cost.clone());
         let flow = self.observer.on_solution(cost, assignment);
         self.stop_on_break(flow.is_break());
     }
@@ -595,13 +598,16 @@ impl<'o, C: ExactCost, O: Observer<C> + ?Sized> Coordinator<'o, C, O> {
             return;
         }
         // A bound is tighter when it is worse as a cost: higher when minimising.
-        let is_tightening = self
-            .tightest
-            .is_none_or(|tightest| self.direction.is_better(tightest.bound, bound) || worker == tightest.worker);
+        let is_tightening = self.tightest.as_ref().is_none_or(|tightest| {
+            self.direction.is_better(tightest.bound.clone(), bound.clone()) || worker == tightest.worker
+        });
         if !is_tightening {
             return;
         }
-        self.tightest = Some(TightenedBound { bound, worker });
+        self.tightest = Some(TightenedBound {
+            bound: bound.clone(),
+            worker,
+        });
         let flow = self.observer.on_bound(bound);
         self.stop_on_break(flow.is_break());
     }
@@ -664,7 +670,7 @@ struct Remote<C> {
     sender: Sender<Message<C>>,
 }
 
-impl<C: Copy> SearchObserver<C> for Remote<C> {
+impl<C: Clone> SearchObserver<C> for Remote<C> {
     fn observe(&mut self, event: SearchEvent<'_, C>) {
         let progress = match event.kind {
             SearchEventKind::Solution { cost, assignment } => Progress::Solution {
@@ -705,9 +711,9 @@ fn combine<C: ExactCost>(
     control: &Control,
 ) -> Solved<C> {
     let direction = instance.direction();
-    let solution = incumbent
-        .best()
-        .map(|best| CoreSolution::new(best.assignment.clone(), best.cost).expect("the incumbent holds finite costs"));
+    let solution = incumbent.best().map(|best| {
+        CoreSolution::new(best.assignment.clone(), best.cost.clone()).expect("the incumbent holds finite costs")
+    });
     let proved = reports
         .iter()
         .map(|solved| &solved.report.outcome)
@@ -724,15 +730,17 @@ fn combine<C: ExactCost>(
                 .iter()
                 .filter_map(|solved| solved.report.outcome.bound())
                 .reduce(|tightest, bound| {
-                    if direction.is_better(tightest, bound) {
+                    if direction.is_better(tightest.clone(), bound.clone()) {
                         bound
                     } else {
                         tightest
                     }
                 });
-            let value = match (&solution, tightest) {
+            let value = match (&solution, tightest.clone()) {
                 // A bound past the solution's cost is clamped to it.
-                (Some(solution), Some(bound)) if direction.is_better(solution.cost(), bound) => Some(solution.cost()),
+                (Some(solution), Some(bound)) if direction.is_better(solution.cost(), bound.clone()) => {
+                    Some(solution.cost())
+                }
                 _ => tightest,
             };
             let bound = value.map(Bound::from);

@@ -473,7 +473,7 @@ impl Serialize for CostValue {
 }
 
 /// A cost type that a record can hold.
-pub trait RecordedCost: Cost {
+pub trait RecordedCost: Cost + Copy {
     /// The name of this type in a record.
     const TYPE: &'static str;
 
@@ -490,7 +490,7 @@ impl RecordedCost for i64 {
     const TYPE: &'static str = "i64";
 
     fn to_value(self) -> CostValue {
-        if Cost::is_infinite(self) {
+        if Cost::is_infinite(&self) {
             CostValue::Infinite
         } else {
             CostValue::Integer(self.into())
@@ -502,7 +502,7 @@ impl RecordedCost for i128 {
     const TYPE: &'static str = "i128";
 
     fn to_value(self) -> CostValue {
-        if Cost::is_infinite(self) {
+        if Cost::is_infinite(&self) {
             CostValue::Infinite
         } else {
             CostValue::Integer(self)
@@ -515,7 +515,7 @@ impl RecordedCost for f64 {
 
     fn to_value(self) -> CostValue {
         assert!(self.is_valid(), "solver bug: {self} is not a valid cost");
-        if Cost::is_infinite(self) {
+        if Cost::is_infinite(&self) {
             CostValue::Infinite
         } else {
             CostValue::Float(self)

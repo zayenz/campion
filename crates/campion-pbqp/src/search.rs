@@ -158,10 +158,12 @@ pub(crate) mod substitution;
 use std::sync::Arc;
 
 use bucket_elimination::{BucketLimits, Buckets};
-use clique_slot::{CliqueSlot, SlotValue};
+use clique_slot::{Slot, SlotValue};
 pub(crate) use control::Control;
 pub use decision::Decision;
 pub(crate) use incumbent::{Incumbent, SharedCost, Solution};
+#[cfg(test)]
+pub(crate) use incumbent::{is_above_locked, load_locked, store_locked};
 use substitution::Substitution;
 
 use crate::bitset::Bitset;
@@ -404,7 +406,7 @@ struct Record<C> {
 
 /// The working graph, engine and decisions of one search, with checkpoints
 /// into its history.
-pub(crate) struct SearchState<'a, C, Obs = NoObserver> {
+pub(crate) struct SearchState<'a, C: PruningTop, Obs = NoObserver> {
     graph: WorkingGraph<'a, C, Obs>,
     engine: Engine<C>,
     settings: Settings,
@@ -424,7 +426,7 @@ pub(crate) struct SearchState<'a, C, Obs = NoObserver> {
     level: DecisionLevel,
     next_history: u64,
     /// The LAP clique slot, once selected.
-    slot: Option<CliqueSlot<C>>,
+    slot: Option<C::Slot>,
     /// The restrictions adopted from other workers of the solve.
     restrictions: Restrictions<C>,
 }
@@ -547,7 +549,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     /// guard, leaving the state unchanged.
     pub(crate) fn propagate(&mut self, upper_bound: C, stop: Stop) -> Result<Outcome, StateError<C>> {
         self.check_open()?;
-        self.check_upper_bound(upper_bound)?;
+        self.check_upper_bound(upper_bound.clone())?;
         self.impose_restrictions();
         Ok(self.run(upper_bound, stop))
     }
@@ -566,7 +568,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
         };
         restrictions.keys.insert(position, key);
         if restriction.guard.cutoff < restrictions.least_guard {
-            restrictions.least_guard = restriction.guard.cutoff;
+            restrictions.least_guard = restriction.guard.cutoff.clone();
         }
         restrictions.adopted.push(restriction);
         true
@@ -635,7 +637,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
             mark: self.graph.mark(),
             decision_count: self.decisions.len(),
             is_failed,
-            cutoff: self.cutoff,
+            cutoff: self.cutoff.clone(),
             level: self.level,
             restrictions_in_force: self.restrictions.in_force,
         });
@@ -669,7 +671,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
             decision_count: self.decisions.len(),
             elimination_count: graph.eliminations().len(),
             status: self.status,
-            cutoff: self.cutoff,
+            cutoff: self.cutoff.clone(),
             restrictions_in_force: self.restrictions.in_force,
         };
         Ok(SearchState {
@@ -680,7 +682,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
             decisions: self.decisions.clone(),
             assumption_count: self.assumption_count,
             status: self.status,
-            cutoff: self.cutoff,
+            cutoff: self.cutoff.clone(),
             checkpoints: Vec::new(),
             owner: Arc::new(Owner),
             next_serial: 0,
@@ -739,7 +741,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
             decision_count: self.decisions.len(),
             elimination_count: self.graph.eliminations().len(),
             status: Status::Stable,
-            cutoff: self.cutoff,
+            cutoff: self.cutoff.clone(),
             restrictions_in_force: self.restrictions.in_force,
         };
         self.start_local_history();
@@ -775,7 +777,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
         };
         let nodes = assigned.iter().enumerate().filter_map(|(node, &option)| {
             let costs = instance.vector(instance.node(NodeId::new(node)).costs());
-            option.map(|option| costs[option])
+            option.map(|option| costs[option].clone())
         });
         let edges = instance.edges().iter().filter_map(|edge| {
             let row = assigned[edge.first().index()]?;
@@ -792,12 +794,12 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     /// Refuses unless the state is stable.
     pub(crate) fn select_clique_slot(&mut self) -> Result<(), StateError<C>> {
         self.check_stable()?;
-        self.slot = Some(CliqueSlot::select(&self.graph));
+        self.slot = Some(C::Slot::select(&self.graph));
         Ok(())
     }
 
     /// Returns the clique slot, if one was selected.
-    pub(crate) fn clique_slot(&self) -> Option<&CliqueSlot<C>> {
+    pub(crate) fn clique_slot(&self) -> Option<&C::Slot> {
         self.slot.as_ref()
     }
 
@@ -816,9 +818,9 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     /// cutoff or the least adopted guard, leaving the state unchanged.
     pub(crate) fn evaluate_clique_slot(&mut self, upper_bound: C, stop: Stop) -> Result<SlotOutcome<C>, StateError<C>> {
         self.check_stable()?;
-        self.check_upper_bound(upper_bound)?;
-        self.cutoff = upper_bound;
-        let top = C::pruning_top(upper_bound, self.settings.epsilon);
+        self.check_upper_bound(upper_bound.clone())?;
+        self.cutoff = upper_bound.clone();
+        let top = C::pruning_top(upper_bound.clone(), self.settings.epsilon);
         loop {
             let Some(slot) = &mut self.slot else {
                 return Ok(SlotOutcome::Stable {
@@ -836,7 +838,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
                 self.status = Status::Failed;
                 return Ok(SlotOutcome::Failed { blamed: None });
             }
-            slot.record_forced_prunes(&self.graph, floor, top);
+            slot.record_forced_prunes(&self.graph, floor.clone(), top.clone());
             if slot.pruned().is_empty() {
                 return Ok(SlotOutcome::Stable { floor });
             }
@@ -846,7 +848,8 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
                 if self.graph.is_observed() && self.graph.domain(node).contains(option) {
                     self.graph.report_clique_slot(slot.forced_evidence(node, option));
                 }
-                self.graph.remove_option(node, option, Reason::CliqueBound { top });
+                self.graph
+                    .remove_option(node, option, Reason::CliqueBound { top: top.clone() });
                 has_empty_domain |= self.graph.domain(node).count() == 0;
             }
             // The engine may not notice a domain that a removal emptied.
@@ -854,7 +857,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
                 self.status = Status::Failed;
                 return Ok(SlotOutcome::Failed { blamed: None });
             }
-            let outcome = self.run(upper_bound, stop);
+            let outcome = self.run(upper_bound.clone(), stop);
             let slot = self.slot.as_mut().expect("the slot was evaluated");
             match outcome {
                 Outcome::Stable => {}
@@ -916,14 +919,16 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     /// least adopted guard, beyond which a restriction might not hold.
     fn check_upper_bound(&self, upper_bound: C) -> Result<(), StateError<C>> {
         if upper_bound > self.cutoff {
-            return Err(StateError::RelaxedCutoff { in_force: self.cutoff });
+            return Err(StateError::RelaxedCutoff {
+                in_force: self.cutoff.clone(),
+            });
         }
         self.check_guards(upper_bound)
     }
 
     /// Returns an error if `upper_bound` is above the least adopted guard.
     fn check_guards(&self, upper_bound: C) -> Result<(), StateError<C>> {
-        let least_guard = self.restrictions.least_guard;
+        let least_guard = self.restrictions.least_guard.clone();
         if upper_bound > least_guard {
             return Err(StateError::RelaxedCutoff { in_force: least_guard });
         }
@@ -935,11 +940,17 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     /// removed.
     fn impose_restrictions(&mut self) {
         let restrictions = &mut self.restrictions;
-        for &Restriction { node, option, guard } in &restrictions.adopted[restrictions.in_force..] {
+        for &Restriction {
+            node,
+            option,
+            ref guard,
+        } in &restrictions.adopted[restrictions.in_force..]
+        {
             if self.graph.is_eliminated(node) || !self.graph.domain(node).contains(option) {
                 continue;
             }
-            self.graph.remove_option(node, option, Reason::Shared { guard });
+            self.graph
+                .remove_option(node, option, Reason::Shared { guard: guard.clone() });
             let empties = self.graph.domain(node).count() == 0;
             let had_empty_domain = matches!(self.status, Status::Pending { has_empty_domain: true });
             self.status = Status::Pending {
@@ -985,10 +996,10 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     /// `upper_bound`.
     fn run_engine(&mut self, upper_bound: C, stop: Stop) -> Outcome {
         if upper_bound < self.cutoff {
-            self.cutoff = upper_bound;
+            self.cutoff = upper_bound.clone();
         }
         let top = C::pruning_top(upper_bound, self.settings.epsilon);
-        let result = self.engine.run(&mut self.graph, stop, top);
+        let result = self.engine.run(&mut self.graph, stop, top.clone());
         // A run that faulted may also have wiped out or pushed c₀ past the
         // top, which an unsound state does not show.
         if self.graph.range_fault().is_some() {
@@ -1009,7 +1020,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     /// Undoes to the checkpoint record at `index`, and drops every later one.
     fn restore(&mut self, index: usize) {
         self.checkpoints.truncate(index + 1);
-        let record = self.checkpoints[index];
+        let record = self.checkpoints[index].clone();
         self.graph.undo_to(record.mark);
         self.decisions.truncate(record.decision_count);
         self.status = if record.is_failed {

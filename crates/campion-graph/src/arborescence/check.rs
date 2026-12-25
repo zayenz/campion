@@ -12,7 +12,7 @@ use crate::{EdgeId, NodeId, UnionFind};
 /// Confirms that a list of edges is an arborescence of the instance and returns its
 /// weight, summed in the list's order. This says nothing about minimality, which
 /// [`Instance::check_optimal`] tests.
-impl<C: Cost> SolutionChecker for Instance<'_, C> {
+impl<C: Cost + Copy> SolutionChecker for Instance<'_, C> {
     type Cost = C;
     type Assignment = Vec<EdgeId>;
     type Violation = Violation;
@@ -26,7 +26,7 @@ impl<C: Cost> SolutionChecker for Instance<'_, C> {
     }
 }
 
-impl<C: Cost> Instance<'_, C> {
+impl<C: Cost + Copy> Instance<'_, C> {
     /// Checks that `edges` is a minimum arborescence, with `duals` as the certificate.
     /// The [module documentation](super#checking) gives the conditions and says why they
     /// suffice. On `i64` this is a proof, and on `f64` only when the weights and the duals
@@ -172,7 +172,7 @@ impl<C: Cost> Instance<'_, C> {
 /// the other, so it moves up, and a walk leaving a top set goes past the end. They meet at
 /// the lowest set holding both, or past the end if there is none, and everything the
 /// walk from `head` left on the way holds `head` and not `tail`.
-fn paid<C: Cost>(sets: &[DualSet<C>], tail: NodeId, head: NodeId) -> C {
+fn paid<C: Cost + Copy>(sets: &[DualSet<C>], tail: NodeId, head: NodeId) -> C {
     let parent = |set: usize| sets[set].parent.unwrap_or(sets.len());
     let (mut from, mut to) = (tail.index(), head.index());
     let mut total = C::ZERO;

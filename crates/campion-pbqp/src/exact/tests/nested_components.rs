@@ -253,7 +253,7 @@ proptest! {
 
 /// An instance from the unary costs of its nodes and its edges, each a
 /// pair of nodes with a row-major cost matrix.
-fn build<C: Cost + 'static>(unary: &[Vec<C>], edges: &[(usize, usize, Vec<C>)]) -> Instance<C> {
+fn build<C: Cost + Copy + 'static>(unary: &[Vec<C>], edges: &[(usize, usize, Vec<C>)]) -> Instance<C> {
     let mut builder = Instance::builder();
     let nodes: Vec<NodeId> = unary
         .iter()
@@ -354,7 +354,7 @@ fn two_levels(seed: u64) -> Instance<i64> {
 }
 
 /// [`two_levels`] in the cost type that `to_cost` converts to.
-fn two_levels_in<C: Cost + 'static>(seed: u64, to_cost: fn(i64) -> C) -> Instance<C> {
+fn two_levels_in<C: Cost + Copy + 'static>(seed: u64, to_cost: fn(i64) -> C) -> Instance<C> {
     let mut next = seeded_costs(seed);
     let mut matrix = || vec![1 + next() % 9, 0, 0, 1 + next() % 9];
     let mut edges = Vec::new();

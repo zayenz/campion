@@ -24,7 +24,7 @@ const I128_LIMIT: f64 = 170_141_183_460_469_231_731_687_303_715_884_105_728.0;
 
 /// A cost type that instance files can hold: `i64`, `i128`, `f64` or
 /// [`Lex`]. Only the `.pbqp` format holds `Lex` costs.
-pub trait FileCost: Cost + Conversion {}
+pub trait FileCost: Cost + Copy + Conversion {}
 
 impl FileCost for i64 {}
 impl FileCost for i128 {}
@@ -57,7 +57,7 @@ impl CostFormat {
 
 /// The conversions behind [`FileCost`]. This trait sits in a private module, so
 /// nothing outside the crate can implement `FileCost`.
-pub trait Conversion: Cost {
+pub trait Conversion: Cost + Copy {
     /// Returns the scale of an instance read from `format`, where `requested`
     /// is the scale the caller asked for.
     fn target_digits(format: CostFormat, requested: Option<u32>) -> u32;
@@ -163,7 +163,7 @@ impl Conversion for i64 {
     }
 
     fn finite_sum(self, other: Self) -> Option<Self> {
-        self.checked_add(other).filter(|sum| !Cost::is_infinite(*sum))
+        self.checked_add(other).filter(|sum| !Cost::is_infinite(sum))
     }
 
     fn parse_finite(token: &str, format: CostFormat, digits: u32) -> Result<Self, ReadErrorKind> {
@@ -203,7 +203,7 @@ impl Conversion for i128 {
     }
 
     fn finite_sum(self, other: Self) -> Option<Self> {
-        self.checked_add(other).filter(|sum| !Cost::is_infinite(*sum))
+        self.checked_add(other).filter(|sum| !Cost::is_infinite(sum))
     }
 
     fn parse_finite(token: &str, format: CostFormat, digits: u32) -> Result<Self, ReadErrorKind> {

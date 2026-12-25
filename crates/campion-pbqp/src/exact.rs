@@ -356,6 +356,8 @@ impl ExactCost for i64 {}
 impl ExactCost for i128 {}
 impl<const K: usize> ExactCost for Lex<K> {}
 impl ExactCost for f64 {}
+#[cfg(test)]
+impl ExactCost for crate::testing::heap_cost::HeapCost {}
 
 #[expect(
     private_bounds,
@@ -374,7 +376,6 @@ mod sealed {
     use crate::model::Instance;
     use crate::propagation::virtual_arc_consistency::IntegerCost;
     use crate::propagation::{PruningTop, Stop};
-    use crate::search::clique_slot::CliqueSlot;
     use crate::search::{Outcome, SearchState, SharedCost};
     use crate::working::{Observer, WorkingGraph};
 
@@ -383,10 +384,8 @@ mod sealed {
     pub trait Sealed: PruningTop + SharedCost + GainCost {
         /// Returns the certificate of the graph's c₀ plus the clique slot's
         /// last value, if it has one, for a certified cost type.
-        fn root_certificate<Obs>(
-            graph: &WorkingGraph<'_, Self, Obs>,
-            slot: Option<&CliqueSlot<Self>>,
-        ) -> Option<Certificate>;
+        fn root_certificate<Obs>(graph: &WorkingGraph<'_, Self, Obs>, slot: Option<&Self::Slot>)
+        -> Option<Certificate>;
 
         /// Returns the bound that `certificate` proves in the caller's scale
         /// of an instance whose offset is `offset`, with the certificate.
@@ -436,7 +435,7 @@ mod sealed {
     impl Sealed for i64 {
         fn root_certificate<Obs>(
             graph: &WorkingGraph<'_, Self, Obs>,
-            slot: Option<&CliqueSlot<Self>>,
+            slot: Option<&Self::Slot>,
         ) -> Option<Certificate> {
             let certificate = graph.certificate()?;
             match slot {
@@ -486,7 +485,7 @@ mod sealed {
     impl Sealed for i128 {
         fn root_certificate<Obs>(
             _graph: &WorkingGraph<'_, Self, Obs>,
-            _slot: Option<&CliqueSlot<Self>>,
+            _slot: Option<&Self::Slot>,
         ) -> Option<Certificate> {
             None
         }
@@ -529,7 +528,7 @@ mod sealed {
     impl<const K: usize> Sealed for Lex<K> {
         fn root_certificate<Obs>(
             _graph: &WorkingGraph<'_, Self, Obs>,
-            _slot: Option<&CliqueSlot<Self>>,
+            _slot: Option<&Self::Slot>,
         ) -> Option<Certificate> {
             None
         }
@@ -571,6 +570,49 @@ mod sealed {
 
         fn unscale_bound(_bound: Self, _scale: NonZeroU32) -> Self {
             unreachable!("lexicographic instances are never scaled for VAC")
+        }
+    }
+
+    /// The test cost type, which has no certificate and no VAC, as [`Lex`].
+    #[cfg(test)]
+    impl Sealed for crate::testing::heap_cost::HeapCost {
+        fn root_certificate<Obs>(
+            _graph: &WorkingGraph<'_, Self, Obs>,
+            _slot: Option<&Self::Slot>,
+        ) -> Option<Certificate> {
+            None
+        }
+
+        fn certified_bound(_certificate: Certificate, _offset: Self) -> Bound<Self, Certificate> {
+            unreachable!("heap-cost solves have no certificate")
+        }
+
+        const SATURATES: bool = true;
+
+        const SPLITS: bool = true;
+
+        fn rises_enough(before: Self, after: Self) -> bool {
+            Lex::rises_enough(before.to_lex(), after.to_lex())
+        }
+
+        fn scaled(_instance: &Instance<Self>, _scale: NonZeroU32) -> Result<Instance<Self>, SolveError> {
+            Err(SolveError::VacNeedsIntegerCosts)
+        }
+
+        fn enforce_vac<Obs: Observer<Self>>(
+            _state: &mut SearchState<'_, Self, Obs>,
+            _upper_bound: Self,
+            _stop: Stop,
+        ) -> Outcome {
+            unreachable!("heap-cost instances are never scaled for VAC")
+        }
+
+        fn scale_cutoff(_upper_bound: Self, _scale: NonZeroU32) -> Self {
+            unreachable!("heap-cost instances are never scaled for VAC")
+        }
+
+        fn unscale_bound(_bound: Self, _scale: NonZeroU32) -> Self {
+            unreachable!("heap-cost instances are never scaled for VAC")
         }
     }
 
@@ -656,7 +698,7 @@ mod sealed {
     impl Sealed for f64 {
         fn root_certificate<Obs>(
             _graph: &WorkingGraph<'_, Self, Obs>,
-            _slot: Option<&CliqueSlot<Self>>,
+            _slot: Option<&Self::Slot>,
         ) -> Option<Certificate> {
             None
         }

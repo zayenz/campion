@@ -409,7 +409,11 @@ fn the_oracle_never_returns_an_infinite_total() {
 // Filter-Kruskal and Prim.
 
 /// Asserts that all three algorithms return `expected`.
-fn assert_all_return<C: Cost + PartialEq>(graph: &Graph, weights: &[C], expected: Result<Forest<C>, ForestError>) {
+fn assert_all_return<C: Cost + Copy + PartialEq>(
+    graph: &Graph,
+    weights: &[C],
+    expected: Result<Forest<C>, ForestError>,
+) {
     assert_eq!(minimum_spanning_forest(graph, weights), expected, "Kruskal");
     assert_eq!(filter_kruskal(graph, weights), expected, "Filter-Kruskal");
     assert_eq!(prim(graph, weights), expected, "Prim");

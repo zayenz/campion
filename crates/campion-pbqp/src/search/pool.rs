@@ -147,7 +147,7 @@ impl<D: Copy, C: Cost> Pool<D, C> {
     pub(crate) fn close_pruned(&mut self, upper_bound: C, top: C) {
         if self.open.least_bound().is_some_and(|least| least >= top) {
             while self.open.pop().is_some() {}
-            self.least_cutoff = lower(self.least_cutoff, upper_bound);
+            self.least_cutoff = lower(self.least_cutoff.clone(), upper_bound);
         }
     }
 
@@ -169,8 +169,8 @@ impl<D: Copy, C: Cost> Pool<D, C> {
                 self.prefixes.push_open(&mut self.paths, &mut self.open, opened);
             }
         }
-        self.abandoned = lower(self.abandoned, probe.abandoned);
-        self.least_cutoff = lower(self.least_cutoff, probe.cutoff);
+        self.abandoned = lower(self.abandoned.clone(), probe.abandoned);
+        self.least_cutoff = lower(self.least_cutoff.clone(), probe.cutoff);
     }
 
     /// Ends the lease `id` of a worker that explored nothing, and queues its
@@ -202,8 +202,11 @@ impl<D: Copy, C: Cost> Pool<D, C> {
             C::INFINITY
         };
         let queued = self.open.least_bound().unwrap_or(C::INFINITY);
-        self.leases.iter().map(|leased| leased.bound).fold(
-            lower(lower(root, queued), lower(self.abandoned, self.least_cutoff)),
+        self.leases.iter().map(|leased| leased.bound.clone()).fold(
+            lower(
+                lower(root, queued),
+                lower(self.abandoned.clone(), self.least_cutoff.clone()),
+            ),
             lower,
         )
     }
@@ -233,7 +236,11 @@ impl<D: Copy, C: Cost> Pool<D, C> {
     fn lease(&mut self, base: Base, bound: C, path: Vec<D>) -> Lease<D, C> {
         let id = LeaseId(self.next_id);
         self.next_id += 1;
-        self.leases.push(Leased { id, base, bound });
+        self.leases.push(Leased {
+            id,
+            base,
+            bound: bound.clone(),
+        });
         Lease { id, path, bound }
     }
 

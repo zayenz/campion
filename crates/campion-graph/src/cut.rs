@@ -224,7 +224,7 @@ pub struct Instance<'a, C> {
     weights: &'a [C],
 }
 
-impl<'a, C: Cost> Instance<'a, C> {
+impl<'a, C: Cost + Copy> Instance<'a, C> {
     /// Checks that `graph` has at least two nodes, and that `weights` holds one valid
     /// weight per edge, all of them in the range the [module documentation](self#range)
     /// gives.
@@ -267,7 +267,7 @@ pub struct Network<'a, C> {
     capacities: &'a [C],
 }
 
-impl<'a, C: Cost> Network<'a, C> {
+impl<'a, C: Cost + Copy> Network<'a, C> {
     /// Checks that `graph` has at least two nodes, and that `capacities` holds one valid
     /// capacity per edge, all of them in the range the [module documentation](self#range)
     /// gives for a network.
@@ -319,7 +319,7 @@ impl<'a, C: Cost> Network<'a, C> {
 
 /// Confirms the rule of the [module documentation](self#range) for a [`Network`]: 4T'
 /// must be finite.
-fn confirm_network_range<C: Cost>(network: flow::Network<'_>, capacities: &[C]) -> Result<(), CutError> {
+fn confirm_network_range<C: Cost + Copy>(network: flow::Network<'_>, capacities: &[C]) -> Result<(), CutError> {
     let infinite_edges = zip(network.edges(), capacities)
         .filter(|&(&[first, second], capacity)| first != second && capacity.is_infinite())
         .count();
@@ -339,7 +339,7 @@ fn confirm_network_range<C: Cost>(network: flow::Network<'_>, capacities: &[C]) 
     Ok(())
 }
 
-fn confirm_weights<C: Cost>(edges: &[[NodeId; 2]], weights: &[C]) -> Result<(), CutError> {
+fn confirm_weights<C: Cost + Copy>(edges: &[[NodeId; 2]], weights: &[C]) -> Result<(), CutError> {
     if weights.len() != edges.len() {
         return Err(CutError::WeightCount {
             expected: edges.len() as u32,
@@ -356,7 +356,7 @@ fn confirm_weights<C: Cost>(edges: &[[NodeId; 2]], weights: &[C]) -> Result<(), 
 }
 
 /// Confirms the rule of the [module documentation](self#range) for an [`Instance`].
-fn confirm_range<C: Cost>(graph: &Graph, weights: &[C]) -> Result<(), CutError> {
+fn confirm_range<C: Cost + Copy>(graph: &Graph, weights: &[C]) -> Result<(), CutError> {
     if !crate::flow::components_fit(graph.edges(), weights, 2) {
         return Err(CutError::Overflow);
     }

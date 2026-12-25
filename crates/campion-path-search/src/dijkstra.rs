@@ -79,7 +79,7 @@ use crate::single_source::{Instance, ShortestPaths};
 /// Finds the shortest paths from the instance's source to every node, up to rounding on
 /// `f64` as the [module documentation](self#f64) says, or returns [`NegativeWeight`] if
 /// a weight is below zero.
-pub fn shortest_paths<C: Cost>(instance: &Instance<'_, C>) -> Result<ShortestPaths<C>, NegativeWeight> {
+pub fn shortest_paths<C: Cost + Copy>(instance: &Instance<'_, C>) -> Result<ShortestPaths<C>, NegativeWeight> {
     let mut workspace = DijkstraWorkspace::new();
     workspace.solve(instance)?;
     Ok(ShortestPaths {
@@ -118,7 +118,7 @@ pub struct DijkstraWorkspace<C> {
     heap: FourAryHeap<(C, NodeId)>,
 }
 
-impl<C: Cost> Default for DijkstraWorkspace<C> {
+impl<C: Cost + Copy> Default for DijkstraWorkspace<C> {
     fn default() -> Self {
         Self {
             distances: Vec::new(),
@@ -128,7 +128,7 @@ impl<C: Cost> Default for DijkstraWorkspace<C> {
     }
 }
 
-impl<C: Cost> DijkstraWorkspace<C> {
+impl<C: Cost + Copy> DijkstraWorkspace<C> {
     /// Creates a workspace with no buffers yet.
     pub fn new() -> Self {
         Self::default()

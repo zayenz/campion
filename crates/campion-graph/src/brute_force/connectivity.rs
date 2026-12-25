@@ -42,7 +42,7 @@ pub struct CutSummary<C> {
 ///
 /// Returns [`BruteForceError::TooManyCutNodes`] without searching if there are more
 /// than [`MAX_CUT_NODES`] nodes.
-pub fn minimum_cut<C: Cost>(instance: &flow::Instance<'_, C>) -> Result<Option<CutSummary<C>>, BruteForceError> {
+pub fn minimum_cut<C: Cost + Copy>(instance: &flow::Instance<'_, C>) -> Result<Option<CutSummary<C>>, BruteForceError> {
     let nodes = instance.node_count();
     if nodes > MAX_CUT_NODES {
         return Err(BruteForceError::TooManyCutNodes { nodes });
@@ -66,7 +66,7 @@ pub fn minimum_cut<C: Cost>(instance: &flow::Instance<'_, C>) -> Result<Option<C
 /// Returns the total capacity of the edges that cross `side`, which holds a bit per
 /// node, and that is infinite if an infinite edge crosses. This sums for itself, so
 /// that a defect in the flow checker cannot hide here too.
-fn crossing_capacity<C: Cost>(instance: &flow::Instance<'_, C>, side: u32) -> C {
+fn crossing_capacity<C: Cost + Copy>(instance: &flow::Instance<'_, C>, side: u32) -> C {
     let is_inside = |node: NodeId| side >> node.index() & 1 == 1;
     let mut total = C::ZERO;
     for (&[first, second], &capacity) in zip(instance.edges(), instance.capacities()) {
@@ -99,7 +99,7 @@ fn crossing_capacity<C: Cost>(instance: &flow::Instance<'_, C>, side: u32) -> C 
 ///
 /// Returns [`BruteForceError::TooManyCutNodes`] without searching if there are more
 /// than [`MAX_CUT_NODES`] nodes.
-pub fn global_minimum_cut<C: Cost>(instance: &cut::Instance<'_, C>) -> Result<Option<C>, BruteForceError> {
+pub fn global_minimum_cut<C: Cost + Copy>(instance: &cut::Instance<'_, C>) -> Result<Option<C>, BruteForceError> {
     let nodes = instance.node_count();
     if nodes > MAX_CUT_NODES {
         return Err(BruteForceError::TooManyCutNodes { nodes });
@@ -117,7 +117,7 @@ pub fn global_minimum_cut<C: Cost>(instance: &cut::Instance<'_, C>) -> Result<Op
 /// Returns the total weight of the edges that cross `side`, which holds a bit per node,
 /// and that is infinite if an infinite edge crosses. This sums for itself, so that a
 /// defect in the cut checker cannot hide here too.
-fn crossing_weight<C: Cost>(instance: &cut::Instance<'_, C>, side: u32) -> C {
+fn crossing_weight<C: Cost + Copy>(instance: &cut::Instance<'_, C>, side: u32) -> C {
     let is_inside = |node: NodeId| side >> node.index() & 1 == 1;
     let mut total = C::ZERO;
     for (&[first, second], &weight) in zip(instance.edges(), instance.weights()) {
@@ -150,7 +150,9 @@ fn crossing_weight<C: Cost>(instance: &cut::Instance<'_, C>, side: u32) -> C {
 ///
 /// Returns [`BruteForceError::TooManyCutNodes`] without searching if there are more
 /// than [`MAX_CUT_NODES`] nodes.
-pub fn directed_global_minimum_cut<C: Cost>(network: &cut::Network<'_, C>) -> Result<Option<C>, BruteForceError> {
+pub fn directed_global_minimum_cut<C: Cost + Copy>(
+    network: &cut::Network<'_, C>,
+) -> Result<Option<C>, BruteForceError> {
     let nodes = network.node_count();
     if nodes > MAX_CUT_NODES {
         return Err(BruteForceError::TooManyCutNodes { nodes });
@@ -169,7 +171,7 @@ pub fn directed_global_minimum_cut<C: Cost>(network: &cut::Network<'_, C>) -> Re
 /// and that is infinite if an infinite edge enters. On an undirected network an edge
 /// enters when its ends are on different sides. This sums for itself, so that a defect
 /// in the cut checker cannot hide here too.
-fn entering_capacity<C: Cost>(network: &cut::Network<'_, C>, side: u32) -> C {
+fn entering_capacity<C: Cost + Copy>(network: &cut::Network<'_, C>, side: u32) -> C {
     let is_inside = |node: NodeId| side >> node.index() & 1 == 1;
     let mut total = C::ZERO;
     for (&[first, second], &capacity) in zip(network.edges(), network.capacities()) {
@@ -474,7 +476,7 @@ struct TiedCuts<C> {
     count: u64,
 }
 
-impl<C: Cost> TiedCuts<C> {
+impl<C: Cost + Copy> TiedCuts<C> {
     fn new(value: C, side: u32) -> Self {
         Self {
             value,

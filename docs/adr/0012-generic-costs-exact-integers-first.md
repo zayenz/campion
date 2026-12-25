@@ -28,6 +28,16 @@ magnitudes of scalar costs therefore accepts only costs whose `components()` is
 `None`, or bounds each component itself and reports a trailing component that
 would leave its range as a typed failure of the solve.
 
+### Amendment, 2026-12-25
+
+`Cost` first required `Copy`. It now requires `Clone`, so that a
+lexicographic cost whose width is chosen at run time can keep its components
+on the heap. The `Cost` documentation fixes how such costs behave: `ZERO` and
+`INFINITY` have no width, building an instance with mixed widths is a typed
+error, and two widths that meet later panic. Working state is updated in
+place, so a solver's moves, trail and incumbent allocate no cost storage once
+warm. Code written for small scalar costs states `Copy` as an extra bound.
+
 ## Consequences
 
 Both exact and floating-point users are served, but family code is generic, and

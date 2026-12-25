@@ -24,7 +24,7 @@ pub const MAX_OBJECTS: usize = 20;
 /// unknown outcome if it has none.
 ///
 /// An instance of more than [`MAX_OBJECTS`] objects is [`TooManyObjects`].
-pub fn solve_kmedoids<C: Cost>(
+pub fn solve_kmedoids<C: Cost + Copy>(
     instance: &Instance<'_, C>,
     limits: Limits,
 ) -> Result<Report<C, Clustering>, TooManyObjects> {

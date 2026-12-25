@@ -21,7 +21,7 @@ use campion_core::Cost;
 /// assert_eq!(2_i64.reduced_cost_sign(i64::MAX - 1, i64::MAX), Some(Ordering::Greater));
 /// assert_eq!(f64::MAX.times(2), None);
 /// ```
-pub trait FlowCost: Cost {
+pub trait FlowCost: Cost + Copy {
     /// Whether the solver's potential updates are exact within the network range.
     const EXACT: bool = false;
 

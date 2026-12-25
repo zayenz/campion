@@ -57,11 +57,11 @@ impl<C: Cost> Buckets<C> {
         if let Some(least) = least_positive_cost(instance) {
             let mut bound = least;
             while !bound.is_infinite() && bounds.len() < MAX_BOUNDS {
-                bounds.push(bound);
-                if !may_double(bound) {
+                bounds.push(bound.clone());
+                if !may_double(&bound) {
                     break;
                 }
-                bound = bound.plus(bound);
+                bound = bound.clone().plus(bound);
             }
         }
         let mut buckets = Self {
@@ -70,7 +70,7 @@ impl<C: Cost> Buckets<C> {
             bounds,
         };
         for (index, cost) in largest.enumerate() {
-            let bucket = buckets.bucket_holding(cost);
+            let bucket = buckets.bucket_holding(&cost);
             buckets.bucket_of_node.push(bucket);
             buckets.members[bucket].insert(index);
         }
@@ -78,8 +78,8 @@ impl<C: Cost> Buckets<C> {
     }
 
     /// Returns the bucket that holds `cost`.
-    pub(super) fn bucket_holding(&self, cost: C) -> usize {
-        self.bounds.partition_point(|&bound| bound <= cost)
+    pub(super) fn bucket_holding(&self, cost: &C) -> usize {
+        self.bounds.partition_point(|bound| bound <= cost)
     }
 
     pub(super) fn bucket(&self, node: NodeId) -> usize {
@@ -97,7 +97,7 @@ impl<C: Cost> Buckets<C> {
     /// be: every node whose largest cost reaches `gap`, and perhaps others.
     pub(super) fn reaching(&self, gap: C) -> Bitset {
         let mut nodes = Bitset::new(self.bucket_of_node.len());
-        for members in &self.members[self.bucket_holding(gap)..] {
+        for members in &self.members[self.bucket_holding(&gap)..] {
             nodes.union_with(members);
         }
         nodes
@@ -106,7 +106,7 @@ impl<C: Cost> Buckets<C> {
 
 /// Returns whether doubling `bound` keeps a lexicographic bound's components
 /// in range. Scalar bounds always may: infinity stops them.
-fn may_double<C: Cost>(bound: C) -> bool {
+fn may_double<C: Cost>(bound: &C) -> bool {
     bound.components().is_none_or(|components| {
         components
             .iter()
@@ -125,10 +125,10 @@ fn least_positive_cost<C: Cost>(instance: &Instance<C>) -> Option<C> {
     vectors
         .chain(matrices)
         .flatten()
-        .copied()
-        .filter(|&cost| cost > C::ZERO && !cost.is_infinite())
+        .filter(|cost| **cost > C::ZERO && !cost.is_infinite())
         .fold(None, |least, cost| match least {
             Some(least) if least <= cost => Some(least),
             _ => Some(cost),
         })
+        .cloned()
 }

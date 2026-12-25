@@ -279,7 +279,7 @@ pub struct Instance<'a, C> {
     first_negative_edge: Option<EdgeId>,
 }
 
-impl<'a, C: Cost> Instance<'a, C> {
+impl<'a, C: Cost + Copy> Instance<'a, C> {
     /// Prepares a solve on `graph`, whose edges run from source to target. It checks, in
     /// this order, that there is one weight per edge, that every weight is valid, that
     /// `source` is a node, that the cost is scalar, and that the weights are in the range
@@ -387,7 +387,7 @@ impl<'a, C: Cost> Instance<'a, C> {
 }
 
 /// Confirms that there is one weight per edge and that every weight is valid.
-fn confirm_weights<C: Cost>(network: Network<'_>, weights: &[C]) -> Result<(), PathError> {
+fn confirm_weights<C: Cost + Copy>(network: Network<'_>, weights: &[C]) -> Result<(), PathError> {
     let edges = network.edges().len();
     if weights.len() != edges {
         return Err(PathError::WeightCount {
@@ -405,12 +405,12 @@ fn confirm_weights<C: Cost>(network: Network<'_>, weights: &[C]) -> Result<(), P
 
 /// Returns the magnitude of a finite cost. On `i64` the magnitude of `i64::MIN` is
 /// infinity, which the range rule then refuses.
-pub(crate) fn magnitude<C: Cost>(cost: C) -> C {
+pub(crate) fn magnitude<C: Cost + Copy>(cost: C) -> C {
     if cost < C::ZERO { C::ZERO.minus(cost) } else { cost }
 }
 
 /// Returns W, the largest magnitude of a finite weight, or zero if no weight is finite.
-pub(crate) fn largest_magnitude<C: Cost>(weights: &[C]) -> C {
+pub(crate) fn largest_magnitude<C: Cost + Copy>(weights: &[C]) -> C {
     weights
         .iter()
         .filter(|weight| !weight.is_infinite())
@@ -424,7 +424,7 @@ pub(crate) fn largest_magnitude<C: Cost>(weights: &[C]) -> C {
 /// Returns L = kW / 2 for the largest finite weight magnitude W of a graph of `nodes`
 /// nodes, or `None` if kW is not finite, as [the module](self#range) defines k. Doubling
 /// is exact on both cost types until it reaches infinity.
-pub(crate) fn distance_limit<C: Cost>(largest: C, nodes: u32) -> Option<C> {
+pub(crate) fn distance_limit<C: Cost + Copy>(largest: C, nodes: u32) -> Option<C> {
     let doublings = (4 * u64::from(nodes)).next_power_of_two().ilog2();
     let mut limit = largest;
     for _ in 1..doublings {
@@ -599,7 +599,7 @@ pub struct NegativeCycle {
 /// gives and a passed check confirms. On `f64` the sum is rounded in that order. It is
 /// exact when the distances are integers and the sum of their magnitudes is at most 2⁵³,
 /// which kW at most 2⁵³ does not ensure, since the sum can reach about n²W / 2.
-pub fn distance_sum<C: Cost>(distances: &[C]) -> Option<C> {
+pub fn distance_sum<C: Cost + Copy>(distances: &[C]) -> Option<C> {
     debug_assert!(
         distances.iter().all(|distance| distance.is_valid()),
         "distances are infinite or finite"

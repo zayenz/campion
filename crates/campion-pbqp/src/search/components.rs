@@ -410,7 +410,7 @@ fn search<'a, C: ExactCost, S: NodeOrder>(
         shared
             .incumbent
             .as_deref()
-            .map(|best| (best.cost, best.assignment.as_slice())),
+            .map(|best| (best.cost.clone(), best.assignment.as_slice())),
     );
     let mut view = IncumbentView::new(shared.instance, incumbent);
     let limits = Limits {
@@ -422,7 +422,7 @@ fn search<'a, C: ExactCost, S: NodeOrder>(
     let first_elimination = state.graph().eliminations().len();
     let mut search = Dfs::with_state(state, shared.setup, order, &control, &mut view, &mut quiet);
     let component = &shared.components[index];
-    let outcome = search.search_component(component, Offers::Never, shared.budget, first_elimination);
+    let outcome = search.search_component(component, Offers::Never, shared.budget.clone(), first_elimination);
     let finished = Finished {
         outcome,
         nodes: search.nodes(),

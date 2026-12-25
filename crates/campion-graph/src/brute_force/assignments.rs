@@ -25,13 +25,21 @@ use crate::{Graph, NodeId, Sides};
 ///
 /// Returns [`BruteForceError::TooManyNodes`] without searching if either side has
 /// more than [`MAX_ASSIGNMENT_NODES`] nodes.
-pub fn assignment_cost<C: Cost>(graph: &Graph, sides: &Sides, costs: &[C]) -> Result<Option<C>, BruteForceError> {
+pub fn assignment_cost<C: Cost + Copy>(
+    graph: &Graph,
+    sides: &Sides,
+    costs: &[C],
+) -> Result<Option<C>, BruteForceError> {
     lowest_assignment_cost(&assignment::Instance::new(graph, sides, costs)?)
 }
 
 /// Finds the cost of a least-cost assignment of a matrix, with the meaning of
 /// [`assignment::dense_minimum_assignment`], as [`assignment_cost`] does.
-pub fn dense_assignment_cost<C: Cost>(rows: u32, columns: u32, costs: &[C]) -> Result<Option<C>, BruteForceError> {
+pub fn dense_assignment_cost<C: Cost + Copy>(
+    rows: u32,
+    columns: u32,
+    costs: &[C],
+) -> Result<Option<C>, BruteForceError> {
     lowest_assignment_cost(&DenseInstance::new(rows, columns, costs)?)
 }
 
@@ -52,7 +60,7 @@ pub fn dense_assignment_cost<C: Cost>(rows: u32, columns: u32, costs: &[C]) -> R
 ///
 /// Returns [`BruteForceError::TooManyNodes`] without searching if either side has
 /// more than [`MAX_ASSIGNMENT_NODES`] nodes.
-pub fn bottleneck_assignment_cost<C: Cost>(
+pub fn bottleneck_assignment_cost<C: Cost + Copy>(
     graph: &Graph,
     sides: &Sides,
     costs: &[C],
@@ -87,7 +95,7 @@ pub fn bottleneck_assignment_cost<C: Cost>(
 ///
 /// Returns [`BruteForceError::TooManyNodes`] without searching if either side has
 /// more than [`MAX_ASSIGNMENT_NODES`] nodes.
-pub fn k_best_assignment_costs<C: Cost>(
+pub fn k_best_assignment_costs<C: Cost + Copy>(
     graph: &Graph,
     sides: &Sides,
     costs: &[C],
@@ -103,13 +111,13 @@ pub fn k_best_assignment_costs<C: Cost>(
     Ok(lowest)
 }
 
-fn lowest_assignment_cost<C: Cost>(model: &impl Model<C>) -> Result<Option<C>, BruteForceError> {
+fn lowest_assignment_cost<C: Cost + Copy>(model: &impl Model<C>) -> Result<Option<C>, BruteForceError> {
     Ok(cheapest_completion(&searchable_choices(model)?, 0, C::ZERO))
 }
 
 /// Returns the [`cheapest_choices`] of `model`, or an error if a side is too large to
 /// search.
-fn searchable_choices<C: Cost>(model: &impl Model<C>) -> Result<Vec<Vec<Option<C>>>, BruteForceError> {
+fn searchable_choices<C: Cost + Copy>(model: &impl Model<C>) -> Result<Vec<Vec<Option<C>>>, BruteForceError> {
     let [_, larger] = model.side_sizes();
     if larger > MAX_ASSIGNMENT_NODES {
         return Err(BruteForceError::TooManyNodes { nodes: larger });
@@ -119,7 +127,7 @@ fn searchable_choices<C: Cost>(model: &impl Model<C>) -> Result<Vec<Vec<Option<C
 
 /// Returns, per node of the smaller side, the lowest cost to each node of the larger
 /// side, or `None` where they have no pair.
-fn cheapest_choices<C: Cost>(model: &impl Model<C>) -> Vec<Vec<Option<C>>> {
+fn cheapest_choices<C: Cost + Copy>(model: &impl Model<C>) -> Vec<Vec<Option<C>>> {
     let (rows, columns): (Vec<NodeId>, Vec<NodeId>) = (0..model.node_count())
         .map(NodeId::new)
         .partition(|&node| model.is_on_smaller_side(node));
@@ -139,7 +147,7 @@ fn cheapest_choices<C: Cost>(model: &impl Model<C>) -> Vec<Vec<Option<C>>> {
 /// Returns the lowest `total` that gives each of `rows` a column outside `used`, or
 /// `None` if they cannot all have one. At most [`MAX_ASSIGNMENT_NODES`] columns fit
 /// the bits of `used`, and the recursion is no deeper than the rows.
-fn cheapest_completion<C: Cost>(rows: &[Vec<Option<C>>], used: u32, total: C) -> Option<C> {
+fn cheapest_completion<C: Cost + Copy>(rows: &[Vec<Option<C>>], used: u32, total: C) -> Option<C> {
     let Some((row, rest)) = rows.split_first() else {
         return Some(total);
     };
@@ -159,7 +167,7 @@ fn cheapest_completion<C: Cost>(rows: &[Vec<Option<C>>], used: u32, total: C) ->
 /// Returns the least largest cost, counting `largest` so far, of giving each of `rows` a
 /// column outside `used`, or `None` if they cannot all have one, as [`cheapest_completion`]
 /// does for the total.
-fn least_bottleneck<C: Cost>(rows: &[Vec<Option<C>>], used: u32, largest: Option<C>) -> Option<C> {
+fn least_bottleneck<C: Cost + Copy>(rows: &[Vec<Option<C>>], used: u32, largest: Option<C>) -> Option<C> {
     let Some((row, rest)) = rows.split_first() else {
         return largest;
     };
@@ -179,7 +187,7 @@ fn least_bottleneck<C: Cost>(rows: &[Vec<Option<C>>], used: u32, largest: Option
 
 /// Returns, per node of the smaller side, the position of the other end and the cost of
 /// each of its pairs, parallel edges apart.
-fn edge_choices<C: Cost>(model: &impl Model<C>) -> Vec<Vec<(usize, C)>> {
+fn edge_choices<C: Cost + Copy>(model: &impl Model<C>) -> Vec<Vec<(usize, C)>> {
     let (rows, columns): (Vec<NodeId>, Vec<NodeId>) = (0..model.node_count())
         .map(NodeId::new)
         .partition(|&node| model.is_on_smaller_side(node));
@@ -196,7 +204,7 @@ fn edge_choices<C: Cost>(model: &impl Model<C>) -> Vec<Vec<(usize, C)>> {
 /// Adds to `lowest`, which it keeps sorted and no longer than `k`, the `total` of each
 /// way to give each of `rows` a column outside `used`. At most [`MAX_ASSIGNMENT_NODES`]
 /// columns fit the bits of `used`, and the recursion is no deeper than the rows.
-fn collect_lowest_totals<C: Cost>(rows: &[Vec<(usize, C)>], used: u32, total: C, k: usize, lowest: &mut Vec<C>) {
+fn collect_lowest_totals<C: Cost + Copy>(rows: &[Vec<(usize, C)>], used: u32, total: C, k: usize, lowest: &mut Vec<C>) {
     let Some((row, rest)) = rows.split_first() else {
         if lowest.len() < k || lowest.last().is_some_and(|&highest| total < highest) {
             let position = lowest.partition_point(|&cost| cost <= total);

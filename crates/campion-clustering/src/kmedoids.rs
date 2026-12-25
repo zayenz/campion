@@ -58,7 +58,7 @@ pub struct Instance<'a, C> {
     clusters: usize,
 }
 
-impl<'a, C: Cost> Instance<'a, C> {
+impl<'a, C: Cost + Copy> Instance<'a, C> {
     /// Creates an instance that splits the objects of `dissimilarity` into `clusters`
     /// clusters, of which there must be at least one and no more than there are objects.
     /// The dissimilarities must also be in the [range](self#cost-range) of the cost type.
@@ -93,7 +93,7 @@ impl<'a, C: Cost> Instance<'a, C> {
 
 /// Returns the sum, over the objects, of each object's largest dissimilarity, which is
 /// infinite if the sum leaves the cost type's range.
-fn largest_dissimilarity_sum<C: Cost>(dissimilarity: &Dissimilarity<C>) -> C {
+fn largest_dissimilarity_sum<C: Cost + Copy>(dissimilarity: &Dissimilarity<C>) -> C {
     let objects = dissimilarity.object_count();
     (0..objects)
         .map(|object| {
@@ -116,7 +116,7 @@ pub struct Clustering {
 
 /// Labels each object with the position of its nearest medoid, the lowest position on
 /// ties.
-pub(crate) fn nearest_labels<C: Cost>(dissimilarity: &Dissimilarity<C>, medoids: &[usize]) -> Vec<usize> {
+pub(crate) fn nearest_labels<C: Cost + Copy>(dissimilarity: &Dissimilarity<C>, medoids: &[usize]) -> Vec<usize> {
     (0..dissimilarity.object_count())
         .map(|object| {
             let mut nearest = 0;

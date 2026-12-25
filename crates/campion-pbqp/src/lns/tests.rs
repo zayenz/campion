@@ -31,7 +31,11 @@ impl<C> Observer<C> for Observed<C> {
     }
 }
 
-fn observed_solve<C: ExactCost>(instance: &Instance<C>, config: Config, limits: Limits) -> (Solved<C>, Observed<C>) {
+fn observed_solve<C: ExactCost + Copy>(
+    instance: &Instance<C>,
+    config: Config,
+    limits: Limits,
+) -> (Solved<C>, Observed<C>) {
     let mut observed = Observed {
         solutions: Vec::new(),
         bounds: Vec::new(),
@@ -49,7 +53,7 @@ fn node_limit(nodes: u64) -> Limits {
 
 /// Instances from [`uniform`], small enough for brute force, with forbidden
 /// entries so that some are infeasible and RN can end on an infinite cost.
-fn generated<C: Cost>(to_cost: fn(i64) -> C) -> impl Strategy<Value = Instance<C>> {
+fn generated<C: Cost + Copy>(to_cost: fn(i64) -> C) -> impl Strategy<Value = Instance<C>> {
     (4..=8_usize, 2..=4_usize, 40..=100_u32, 0..=30_u32, any::<u64>()).prop_map(
         move |(nodes, max_options, edge_percent, forbidden_percent, seed)| {
             let parameters = Uniform {
@@ -67,7 +71,7 @@ fn generated<C: Cost>(to_cost: fn(i64) -> C) -> impl Strategy<Value = Instance<C
 /// Checks every claim of a solve under a node limit against brute force and
 /// the checker, that a second run repeats it, and that an unlimited run ends
 /// at the optimum, or without a solution if there is none.
-fn check_solve<C: ExactCost>(instance: &Instance<C>, config: Config, nodes: u64) -> Result<(), TestCaseError> {
+fn check_solve<C: ExactCost + Copy>(instance: &Instance<C>, config: Config, nodes: u64) -> Result<(), TestCaseError> {
     let optimum = proven_optimum(
         instance,
         &brute_force::solve(instance, Limits::default()).unwrap().outcome,

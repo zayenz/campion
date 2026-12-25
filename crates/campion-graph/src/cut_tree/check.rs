@@ -12,7 +12,7 @@ use crate::{Graph, NodeId, components};
 /// Decides whether a claimed set of tree edges is a spanning tree whose every value is
 /// the cut its edge induces, and returns the sum of the values in the claim's order. This
 /// does not prove the tree a cut tree: see [`Instance::check_minimum`] for what does.
-impl<C: Cost> SolutionChecker for Instance<'_, C> {
+impl<C: Cost + Copy> SolutionChecker for Instance<'_, C> {
     type Cost = C;
     type Assignment = Vec<TreeEdge<C>>;
     type Violation = Violation;
@@ -26,7 +26,7 @@ impl<C: Cost> SolutionChecker for Instance<'_, C> {
     }
 }
 
-impl<C: Cost> Instance<'_, C> {
+impl<C: Cost + Copy> Instance<'_, C> {
     /// Checks that `edges` is a cut tree: on top of what
     /// [`check`](SolutionChecker::check) confirms, a fresh flow between the ends of each
     /// edge must reach the edge's value. The [module documentation](super#checking) says

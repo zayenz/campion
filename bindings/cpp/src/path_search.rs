@@ -184,7 +184,7 @@ fn solve_yen(instance: &Instance<'_, i64>, target: u32, k: usize) -> Result<Flat
 }
 
 /// A cost type whose longest paths cross the bridge.
-trait LengthCost: Cost {
+trait LengthCost: Cost + Copy {
     /// The length of a node that no longest path reaches, which is below every length.
     const UNREACHED: Self;
 }
@@ -237,14 +237,14 @@ impl<C> PathsOutcome<C> {
     }
 }
 
-fn solve_bellman_ford<C: Cost>(instance: &Instance<'_, C>) -> Result<PathsOutcome<C>, ffi::PathError> {
+fn solve_bellman_ford<C: Cost + Copy>(instance: &Instance<'_, C>) -> Result<PathsOutcome<C>, ffi::PathError> {
     Ok(match bellman_ford::shortest_paths(instance)? {
         bellman_ford::ShortestPathsOutcome::Optimal(paths) => PathsOutcome::optimal(paths.distances, &paths.parents),
         bellman_ford::ShortestPathsOutcome::Infeasible { cycle } => PathsOutcome::negative_cycle(&cycle),
     })
 }
 
-fn solve_dag_shortest<C: Cost>(instance: &Instance<'_, C>) -> PathsOutcome<C> {
+fn solve_dag_shortest<C: Cost + Copy>(instance: &Instance<'_, C>) -> PathsOutcome<C> {
     match dag_paths::shortest_paths(instance) {
         Ok(paths) => PathsOutcome::optimal(paths.distances, &paths.parents),
         Err(cycle) => PathsOutcome::cycle(&cycle),
@@ -264,7 +264,7 @@ fn solve_dag_longest<C: LengthCost>(instance: &Instance<'_, C>) -> PathsOutcome<
 /// An all-pairs solver of the crate, Floyd-Warshall or Johnson.
 type AllPairsSolver<C> = fn(&all_pairs::Instance<'_, C>) -> Result<all_pairs::ShortestPathsOutcome<C>, AllPairsError>;
 
-fn solve_all_pairs<C: Cost>(
+fn solve_all_pairs<C: Cost + Copy>(
     instance: &all_pairs::Instance<'_, C>,
     solve: AllPairsSolver<C>,
 ) -> Result<PathsOutcome<C>, ffi::PathError> {

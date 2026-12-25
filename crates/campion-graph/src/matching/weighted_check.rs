@@ -176,7 +176,7 @@ impl<C: Copy> From<&FlatDuals<C>> for Duals<C> {
     }
 }
 
-impl<'a, C: Cost> WeightedInstance<'a, C> {
+impl<'a, C: Cost + Copy> WeightedInstance<'a, C> {
     /// Confirms that `weights` holds one valid weight per edge of `graph`. Any finite
     /// weight is accepted, and a check reports a weight too large to compute with as
     /// [`Violation::SlackRange`].
@@ -487,7 +487,7 @@ impl<'a, C: Cost> WeightedInstance<'a, C> {
 /// the [module documentation](super#checking-weighted-matchings) says. Its direction is
 /// that of a maximum-weight matching, because it accepts any matching; the minimum
 /// perfect matching runs the other way.
-impl<C: Cost> SolutionChecker for WeightedInstance<'_, C> {
+impl<C: Cost + Copy> SolutionChecker for WeightedInstance<'_, C> {
     type Cost = C;
     type Assignment = Vec<EdgeId>;
     type Violation = Violation;
@@ -504,7 +504,7 @@ impl<C: Cost> SolutionChecker for WeightedInstance<'_, C> {
     }
 }
 
-fn is_finite<C: Cost>(cost: C) -> bool {
+fn is_finite<C: Cost + Copy>(cost: C) -> bool {
     cost.is_valid() && !cost.is_infinite()
 }
 

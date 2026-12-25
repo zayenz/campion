@@ -31,7 +31,7 @@ struct Published<T> {
     item: T,
 }
 
-impl<T: Copy> Board<T> {
+impl<T: Clone> Board<T> {
     pub(crate) fn new() -> Self {
         Self {
             items: Mutex::new(Vec::new()),
@@ -57,7 +57,7 @@ impl<T: Copy> Board<T> {
         let news = items[*cursor..]
             .iter()
             .filter(|published| published.publisher != reader)
-            .map(|published| published.item);
+            .map(|published| published.item.clone());
         out.extend(news);
         *cursor = items.len();
     }

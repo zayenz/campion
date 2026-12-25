@@ -84,7 +84,7 @@ pub struct AssignmentWorkspace<C> {
     forced_costs: Vec<C>,
 }
 
-impl<C: Cost> Default for AssignmentWorkspace<C> {
+impl<C: Cost + Copy> Default for AssignmentWorkspace<C> {
     fn default() -> Self {
         Self {
             search: Search::default(),
@@ -99,7 +99,7 @@ impl<C: Cost> Default for AssignmentWorkspace<C> {
     }
 }
 
-impl<C: Cost> AssignmentWorkspace<C> {
+impl<C: Cost + Copy> AssignmentWorkspace<C> {
     pub fn new() -> Self {
         Self::default()
     }
@@ -324,7 +324,7 @@ impl<C: Cost> AssignmentWorkspace<C> {
     }
 }
 
-impl<C: Cost> Instance<'_, C> {
+impl<C: Cost + Copy> Instance<'_, C> {
     /// Returns the cheapest edge between two matched nodes, with the lowest id on
     /// equal costs. Arcs sort by head, then id, and `min_by` keeps the first of
     /// equals. The pair is tight at this edge, so it serves the potentials.
@@ -401,7 +401,7 @@ pub struct DenseAssignmentWorkspace<C> {
     forced_costs: Vec<C>,
 }
 
-impl<C: Cost> Default for DenseAssignmentWorkspace<C> {
+impl<C: Cost + Copy> Default for DenseAssignmentWorkspace<C> {
     fn default() -> Self {
         Self {
             search: Search::default(),
@@ -416,7 +416,7 @@ impl<C: Cost> Default for DenseAssignmentWorkspace<C> {
     }
 }
 
-impl<C: Cost> DenseAssignmentWorkspace<C> {
+impl<C: Cost + Copy> DenseAssignmentWorkspace<C> {
     pub fn new() -> Self {
         Self::default()
     }
@@ -603,7 +603,10 @@ impl<C: Cost> DenseAssignmentWorkspace<C> {
 
 /// Returns the choices of `instance` with the smaller side as rows. A matrix with
 /// more rows than columns is transposed into `transposed` first.
-fn oriented_choices<'a, C: Cost>(instance: &DenseInstance<'a, C>, transposed: &'a mut Vec<C>) -> DenseChoices<'a, C> {
+fn oriented_choices<'a, C: Cost + Copy>(
+    instance: &DenseInstance<'a, C>,
+    transposed: &'a mut Vec<C>,
+) -> DenseChoices<'a, C> {
     if instance.rows <= instance.columns {
         return DenseChoices::new(instance.costs, instance.rows, instance.columns);
     }
@@ -636,7 +639,7 @@ impl<'a, C> DenseChoices<'a, C> {
     }
 }
 
-impl<C: Cost> Choices<C> for DenseChoices<'_, C> {
+impl<C: Cost + Copy> Choices<C> for DenseChoices<'_, C> {
     fn for_each_choice(&self, row: usize, mut visit: impl FnMut(usize, C)) {
         let costs = &self.costs[row * self.columns..(row + 1) * self.columns];
         for (column, &cost) in costs.iter().enumerate() {
@@ -675,7 +678,7 @@ struct Partition {
 impl Partition {
     /// Replaces the partition with that of `instance`. Each side reserves its limit,
     /// so that another split of as many nodes never grows it.
-    fn split<C: Cost>(&mut self, instance: &Instance<'_, C>) {
+    fn split<C: Cost + Copy>(&mut self, instance: &Instance<'_, C>) {
         let node_count = instance.node_count() as usize;
         self.rows.clear();
         self.rows.reserve(node_count / 2);
@@ -694,7 +697,7 @@ impl Partition {
     }
 
     /// Returns whether `instance` has the sides of this partition.
-    fn is_partition_of<C: Cost>(&self, instance: &Instance<'_, C>) -> bool {
+    fn is_partition_of<C: Cost + Copy>(&self, instance: &Instance<'_, C>) -> bool {
         let [smaller, _] = instance.side_sizes();
         self.positions.len() == instance.node_count() as usize
             && self.rows.len() == smaller as usize
@@ -709,7 +712,7 @@ struct SparseChoices<'a, C> {
     partition: &'a Partition,
 }
 
-impl<C: Cost> SparseChoices<'_, C> {
+impl<C: Cost + Copy> SparseChoices<'_, C> {
     /// Calls `visit` with the neighbour's position within its side, the edge and the
     /// cost of each finite edge of `node` other than a self-loop.
     fn for_each_edge(&self, node: NodeId, mut visit: impl FnMut(usize, EdgeId, C)) {
@@ -724,7 +727,7 @@ impl<C: Cost> SparseChoices<'_, C> {
     }
 }
 
-impl<C: Cost> Choices<C> for SparseChoices<'_, C> {
+impl<C: Cost + Copy> Choices<C> for SparseChoices<'_, C> {
     fn for_each_choice(&self, row: usize, mut visit: impl FnMut(usize, C)) {
         self.for_each_edge(self.partition.rows[row], |column, _, cost| visit(column, cost));
     }

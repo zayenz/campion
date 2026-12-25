@@ -26,7 +26,7 @@ struct Run<C> {
 
 /// Solves under `config` on `count` threads within `limits`, watching the
 /// progress.
-fn run<C: ExactCost>(instance: &Instance<C>, config: Config, count: usize, limits: Limits) -> Run<C> {
+fn run<C: ExactCost + Copy>(instance: &Instance<C>, config: Config, count: usize, limits: Limits) -> Run<C> {
     let inputs = Inputs {
         limits,
         threads: threads(count),
@@ -46,7 +46,11 @@ fn run<C: ExactCost>(instance: &Instance<C>, config: Config, count: usize, limit
 
 /// Checks that `config` gives the same run on 1, 2, 4 and 8 threads, and
 /// again on 8, within `limits`.
-fn check_identity<C: ExactCost>(instance: &Instance<C>, config: Config, limits: Limits) -> Result<(), TestCaseError> {
+fn check_identity<C: ExactCost + Copy>(
+    instance: &Instance<C>,
+    config: Config,
+    limits: Limits,
+) -> Result<(), TestCaseError> {
     let expected = run(instance, config, 1, limits);
     for count in [2, 4, 8, 8] {
         prop_assert_eq!(&run(instance, config, count, limits), &expected, "{} threads", count);
@@ -56,7 +60,12 @@ fn check_identity<C: ExactCost>(instance: &Instance<C>, config: Config, limits: 
 
 /// Solves with deterministic HBFS on `count` threads under `stop` below the
 /// root and `limits`.
-fn solve_deterministic<C: ExactCost>(instance: &Instance<C>, count: usize, stop: Stop, limits: Limits) -> Solved<C> {
+fn solve_deterministic<C: ExactCost + Copy>(
+    instance: &Instance<C>,
+    count: usize,
+    stop: Stop,
+    limits: Limits,
+) -> Solved<C> {
     let inputs = Inputs {
         limits,
         threads: threads(count),
@@ -68,7 +77,7 @@ fn solve_deterministic<C: ExactCost>(instance: &Instance<C>, count: usize, stop:
 /// Checks that deterministic HBFS proves the brute-force optimum on 1, 2
 /// and 4 threads, with the root certificate of sequential HBFS: every worker
 /// propagates its root under the same bound.
-fn check_deterministic_optimum<C: ExactCost>(instance: &Instance<C>) -> Result<(), TestCaseError> {
+fn check_deterministic_optimum<C: ExactCost + Copy>(instance: &Instance<C>) -> Result<(), TestCaseError> {
     let expected = optimum(instance);
     let sequential = solve_default(instance, Config::HBFS_WDEG_EDAC);
     for count in [1, 2, 4] {

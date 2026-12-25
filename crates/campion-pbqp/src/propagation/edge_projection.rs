@@ -314,11 +314,11 @@ fn revise_oriented<C: Cost, Obs: Observer<C>, O: Orientation>(
             });
         }
     }
-    for &Finding { own, support } in findings.iter() {
+    for &Finding { own, ref support } in findings.iter() {
         match support {
             Some((support, least)) => {
-                graph.project_edge(edge, O::SIDE, own, at_least_zero(least));
-                endpoint.residues[own] = support;
+                graph.project_edge(edge, O::SIDE, own, at_least_zero(least.clone()));
+                endpoint.residues[own] = *support;
             }
             None => {
                 graph.remove_option(node, own, Reason::InfiniteSupport { edge });
@@ -357,7 +357,7 @@ fn least_cost<C: Cost, O: Orientation>(line: &ReparametrisedLine<'_, C, O>, part
         if cost <= C::ZERO {
             return Some((other, cost));
         }
-        if least.is_none_or(|(_, lowest)| cost < lowest) {
+        if least.as_ref().is_none_or(|(_, lowest)| cost < *lowest) {
             least = Some((other, cost));
         }
     }

@@ -54,7 +54,7 @@ impl Decision {
         assert!(option < options, "{node:?} has no option {option}");
         for other in 0..options {
             if !self.permits(other) {
-                graph.remove_option(node, other, reason);
+                graph.remove_option(node, other, reason.clone());
             }
         }
         graph.domain(node).count() == 0

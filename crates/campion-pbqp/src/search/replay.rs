@@ -39,10 +39,10 @@ impl<C: PruningTop, Obs: Observer<C>> SearchState<'_, C, Obs> {
             return Err(StateError::Partial);
         }
         let target: Vec<Decision> = self.assumptions().iter().chain(path).copied().collect();
-        self.check_within_root(&target, upper_bound)?;
-        self.check_guards(upper_bound)?;
+        self.check_within_root(&target, upper_bound.clone())?;
+        self.check_guards(upper_bound.clone())?;
         self.graph.set_recomputing(true);
-        let start = self.retreat(&target, upper_bound);
+        let start = self.retreat(&target, upper_bound.clone());
         for &decision in &target[start..] {
             self.impose(decision);
         }
@@ -69,16 +69,17 @@ impl<C: PruningTop, Obs: Observer<C>> SearchState<'_, C, Obs> {
             .zip(target)
             .take_while(|(held, wanted)| held == wanted)
             .count();
-        while let Some(&record) = self.checkpoints.last() {
+        while let Some(record) = self.checkpoints.last() {
             let fits = !record.is_failed && record.cutoff >= upper_bound && record.decision_count <= shared;
+            let decision_count = record.decision_count;
             if fits {
                 self.restore(self.checkpoints.len() - 1);
-                let remaining = &target[record.decision_count..];
+                let remaining = &target[decision_count..];
                 if remaining
                     .iter()
                     .all(|decision| !self.graph.is_eliminated(decision.node()))
                 {
-                    return record.decision_count;
+                    return decision_count;
                 }
             }
             self.checkpoints.pop();
@@ -94,7 +95,7 @@ impl<C: PruningTop, Obs: Observer<C>> SearchState<'_, C, Obs> {
     /// the root, so none can serve what the root cannot. A new state's root
     /// always can.
     fn check_within_root(&self, target: &[Decision], upper_bound: C) -> Result<(), StateError<C>> {
-        let root = self.root;
+        let root = self.root.clone();
         if root.status == Status::Failed {
             return Err(StateError::Failed);
         }
@@ -120,7 +121,7 @@ impl<C: PruningTop, Obs: Observer<C>> SearchState<'_, C, Obs> {
     /// where it gets a new engine as at construction. A fork keeps its engine,
     /// whose queues are empty.
     fn rebuild_from_root(&mut self) {
-        let root = self.root;
+        let root = self.root.clone();
         self.graph.undo_to(root.mark);
         if let Status::Pending { .. } = root.status {
             self.engine = Engine::new(&mut self.graph, self.settings.classes);

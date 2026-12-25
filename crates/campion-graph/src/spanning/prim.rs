@@ -30,7 +30,7 @@ use crate::{ArcId, FourAryHeap, Graph, NodeId};
 /// assert_eq!(forest.weight, 3);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn prim<C: Cost>(graph: &Graph, weights: &[C]) -> Result<Forest<C>, ForestError> {
+pub fn prim<C: Cost + Copy>(graph: &Graph, weights: &[C]) -> Result<Forest<C>, ForestError> {
     let mut frontier = Frontier::new(Instance::new(graph, weights)?);
     let mut edges = Vec::new();
     for root in (0..graph.node_count()).map(NodeId::new) {
@@ -56,7 +56,7 @@ struct Frontier<'a, C> {
     arcs: FourAryHeap<(C, ArcId)>,
 }
 
-impl<'a, C: Cost> Frontier<'a, C> {
+impl<'a, C: Cost + Copy> Frontier<'a, C> {
     fn new(instance: Instance<'a, C>) -> Self {
         Self {
             instance,
@@ -135,7 +135,7 @@ pub struct ParentForest<C> {
 /// assert_eq!(forest.weight, 3);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn dense_prim<C: Cost>(node_count: u32, costs: &[C]) -> Result<ParentForest<C>, DenseForestError> {
+pub fn dense_prim<C: Cost + Copy>(node_count: u32, costs: &[C]) -> Result<ParentForest<C>, DenseForestError> {
     validate_matrix(node_count, costs)?;
     let nodes = node_count as usize;
     let mut reached = vec![false; nodes];
@@ -170,7 +170,7 @@ pub fn dense_prim<C: Cost>(node_count: u32, costs: &[C]) -> Result<ParentForest<
     Ok(ParentForest { parents, weight })
 }
 
-fn validate_matrix<C: Cost>(node_count: u32, costs: &[C]) -> Result<(), DenseForestError> {
+fn validate_matrix<C: Cost + Copy>(node_count: u32, costs: &[C]) -> Result<(), DenseForestError> {
     if costs.len() as u64 != u64::from(node_count) * u64::from(node_count) {
         return Err(DenseForestError::CostCount {
             nodes: node_count,

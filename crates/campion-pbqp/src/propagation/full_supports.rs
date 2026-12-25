@@ -136,8 +136,8 @@ impl<C: Cost> FullSupports<C> {
         }
         least_extensions(graph, &matrix, partner, &self.lacking, &mut self.extensions);
         *blamed = Some(edge);
-        for &(other, amount) in &self.extensions {
-            graph.extend_edge(edge, O::SIDE.other(), other, amount);
+        for (other, amount) in &self.extensions {
+            graph.extend_edge(edge, O::SIDE.other(), *other, amount.clone());
         }
         // A projection writes only its own option's Δ and unary cost, which
         // the other options' least costs do not read, so all of them are
@@ -148,8 +148,8 @@ impl<C: Cost> FullSupports<C> {
             let line = matrix.line(*own);
             *cost = lowest(graph.domain(partner).iter().map(|other| line.cost(other)));
         }
-        for &(own, least) in &self.lacking {
-            graph.project_edge(edge, O::SIDE, own, at_least_zero(least));
+        for (own, least) in &self.lacking {
+            graph.project_edge(edge, O::SIDE, *own, at_least_zero(least.clone()));
         }
         true
     }
@@ -289,7 +289,7 @@ fn least_extensions<C: Cost, Obs: Observer<C>, O: Orientation>(
         }
         let needed = lacking
             .iter()
-            .map(|&(own, cost)| (cost, matrix.cost(own, other)))
+            .map(|(own, cost)| (cost.clone(), matrix.cost(*own, other)))
             .filter(|(_, edge_cost)| !edge_cost.is_infinite())
             .map(|(cost, edge_cost)| cost.minus(edge_cost))
             .fold(C::ZERO, |most, need| if need > most { need } else { most });

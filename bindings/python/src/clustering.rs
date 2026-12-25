@@ -372,7 +372,7 @@ fn solve_kmedoids<C>(
     options: solvers::fasterpam::Options,
 ) -> PyResult<KMedoidsClustering>
 where
-    C: Cost + Send + Sync + for<'py> IntoPyObject<'py>,
+    C: Cost + Copy + Send + Sync + for<'py> IntoPyObject<'py>,
 {
     let instance = solvers::kmedoids::Instance::new(matrix, clusters).map_err(value_error)?;
     let solved = solution(py.detach(|| solvers::fasterpam::solve(&instance, options, Limits::default())));
@@ -418,7 +418,7 @@ fn kcenter(
 }
 
 /// Returns `matrix`, declared metric if the caller says it is.
-fn declared_metric<C: Cost>(matrix: Dissimilarity<C>, is_metric: bool) -> Dissimilarity<C> {
+fn declared_metric<C: Cost + Copy>(matrix: Dissimilarity<C>, is_metric: bool) -> Dissimilarity<C> {
     if is_metric { matrix.declare_metric() } else { matrix }
 }
 
@@ -486,7 +486,7 @@ fn dbscan_labels(py: Python<'_>, clustering: &solvers::dbscan::Clustering) -> Py
     PyArray1::from_iter(py, labels).into_any().unbind()
 }
 
-fn solve_dbscan<C: Cost + Send + Sync>(
+fn solve_dbscan<C: Cost + Copy + Send + Sync>(
     py: Python<'_>,
     matrix: &Dissimilarity<C>,
     eps: C,

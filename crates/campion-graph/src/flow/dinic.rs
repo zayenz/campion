@@ -57,7 +57,7 @@ pub struct FlowWorkspace<C> {
     scanned_arcs: u64,
 }
 
-impl<C: Cost> Default for FlowWorkspace<C> {
+impl<C: Cost + Copy> Default for FlowWorkspace<C> {
     fn default() -> Self {
         Self {
             residuals: Vec::new(),
@@ -77,7 +77,7 @@ impl<C: Cost> Default for FlowWorkspace<C> {
     }
 }
 
-impl<C: Cost> FlowWorkspace<C> {
+impl<C: Cost + Copy> FlowWorkspace<C> {
     pub fn new() -> Self {
         Self::default()
     }

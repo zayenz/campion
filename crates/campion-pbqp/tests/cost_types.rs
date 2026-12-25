@@ -43,13 +43,17 @@ struct Run {
     nodes: u64,
 }
 
-fn wide<C: Cost + Into<i128>>(cost: C) -> Option<i128> {
+fn wide<C: Cost + Copy + Into<i128>>(cost: C) -> Option<i128> {
     (!cost.is_infinite()).then(|| cost.into())
 }
 
 /// Returns the run of `report` on `instance`, after checking its claims
 /// against the brute-force `optimum`.
-fn run<C: Cost + Into<i128>, W>(instance: &Instance<C>, report: &Report<C, Assignment, W>, optimum: Option<C>) -> Run {
+fn run<C: Cost + Copy + Into<i128>, W>(
+    instance: &Instance<C>,
+    report: &Report<C, Assignment, W>,
+    optimum: Option<C>,
+) -> Run {
     let outcome = &report.outcome;
     assert_claims_hold(instance, outcome, optimum);
     Run {
@@ -69,7 +73,7 @@ fn exact_inputs(threads: NonZeroUsize) -> Inputs {
 }
 
 /// Runs every deterministic solver on `instance`, in a fixed order.
-fn deterministic_runs<C: exact::ExactCost + Into<i128>>(instance: &Instance<C>) -> Vec<Run> {
+fn deterministic_runs<C: exact::ExactCost + Copy + Into<i128>>(instance: &Instance<C>) -> Vec<Run> {
     let brute = brute_force::solve(instance, Limits::default()).unwrap();
     let optimum = brute.outcome.solution().map(|solution| solution.cost());
     let mut runs = vec![run(instance, &brute, optimum)];
@@ -99,7 +103,7 @@ fn deterministic_runs<C: exact::ExactCost + Into<i128>>(instance: &Instance<C>) 
 
 /// Runs the solvers whose threads race, PHBFS and the default portfolio at
 /// two threads, and returns each status with its optimum or `None`.
-fn racing_runs<C: exact::ExactCost + Into<i128>>(instance: &Instance<C>) -> Vec<(Status, Option<i128>)> {
+fn racing_runs<C: exact::ExactCost + Copy + Into<i128>>(instance: &Instance<C>) -> Vec<(Status, Option<i128>)> {
     let optimum = brute_force::solve(instance, Limits::default())
         .unwrap()
         .outcome

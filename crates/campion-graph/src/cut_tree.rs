@@ -124,7 +124,7 @@ pub struct CutTree<C> {
     pub total: C,
 }
 
-impl<C: Cost> CutTree<C> {
+impl<C: Cost + Copy> CutTree<C> {
     /// Returns the value of a minimum cut between `first` and `second`, up to rounding on
     /// `f64`, which is the lightest edge on the tree path between them. Returns `None` if
     /// they are one node or if the tree does not hold them both.
@@ -206,7 +206,7 @@ impl<C: Cost> CutTree<C> {
     }
 }
 
-fn lower<C: Cost>(first: C, second: C) -> C {
+fn lower<C: Cost + Copy>(first: C, second: C) -> C {
     if second < first { second } else { first }
 }
 
@@ -222,7 +222,7 @@ pub struct Instance<'a, C> {
     weights: &'a [C],
 }
 
-impl<'a, C: Cost> Instance<'a, C> {
+impl<'a, C: Cost + Copy> Instance<'a, C> {
     /// Checks that `weights` holds one finite, non-negative weight per edge of `graph`,
     /// all of them in the range the [module documentation](self#range) gives.
     pub fn new(graph: &'a Graph, weights: &'a [C]) -> Result<Self, CutTreeError> {
@@ -239,7 +239,7 @@ impl<'a, C: Cost> Instance<'a, C> {
     }
 }
 
-fn confirm_weights<C: Cost>(graph: &Graph, weights: &[C]) -> Result<(), CutTreeError> {
+fn confirm_weights<C: Cost + Copy>(graph: &Graph, weights: &[C]) -> Result<(), CutTreeError> {
     if weights.len() != graph.edges().len() {
         return Err(CutTreeError::WeightCount {
             expected: graph.edge_count(),

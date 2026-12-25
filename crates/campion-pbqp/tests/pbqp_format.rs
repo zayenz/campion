@@ -12,7 +12,7 @@ const INF: i64 = i64::MAX;
 
 /// Checks that two instances mean the same. `assert_eq!` on instances is too
 /// strict, because table ids depend on the order of interning.
-fn assert_same<C: Cost + PartialEq>(left: &Instance<C>, right: &Instance<C>) {
+fn assert_same<C: Cost + Copy + PartialEq>(left: &Instance<C>, right: &Instance<C>) {
     assert_eq!(left.node_count(), right.node_count());
     assert_eq!(left.edge_count(), right.edge_count());
     assert_eq!(left.offset(), right.offset());
@@ -50,7 +50,7 @@ fn assert_round_trip_at_digits(instance: &Instance<i64>) {
 }
 
 /// Copies `source` into `builder` and labels what `labels` has text for.
-fn labelled<C: Cost>(source: &Instance<C>, mut builder: InstanceBuilder<C>, labels: &[String]) -> Instance<C> {
+fn labelled<C: Cost + Copy>(source: &Instance<C>, mut builder: InstanceBuilder<C>, labels: &[String]) -> Instance<C> {
     let mut labels = labels.iter().cycle();
     for node in source.nodes() {
         let costs = source.vector(node.original_costs()).to_vec();

@@ -23,7 +23,7 @@ fn line(positions: &[i64]) -> Dissimilarity<i64> {
 
 /// Returns DBSCAN's labels, which the checker must accept with the reported cost, and
 /// which the outcome must report as optimal.
-fn labels<C: Cost>(instance: &Instance<'_, C>) -> Vec<Option<usize>> {
+fn labels<C: Cost + Copy>(instance: &Instance<'_, C>) -> Vec<Option<usize>> {
     let Outcome::Optimal { solution, .. } = dbscan::solve(instance).outcome else {
         panic!("DBSCAN reported another outcome than optimal");
     };

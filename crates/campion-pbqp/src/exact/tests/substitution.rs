@@ -97,7 +97,7 @@ fn root_only() -> Inputs {
 
 /// Returns the incumbents that the pass is tried with: none, the least
 /// optimal assignment and the picked finite assignment.
-fn incumbents<C: Cost>(finite: &[crate::testing::Priced<C>], pick: Index) -> Vec<Option<Assignment>> {
+fn incumbents<C: Cost + Copy>(finite: &[crate::testing::Priced<C>], pick: Index) -> Vec<Option<Assignment>> {
     let least = finite
         .iter()
         .map(|priced| priced.cost)

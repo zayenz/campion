@@ -431,7 +431,7 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
         let Some(best) = self.shared.and_then(|shared| shared.newer_best(&mut self.seen_epoch)) else {
             return false;
         };
-        let Some(solution) = Solution::new(best.assignment.clone(), best.cost) else {
+        let Some(solution) = Solution::new(best.assignment.clone(), best.cost.clone()) else {
             return false;
         };
         let precedes_incumbent = self

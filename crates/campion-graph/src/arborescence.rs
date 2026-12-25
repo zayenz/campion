@@ -204,7 +204,7 @@ pub struct Instance<'a, C> {
     dual_limit: C,
 }
 
-impl<'a, C: Cost> Instance<'a, C> {
+impl<'a, C: Cost + Copy> Instance<'a, C> {
     /// Checks that `weights` holds one valid weight per edge of `graph`, that `root` is a
     /// node of it, and that the usable weights are in the range the
     /// [module documentation](self#range) gives. Weights that no arborescence can use
@@ -298,7 +298,7 @@ impl<'a, C: Cost> Instance<'a, C> {
 
 /// Finds a minimum arborescence of `instance`, up to rounding on `f64` as the
 /// [module documentation](self#f64) says, or every node the root cannot reach.
-pub fn minimum_arborescence<C: Cost>(instance: &Instance<'_, C>) -> ArborescenceOutcome<C> {
+pub fn minimum_arborescence<C: Cost + Copy>(instance: &Instance<'_, C>) -> ArborescenceOutcome<C> {
     let unreachable = instance.unreachable_nodes();
     if !unreachable.is_empty() {
         return ArborescenceOutcome::Infeasible { unreachable };
