@@ -8,9 +8,11 @@ complexity = "advanced"
 afk = true
 priority = "low"
 slice = "search"
-blocked_by = []
+blocked_by = ["pbqp-142"]
 +++
 # Break interchangeable-register symmetry during DFS
+
+Parked (user, 2026-12-29): the rule missed its early gate. Together with the LAP clique bound it needs 3,377 nodes on sqlite3GenerateConstraintChecks against LAP's 3,809, where the gate asked for at most 3,047, though its median CPU time is 59% lower (6.5 s against 15.9 s, measured under load). Alone it removed nothing on the layout and hard instances. The unreviewed prototype, with its tests, is branch `zdev/parallel/pbqp-134` (a64cae5d, on 2c82be86, so it predates `Cost: Clone`); the measurements are in `~/projects/campion-evidence/campion/pbqp-134/gate/pbqp-134-outcome.txt`. Reconsider when pbqp-142 (revisit parked pbqp tasks) asks the user, or when a workload needs LAP and symmetry together.
 
 ## Outcome
 

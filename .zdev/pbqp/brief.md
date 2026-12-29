@@ -148,9 +148,9 @@ six-priority costs reach about 6.6e27):
   `Lex<8>` and pick the smallest that holds an instance's priorities,
   padding missing trailing components with zeros.
 - A heap-allocated lexicographic cost, for priority counts chosen at run
-  time, is pbqp-129, which is open. Its order (decided 2026-12-12): prototype
-  inside PBQP at a width beyond the shipped sizes and measure retired
-  instructions, allocations and nodes before formats and the CLI use it.
+  time, is pbqp-129, which is open. Its prototype gives `Lex<12>`'s results
+  and nodes at 2.40 to 3.36 times the instructions; the user accepted that
+  overhead on 2026-12-29, so formats and the CLI will use it above width 8.
   Until then the padded shipped widths and the i128 route serve wide
   instances.
 - A cost type is certified only once its proof task lands; until then proof
@@ -500,11 +500,12 @@ Each stage ends with something measurable. Stage labels name content, not
 order, and keep their meaning in earlier records.
 
 **Order now.** S0, S0b, S0c, S1, S2, S5a, S6, S3 and S4 are built. Every
-S5b bound and search task except the optional register-symmetry experiment
-(pbqp-134) has landed or closed; what remains, in order:
+S5b bound and search task has landed or closed, except the optional
+register-symmetry experiment (pbqp-134), which is parked; what remains, in
+order:
 
 1. pbqp-106 gives exact configurations a text form and a `--solver`
-   override.
+   override, an amendment of ADR 0009 that the user agreed to on 2026-12-29.
 2. The S5b study (pbqp-089) ranks its contenders: the default, LAP, RII at
    the root, RII throughout and VAC to depth 2, each measured under its own
    id; switches are not assumed to compose. It ranks on the three equally
@@ -515,8 +516,7 @@ S5b bound and search task except the optional register-symmetry experiment
    ProteinFolding misses and 1UBI.13p.19aa (pbqp-095,
    [hard-track.md](background/hard-track.md) §7). Decomposition during
    search (`pbqp.dfs_bab_wdeg_edac_dds`) is included because it has landed;
-   register symmetry during DFS (pbqp-134) is an optional experiment,
-   included only if it lands first.
+   register symmetry during DFS (pbqp-134) is parked and not included.
    The exit criterion of S5b is measured gap closure against toulbar2 by
    this ranking.
 3. pbqp-090 promotes the result, or records that nothing changes.
@@ -528,9 +528,10 @@ S5b bound and search task except the optional register-symmetry experiment
    would reverse the decision of 2026-11-10 in D8.
 
 Beside the order: pbqp-140 reruns the close promotion calls on a quiet
-machine, pbqp-129 (heap lexicographic cost) and pbqp-134 (register
-symmetry) are open, and fusion label alignment (pbqp-135) is parked behind
-pbqp-134. CABS/DP (pbqp-087) is not built; D17 keeps the idea.
+machine, and pbqp-129 (heap lexicographic cost) is open. Register symmetry
+(pbqp-134) missed its early gate and is parked with its prototype on a branch
+(user, 2026-12-29); fusion label alignment (pbqp-135) is parked behind it.
+CABS/DP (pbqp-087) is not built; D17 keeps the idea.
 How the order and its amendments came about is in
 [plan-history.md](background/plan-history.md#d14-stage-order-amendments-and-the-old-stage-table).
 
@@ -1010,7 +1011,7 @@ Questions 1–8, 10, 11 and 13–16 are settled; each keeps its number in
 - 13 RII during search: off by default; pbqp-133 re-evaluated it, and
   pbqp-089 ranks it again (D14);
 - 15 flat-cost register allocation: interchangeable registers (pbqp-085,
-  with pbqp-134 open) and the LAP clique bound (pbqp-086, pbqp-100);
+  with pbqp-134 parked) and the LAP clique bound (pbqp-086, pbqp-100);
 - 16 shared removals in a live state: D12 (pbqp-064, pbqp-120).
 
 Still open:

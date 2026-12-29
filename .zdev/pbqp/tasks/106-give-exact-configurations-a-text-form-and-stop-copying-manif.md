@@ -5,6 +5,7 @@ key = "config-text-form"
 area = "pbqp"
 status = "open"
 complexity = "advanced"
+afk = true
 priority = "high"
 slice = "exact"
 blocked_by = ["structure-016"]
@@ -29,7 +30,7 @@ How to build it:
 - When changing the bench dispatch arms, group them by family in the existing `crates/campion-bench/src/families/` modules. Keep `Adapter` concrete and statically dispatched: no type erasure, generated bindings or run-time plug-ins. Preserve the early validation in `checked_adapters` and the distinction between checksums of fetched and of decompressed data.
 - When consolidating manifests, keep source comments and the historical reproduction instructions they carry.
 
-ADR 0009 says a manifest names its one solver. Allowing an override amends that decision, so the task is attended: get the user's agreement to the amendment before deleting manifest copies. Open tasks that ask for runs "on the new manifests" use the override instead, and the brief's Evaluation section must say so. Found by the review of 2026-11-14 (`.zdev/_notes/review-2026-11-14.md`) and sized by the external review of 2026-12-12.
+ADR 0009 says a manifest names its one solver. Allowing an override amends that decision, and the user agreed to the amendment on 2026-12-29: a `--solver` on the command line may override the manifest's solver, and the redundant manifest copies may be deleted. Open tasks that ask for runs "on the new manifests" use the override instead, and the brief's Evaluation section must say so. Found by the review of 2026-11-14 (`.zdev/_notes/review-2026-11-14.md`) and sized by the external review of 2026-12-12.
 
 ## Boundaries
 

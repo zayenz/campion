@@ -22,6 +22,8 @@ The CLI ships `Lex<2>`, `Lex<4>` and `Lex<8>` and pads an instance's priorities 
 
 Prototype step: implement the form per pbqp-128's specification and run the exact DFS on generated layout instances (pbqp-123's generator) at a width above 8, for example 12 priorities, against `Lex<12>` built from the same instances. Status, optimal priority vector and node counts must agree. Record retired instructions and allocations per node for both. A heap clone per hot read could outweigh the feature; if the measured overhead looks disproportionate, stop before wiring formats and the CLI and report the figures to the user, because D2 is the user's decision.
 
+User decision, 2026-12-29: finish the task despite the measured overhead. The prototype gives the same status, optimum, bound and nodes as `Lex<12>` in all six layout cases, retires 2.40 to 3.36 times its instructions, and uses 0.87 to 1.04 times its peak memory. Redesigning the computed cost reads, about 150 sites, is not part of this task. The documentation states the overhead.
+
 ## Boundaries
 
 - i64, i128 and `Lex<K>` keep their node counts and speed.
