@@ -123,9 +123,6 @@ pub enum PortfolioError {
     /// No worker has a smallest thread count of 1, so one thread would
     /// select none.
     NoSingleThreadWorker,
-    /// The worker at `index`, from 0, seeds with an RN configuration that
-    /// has no id, which the text form cannot name.
-    UnnamedSeed { index: usize },
     /// The worker at `index`, from 0, searches under
     /// [`Strategy::ParallelHbfs`] or [`Strategy::DeterministicHbfs`], which
     /// need threads of their own, while a portfolio runs each worker on one
@@ -142,13 +139,6 @@ impl Display for PortfolioError {
         match self {
             Self::Empty => write!(formatter, "a portfolio needs a worker"),
             Self::NoSingleThreadWorker => write!(formatter, "a portfolio needs a worker at threads=1"),
-            Self::UnnamedSeed { index } => {
-                write!(
-                    formatter,
-                    "worker {} seeds with an RN configuration that has no id",
-                    index + 1
-                )
-            }
             Self::ParallelWorker { index } => {
                 write!(
                     formatter,
@@ -171,7 +161,6 @@ impl Portfolio {
     /// # Errors
     ///
     /// Refuses an empty list, a list without a worker at one thread, an
-    /// exact worker whose RN seed has no [id](heuristic::Config::id), an
     /// exact worker under [`Strategy::ParallelHbfs`] or
     /// [`Strategy::DeterministicHbfs`], and a list from which some thread
     /// count would select a primal worker first.
@@ -183,12 +172,6 @@ impl Portfolio {
             return Err(PortfolioError::NoSingleThreadWorker);
         }
         let exact = |worker: &Worker| worker.kind.exact().copied();
-        if let Some(index) = workers
-            .iter()
-            .position(|worker| exact(worker).is_some_and(|config| config.seed.is_some_and(|seed| seed.id().is_none())))
-        {
-            return Err(PortfolioError::UnnamedSeed { index });
-        }
         if let Some(index) = workers
             .iter()
             .position(|worker| exact(worker).is_some_and(|config| config.strategy.is_parallel()))

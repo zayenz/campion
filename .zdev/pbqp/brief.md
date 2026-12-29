@@ -284,10 +284,11 @@ this decision.
 - A registry of named, pre-instantiated configurations is reached through
   enum dispatch from the CLI and the bindings. Their type keeps the name
   `Config`, because its values are named presets with registry ids and a
-  text form (decided 2026-12-12; `docs/conventions.md`, pbqp-139). Today a
-  worker's text exists only inside the portfolio text form
-  (`exact/portfolio/text.rs`); pbqp-106 gives a single configuration its
-  own text and a `--solver` override.
+  text form (decided 2026-12-12; `docs/conventions.md`, pbqp-139). A single
+  configuration has its own text (`exact/text.rs`, pbqp-106), such as
+  `pbqp.dfs_bab_wdeg_edac(seed=none)`, whose parser and printer the portfolio
+  text form shares. `campion-bench` accepts it wherever it accepts a named id;
+  the CLI and the bindings take named ids only.
 - The only `dyn` surface is `&mut dyn Observer<C>`, for callers such as the
   bindings that cannot be generic. Python and C++ callbacks are observers.
   There is no `dyn` adapter for branchers or heuristics (D5).
@@ -504,9 +505,7 @@ S5b bound and search task has landed or closed, except the optional
 register-symmetry experiment (pbqp-134), which is parked; what remains, in
 order:
 
-1. pbqp-106 gives exact configurations a text form and a `--solver`
-   override, an amendment of ADR 0009 that the user agreed to on 2026-12-29.
-2. The S5b study (pbqp-089) ranks its contenders: the default, LAP, RII at
+1. The S5b study (pbqp-089) ranks its contenders: the default, LAP, RII at
    the root, RII throughout and VAC to depth 2, each measured under its own
    id; switches are not assumed to compose. It ranks on the three equally
    weighted tracks (D17), reports the hard track separately as a stress
@@ -519,8 +518,8 @@ order:
    register symmetry during DFS (pbqp-134) is parked and not included.
    The exit criterion of S5b is measured gap closure against toulbar2 by
    this ranking.
-3. pbqp-090 promotes the result, or records that nothing changes.
-4. S7. The hard-track diagnosis (pbqp-095) is done. DFS work stealing
+2. pbqp-090 promotes the result, or records that nothing changes.
+3. S7. The hard-track diagnosis (pbqp-095) is done. DFS work stealing
    (pbqp-091), merging parallel proofs (pbqp-092), reuse across edits
    (pbqp-094) and structured matrices (pbqp-096) are parked behind it and
    behind S5b; pbqp-095's result gives no reason to unpark them. Reading
@@ -966,6 +965,18 @@ Every run records:
 - primal integral and the gap over time, using the anytime log;
 - optimality gap at the time limit;
 - nodes per second.
+
+**Solvers and tracks.** A configuration runs on a track through
+`campion-bench --solver` with an id or a configuration text, not through a copy
+of the track's manifest ([ADR 0009](../../docs/adr/0009-benchmark-manifests.md),
+amended 2026-12-29 with the user's agreement; pbqp-106). Each set of
+instances has one manifest, and the gap and compiler sets have one more per
+thread count for the parallel solvers (`pbqp-gap-threads-N.toml` and
+`pbqp-compiler-threads-N.toml`). Dated commands in `background/` may name a
+deleted per-solver manifest, such as `pbqp-gap-wdeg-edac.toml` or
+`pbqp-gap-phbfs-4.toml`: run the surviving manifest of the same instances,
+`pbqp-gap.toml` or `pbqp-gap-threads-4.toml`, with `--solver` and the id that
+the old name stands for.
 
 Runs use fixed hardware, recorded commit and configuration, and seeded
 generators. Results are stored as machine-readable JSON or CSV, separately

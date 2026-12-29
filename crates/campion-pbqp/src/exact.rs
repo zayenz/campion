@@ -203,6 +203,58 @@
 //!   addition that their rounding depends on; and proof mode, whose log
 //!   follows one search tree, as do the repairs of LNS and fusion.
 //!
+//! # Configuration text
+//!
+//! A [`Config`] prints and parses as
+//!
+//! ```text
+//! config  := ID ['(' setting (',' setting)* ')']
+//! setting := KEY '=' VALUE
+//! ```
+//!
+//! with whitespace around tokens ignored. `ID` is a named configuration's
+//! [id](Config::id), and each setting, at most once, changes it:
+//!
+//! | Key | Values |
+//! |---|---|
+//! | `seed` | the [id](heuristic::Config::id) of an RN seed; `TIMING:SELECTION` for any seed, with `early` or `late` and `llvm`, `ratio` or `max_degree`; `none` |
+//! | `strategy` | `dfs`, `hbfs`, `phbfs`, `dhbfs:TASKS`, `luby:UNIT` |
+//! | `order` | `llvm`, `ratio`, `max_degree`, `wdeg` |
+//! | `consistency` | `ac`, `fdac`, `edac:BUDGET`; `fdac_alt`, `edac_alt:BUDGET` for the same with the alternating root passes of [`RootDac::Alternating`] |
+//! | `branching` | `binary`, `dway` |
+//! | `rii` | `off`, `root` for [`Rii::Root`], `on` for [`Rii::Search`] |
+//! | `rm` | `on`, `off` |
+//! | `dee` | `off`, `restricted`, `sns` for [`Dee::RootSubstitutability`] |
+//! | `vac` | `off`, `root:K` for [`Vac`] with scale K at the root only, `depth:D:K` for scale K down to depth D ≥ 1 |
+//! | `lap` | `on`, `off` for [`Config::lap`] |
+//! | `subst` | `on`, `off` for [`Config::subst`] |
+//! | `be` | `on`, `off` for [`Config::bucket_elimination`] |
+//! | `dds` | `on`, `off` for [`Config::dds`] |
+//! | `ls` | `none`, `descent:MOVES`, `tabu:MOVES` for [`LocalSearchSeed`] |
+//!
+//! For example, `pbqp.dfs_bab_wdeg_edac(seed=none,vac=root:1000)`.
+//!
+//! A named configuration prints as its id. Any other prints as the named
+//! one that differs from it in the fewest settings, the first in registry
+//! order on ties, with the settings that differ in the table's order, so
+//! what was printed parses to the same configuration. A later version may
+//! name a nearer configuration and then print another text, so compare texts
+//! from different versions by parsing them.
+//!
+//! The text names one configuration. A list of workers is a
+//! [portfolio](#portfolios), and parsing it as a [`Config`] fails with
+//! [`ParseConfigError::SeveralWorkers`]. A thread count is not a setting of a
+//! configuration, so `threads` fails too.
+//!
+//! ```
+//! use campion_pbqp::exact::{Config, ParseConfigError};
+//!
+//! let config: Config = "pbqp.dfs_bab_wdeg_edac(seed=none)".parse()?;
+//! assert_eq!(config, Config { seed: None, ..Config::DFS_BAB_WDEG_EDAC });
+//! assert_eq!(config.to_string(), "pbqp.dfs_bab_wdeg_edac(seed=none)");
+//! # Ok::<(), ParseConfigError>(())
+//! ```
+//!
 //! # Portfolios
 //!
 //! [`solve_portfolio`] runs several workers, each searching the whole tree
@@ -224,23 +276,9 @@
 //!
 //!   with whitespace around tokens ignored. The prefix `share=on;` turns on
 //!   sharing, below, and prints only when it is on, as it is for
-//!   [`Portfolio::default`]. `ID` is a named configuration's
-//!   [id](Config::id), and each setting, at most once per worker, changes
-//!   it: `seed` is an RN [id](heuristic::Config::id) or `none`, `strategy` is
-//!   `dfs`, `hbfs`, `phbfs`, `dhbfs:K` or `luby:UNIT`, `order` is `llvm`, `ratio`, `max_degree`
-//!   or `wdeg`, `consistency` is `ac`, `fdac`, `edac:BUDGET`, or `fdac_alt`
-//!   or `edac_alt:BUDGET` for the same with the alternating root passes of
-//!   [`RootDac::Alternating`], `branching` is `binary` or `dway`, `rii` is
-//!   `off`, `root` for [`Rii::Root`] or `on` for [`Rii::Search`], `rm` is
-//!   `on` or `off`, `dee` is `off`, `restricted` or `sns` for
-//!   [`Dee::RootSubstitutability`], `vac` is `off`, `root:K` for [`Vac`]
-//!   with scale K at the root only, or `depth:D:K` for scale K down to
-//!   depth D ≥ 1, `lap` is `on` or `off` for [`Config::lap`], `subst` is
-//!   `on` or `off` for [`Config::subst`], `be` is `on` or `off` for
-//!   [`Config::bucket_elimination`], `dds` is `on` or `off` for
-//!   [`Config::dds`], `ls` is `none`, `descent:MOVES` or `tabu:MOVES` for
-//!   [`LocalSearchSeed`], and `threads` is the smallest thread
-//!   count, 1 if left out. For example,
+//!   [`Portfolio::default`]. An exact worker is written as its
+//!   [configuration](#configuration-text), with one more setting, `threads`,
+//!   the smallest thread count, 1 if left out. For example,
 //!   `pbqp.dfs_bab_wdeg_edac, pbqp.hbfs_wdeg_edac(seed=none,threads=2)`.
 //!   A primal worker's `ID` is `pbqp.ls_descent`, `pbqp.ls_tabu`, `pbqp.lns`
 //!   or `pbqp.fusion`, and it takes only `seed`, its generator's seed as an
@@ -327,10 +365,12 @@ use crate::search::{dhbfs, hbfs, phbfs};
 use crate::working::{self, WorkerId};
 
 mod portfolio;
+mod text;
 
 use portfolio::primal::Offer;
 pub(crate) use portfolio::primal::Shared;
 pub use portfolio::{ParsePortfolioError, Portfolio, PortfolioError, Worker, WorkerKind};
+pub use text::ParseConfigError;
 
 /// A cost type that exact search and [local search](crate::local_search)
 /// support: `i64`, which is exact and certified; `i128`, which is exact and
@@ -1193,7 +1233,7 @@ pub enum Strategy {
 impl Strategy {
     /// Returns whether the strategy searches on threads of its own, which
     /// portfolios and proof mode refuse.
-    pub(crate) fn is_parallel(self) -> bool {
+    pub fn is_parallel(self) -> bool {
         matches!(self, Self::ParallelHbfs | Self::DeterministicHbfs { .. })
     }
 
@@ -1234,6 +1274,10 @@ pub struct LocalSearchSeed {
 }
 
 /// A configuration of [`solve`].
+///
+/// It has a text form, which [`Display`] prints and
+/// [`FromStr`](std::str::FromStr) parses; see
+/// [Configuration text](self#configuration-text).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Config {
     /// How the search branches on the node it picks.
@@ -1741,8 +1785,9 @@ impl Config {
     }
 
     /// The registry of named configurations and their ids, in the order
-    /// that [`Portfolio`]'s text form prefers them. New entries go at the end,
-    /// so that printed portfolios keep their text.
+    /// that the [text form](self#configuration-text) prefers them. New
+    /// entries go at the end, so that printed configurations keep their text
+    /// where they can.
     pub(crate) const NAMED: [(Self, &'static str); 32] = [
         (Self::DFS_BAB, "pbqp.dfs_bab"),
         (Self::DFS_BAB_RII, "pbqp.dfs_bab_rii"),

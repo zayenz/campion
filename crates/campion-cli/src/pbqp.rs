@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use campion_core::{Lex, Limits};
-use campion_pbqp::exact::ExactCost;
+use campion_pbqp::exact::{Config, ExactCost};
 use campion_pbqp::formats::{FileCost, cfn, pbqp, wcsp};
 use campion_pbqp::proof::{ProofCost, write_opb};
 use campion_pbqp::runner::{BruteForce, Exact, Fusion, Heuristic, LocalSearch, ParallelExact, ProvedExact};
@@ -244,7 +244,7 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
             .error(ErrorKind::ArgumentConflict, "--threads applies only to phbfs-wdeg-edac")
             .exit();
     }
-    let is_sequential = sequential_exact::<i64>(args.algorithm).is_some();
+    let is_sequential = sequential_exact(args.algorithm).is_some();
     if args.record_certificate && !is_sequential && !is_parallel {
         Cli::command()
             .error(
@@ -258,7 +258,7 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
             eprintln!("error: the model and proof must differ from the input file");
             return ExitCode::from(crate::ERROR_EXIT);
         }
-        if sequential_exact::<i64>(args.algorithm).is_none() {
+        if sequential_exact(args.algorithm).is_none() {
             Cli::command()
                 .error(
                     ErrorKind::ArgumentConflict,
@@ -325,8 +325,9 @@ fn error_exit(error: &str) -> ExitCode {
 /// Solves with a proof, with costs of type `C`, once the arguments are
 /// checked.
 fn solve_proved<C: FileCost + RecordedCost + ProofCost>(args: &SolveArgs, opb: &Path, proof: &Path) -> ExitCode {
-    let exact = sequential_exact::<C>(args.algorithm).expect("solve_pbqp checked that the algorithm writes proofs");
-    let adapter = ProvedExact::new(exact.record_certificate(args.record_certificate), opb, proof);
+    let config = sequential_exact(args.algorithm).expect("solve_pbqp checked that the algorithm writes proofs");
+    let exact = Exact::<C>::new(config).record_certificate(args.record_certificate);
+    let adapter = ProvedExact::new(exact, opb, proof);
     solve_or_record_refusal(&adapter, &args.instance, limits(args), args.json)
 }
 
@@ -341,9 +342,8 @@ fn limits(args: &SolveArgs) -> Limits {
 /// checked.
 fn solve_typed<C: FileCost + RecordedCost + ExactCost>(args: &SolveArgs) -> ExitCode {
     let (instance, limits, json) = (&args.instance, limits(args), args.json);
-    let sequential =
-        sequential_exact::<C>(args.algorithm).map(|exact| exact.record_certificate(args.record_certificate));
-    if let Some(exact) = sequential {
+    if let Some(config) = sequential_exact(args.algorithm) {
+        let exact = Exact::<C>::new(config).record_certificate(args.record_certificate);
         return solve_or_record_refusal(&exact, instance, limits, json);
     }
     match args.algorithm {
@@ -355,7 +355,8 @@ fn solve_typed<C: FileCost + RecordedCost + ExactCost>(args: &SolveArgs) -> Exit
             let threads = args
                 .threads
                 .expect("solve_pbqp checked that phbfs-wdeg-edac has --threads");
-            let adapter = ParallelExact::<C>::phbfs_wdeg_edac(threads).record_certificate(args.record_certificate);
+            let adapter =
+                ParallelExact::<C>::new(Config::PHBFS_WDEG_EDAC, threads).record_certificate(args.record_certificate);
             solve_or_record_refusal(&adapter, instance, limits, json)
         }
         PbqpAlgorithm::LsDescent => {
@@ -370,27 +371,27 @@ fn solve_typed<C: FileCost + RecordedCost + ExactCost>(args: &SolveArgs) -> Exit
     }
 }
 
-/// Returns the adapter of a sequential branch-and-bound `algorithm`, or
+/// Returns the configuration of a sequential branch-and-bound `algorithm`, or
 /// `None` for the others.
-fn sequential_exact<C>(algorithm: PbqpAlgorithm) -> Option<Exact<C>> {
+fn sequential_exact(algorithm: PbqpAlgorithm) -> Option<Config> {
     Some(match algorithm {
-        PbqpAlgorithm::DfsBab => Exact::DFS_BAB,
-        PbqpAlgorithm::DfsBabWdegEdac => Exact::DFS_BAB_WDEG_EDAC,
-        PbqpAlgorithm::DfsBabRii => Exact::DFS_BAB_RII,
-        PbqpAlgorithm::DfsBabWdegEdacRii => Exact::DFS_BAB_WDEG_EDAC_RII,
-        PbqpAlgorithm::DfsBabWdegEdacRiiRoot => Exact::DFS_BAB_WDEG_EDAC_RII_ROOT,
-        PbqpAlgorithm::HbfsWdegEdac => Exact::HBFS_WDEG_EDAC,
-        PbqpAlgorithm::DfsBabWdegEdacLuby => Exact::DFS_BAB_WDEG_EDAC_LUBY,
-        PbqpAlgorithm::DfsBabWdegEdacAlt => Exact::DFS_BAB_WDEG_EDAC_ALT,
-        PbqpAlgorithm::DfsBabWdegEdacDee => Exact::DFS_BAB_WDEG_EDAC_DEE,
-        PbqpAlgorithm::DfsBabWdegEdacDeeSns => Exact::DFS_BAB_WDEG_EDAC_DEE_SNS,
-        PbqpAlgorithm::DfsBabWdegVacRoot => Exact::DFS_BAB_WDEG_VAC_ROOT,
-        PbqpAlgorithm::DfsBabWdegVac => Exact::DFS_BAB_WDEG_VAC,
-        PbqpAlgorithm::DfsBabWdegEdacLs => Exact::DFS_BAB_WDEG_EDAC_LS,
-        PbqpAlgorithm::DfsBabWdegEdacLap => Exact::DFS_BAB_WDEG_EDAC_LAP,
-        PbqpAlgorithm::DfsBabWdegEdacSubst => Exact::DFS_BAB_WDEG_EDAC_SUBST,
-        PbqpAlgorithm::DfsBabWdegEdacBe => Exact::DFS_BAB_WDEG_EDAC_BE,
-        PbqpAlgorithm::DfsBabWdegEdacDds => Exact::DFS_BAB_WDEG_EDAC_DDS,
+        PbqpAlgorithm::DfsBab => Config::DFS_BAB,
+        PbqpAlgorithm::DfsBabWdegEdac => Config::DFS_BAB_WDEG_EDAC,
+        PbqpAlgorithm::DfsBabRii => Config::DFS_BAB_RII,
+        PbqpAlgorithm::DfsBabWdegEdacRii => Config::DFS_BAB_WDEG_EDAC_RII,
+        PbqpAlgorithm::DfsBabWdegEdacRiiRoot => Config::DFS_BAB_WDEG_EDAC_RII_ROOT,
+        PbqpAlgorithm::HbfsWdegEdac => Config::HBFS_WDEG_EDAC,
+        PbqpAlgorithm::DfsBabWdegEdacLuby => Config::DFS_BAB_WDEG_EDAC_LUBY,
+        PbqpAlgorithm::DfsBabWdegEdacAlt => Config::DFS_BAB_WDEG_EDAC_ALT,
+        PbqpAlgorithm::DfsBabWdegEdacDee => Config::DFS_BAB_WDEG_EDAC_DEE,
+        PbqpAlgorithm::DfsBabWdegEdacDeeSns => Config::DFS_BAB_WDEG_EDAC_DEE_SNS,
+        PbqpAlgorithm::DfsBabWdegVacRoot => Config::DFS_BAB_WDEG_VAC_ROOT,
+        PbqpAlgorithm::DfsBabWdegVac => Config::DFS_BAB_WDEG_VAC,
+        PbqpAlgorithm::DfsBabWdegEdacLs => Config::DFS_BAB_WDEG_EDAC_LS,
+        PbqpAlgorithm::DfsBabWdegEdacLap => Config::DFS_BAB_WDEG_EDAC_LAP,
+        PbqpAlgorithm::DfsBabWdegEdacSubst => Config::DFS_BAB_WDEG_EDAC_SUBST,
+        PbqpAlgorithm::DfsBabWdegEdacBe => Config::DFS_BAB_WDEG_EDAC_BE,
+        PbqpAlgorithm::DfsBabWdegEdacDds => Config::DFS_BAB_WDEG_EDAC_DDS,
         PbqpAlgorithm::BruteForce
         | PbqpAlgorithm::RnLlvm
         | PbqpAlgorithm::RnEarlyLlvm

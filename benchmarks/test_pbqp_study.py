@@ -8,10 +8,10 @@ from pbqp_study import (
     CONFIGURATIONS,
     HEURISTICS,
     configuration,
-    derive_manifest,
     expected_run_configuration,
     features,
     primal_key,
+    with_threads,
 )
 
 # The keys that the id pattern of pbqp-045, pbqp-110 and pbqp-117 gave: consistency, dead-end
@@ -124,17 +124,11 @@ def test_parallel_ids_record_threads_workers_and_k():
 
 def test_a_parallel_manifest_gives_every_entry_its_thread_count():
     manifest = Path("benchmarks/pbqp-dfs-bab.toml")
-    derived = tomllib.loads(
-        derive_manifest(
-            manifest.read_text(), "pbqp.phbfs_wdeg_edac@4", configuration("pbqp.phbfs_wdeg_edac@4"), manifest
-        )
-    )
-    assert derived["solver"] == "pbqp.phbfs_wdeg_edac"
-    assert {str(entry.get("options")) for entry in derived["instance"]} == {"{'threads': 4}"}
-    sequential = tomllib.loads(
-        derive_manifest(manifest.read_text(), "pbqp.hbfs_wdeg_edac", configuration("pbqp.hbfs_wdeg_edac"), manifest)
-    )
-    assert all("options" not in entry for entry in sequential["instance"])
+    original = tomllib.loads(manifest.read_text())
+    assert all("options" not in entry for entry in original["instance"])
+    derived = tomllib.loads(with_threads(manifest.read_text(), 4))
+    assert [entry.pop("options") for entry in derived["instance"]] == [{"threads": 4}] * len(original["instance"])
+    assert derived == original
 
 
 def test_primal_ids_get_their_keys():

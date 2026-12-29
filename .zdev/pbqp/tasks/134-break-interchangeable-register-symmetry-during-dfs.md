@@ -36,9 +36,9 @@ pbqp-085 chose this candidate (A) by the D17 rule: on the compiler track it prov
 - [ ] Property tests show that the configuration's optimum equals brute force on every instance generator and on flat register-allocation instances with random assumptions and warm starts, that a focused example removes symmetric registers after a clean closure and none after a limit cut, and that other strategies and DEE are refused.
 - [ ] Proof mode refuses the configuration with a typed `ProofError` variant, and a test shows the refusal.
 - [ ] The class finder runs only when search branches below the root, so instances the root decides pay nothing for it.
-- [ ] Its bench runs on the pairwise and compiler manifests from a clean checkout, one run at a time under the load rule, and the task result reports proved counts, PAR2 and the finder time against `pbqp.dfs_bab_wdeg_edac` and `pbqp.dfs_bab_wdeg_edac_lap` over the full tracks. Every instance it proves has the default's optimum, and the toulbar2 cross-check passes on the instances that both solvers prove.
+- [ ] Its bench runs through `--solver` on the pairwise and compiler manifests from a clean checkout, one run at a time under the load rule, and the task result reports proved counts, PAR2 and the finder time against `pbqp.dfs_bab_wdeg_edac` and `pbqp.dfs_bab_wdeg_edac_lap` over the full tracks. Every instance it proves has the default's optimum, and the toulbar2 cross-check passes on the instances that both solvers prove.
 
 ## Validation
 
 - Run `just check`.
-- Run `just bench` on the new pairwise and compiler manifests from a clean checkout, on the M1 Max with one run at a time, and `just crosscheck-toulbar2` on manifests restricted to the instances that both solvers prove.
+- Run `just bench` with `--solver` on the pairwise and compiler manifests from a clean checkout, on the M1 Max with one run at a time, and `just crosscheck-toulbar2` on manifests restricted to the instances that both solvers prove.

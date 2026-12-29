@@ -42,9 +42,10 @@ rust:
 msrv:
     cargo +{{ msrv }} test --workspace --locked
 
-# Run a benchmark manifest, with any campion-bench options such as `--cost-type i128`, and print its JSON lines.
+# Run a benchmark manifest, with any campion-bench options such as `--solver ID` or `--cost-type i128`, and print its JSON lines.
+[positional-arguments]
 bench manifest="benchmarks/pbqp-generated.toml" *options:
-    cargo run --release --locked -p campion-bench -- {{ manifest }} {{ options }}
+    cargo run --release --locked -p campion-bench -- "$@"
 
 # Fetch the DIMACS road networks of benchmarks/road-networks.txt, check their checksums, and time point-to-point routing on them.
 road-benchmark:
@@ -112,10 +113,11 @@ crosscheck-taillard:
     done < <(grep -v -e '^#' -e '^$' benchmarks/taillard-published.txt)
     cargo run --release --locked -p campion-shop-scheduling --features generators --example taillard_crosscheck -- "${files[@]}"
 
-# Compare the exact PBQP solver with toulbar2 on the manifests' instances, by default the dfs-bab and public ones.
-crosscheck-toulbar2 *manifests="benchmarks/pbqp-dfs-bab.toml benchmarks/pbqp-public.toml":
+# Compare an exact PBQP solver, `--solver ID` or each manifest's own, with toulbar2 on the manifests' instances, by default the dfs-bab and public ones.
+[positional-arguments]
+crosscheck-toulbar2 *arguments:
     cargo build --release --locked -p campion-cli -p campion-bench
-    uv run --locked --isolated --only-group toulbar2 python benchmarks/toulbar2_crosscheck.py target/release/campion target/release/campion-bench {{ manifests }}
+    uv run --locked --isolated --only-group toulbar2 python benchmarks/toulbar2_crosscheck.py target/release/campion target/release/campion-bench "$@"
 
 # Compare Campion's e-means with Faiss's NumpyEmeans on SIFT and DEEP subsets by their median nearest-final-centroid SSE over seeds.
 crosscheck-emeans *options:

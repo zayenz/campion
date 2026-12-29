@@ -103,15 +103,14 @@ At the root, the bound is never below that of `pbqp.dfs_bab_wdeg_edac`.
 Across 14 benchmark instances with a nonzero root bound, it equals or passes
 toulbar2's EDAC root on six and is at most 1.6% below it on the rest.
 
-To reproduce, derive manifests for both configurations from the track
-manifests and run each pair back to back, then cross-check the gap
-instances with toulbar2:
+To reproduce, run both configurations on the track manifests, each pair back
+to back, then cross-check the gap instances with toulbar2:
 
 ```sh
 just pbqp-study run target/release/campion-bench target/pbqp-study \
   pbqp.dfs_bab_wdeg_edac pbqp.dfs_bab_wdeg_edac_alt
 just pbqp-study summarize target/pbqp-study pbqp.dfs_bab_wdeg_edac pbqp.dfs_bab_wdeg_edac_alt
-just crosscheck-toulbar2 benchmarks/pbqp-gap-edac-alt.toml
+just crosscheck-toulbar2 --solver pbqp.dfs_bab_wdeg_edac_alt benchmarks/pbqp-gap.toml
 ```
 
 `pbqp-study run` runs one configuration over all tracks before the next;

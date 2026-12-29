@@ -231,6 +231,138 @@ fn an_unknown_solver_stops_the_run_before_any_instance_is_generated() {
 }
 
 #[test]
+fn a_solver_can_be_the_text_of_an_exact_configuration() {
+    let directory = scratch("solver-text");
+    let entries = generated_entry(GENERATED_DIGEST, "");
+    // A longer text than the one that names the configuration by its nearest id.
+    let solver = "pbqp.dfs_bab(order = wdeg, seed = none)";
+    let manifest = format!("solver = \"{solver}\"\ntime_limit_seconds = 60\n{entries}");
+
+    let output = bench_manifest(&directory, &manifest).output().unwrap();
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let run = &lines(&output)[0]["run"];
+    assert_eq!(run["solver"]["id"], "pbqp.dfs_bab_wdeg(seed=none)");
+    assert_eq!(run["solution"]["cost"], -13);
+}
+
+#[test]
+fn a_solver_that_is_not_one_configuration_is_refused_before_any_instance_is_generated() {
+    for (solver, reason) in [
+        ("pbqp.dfs_bab, pbqp.dfs_bab_wdeg", "several workers"),
+        ("pbqp.phbfs_wdeg_edac(threads=2)", "'threads' is not a setting"),
+        ("pbqp.dfs_bab(rii=maybe)", "'maybe' is not a value of rii"),
+    ] {
+        let directory = scratch("solver-text-refused");
+        let entries = generated_entry(GENERATED_DIGEST, "");
+        let manifest = format!("solver = \"{solver}\"\ntime_limit_seconds = 60\n{entries}");
+
+        let output = bench_manifest(&directory, &manifest).output().unwrap();
+
+        assert_eq!(output.status.code(), Some(ERROR_EXIT), "{solver}");
+        let error = text(&output.stderr);
+        assert!(error.contains(reason), "{error}");
+        assert!(!directory.join("cache").exists());
+    }
+}
+
+/// A manifest with the generated entry for `pbqp.dfs_bab`, with the TOML lines `lines`.
+fn dfs_bab_manifest(lines: &str) -> String {
+    format!(
+        "solver = \"pbqp.dfs_bab\"\ntime_limit_seconds = 60\n{}",
+        generated_entry(GENERATED_DIGEST, lines)
+    )
+}
+
+#[test]
+fn the_solver_option_runs_another_solver_and_the_record_names_it() {
+    let parallel = "known = { optimum = \"-13\" }\noptions = { threads = 2 }";
+    for (solver, lines_of_entry, id, configuration) in [
+        ("pbqp.rn_llvm", "", "pbqp.rn_llvm", json!({})),
+        (
+            "pbqp.dfs_bab(order = wdeg, seed = none)",
+            "",
+            "pbqp.dfs_bab_wdeg(seed=none)",
+            json!({}),
+        ),
+        (
+            "pbqp.phbfs_wdeg_edac(seed=none)",
+            parallel,
+            "pbqp.phbfs_wdeg_edac(seed=none)",
+            json!({ "threads": "2" }),
+        ),
+    ] {
+        let directory = scratch("solver-option");
+
+        let output = bench_manifest(&directory, &dfs_bab_manifest(lines_of_entry))
+            .args(["--solver", solver])
+            .output()
+            .unwrap();
+
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        let records = lines(&output);
+        assert_eq!(records[0]["run"]["solver"]["id"], id);
+        assert_eq!(records[0]["run"]["solver"]["configuration"], configuration);
+        assert_eq!(records[0]["contradiction"], Value::Null);
+    }
+}
+
+#[test]
+fn a_solver_option_that_does_not_fit_the_manifest_stops_the_run_before_any_instance_is_generated() {
+    let threads = "options = { threads = 2 }";
+    for (solver, lines_of_entry, reason) in [
+        (
+            "graph.kruskal",
+            "",
+            "not of the family of the manifest's solver 'pbqp.dfs_bab'",
+        ),
+        ("pbqp.missing", "", "the solver 'pbqp.missing' is unknown"),
+        ("pbqp.dfs_bab, pbqp.dfs_bab_wdeg", "", "several workers"),
+        ("pbqp.dfs_bab_wdeg", threads, "unknown field `threads`"),
+        ("pbqp.phbfs_wdeg_edac", "", "missing field `threads`"),
+    ] {
+        let directory = scratch("solver-option-refused");
+
+        let output = bench_manifest(&directory, &dfs_bab_manifest(lines_of_entry))
+            .args(["--solver", solver])
+            .output()
+            .unwrap();
+
+        assert_eq!(output.status.code(), Some(ERROR_EXIT), "{solver}");
+        assert_eq!(text(&output.stdout), "");
+        let error = text(&output.stderr);
+        assert!(error.contains(reason), "{error}");
+        assert!(!directory.join("cache").exists());
+    }
+}
+
+#[test]
+fn only_the_solver_that_a_regression_value_belongs_to_is_compared_with_it() {
+    let manifest = dfs_bab_manifest("known = { regression = \"-12\" }");
+    for (solver, status, known) in [
+        // The manifest's own configuration, in a longer text.
+        (
+            "pbqp.dfs_bab(rii=off)",
+            DISAGREEMENT_EXIT,
+            json!({ "regression": "-12" }),
+        ),
+        ("pbqp.dfs_bab_wdeg", 0, Value::Null),
+    ] {
+        let directory = scratch("solver-option-regression");
+
+        let output = bench_manifest(&directory, &manifest)
+            .args(["--solver", solver])
+            .output()
+            .unwrap();
+
+        assert_eq!(output.status.code(), Some(status), "{}", text(&output.stderr));
+        let record = &lines(&output)[0];
+        assert_eq!(record["known"], known);
+        assert_eq!(record["changed_regression"].is_null(), known.is_null());
+    }
+}
+
+#[test]
 fn an_unknown_option_stops_the_run_before_any_instance_is_generated() {
     for cost_type in ["i64", "lex"] {
         let directory = scratch("unknown-option");

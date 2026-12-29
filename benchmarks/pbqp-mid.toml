@@ -2,7 +2,7 @@
 # pbqp.dfs_bab.
 #
 # They sit between pbqp-dfs-bab.toml and the regalloc-60-1 and grid-10x10-1
-# entries of the heuristic manifests, for choosing the default exact
+# entries of pbqp-rn-llvm.toml, for choosing the default exact
 # configuration (pbqp-045 in .zdev/pbqp). Each entry materialises into the
 # cache from its seed and parameters. crates/campion-bench/src/manifest.rs
 # defines the format.
@@ -29,18 +29,15 @@
 # cannot say so.
 #
 # Each sha256 pins the generator's stream and the output of the .pbqp writer,
-# as in pbqp-generated.toml. A change to either must update the seventeen
-# generated manifests in the same commit.
+# as in pbqp-generated.toml. A change to either must update every generated
+# manifest that pbqp-generated.toml names in the same commit.
 #
-# pbqp-mid-hbfs.toml, pbqp-mid-luby.toml, pbqp-mid-dee.toml,
-# pbqp-mid-ls-descent.toml, pbqp-mid-ls-tabu.toml, pbqp-mid-lns.toml,
-# pbqp-mid-fusion.toml and pbqp-mid-rn-beam.toml list the same instances for
-# pbqp.hbfs_wdeg_edac, pbqp.dfs_bab_wdeg_edac_luby, pbqp.dfs_bab_wdeg_edac_dee,
-# pbqp.ls_descent, pbqp.ls_tabu, pbqp.lns, pbqp.fusion and pbqp.rn_beam, so keep
-# the nine in step.
+# `solver` below is only the default. `--solver` runs any other PBQP solver on the same
+# instances, and pbqp-gap.toml says how to compare them.
 #
 #   just bench benchmarks/pbqp-mid.toml
 #   just crosscheck-toulbar2 benchmarks/pbqp-mid.toml
+#   just bench benchmarks/pbqp-mid.toml --solver pbqp.dfs_bab_wdeg_edac
 
 solver = "pbqp.dfs_bab"
 time_limit_seconds = 60

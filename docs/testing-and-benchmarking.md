@@ -34,7 +34,7 @@ tool it needs:
 | Command | Reference tool | What it checks |
 |---|---|---|
 | `just crosscheck` | NetworkX, SciPy, OR-Tools, scikit-learn (`crosscheck` group) | Graph, network, path-search, and min-cost flow manifests; generated clustering instances (Lloyd, Hamerly, mini-batch, DBSCAN, and hierarchical linkages) |
-| `just crosscheck-toulbar2` | toulbar2 (`toulbar2` group) | Exact PBQP solver against toulbar2 on generated and public manifests, printing solve times of both |
+| `just crosscheck-toulbar2` | toulbar2 (`toulbar2` group) | Exact PBQP solver against toulbar2 on generated and public manifests, printing solve times of both; `--solver` and manifest paths replace the defaults |
 | `just crosscheck-stable-matching` | Python `matching` (`stable-matching` group) | Gale-Shapley and stable roommates manifests (incomplete-list roommates live in a separate manifest because `matching` rejects them) |
 | `just crosscheck-emeans` | Faiss `NumpyEmeans` (`emeans` group) | Experimental e-means on SIFT and DEEP subsets by median nearest-final-centroid SSE over seeds |
 | `just flow-reference` | OR-Tools `SimpleMinCostFlow` (`crosscheck` group) | Times OR-Tools against `campion flow min-cost` with SSP and network simplex on every network of the two min-cost flow manifests, requiring the same cost, and prints medians and paired ratios |
@@ -58,17 +58,28 @@ ignored directory such as `target/`:
 ```sh
 just bench                                            # benchmarks/pbqp-generated.toml
 just bench benchmarks/graph-kruskal.toml > target/graph-kruskal.jsonl
+just bench benchmarks/pbqp-gap.toml --solver pbqp.dfs_bab_wdeg_edac > target/pbqp-edac.jsonl
+just bench benchmarks/pbqp-gap.toml --solver 'pbqp.dfs_bab_wdeg_edac(seed=none)'
 just bench benchmarks/pbqp-layout-i128.toml --cost-type i128 > target/pbqp-i128.jsonl
 just bench benchmarks/pbqp-layout-lex.toml --cost-type lex > target/pbqp-lex.jsonl
 ```
 
 ### Manifest structure
 
-Each manifest targets one solver and one budget:
+Each manifest holds one set of instances, one budget and a default solver:
 
-- **`solver`** (required): the solver id used in run records (for example
-  `graph.kruskal`). `campion-bench` refuses a missing or unknown id before
-  fetching any files.
+- **`solver`** (required): the solver that runs the entries by default. It is
+  the solver id used in run records (for example `graph.kruskal`) or the text of
+  an exact PBQP configuration (for example `pbqp.dfs_bab_wdeg_edac(seed=none)`;
+  the documentation of `campion_pbqp::exact` defines the text).
+  `campion-bench` refuses a missing or unknown solver before fetching any files.
+- **`--solver`**: runs another solver of the same family instead, written the
+  same way. The checks of options, input and cost type apply to it as to the
+  manifest's own solver, before any file is fetched. Choose a solver of the
+  same problem: one of another problem that reads the same format, such as
+  `graph.edmonds` on a colouring manifest, runs and is compared with known values
+  that are not its own. To compare solvers, run one manifest once per solver; do
+  not copy the manifest.
 - **Limits**: one time limit and an optional node limit applied to every entry.
 - **`--cost-type`**: selects `i128` or `lex` for PBQP manifests that need wider
   or lexicographic costs; non-PBQP solvers refuse both flags. `network.louvain`
@@ -125,10 +136,11 @@ would round them. Each has one of three kinds, named by what it establishes
   solution (an upper bound when minimising, a lower bound when maximising).
   Older manifests write it as `best_bound`, which still parses.
 - `regression` is a cost that the manifest's own solver produced earlier. A run
-  must equal it, and a difference is a changed regression value, not a
-  contradiction. A value that the solver produced is never recorded as an
-  optimum; without an independent optimum, an entry has a regression value or
-  none.
+  of that solver must equal it, and a run of another solver through `--solver`
+  ignores it and records no known value. A difference is a changed regression
+  value, not a contradiction. A value that the solver produced is never recorded
+  as an optimum; without an independent optimum, an entry has a regression value
+  or none.
 - A summary cost, which a run record marks with the cost role `summary`, has no
   optimum, so every known value for it is a regression value, even a count from
   an oracle or from NetworkX. `campion-bench` refuses an `optimum` or
@@ -158,6 +170,9 @@ would round them. Each has one of three kinds, named by what it establishes
 
 `campion-bench` writes one JSON line per entry to stdout, wrapping the run
 record with the entry name, known value, options, any contradiction or changed
-regression value, git commit, and hardware details. Results are evidence, not source, so they stay out of the
-repository. Algorithm documentation pages record measured figures with their
-commit hash and the manifest that reproduces them.
+regression value, git commit, and hardware details. The run record's
+`solver.id` is the effective solver and canonical configuration: the solver that
+ran, whether the manifest or `--solver` named it, with an exact PBQP
+configuration in its canonical text. Results are evidence, not source, so they
+stay out of the repository. Algorithm documentation pages record measured
+figures with their commit hash and the manifest that reproduces them.

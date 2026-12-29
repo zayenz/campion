@@ -32,9 +32,9 @@ pbqp-098 measured fusion on the compiler track (.zdev/pbqp/background/primal-and
 
 - [ ] Fusion renames the second input within register classes to maximise agreement with the first before each fusion, and a focused test shows that the renamed input has the same cost, passes the checker and agrees with the first input on at least as many nodes.
 - [ ] Repeated seeded runs under a node budget stay identical, and a fusion still never returns a solution worse than the better of its inputs.
-- [ ] The task result reports, on the compiler track, the share of fusions that improve on both inputs and the share of disagreements that are same-class label differences, before and after alignment, and the primal integral and time to best-known on the gap, mid and compiler fusion manifests against pbqp-098's figures.
+- [ ] The task result reports, on the compiler track, the share of fusions that improve on both inputs and the share of disagreements that are same-class label differences, before and after alignment, and the primal integral and time to best-known on the gap, mid and compiler manifests against pbqp-098's figures.
 
 ## Validation
 
 - Run `just check`.
-- Run `just bench` on the fusion manifests from a clean checkout, one run at a time, recording the one-minute load.
+- Run `just bench` with `--solver` and the fusion configuration on the gap, mid and compiler manifests from a clean checkout, one run at a time, recording the one-minute load.

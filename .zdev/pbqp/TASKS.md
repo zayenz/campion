@@ -4,8 +4,8 @@
 
 - Total: 142
 - Ready: 4
-- Blocked: 9
-- Done: 129
+- Blocked: 8
+- Done: 130
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -97,7 +97,7 @@
 | [pbqp-086](tasks/086-find-a-stronger-lower-bound-for-the-colouring-core.md) | Find a stronger lower bound for the colouring core | search | done | pbqp-053 |
 | [pbqp-087](tasks/087-add-experimental-cabs-dp-search-with-boundary-state-keys.md) | Add experimental CABS/DP search with boundary state keys | search | done | pbqp-053, pbqp-070 |
 | [pbqp-088](tasks/088-measure-whether-reductions-fragment-the-graph-during-search.md) | Measure how search fragments the graph for DDS | search | done | pbqp-053, pbqp-123 |
-| [pbqp-089](tasks/089-measure-the-s5b-bounds-against-toulbar2.md) | Measure the S5b contenders against the default and toulbar2 | search | blocked | pbqp-080, pbqp-083, pbqp-084, pbqp-085, pbqp-086, pbqp-088, pbqp-099, pbqp-100, pbqp-101, pbqp-102, pbqp-106, pbqp-133, pbqp-137 |
+| [pbqp-089](tasks/089-measure-the-s5b-bounds-against-toulbar2.md) | Measure the S5b contenders against the default and toulbar2 | search | ready | pbqp-080, pbqp-083, pbqp-084, pbqp-085, pbqp-086, pbqp-088, pbqp-099, pbqp-100, pbqp-101, pbqp-102, pbqp-106, pbqp-133, pbqp-137 |
 | [pbqp-090](tasks/090-promote-the-s5b-configuration.md) | Promote the S5b configuration | search | blocked | pbqp-089 |
 | [pbqp-091](tasks/091-add-dfs-work-stealing-by-path-replay.md) | Add DFS work stealing by path replay | later | blocked | pbqp-065, pbqp-090, pbqp-095 |
 | [pbqp-092](tasks/092-research-merging-parallel-veripb-proofs.md) | Research merging parallel VeriPB proofs | later | blocked | pbqp-060, pbqp-065, pbqp-090, pbqp-095, pbqp-138 |
@@ -114,7 +114,7 @@
 | [pbqp-103](tasks/103-read-qaplib-instances-as-dense-pbqp.md) | Read QAPLIB instances as dense PBQP | corpus | done | — |
 | [pbqp-104](tasks/104-make-dfs-removal-proof-steps-cheap-to-check.md) | Make DFS removal proof steps cheap to check | proofs | done | pbqp-053 |
 | [pbqp-105](tasks/105-encode-pure-constraint-pairs-as-clauses.md) | Encode pure-constraint pairs as clauses | proofs | done | pbqp-051, pbqp-104 |
-| [pbqp-106](tasks/106-give-exact-configurations-a-text-form-and-stop-copying-manif.md) | Give exact configurations a text form and stop copying manifests | exact | ready | structure-016 (structure: done) |
+| [pbqp-106](tasks/106-give-exact-configurations-a-text-form-and-stop-copying-manif.md) | Give exact configurations a text form and stop copying manifests | exact | done | structure-016 (structure: done) |
 | [pbqp-107](tasks/107-add-a-hard-pairwise-track-and-a-toulbar2-baseline-on-the-com.md) | Add a hard pairwise track and a toulbar2 baseline on the compiler track | — | done | — |
 | [pbqp-108](tasks/108-cut-the-per-node-cost-of-edge-projection-and-full-supports.md) | Cut the per-node cost of edge projection and full supports | perf | done | — |
 | [pbqp-109](tasks/109-find-why-veripb-checking-is-slow-on-tuple-encoded-instances.md) | Find why VeriPB checking is slow on tuple-encoded instances | proofs | done | — |

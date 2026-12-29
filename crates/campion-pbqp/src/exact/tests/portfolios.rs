@@ -734,7 +734,10 @@ fn invalid_portfolios_are_refused() {
         ),
         (
             "pbqp.dfs_bab(rii=on, rii=off)",
-            ParsePortfolioError::RepeatedKey { index: 0, key: "rii" },
+            ParsePortfolioError::RepeatedKey {
+                index: 0,
+                key: "rii".to_owned(),
+            },
         ),
         (
             "",
@@ -792,17 +795,6 @@ fn invalid_portfolios_are_refused() {
         assert_eq!(text.parse::<Portfolio>(), Err(error), "{text}");
     }
     assert_eq!(Portfolio::new(Vec::new()), Err(PortfolioError::Empty));
-    let unnamed = Config {
-        seed: Some(heuristic::Config {
-            timing: heuristic::Timing::Late,
-            selection: Selection::Ratio,
-        }),
-        ..Config::DFS_BAB
-    };
-    assert_eq!(
-        Portfolio::new(vec![Worker::new(Config::DFS_BAB), Worker::new(unnamed)]),
-        Err(PortfolioError::UnnamedSeed { index: 1 })
-    );
 }
 
 /// Workers drawn from every setting's values, and primal workers.
@@ -835,6 +827,14 @@ fn workers() -> impl Strategy<Value = Worker> {
         Just(Some(heuristic::Config::RN_LLVM)),
         Just(Some(heuristic::Config::RN_EARLY_LLVM)),
         Just(Some(heuristic::Config::RN_EARLY_RATIO)),
+        Just(Some(heuristic::Config {
+            timing: heuristic::Timing::Late,
+            selection: Selection::Ratio,
+        })),
+        Just(Some(heuristic::Config {
+            timing: heuristic::Timing::Early,
+            selection: Selection::MaxDegree,
+        })),
     ];
     let strategies = prop_oneof![
         Just(super::super::Strategy::Dfs),

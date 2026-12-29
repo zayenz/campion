@@ -1,12 +1,149 @@
-//! The generator sources of the PBQP family and the tests of its manifests.
+//! The solvers and generator sources of the PBQP family and the tests of its
+//! manifests.
+
+use std::num::NonZeroUsize;
 
 use campion_pbqp::Instance;
+use campion_pbqp::exact::{self, ExactCost, ParseConfigError};
 use campion_pbqp::formats::{self, FileCost};
 use campion_pbqp::generators::{
     Encoding, Grid, Isel, Layout, Pairwise, Priority, PriorityOrder, Regalloc, Uniform, grid, isel, layout, layout_lex,
     regalloc, uniform,
 };
+use campion_pbqp::heuristic::beam;
+use campion_pbqp::runner::{Beam, BruteForce, Exact, Fusion, Heuristic, Lns, LocalSearch, ParallelExact, Portfolio};
+use campion_runner::RecordedCost;
 use serde::Deserialize;
+
+use crate::manifest::Manifest;
+use crate::options::Options;
+use crate::{BenchError, EntryRunner, no_options, seeded_adapter};
+
+/// Runs a PBQP solver's manifest with cost type `C` through `runner`, as
+/// [`bench()`](crate::bench) does for the other solvers, or returns `None` if
+/// `solver` is not a PBQP solver. An exact solver is any configuration in its
+/// [text form](exact#configuration-text).
+pub fn run_pbqp<C: FileCost + RecordedCost + ExactCost>(
+    solver: &str,
+    manifest: &Manifest,
+    runner: &mut impl EntryRunner,
+) -> Option<Result<usize, BenchError>> {
+    if let Ok(config) = solver.parse::<exact::Config>() {
+        return Some(if config.strategy.is_parallel() {
+            runner.run(|options| parallel_exact_adapter::<C>(options, config), manifest)
+        } else {
+            runner.run(|options| exact_adapter::<C>(options, config), manifest)
+        });
+    }
+    Some(match solver {
+        "pbqp.brute_force" => runner.run(no_options(BruteForce::<C>::default()), manifest),
+        "pbqp.rn_llvm" => runner.run(no_options(Heuristic::<C>::RN_LLVM), manifest),
+        "pbqp.rn_early_llvm" => runner.run(no_options(Heuristic::<C>::RN_EARLY_LLVM), manifest),
+        "pbqp.rn_early_ratio" => runner.run(no_options(Heuristic::<C>::RN_EARLY_RATIO), manifest),
+        "pbqp.rn_beam" => runner.run(beam_adapter::<C>, manifest),
+        "pbqp.portfolio" => runner.run(portfolio_adapter::<C>, manifest),
+        "pbqp.portfolio_primal" => runner.run(
+            |options| {
+                let parsed = parallel_options(options)?;
+                Ok(Portfolio::<C>::primal(parsed.threads).record_certificate(parsed.record_certificate))
+            },
+            manifest,
+        ),
+        "pbqp.ls_descent" => runner.run(|options| seeded_adapter(options, LocalSearch::<C>::descent), manifest),
+        "pbqp.ls_tabu" => runner.run(|options| seeded_adapter(options, LocalSearch::<C>::tabu), manifest),
+        "pbqp.lns" => runner.run(|options| seeded_adapter(options, Lns::<C>::new), manifest),
+        "pbqp.fusion" => runner.run(|options| seeded_adapter(options, Fusion::<C>::new), manifest),
+        _ => return None,
+    })
+}
+
+/// Returns the text that runs of `solver` record as their solver id: for an
+/// exact configuration its [canonical text](exact#configuration-text), and for
+/// any other solver `solver` itself. Fails if `solver` starts with the id of
+/// an exact configuration and is not the text of one.
+pub fn canonical_solver(solver: &str) -> Result<String, String> {
+    match solver.parse::<exact::Config>() {
+        Ok(config) => Ok(config.to_string()),
+        Err(ParseConfigError::UnknownId { .. }) => Ok(solver.to_owned()),
+        Err(error) => Err(format!("the solver '{solver}' is not a configuration: {error}")),
+    }
+}
+
+/// Builds the `pbqp.rn_beam` adapter of an entry from its options: an
+/// optional `width`, by default that of [`beam::Config::default`].
+fn beam_adapter<C>(options: &Options) -> Result<Beam<C>, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct BeamOptions {
+        width: Option<NonZeroUsize>,
+    }
+
+    let parsed: BeamOptions = options.parse()?;
+    Ok(Beam::new(parsed.width.unwrap_or(beam::Config::default().width)))
+}
+
+/// Builds the adapter of an entry for an exact configuration that searches on
+/// one thread, from the entry's options: an optional `record_certificate`, by
+/// default false, which makes the records keep the root certificate; see
+/// [`campion_pbqp::runner`].
+fn exact_adapter<C>(options: &Options, config: exact::Config) -> Result<Exact<C>, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct ExactOptions {
+        #[serde(default)]
+        record_certificate: bool,
+    }
+
+    let parsed: ExactOptions = options.parse()?;
+    Ok(Exact::new(config).record_certificate(parsed.record_certificate))
+}
+
+/// Builds the adapter of an entry for an exact configuration that searches in
+/// parallel, from the entry's options, as [`parallel_options`] reads them.
+fn parallel_exact_adapter<C>(options: &Options, config: exact::Config) -> Result<ParallelExact<C>, String> {
+    let parsed = parallel_options(options)?;
+    Ok(ParallelExact::new(config, parsed.threads).record_certificate(parsed.record_certificate))
+}
+
+/// The options of a parallel exact PBQP solver's entry.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ParallelOptions {
+    /// The thread count, which every entry gives, so that no run uses one
+    /// thread by omission.
+    threads: NonZeroUsize,
+    /// Whether the records keep the root certificate, by default false; see
+    /// [`campion_pbqp::runner`].
+    #[serde(default)]
+    record_certificate: bool,
+}
+
+/// Reads the options of a parallel exact PBQP solver's entry.
+fn parallel_options(options: &Options) -> Result<ParallelOptions, String> {
+    options.parse()
+}
+
+/// Builds the `pbqp.portfolio` adapter of an entry from its options: `threads`
+/// and `record_certificate`, as in [`ParallelOptions`], and optionally
+/// `workers`, the portfolio in its text form, by default
+/// [`exact::Portfolio::default`].
+fn portfolio_adapter<C>(options: &Options) -> Result<Portfolio<C>, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct PortfolioOptions {
+        threads: NonZeroUsize,
+        workers: Option<String>,
+        #[serde(default)]
+        record_certificate: bool,
+    }
+
+    let parsed: PortfolioOptions = options.parse()?;
+    let portfolio = match parsed.workers {
+        Some(text) => text.parse::<exact::Portfolio>().map_err(|error| error.to_string())?,
+        None => exact::Portfolio::default(),
+    };
+    Ok(Portfolio::new(portfolio, parsed.threads).record_certificate(parsed.record_certificate))
+}
 
 /// The seed and parameters of a [`uniform`] instance.
 #[derive(Debug, Deserialize)]

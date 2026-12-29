@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-106"
 key = "config-text-form"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -40,14 +40,25 @@ ADR 0009 says a manifest names its one solver. Allowing an override amends that 
 
 ## Done when
 
-- [ ] `exact::Config` round-trips through a documented text form that shares its single-worker parser and formatter with the portfolio text form, and the runner and `campion-bench` accept that form wherever they accept a named id; a multi-worker text where one configuration is expected is an error.
-- [ ] `campion-bench --solver <id-or-text>` runs a manifest with that solver after the same compatibility checks as the manifest's own solver, and records the effective solver and canonical configuration in each result line.
-- [ ] The mirrored ordinary DFS cases in `runner.rs` and `campion-bench` are replaced by one named-config lookup, and portfolio, parallel, proof and heuristic adapters stay separate.
-- [ ] After the user agrees to the ADR 0009 amendment, the manifest copies that differ only in `solver` are consolidated to one per distinct body, keeping their comments, and `pbqp_study.py`, the `justfile` and the documentation pages name the surviving manifests.
-- [ ] A comparison of parsed bodies shows no setting lost, and each named id gives the same effective configuration and the same node counts as before for deterministic runs that finish on `benchmarks/pbqp-gap.toml`; searches that time out are compared only under a node budget.
-- [ ] ADR 0009 describes the override, and "Evaluation" in `brief.md` says a configuration runs on a track through `--solver`, not through a manifest copy.
+- [x] `exact::Config` round-trips through a documented text form that shares its single-worker parser and formatter with the portfolio text form, and the runner and `campion-bench` accept that form wherever they accept a named id; a multi-worker text where one configuration is expected is an error.
+- [x] `campion-bench --solver <id-or-text>` runs a manifest with that solver after the same compatibility checks as the manifest's own solver, and records the effective solver and canonical configuration in each result line.
+- [x] The mirrored ordinary DFS cases in `runner.rs` and `campion-bench` are replaced by one named-config lookup, and portfolio, parallel, proof and heuristic adapters stay separate.
+- [x] After the user agrees to the ADR 0009 amendment, the manifest copies that differ only in `solver` are consolidated to one per distinct body, keeping their comments, and `pbqp_study.py`, the `justfile` and the documentation pages name the surviving manifests.
+- [x] A comparison of parsed bodies shows no setting lost, and each named id gives the same effective configuration and the same node counts as before for deterministic runs that finish on `benchmarks/pbqp-gap.toml`; searches that time out are compared only under a node budget.
+- [x] ADR 0009 describes the override, and "Evaluation" in `brief.md` says a configuration runs on a track through `--solver`, not through a manifest copy.
 
 ## Validation
 
 - Run `just check`.
 - Run the gap manifest before and after and compare node counts and effective configurations.
+
+## Result
+
+Every exact PBQP configuration has a text form that prints and parses, runners and tools share one id lookup, and campion-bench --solver runs a manifest under another solver of the same family. The 104 PBQP manifests are now 24, one per instance set.
+
+Validation:
+
+- just rust, just python and just cpp exit 0 (4,605 Rust tests, 929 Python tests)
+- 1.5 million random configurations round-trip through their text; 336 gap-track runs under 300,000 nodes are identical to the base
+- just crosscheck-toulbar2 with --solver gives 0 failures on Python 3.11 and 3.14
+- Independent review: PASS after two small corrections

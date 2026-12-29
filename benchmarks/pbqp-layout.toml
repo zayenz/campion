@@ -20,6 +20,12 @@
 # refuses the bounds of the full 3,153-variable and feasible 17,473-variable
 # entries as too large for its costs, so they have none.
 #
+# `solver` below is only the default. To measure decomposition into independent
+# components at search nodes against it:
+#
+#   just bench benchmarks/pbqp-layout.toml
+#   just bench benchmarks/pbqp-layout.toml --solver pbqp.dfs_bab_wdeg_edac_dds
+#
 # Each sha256 pins the generator's stream and the output of the .pbqp writer,
 # as in pbqp-generated.toml. A change to either must update this file in the
 # same commit.

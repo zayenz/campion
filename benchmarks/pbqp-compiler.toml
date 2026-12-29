@@ -56,23 +56,17 @@
 #
 #   just bench benchmarks/pbqp-compiler.toml
 #   just crosscheck-toulbar2 benchmarks/pbqp-compiler.toml
+#   just bench benchmarks/pbqp-compiler.toml --solver pbqp.dfs_bab_wdeg_edac
 #
 # The cross-check reports an instance either solver does not prove as UNPROVEN, so
 # it exits non-zero while any instance times out.
 #
-# pbqp-compiler-rn-llvm.toml, pbqp-compiler-wdeg.toml, pbqp-compiler-fdac.toml,
-# pbqp-compiler-edac.toml, pbqp-compiler-hbfs.toml, pbqp-compiler-luby.toml and
-# pbqp-compiler-dee.toml list the same instances for pbqp.rn_llvm,
-# pbqp.dfs_bab_wdeg, pbqp.dfs_bab_fdac, pbqp.dfs_bab_edac, pbqp.hbfs_wdeg_edac,
-# pbqp.dfs_bab_wdeg_edac_luby and pbqp.dfs_bab_wdeg_edac_dee, and
-# pbqp-compiler-portfolio-1.toml, -2, -4 and -8 for pbqp.portfolio at 1, 2, 4 and
-# 8 threads, pbqp-compiler-ls-descent.toml and pbqp-compiler-ls-tabu.toml for
-# pbqp.ls_descent and pbqp.ls_tabu, pbqp-compiler-lns.toml for pbqp.lns,
-# pbqp-compiler-fusion.toml for pbqp.fusion, pbqp-compiler-rn-beam.toml for
-# pbqp.rn_beam, pbqp-compiler-ls-seed.toml for pbqp.dfs_bab_wdeg_edac_ls and
-# pbqp-compiler-portfolio-primal-4.toml for pbqp.portfolio_primal at 4 threads, and
-# pbqp-compiler-lap.toml for pbqp.dfs_bab_wdeg_edac_lap, so keep the twenty in step.
-# pbqp-roots.toml and pbqp-roots-lap.toml repeat the five unproved entries.
+# `solver` below is only the default. `--solver` runs any other PBQP solver on the same
+# instances, such as `--solver pbqp.rn_llvm`, the heuristic that LLVM's own allocator
+# runs. pbqp-gap.toml says how to compare the solvers, and pbqp-compiler-threads-1.toml,
+# -2, -4 and -8 list these entries with a thread count for the parallel ones. Keep those
+# four in step with this file, and pbqp-roots.toml, which repeats the five unproved
+# entries.
 
 solver = "pbqp.dfs_bab"
 time_limit_seconds = 60

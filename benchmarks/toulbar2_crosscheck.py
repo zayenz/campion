@@ -1,20 +1,21 @@
 """Cross-checks Campion's exact PBQP solver against toulbar2.
 
 This is an opt-in Tier 2 differential check in docs/testing-and-benchmarking.md.
-For every instance of the manifests it is given, it runs
-`campion-bench`, which solves the instance with the manifest's solver and time limit,
-converts the instance with `campion pbqp convert`, and solves that with toulbar2
-through `pytoulbar2` under the same limit. The conversion writes `.cfn`, which holds
-negative costs, or `.wcsp` when the `.cfn` writer refuses the instance's labels, as it
+For every instance of the manifests it is given, it runs `campion-bench`, which solves the
+instance under the manifest's time limit with the solver that `--solver` gives, or the
+manifest's own without it, converts the instance with `campion pbqp convert`, and solves that
+with toulbar2 through `pytoulbar2` under the same limit. The conversion writes `.cfn`, which
+holds negative costs, or `.wcsp` when the `.cfn` writer refuses the instance's labels, as it
 does for the duplicate option labels of the instruction-selection generator. When both refuse
 the instance, as they do for the decimal costs and `GR64:%0` register labels of LLVM graphs, it
 writes `.pbqp`, drops the node labels, which do not change the optimum, and writes that as
-`.cfn`. It prints one line per instance
-with both solve times, which form the gap baseline, and the optimum.
+`.cfn`. It prints one line per instance with both solve times, which form the gap baseline, and
+the optimum.
 
-Usage: python toulbar2_crosscheck.py CAMPION CAMPION_BENCH MANIFEST... `just
-crosscheck-toulbar2 [MANIFEST...]` runs it with the optional `toulbar2` dependency group,
-on benchmarks/pbqp-dfs-bab.toml and benchmarks/pbqp-public.toml unless given manifests.
+Usage: python toulbar2_crosscheck.py CAMPION CAMPION_BENCH [--solver SOLVER] [MANIFEST...]
+`just crosscheck-toulbar2 [--solver SOLVER] [MANIFEST...]` runs it with the optional `toulbar2`
+dependency group. Without manifests it takes benchmarks/pbqp-dfs-bab.toml and
+benchmarks/pbqp-public.toml.
 
 An instance passes only when both solvers prove the same optimum, or both prove it
 infeasible. It is reported as:
@@ -38,6 +39,7 @@ Campion's limit is wall-clock time and toulbar2's is CPU time, in whole seconds;
 times exclude reading the file.
 """
 
+import argparse
 import json
 import math
 import re
@@ -52,6 +54,7 @@ from typing import Any
 
 from pbqp_primal import run_record
 
+DEFAULT_MANIFESTS = [Path("benchmarks/pbqp-dfs-bab.toml"), Path("benchmarks/pbqp-public.toml")]
 CACHE = Path("target/bench-cache")
 CONVERTED = Path("target/toulbar2-crosscheck")
 # The quoted label of a `.pbqp` node line, which may hold escaped quotes.
@@ -174,20 +177,27 @@ def verdict(ours: dict[str, Any], theirs: dict[str, Any], digits: int) -> tuple[
     return "ok", shown
 
 
-def main(binary: str, bench: str, *manifests: str) -> int:
-    if not manifests:
-        raise SystemExit("no manifests to compare")
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Compare an exact PBQP solver with toulbar2.")
+    parser.add_argument("campion", help="the campion binary")
+    parser.add_argument("bench", help="the campion-bench binary")
+    parser.add_argument("--solver", help="the solver for every manifest, by default each manifest's own")
+    parser.add_argument("manifests", nargs="*", type=Path, default=DEFAULT_MANIFESTS)
+    # In Python 3.11, `parse_args` refuses manifests that follow `--solver`.
+    args = parser.parse_intermixed_args()
+
+    override = [] if args.solver is None else ["--solver", args.solver]
     CONVERTED.mkdir(parents=True, exist_ok=True)
     failures = 0
     print(f"{'verdict':8} {'instance':24} {'as':5} {'limit':>5} {'campion':>9} {'toulbar2':>9}  optimum", flush=True)
-    for manifest in map(Path, manifests):
+    for manifest in args.manifests:
         spec = tomllib.loads(manifest.read_text())
         limit = spec["time_limit_seconds"]
-        bench_run = subprocess.run([bench, str(manifest)], check=True, capture_output=True, text=True)
+        bench_run = subprocess.run([args.bench, str(manifest), *override], check=True, capture_output=True, text=True)
         records = {record["name"]: record for record in map(json.loads, bench_run.stdout.splitlines())}
         for entry in spec["instance"]:
             record = records[entry["name"]]
-            converted = convert(binary, CACHE / f"{entry['sha256']}-{entry['name']}", entry["name"])
+            converted = convert(args.campion, CACHE / f"{entry['sha256']}-{entry['name']}", entry["name"])
             ours = campion_result(record)
             theirs = run_toulbar2(converted, limit)
             outcome, optimum = verdict(ours, theirs, record["run"]["costs"]["digits"])
@@ -205,4 +215,4 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--toulbar2"]:
         print(json.dumps(toulbar2(Path(sys.argv[2]), int(sys.argv[3]), json.loads(sys.argv[4]))))
     else:
-        sys.exit(main(*sys.argv[1:]))
+        sys.exit(main())

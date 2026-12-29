@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-11-04. Amended 2026-12-12 and 2026-12-23.
+Accepted, 2026-11-04. Amended 2026-12-12, 2026-12-23 and 2026-12-29.
 
 ## Context
 
@@ -13,14 +13,15 @@ committing large corpora ([Benchmarking](../testing-and-benchmarking.md#benchmar
 
 Microbenchmarks use divan in each crate's `benches/`. Solver benchmarks run
 through the unpublished `campion-bench` over instance sets declared in TOML
-manifests, giving the id of the one solver that runs the set, each instance's
+manifests, giving the id of the solver that runs the set by default, each instance's
 source, checksum and known value, and one time limit and an optional node
 limit for the set.
 
 The `solver` field is required, and `campion-bench` refuses a missing or unknown
 id before it fetches anything. It holds the id that run records show, such as
-`pbqp.brute_force`, and `campion-bench` maps it to an adapter in one `match`, so
-comparing solvers takes one manifest per solver.
+`pbqp.brute_force`, and `campion-bench` maps it to an adapter in one `match`. It
+is a default, which `--solver` overrides (amended 2026-12-29), so comparing
+solvers takes one manifest and one run per solver.
 
 A source is a URL, which `curl` fetches, or a generator with its parameters
 and seed. A checksum covers the file as fetched or generated, before
@@ -79,6 +80,31 @@ refuses an `optimum` or `best_known` entry for a solver whose adapter declares
 a summary cost, before it fetches anything. A summary record is never
 `optimal`. A run that finds no solution still shows as a changed regression
 value.
+
+### Amendment, 2026-12-29
+
+A manifest used to be the only place that named a solver, so comparing solvers
+took one copy of the manifest per solver. By this date 80 of the 103 PBQP
+manifests with a solver differed from another one only in their `solver` line
+and comments.
+
+The `solver` field stays required and becomes a default. `campion-bench
+--solver` names another solver for the run. Both accept the id of a solver or
+the text of an exact PBQP configuration, such as
+`pbqp.dfs_bab_wdeg_edac(seed=none)`. The override must belong to the same
+family as the manifest's solver, the part of the id before its first `.`, and
+it replaces the manifest's solver before `campion-bench` checks options, input
+and cost type and before it fetches anything.
+
+`run.solver.id` in each result line holds the solver that ran. For an exact
+PBQP configuration it is the canonical text, which is the id when the
+configuration has one. No other field records an override. A `regression` value
+belongs to the manifest's own solver, so a run of another solver is not
+compared with it and its line shows no known value.
+
+A set of instances with its limits and options has one manifest. A new manifest
+needs another set, limit or option, such as a thread count per entry, and not
+another solver.
 
 ## Consequences
 

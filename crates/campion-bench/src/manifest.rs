@@ -31,9 +31,14 @@
 //! source = { archive = { url = "https://example.org/j30.tar.gz", sha256 = "...", member = "j30/j301_1.sm" } }
 //! ```
 //!
-//! - `solver` is the id of the one solver that runs every entry, as a run record
-//!   shows it. It is required, and `campion-bench` refuses an id it does not
-//!   know.
+//! - `solver` is the id of the solver that runs every entry, or the
+//!   [text form](campion_pbqp::exact#configuration-text) of an exact PBQP
+//!   configuration, such as `pbqp.dfs_bab_wdeg_edac(seed=none)`. A run record's
+//!   solver id shows the configuration's canonical text. It is required, and
+//!   `campion-bench` refuses a solver it does not know. It is a default: the
+//!   option `--solver` runs another solver of the same family instead, as
+//!   [`Manifest::override_solver`] describes, so solvers compare on one
+//!   manifest and a set of instances needs no copy per solver.
 //! - `time_limit_seconds` is the limit of every run, so that a set has the one
 //!   fixed limit that PAR2 needs.
 //! - `node_limit` is optional, and stops every run after that many work units
@@ -75,7 +80,8 @@
 //! - `known` is optional, and gives one value under the kind of what it
 //!   establishes: `optimum`, a proven optimum; `best_known`, the best known
 //!   feasible cost, which older manifests write as `best_bound`; or
-//!   `regression`, a cost that the manifest's own solver produced earlier.
+//!   `regression`, a cost that the manifest's own solver produced earlier,
+//!   which a run with another solver ignores.
 //!   Where no independent optimum exists, a regression value or no value
 //!   replaces an optimum. [`Known`] defines the kinds, how a run is checked
 //!   against each, and the tolerance with which an `f64` cost matches a value.
@@ -121,7 +127,7 @@ use crate::options::Options;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
-    /// The id of the solver that runs every entry.
+    /// The solver that runs every entry, as its run records name it.
     pub solver: String,
     time_limit_seconds: u64,
     #[serde(default)]
@@ -138,11 +144,42 @@ impl Manifest {
             reason,
         };
         let text = fs::read_to_string(path).map_err(|error| invalid(error.to_string()))?;
-        let manifest: Self = toml::from_str(&text).map_err(|error| invalid(error.to_string()))?;
+        let mut manifest: Self = toml::from_str(&text).map_err(|error| invalid(error.to_string()))?;
+        manifest.solver = pbqp::canonical_solver(&manifest.solver).map_err(invalid)?;
         for entry in &manifest.instances {
             entry.validate().map_err(invalid)?;
         }
         Ok(manifest)
+    }
+
+    /// Makes `solver`, an id or the text of an exact PBQP configuration, run
+    /// every entry instead of the manifest's own solver.
+    ///
+    /// Fails if `solver` is not of the same family, the part of an id before
+    /// its first `.`. A family can hold solvers of several problems, and this
+    /// does not tell them apart: a solver of another problem that reads the
+    /// same format runs, and its costs are compared with known values of the
+    /// manifest's problem. The caller must choose a solver of the same
+    /// problem.
+    ///
+    /// Regression values are results of the manifest's own solver, so the
+    /// entries lose them if `solver` is another one. A longer text of the
+    /// same configuration keeps them.
+    pub fn override_solver(&mut self, solver: &str) -> Result<(), String> {
+        let solver = pbqp::canonical_solver(solver)?;
+        if family(&solver) != family(&self.solver) {
+            return Err(format!(
+                "`--solver` gives '{solver}', which is not of the family of the manifest's solver '{}'",
+                self.solver
+            ));
+        }
+        if solver != self.solver {
+            for entry in &mut self.instances {
+                entry.known.take_if(|known| matches!(known, Known::Regression(_)));
+            }
+            self.solver = solver;
+        }
+        Ok(())
     }
 
     /// Returns the limits of every run.
@@ -174,6 +211,11 @@ impl Manifest {
         }
         runs
     }
+}
+
+/// Returns the family of `solver`, the part of its id before the first `.`.
+fn family(solver: &str) -> &str {
+    solver.split_once('.').map_or(solver, |(family, _)| family)
 }
 
 /// One instance of a manifest.

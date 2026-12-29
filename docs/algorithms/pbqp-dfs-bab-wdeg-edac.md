@@ -118,8 +118,8 @@ configuration, and cross-check the mid-sized instances with toulbar2:
 ```sh
 just pbqp-study run target/release/campion-bench target/pbqp-study pbqp.dfs_bab_wdeg_edac pbqp.dfs_bab
 just pbqp-study summarize target/pbqp-study pbqp.dfs_bab_wdeg_edac pbqp.dfs_bab
-just crosscheck-toulbar2 benchmarks/pbqp-mid.toml \
-  target/pbqp-study/manifests/pbqp.dfs_bab_wdeg_edac/pbqp-mid.toml
+just crosscheck-toulbar2 benchmarks/pbqp-mid.toml
+just crosscheck-toulbar2 --solver pbqp.dfs_bab_wdeg_edac benchmarks/pbqp-mid.toml
 ```
 
 The output is evidence, so it is not committed.

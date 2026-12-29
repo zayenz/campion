@@ -317,9 +317,11 @@ fn traced_at_end<C: RecordedCost>(solve: impl FnOnce() -> Report<C, Assignment>)
     }
 }
 
-/// Runs [`exact::solve`] with cost type `C` under a named configuration, on
-/// the formats that [`BruteForce`] reads. A run passes its limits to the
-/// search and gives no assumptions or warm start.
+/// Runs [`exact::solve`] with cost type `C` under one configuration, on the
+/// formats that [`BruteForce`] reads. A run passes its limits to the search
+/// and gives no assumptions or warm start. The record's solver id is the
+/// [text](exact#configuration-text) of the configuration, which is the id of
+/// a named one.
 #[derive(Debug, Clone, Copy)]
 pub struct Exact<C> {
     config: exact::Config,
@@ -328,75 +330,9 @@ pub struct Exact<C> {
 }
 
 impl<C> Exact<C> {
-    /// [`exact::Config::DFS_BAB`], `pbqp.dfs_bab`.
-    pub const DFS_BAB: Self = Self::named(exact::Config::DFS_BAB);
-    /// [`exact::Config::DFS_BAB_RII`], `pbqp.dfs_bab_rii`.
-    pub const DFS_BAB_RII: Self = Self::named(exact::Config::DFS_BAB_RII);
-    /// [`exact::Config::DFS_BAB_WDEG`], `pbqp.dfs_bab_wdeg`.
-    pub const DFS_BAB_WDEG: Self = Self::named(exact::Config::DFS_BAB_WDEG);
-    /// [`exact::Config::DFS_BAB_FDAC`], `pbqp.dfs_bab_fdac`.
-    pub const DFS_BAB_FDAC: Self = Self::named(exact::Config::DFS_BAB_FDAC);
-    /// [`exact::Config::DFS_BAB_EDAC`], `pbqp.dfs_bab_edac`.
-    pub const DFS_BAB_EDAC: Self = Self::named(exact::Config::DFS_BAB_EDAC);
-    /// [`exact::Config::DFS_BAB_RATIO`], `pbqp.dfs_bab_ratio`.
-    pub const DFS_BAB_RATIO: Self = Self::named(exact::Config::DFS_BAB_RATIO);
-    /// [`exact::Config::DFS_BAB_MAX_DEGREE`], `pbqp.dfs_bab_max_degree`.
-    pub const DFS_BAB_MAX_DEGREE: Self = Self::named(exact::Config::DFS_BAB_MAX_DEGREE);
-    /// [`exact::Config::DFS_BAB_WDEG_FDAC`], `pbqp.dfs_bab_wdeg_fdac`.
-    pub const DFS_BAB_WDEG_FDAC: Self = Self::named(exact::Config::DFS_BAB_WDEG_FDAC);
-    /// [`exact::Config::DFS_BAB_WDEG_EDAC`], `pbqp.dfs_bab_wdeg_edac`.
-    pub const DFS_BAB_WDEG_EDAC: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC);
-    /// [`exact::Config::DFS_BAB_WDEG_FDAC_RII`], `pbqp.dfs_bab_wdeg_fdac_rii`.
-    pub const DFS_BAB_WDEG_FDAC_RII: Self = Self::named(exact::Config::DFS_BAB_WDEG_FDAC_RII);
-    /// [`exact::Config::DFS_BAB_WDEG_EDAC_RII`], `pbqp.dfs_bab_wdeg_edac_rii`.
-    pub const DFS_BAB_WDEG_EDAC_RII: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_RII);
-    /// [`exact::Config::DFS_BAB_WDEG_EDAC_RII_ROOT`], `pbqp.dfs_bab_wdeg_edac_rii_root`.
-    pub const DFS_BAB_WDEG_EDAC_RII_ROOT: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_RII_ROOT);
-    /// [`exact::Config::HBFS_WDEG_EDAC`], `pbqp.hbfs_wdeg_edac`.
-    pub const HBFS_WDEG_EDAC: Self = Self::named(exact::Config::HBFS_WDEG_EDAC);
-    /// [`exact::Config::DFS_BAB_WDEG_EDAC_LUBY`], `pbqp.dfs_bab_wdeg_edac_luby`.
-    pub const DFS_BAB_WDEG_EDAC_LUBY: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_LUBY);
-    /// [`exact::Config::DFS_BAB_WDEG_FDAC_ALT`], `pbqp.dfs_bab_wdeg_fdac_alt`.
-    pub const DFS_BAB_WDEG_FDAC_ALT: Self = Self::named(exact::Config::DFS_BAB_WDEG_FDAC_ALT);
-    /// [`exact::Config::DFS_BAB_WDEG_EDAC_ALT`], `pbqp.dfs_bab_wdeg_edac_alt`.
-    pub const DFS_BAB_WDEG_EDAC_ALT: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_ALT);
-    /// [`exact::Config::DFS_BAB_WDEG_EDAC_DEE`], `pbqp.dfs_bab_wdeg_edac_dee`.
-    pub const DFS_BAB_WDEG_EDAC_DEE: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_DEE);
-    /// [`exact::Config::DFS_BAB_WDEG_EDAC_DEE_SNS`], `pbqp.dfs_bab_wdeg_edac_dee_sns`.
-    pub const DFS_BAB_WDEG_EDAC_DEE_SNS: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_DEE_SNS);
-    /// [`exact::Config::DFS_BAB_MAX_DEGREE_EDAC`], `pbqp.dfs_bab_max_degree_edac`.
-    pub const DFS_BAB_MAX_DEGREE_EDAC: Self = Self::named(exact::Config::DFS_BAB_MAX_DEGREE_EDAC);
-    /// [`exact::Config::DFS_BAB_EDAC_LUBY`], `pbqp.dfs_bab_edac_luby`.
-    pub const DFS_BAB_EDAC_LUBY: Self = Self::named(exact::Config::DFS_BAB_EDAC_LUBY);
-    /// [`exact::Config::DFS_BAB_MAX_DEGREE_EDAC_LUBY`], `pbqp.dfs_bab_max_degree_edac_luby`.
-    pub const DFS_BAB_MAX_DEGREE_EDAC_LUBY: Self = Self::named(exact::Config::DFS_BAB_MAX_DEGREE_EDAC_LUBY);
-    /// [`exact::Config::HBFS_EDAC`], `pbqp.hbfs_edac`.
-    pub const HBFS_EDAC: Self = Self::named(exact::Config::HBFS_EDAC);
-    /// [`exact::Config::HBFS_MAX_DEGREE_EDAC`], `pbqp.hbfs_max_degree_edac`.
-    pub const HBFS_MAX_DEGREE_EDAC: Self = Self::named(exact::Config::HBFS_MAX_DEGREE_EDAC);
-    /// [`exact::Config::DFS_BAB_WDEG_VAC_ROOT`], `pbqp.dfs_bab_wdeg_vac_root`.
-    pub const DFS_BAB_WDEG_VAC_ROOT: Self = Self::named(exact::Config::DFS_BAB_WDEG_VAC_ROOT);
-    /// [`exact::Config::DFS_BAB_WDEG_VAC`], `pbqp.dfs_bab_wdeg_vac`.
-    pub const DFS_BAB_WDEG_VAC: Self = Self::named(exact::Config::DFS_BAB_WDEG_VAC);
-    /// [`exact::Config::DFS_BAB_WDEG_EDAC_LS`], `pbqp.dfs_bab_wdeg_edac_ls`.
-    pub const DFS_BAB_WDEG_EDAC_LS: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_LS);
-    /// [`exact::Config::DFS_BAB_WDEG_EDAC_LAP`], `pbqp.dfs_bab_wdeg_edac_lap`.
-    pub const DFS_BAB_WDEG_EDAC_LAP: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_LAP);
-    /// [`exact::Config::DFS_BAB_WDEG_EDAC_SUBST`], `pbqp.dfs_bab_wdeg_edac_subst`.
-    pub const DFS_BAB_WDEG_EDAC_SUBST: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_SUBST);
-    /// [`exact::Config::DFS_BAB_WDEG_EDAC_BE`], `pbqp.dfs_bab_wdeg_edac_be`.
-    pub const DFS_BAB_WDEG_EDAC_BE: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_BE);
-    /// [`exact::Config::DFS_BAB_WDEG_EDAC_DDS`], `pbqp.dfs_bab_wdeg_edac_dds`.
-    pub const DFS_BAB_WDEG_EDAC_DDS: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_DDS);
-
-    /// Returns the named sequential adapter. Parallel configurations have
-    /// their own adapters with a thread count.
-    pub fn from_id(id: &str) -> Option<Self> {
-        let config = exact::Config::from_id(id)?;
-        (!config.strategy.is_parallel()).then(|| Self::named(config))
-    }
-
-    const fn named(config: exact::Config) -> Self {
+    /// Runs `config` on one thread. A record names no thread count, so give a
+    /// parallel strategy to [`ParallelExact`] instead.
+    pub const fn new(config: exact::Config) -> Self {
         Self {
             config,
             records_certificate: false,
@@ -426,9 +362,8 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Exact<C> {
     }
 
     fn solver(&self) -> SolverInfo {
-        let id = self.config.id().expect("an exact adapter holds a named configuration");
         SolverInfo {
-            id: id.to_owned(),
+            id: self.config.to_string(),
             configuration: with_recording(BTreeMap::new(), self.records_certificate),
             seed: None,
         }
@@ -674,10 +609,11 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Fusion<C> {
     }
 }
 
-/// Runs [`exact::solve`] with cost type `C` under a named configuration that
-/// searches in parallel, on the formats that [`BruteForce`] reads. A run
-/// passes its limits, summed over the threads, and the thread count to the
-/// solve, and gives no assumptions or warm start. Its configuration records
+/// Runs [`exact::solve`] with cost type `C` under one configuration on
+/// several threads, on the formats that [`BruteForce`] reads. A run passes
+/// its limits, summed over the threads, and the thread count to the solve,
+/// and gives no assumptions or warm start. The record's solver id is the text
+/// of the configuration, as for [`Exact`], and its solver configuration names
 /// the thread count.
 #[derive(Debug, Clone, Copy)]
 pub struct ParallelExact<C> {
@@ -688,22 +624,10 @@ pub struct ParallelExact<C> {
 }
 
 impl<C> ParallelExact<C> {
-    /// [`exact::Config::PHBFS_WDEG_EDAC`], `pbqp.phbfs_wdeg_edac`, on
-    /// `threads` threads.
-    pub fn phbfs_wdeg_edac(threads: NonZeroUsize) -> Self {
+    /// Runs `config` on up to `threads` threads.
+    pub const fn new(config: exact::Config, threads: NonZeroUsize) -> Self {
         Self {
-            config: exact::Config::PHBFS_WDEG_EDAC,
-            threads,
-            records_certificate: false,
-            cost: PhantomData,
-        }
-    }
-
-    /// [`exact::Config::DHBFS_WDEG_EDAC`], `pbqp.dhbfs_wdeg_edac`, on up to
-    /// `threads` threads.
-    pub fn dhbfs_wdeg_edac(threads: NonZeroUsize) -> Self {
-        Self {
-            config: exact::Config::DHBFS_WDEG_EDAC,
+            config,
             threads,
             records_certificate: false,
             cost: PhantomData,
@@ -732,16 +656,12 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for ParallelExact<C> {
     }
 
     fn solver(&self) -> SolverInfo {
-        let id = self
-            .config
-            .id()
-            .expect("a parallel exact adapter holds a named configuration");
         let mut configuration = BTreeMap::from([("threads".to_owned(), self.threads.to_string())]);
         if let exact::Strategy::DeterministicHbfs { tasks } = self.config.strategy {
             configuration.insert("tasks".to_owned(), tasks.to_string());
         }
         SolverInfo {
-            id: id.to_owned(),
+            id: self.config.to_string(),
             configuration: with_recording(configuration, self.records_certificate),
             seed: None,
         }
@@ -882,7 +802,7 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Portfolio<C> {
 }
 
 /// Runs [`proof::solve_exact_observed`](crate::proof::solve_exact_observed)
-/// with cost type `C` under a named exact configuration, and writes the OPB
+/// with cost type `C` under one exact configuration, and writes the OPB
 /// model and the VeriPB proof to two files. It reads the formats that
 /// [`BruteForce`] reads, a run passes its limits to the search and gives no
 /// assumptions or warm start, and the run record traces the progress of the

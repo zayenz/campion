@@ -20,13 +20,12 @@ Usage:
     pbqp_study.py run BENCH OUT SOLVER...
     pbqp_study.py summarize OUT SOLVER... [--save PATH]
 
-`run` derives one manifest per solver and track manifest under OUT/manifests/SOLVER, the
-same file with its `solver` line replaced, and for a parallel solver each entry given its
-thread count, so each run still names one solver per manifest (ADR 0009). It runs them one
-after another with the campion-bench binary BENCH and writes OUT/SOLVER/STEM.jsonl and
-STEM.err, and the peak resident set size of that campion-bench process to STEM.rss.json. It
-refuses to overwrite earlier output, and stops when campion-bench fails or a result
-contradicts a known value.
+`run` runs each solver over the track manifests, one after another, with the campion-bench
+binary BENCH and its option `--solver` (ADR 0009), and writes OUT/SOLVER/STEM.jsonl and
+STEM.err, and the peak resident set size of that campion-bench process to STEM.rss.json. For
+a parallel solver it runs copies of the manifests under OUT/manifests/SOLVER, in which each
+entry has its thread count. It refuses to overwrite earlier output, and stops when
+campion-bench fails or a result contradicts a known value.
 
 `summarize` reads those records and computes, for each solver and track, the instances
 proved (optimal or infeasible), PAR2, the mean of each run's seconds when it proved its
@@ -83,7 +82,6 @@ TRACKS = {
     "compiler": ["benchmarks/pbqp-compiler.toml"],
 }
 TIME_LIMIT_SECONDS = 60
-SOLVER_LINE = re.compile(r'^solver = "[^"]*"$', re.MULTILINE)
 INSTANCE_HEADER = re.compile(r"^\[\[instance\]\]$", re.MULTILINE)
 CONTRADICTION_EXIT = 3
 # Less than this fraction above the best PAR2 score, solvers with the same proved score tie.
@@ -286,13 +284,16 @@ def run(bench: str, out: Path, solver: str) -> None:
         records = out / solver / f"{manifest.stem}.jsonl"
         if records.exists():
             raise SystemExit(f"{records} exists; remove it or choose another output directory")
-        derived = out / "manifests" / solver / manifest.name
-        derived.parent.mkdir(parents=True, exist_ok=True)
-        derived.write_text(derive_manifest(manifest.read_text(), solver, config, manifest))
+        source = manifest
+        if config.is_parallel:
+            source = out / "manifests" / solver / manifest.name
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text(with_threads(manifest.read_text(), config.threads))
         records.parent.mkdir(parents=True, exist_ok=True)
         print(f"{solver}: {manifest}", file=sys.stderr, flush=True)
         with records.open("w") as stdout, records.with_suffix(".err").open("w") as stderr:
-            process = subprocess.Popen([bench, str(derived)], stdout=stdout, stderr=stderr)
+            command = [bench, str(source), "--solver", solver_id(solver)]
+            process = subprocess.Popen(command, stdout=stdout, stderr=stderr)
             # wait4 reaps the process and returns its own resource usage, so Popen must not wait again.
             _, wait_status, usage = os.wait4(process.pid, 0)
             status = process.returncode = os.waitstatus_to_exitcode(wait_status)
@@ -302,18 +303,12 @@ def run(bench: str, out: Path, solver: str) -> None:
         if status == CONTRADICTION_EXIT:
             raise SystemExit(f"{solver} contradicts a known value on {manifest}; see {records.with_suffix('.err')}")
         if status != 0:
-            raise SystemExit(f"campion-bench failed with {status} on {derived}; see {records.with_suffix('.err')}")
+            raise SystemExit(f"campion-bench failed with {status} on {source}; see {records.with_suffix('.err')}")
 
 
-def derive_manifest(text: str, solver: str, config: Configuration, manifest: Path) -> str:
-    """Returns the manifest text with its one top-level `solver` line naming the id of `solver`, and
-    for a parallel configuration each entry given its thread count."""
-    if len(SOLVER_LINE.findall(text)) != 1:
-        raise SystemExit(f"{manifest} must have exactly one `solver = ...` line")
-    text = SOLVER_LINE.sub(f'solver = "{solver_id(solver)}"', text)
-    if config.is_parallel:
-        text = INSTANCE_HEADER.sub(f"[[instance]]\noptions = {{ threads = {config.threads} }}", text)
-    return text
+def with_threads(text: str, threads: int) -> str:
+    """Returns the manifest text with each entry given its thread count."""
+    return INSTANCE_HEADER.sub(f"[[instance]]\noptions = {{ threads = {threads} }}", text)
 
 
 def solver_id(solver: str) -> str:

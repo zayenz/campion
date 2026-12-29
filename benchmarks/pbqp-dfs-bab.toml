@@ -1,22 +1,27 @@
 # Generated PBQP instances for depth-first branch and bound, pbqp.dfs_bab.
 #
-# The instances are those of the pbqp-rn-*.toml manifests, less the two
-# largest, and four instruction-selection-like ones, so that the results
-# cover every generator and compare with the heuristics. Each entry
-# materialises into the cache from its seed and parameters.
+# The instances are those of pbqp-rn-llvm.toml, less the two largest, and
+# four instruction-selection-like ones, so that the results cover every
+# generator and compare with the heuristics. Each entry materialises into
+# the cache from its seed and parameters.
 # crates/campion-bench/src/manifest.rs defines the format.
 #
 # The optima come from the brute-force solver, and every entry has one, so
-# campion-bench checks each result. regalloc-60-1 and grid-10x10-1 from the
-# heuristic manifests are left out: they are too large for brute force, and
-# the search runs to the time limit on both. pbqp-dfs-bab-rii.toml,
-# pbqp-dfs-bab-wdeg.toml, pbqp-dfs-bab-fdac.toml and pbqp-dfs-bab-edac.toml
-# list the same instances for the RII, dom/wdeg, FDAC and EDAC variants, so
-# keep the five in step.
+# campion-bench checks each result. regalloc-60-1 and grid-10x10-1 from
+# pbqp-rn-llvm.toml are left out: they are too large for brute force, and
+# the search runs to the time limit on both.
+#
+# `solver` below is only the default. `--solver` runs any other PBQP solver on
+# the same instances, and pbqp-gap.toml says how to compare them. The runs of
+# pbqp.dfs_bab_rii, pbqp.dfs_bab_wdeg, pbqp.dfs_bab_fdac and pbqp.dfs_bab_edac
+# here measure what RII during search (brief, open question 13), the ordering
+# and the stronger bounds change:
+#
+#   just bench benchmarks/pbqp-dfs-bab.toml --solver pbqp.dfs_bab_rii
 #
 # Each sha256 pins the generator's stream and the output of the .pbqp writer,
-# as in pbqp-generated.toml. A change to either must update the seventeen generated
-# manifests in the same commit.
+# as in pbqp-generated.toml. A change to either must update every generated
+# manifest that pbqp-generated.toml names in the same commit.
 
 solver = "pbqp.dfs_bab"
 time_limit_seconds = 60

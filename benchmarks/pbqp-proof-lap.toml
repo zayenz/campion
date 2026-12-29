@@ -3,7 +3,7 @@
 # LAP clique bound, with and without proof logging, and checks the proof with
 # VeriPB.
 #
-# The five compiler-track instances of benchmarks/pbqp-compiler-lap.toml that
+# The five compiler-track instances of benchmarks/pbqp-compiler.toml that
 # pbqp.dfs_bab_wdeg_edac leaves open at 60 s and the LAP clique bound proves
 # (toulbar2-gap.md §11), whose sources, checksums and known values are copied
 # from there. Keep them in step with it. The limit leaves room for the proof

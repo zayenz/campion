@@ -1546,6 +1546,7 @@ fn the_local_search_seed_tightens_the_first_cutoff() {
 mod bucket_elimination;
 mod cancellation;
 mod clique_slot;
+mod configuration_text;
 mod deterministic_hbfs;
 mod discrepancies;
 mod nested_components;

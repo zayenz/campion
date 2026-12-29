@@ -53,7 +53,9 @@ const SCHEMA_VERSION: u32 = 2;
 ///   known feasible cost, which a manifest may still write as `best_bound`; or
 ///   `regression`, a cost that the same solver produced earlier, or any known
 ///   value of a summary cost. A run whose `run.cost_role` is `summary` only
-///   ever has a `regression` value.
+///   ever has a `regression` value. It is `null` when the entry has a
+///   `regression` value but `--solver` ran another solver than the
+///   manifest's, so that the value says nothing about the run.
 /// - `options` is the entry's `options` table as the manifest writes it, and
 ///   `{}` for an entry without one, so copying it into a manifest repeats the
 ///   run. The settings the adapter actually used, including its defaults, are
@@ -64,7 +66,12 @@ const SCHEMA_VERSION: u32 = 2;
 /// - `changed_regression` says how the run's cost differs from a `regression`
 ///   value. That is a change in the solver's result, not a contradiction.
 /// - `run` is the [`RunRecord`], with its own schema version. It stays nested
-///   because the two versions would otherwise clash.
+///   because the two versions would otherwise clash. Its `solver.id` is the
+///   effective solver and canonical configuration: the solver that ran,
+///   whether the manifest or `--solver` gave it, with an exact PBQP
+///   configuration in its canonical
+///   [text](campion_pbqp::exact#configuration-text), which is the id of a
+///   named one.
 /// - `agreement` belongs to the clustering family alone. A k-means run of an
 ///   entry with ground truth that found a solution has it, as
 ///   `{ "ari": 0.98, "nmi": 0.97 }`: the adjusted Rand index and the normalised

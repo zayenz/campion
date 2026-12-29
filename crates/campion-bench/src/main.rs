@@ -1,5 +1,6 @@
-//! The `campion-bench` binary, which runs the solver that a manifest names over
-//! the manifest's instances.
+//! The `campion-bench` binary, which runs one solver over a manifest's
+//! instances: the solver that the manifest names, or the one that `--solver`
+//! gives.
 //!
 //! Every solve goes through `campion-runner`, so that a benchmark run and a
 //! command-line run of a solver behave alike. Each entry of the [manifest]
@@ -54,15 +55,12 @@ use campion_path_search::runner::{
     AStar, BellmanFord, Bidirectional, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
     MinRatioCycle, Yen,
 };
-use campion_pbqp::exact::{self, ExactCost};
-use campion_pbqp::formats::{FileCost, pbqp};
-use campion_pbqp::heuristic::beam;
-use campion_pbqp::runner::{Beam, BruteForce, Exact, Fusion, Heuristic, Lns, LocalSearch, ParallelExact, Portfolio};
+use campion_pbqp::formats::pbqp;
 use campion_project_scheduling::runner::Sampling;
 use campion_project_scheduling::runner::{Cpm, ForwardBackward, Multipass, ParallelSgs, SerialSgs, Stn};
 use campion_project_scheduling::sampling;
 use campion_project_scheduling::serial_sgs::Rule;
-use campion_runner::{Adapter, RecordedCost, RunError, run};
+use campion_runner::{Adapter, RunError, run};
 use campion_shop_scheduling::giffler_thompson::Rule as DispatchingRule;
 use campion_shop_scheduling::runner::{GifflerThompson, Johnson as ShopJohnson, Neh, ShiftingBottleneck, TabuSearch};
 use campion_stable_matching::runner::{GaleShapley, Irving, Optimal};
@@ -72,6 +70,7 @@ use serde::Deserialize;
 use cache::Cache;
 use environment::{Commit, Hardware};
 use families::clustering::{Agreement, GroundTruth, Labelled};
+use families::pbqp::run_pbqp;
 use known::Disagreement;
 use manifest::{Entry, Manifest};
 use options::Options;
@@ -105,6 +104,14 @@ struct Cli {
     /// The directory that holds fetched and generated instances
     #[arg(long, default_value = "target/bench-cache")]
     cache: PathBuf,
+
+    /// Run this solver instead of the manifest's: an id of the same family, or
+    /// the text of an exact PBQP configuration, such as
+    /// `pbqp.dfs_bab_wdeg_edac(seed=none)`. A manifest's regression values are
+    /// results of its own solver, so another solver's runs are not compared
+    /// with them
+    #[arg(long, value_name = "SOLVER")]
+    solver: Option<String>,
 
     /// Cost type of a pbqp solver's runs: `i64` (default); `i128`, which
     /// holds instances whose summed costs exceed i64, exactly but more slowly,
@@ -143,8 +150,9 @@ fn main() -> ExitCode {
     }
 }
 
-/// Runs the solver that the manifest names and writes one line per entry to
-/// `out`. Returns how many results disagree with the manifest.
+/// Runs the solver that `--solver` or else the manifest names, and writes one
+/// line per entry to `out`. Returns how many results disagree with the
+/// manifest.
 ///
 /// To add a solver, add an arm to the `match` below, or for a PBQP solver to
 /// the one in [`run_pbqp`], that maps its id to a run of its adapter, whose
@@ -161,7 +169,15 @@ fn main() -> ExitCode {
 /// generator to [`Source`](manifest::Source) too. The check of a known value follows
 /// the direction that the adapter declares in [`Adapter::direction`].
 fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
-    let manifest = Manifest::load(&cli.manifest)?;
+    let mut manifest = Manifest::load(&cli.manifest)?;
+    if let Some(solver) = &cli.solver {
+        manifest
+            .override_solver(solver)
+            .map_err(|reason| BenchError::Manifest {
+                path: cli.manifest.clone(),
+                reason,
+            })?;
+    }
     let cache = Cache::new(cli.cache.clone());
     if cli.cost_type == CostType::Lex && manifest.solver.starts_with("pbqp.") {
         // The width of an entry is known only once it is fetched, so the
@@ -346,41 +362,6 @@ fn run_lex(runs: Vec<(usize, Manifest)>, cache: &Cache, out: &mut impl Write) ->
         disagreements += result.expect("the solver was checked as a PBQP solver")?;
     }
     Ok(disagreements)
-}
-
-/// Runs a PBQP solver's manifest with cost type `C` through `runner`, as
-/// [`bench()`] does for the other solvers, or returns `None` if `solver` is
-/// not a PBQP solver.
-fn run_pbqp<C: FileCost + RecordedCost + ExactCost>(
-    solver: &str,
-    manifest: &Manifest,
-    runner: &mut impl EntryRunner,
-) -> Option<Result<usize, BenchError>> {
-    if let Some(adapter) = Exact::<C>::from_id(solver) {
-        return Some(runner.run(|options| exact_adapter(options, adapter), manifest));
-    }
-    Some(match solver {
-        "pbqp.brute_force" => runner.run(no_options(BruteForce::<C>::default()), manifest),
-        "pbqp.rn_llvm" => runner.run(no_options(Heuristic::<C>::RN_LLVM), manifest),
-        "pbqp.rn_early_llvm" => runner.run(no_options(Heuristic::<C>::RN_EARLY_LLVM), manifest),
-        "pbqp.rn_early_ratio" => runner.run(no_options(Heuristic::<C>::RN_EARLY_RATIO), manifest),
-        "pbqp.rn_beam" => runner.run(beam_adapter::<C>, manifest),
-        "pbqp.phbfs_wdeg_edac" => runner.run(phbfs_adapter::<C>, manifest),
-        "pbqp.dhbfs_wdeg_edac" => runner.run(dhbfs_adapter::<C>, manifest),
-        "pbqp.portfolio" => runner.run(portfolio_adapter::<C>, manifest),
-        "pbqp.portfolio_primal" => runner.run(
-            |options| {
-                let parsed = parallel_options(options)?;
-                Ok(Portfolio::<C>::primal(parsed.threads).record_certificate(parsed.record_certificate))
-            },
-            manifest,
-        ),
-        "pbqp.ls_descent" => runner.run(|options| seeded_adapter(options, LocalSearch::<C>::descent), manifest),
-        "pbqp.ls_tabu" => runner.run(|options| seeded_adapter(options, LocalSearch::<C>::tabu), manifest),
-        "pbqp.lns" => runner.run(|options| seeded_adapter(options, Lns::<C>::new), manifest),
-        "pbqp.fusion" => runner.run(|options| seeded_adapter(options, Fusion::<C>::new), manifest),
-        _ => return None,
-    })
 }
 
 /// What [`run_pbqp`] does with the adapter builder of its solver.
@@ -620,19 +601,6 @@ fn no_options<A: Clone>(adapter: A) -> impl Fn(&Options) -> Result<A, String> {
     }
 }
 
-/// Builds the `pbqp.rn_beam` adapter of an entry from its options: an
-/// optional `width`, by default that of [`beam::Config::default`].
-fn beam_adapter<C>(options: &Options) -> Result<Beam<C>, String> {
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct BeamOptions {
-        width: Option<NonZeroUsize>,
-    }
-
-    let parsed: BeamOptions = options.parse()?;
-    Ok(Beam::new(parsed.width.unwrap_or(beam::Config::default().width)))
-}
-
 /// Builds the `network.diameter` adapter of an entry from its options, as
 /// [`distance_weighted`] reads them.
 fn diameter_adapter(options: &Options) -> Result<Ifub, String> {
@@ -699,76 +667,6 @@ fn distance_weighted(options: &Options) -> Result<bool, String> {
 
     let parsed: DistanceOptions = options.parse()?;
     Ok(parsed.weighted.unwrap_or_default())
-}
-
-/// Builds the adapter of an entry for a sequential exact PBQP solver, from
-/// `adapter` and the entry's options: an optional `record_certificate`, by
-/// default false, which makes the records keep the root certificate; see
-/// [`campion_pbqp::runner`].
-fn exact_adapter<C>(options: &Options, adapter: Exact<C>) -> Result<Exact<C>, String> {
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct ExactOptions {
-        #[serde(default)]
-        record_certificate: bool,
-    }
-
-    let parsed: ExactOptions = options.parse()?;
-    Ok(adapter.record_certificate(parsed.record_certificate))
-}
-
-/// Builds the `pbqp.phbfs_wdeg_edac` adapter of an entry from its options,
-/// as [`parallel_options`] reads them.
-fn phbfs_adapter<C>(options: &Options) -> Result<ParallelExact<C>, String> {
-    let parsed = parallel_options(options)?;
-    Ok(ParallelExact::phbfs_wdeg_edac(parsed.threads).record_certificate(parsed.record_certificate))
-}
-
-/// Builds the `pbqp.dhbfs_wdeg_edac` adapter of an entry from its options,
-/// as [`parallel_options`] reads them. The id fixes the tasks per round.
-fn dhbfs_adapter<C>(options: &Options) -> Result<ParallelExact<C>, String> {
-    let parsed = parallel_options(options)?;
-    Ok(ParallelExact::dhbfs_wdeg_edac(parsed.threads).record_certificate(parsed.record_certificate))
-}
-
-/// The options of a parallel exact PBQP solver's entry.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ParallelOptions {
-    /// The thread count, which every entry gives, so that no run uses one
-    /// thread by omission.
-    threads: NonZeroUsize,
-    /// Whether the records keep the root certificate, by default false; see
-    /// [`campion_pbqp::runner`].
-    #[serde(default)]
-    record_certificate: bool,
-}
-
-/// Reads the options of a parallel exact PBQP solver's entry.
-fn parallel_options(options: &Options) -> Result<ParallelOptions, String> {
-    options.parse()
-}
-
-/// Builds the `pbqp.portfolio` adapter of an entry from its options: `threads`
-/// and `record_certificate`, as in [`ParallelOptions`], and optionally
-/// `workers`, the portfolio in its text form, by default
-/// [`exact::Portfolio::default`].
-fn portfolio_adapter<C>(options: &Options) -> Result<Portfolio<C>, String> {
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct PortfolioOptions {
-        threads: NonZeroUsize,
-        workers: Option<String>,
-        #[serde(default)]
-        record_certificate: bool,
-    }
-
-    let parsed: PortfolioOptions = options.parse()?;
-    let portfolio = match parsed.workers {
-        Some(text) => text.parse::<exact::Portfolio>().map_err(|error| error.to_string())?,
-        None => exact::Portfolio::default(),
-    };
-    Ok(Portfolio::new(portfolio, parsed.threads).record_certificate(parsed.record_certificate))
 }
 
 /// Builds the adapter of an entry for a seeded solver, `pbqp.ls_descent`,
@@ -1531,6 +1429,11 @@ mod tests {
         assert!(message.contains("not the regression value 2"), "{message}");
     }
 
+    /// Runs the PBQP solver of `manifest` over it with `i64` costs.
+    fn run_i64(manifest: &Manifest, cache: &Cache, out: &mut Vec<u8>) -> Result<usize, BenchError> {
+        run_pbqp::<i64>(&manifest.solver, manifest, &mut Running { cache, out }).expect("the solver is a PBQP solver")
+    }
+
     fn portfolio_manifest(url: &str, options: &str) -> Manifest {
         toml::from_str(&format!(
             "solver = \"pbqp.portfolio\"\ntime_limit_seconds = 60\n{}",
@@ -1548,12 +1451,7 @@ mod tests {
         let directory = env::temp_dir().join(format!("campion-bench-portfolio-{}", process::id()));
         let mut out = Vec::new();
 
-        let result = run_entries(
-            portfolio_adapter::<i64>,
-            &manifest,
-            &Cache::new(directory.clone()),
-            &mut out,
-        );
+        let result = run_i64(&manifest, &Cache::new(directory.clone()), &mut out);
 
         fs::remove_dir_all(directory).unwrap();
         assert_eq!(result.unwrap(), 0);
@@ -1583,7 +1481,7 @@ mod tests {
             let cache = Cache::new(env::temp_dir().join("campion-bench-never-created"));
             let mut out = Vec::new();
 
-            let result = run_entries(portfolio_adapter::<i64>, &manifest, &cache, &mut out);
+            let result = run_i64(&manifest, &cache, &mut out);
 
             let Err(BenchError::Options { reason, .. }) = result else {
                 panic!("expected an options error for {options}, got {result:?}");
@@ -1606,12 +1504,7 @@ mod tests {
         let directory = env::temp_dir().join(format!("campion-bench-phbfs-{}", process::id()));
         let mut out = Vec::new();
 
-        let result = run_entries(
-            phbfs_adapter::<i64>,
-            &manifest,
-            &Cache::new(directory.clone()),
-            &mut out,
-        );
+        let result = run_i64(&manifest, &Cache::new(directory.clone()), &mut out);
 
         fs::remove_dir_all(directory).unwrap();
         assert_eq!(result.unwrap(), 0);
@@ -1632,12 +1525,7 @@ mod tests {
         let directory = env::temp_dir().join(format!("campion-bench-dhbfs-{}", process::id()));
         let mut out = Vec::new();
 
-        let result = run_entries(
-            dhbfs_adapter::<i64>,
-            &manifest,
-            &Cache::new(directory.clone()),
-            &mut out,
-        );
+        let result = run_i64(&manifest, &Cache::new(directory.clone()), &mut out);
 
         fs::remove_dir_all(directory).unwrap();
         assert_eq!(result.unwrap(), 0);
@@ -1663,7 +1551,7 @@ mod tests {
             let cache = Cache::new(env::temp_dir().join("campion-bench-never-created"));
             let mut out = Vec::new();
 
-            let result = run_entries(phbfs_adapter::<i64>, &manifest, &cache, &mut out);
+            let result = run_i64(&manifest, &cache, &mut out);
 
             let Err(BenchError::Options { reason, .. }) = result else {
                 panic!("expected an options error for {options}, got {result:?}");

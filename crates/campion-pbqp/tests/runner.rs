@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 use campion_core::{Limits, Solution, SolutionChecker, Status};
 use campion_pbqp::Instance;
-use campion_pbqp::exact::{self, Certificate, Rejection};
+use campion_pbqp::exact::{self, Certificate, Config, Rejection};
 use campion_pbqp::formats::pbqp;
 use campion_pbqp::runner::{BruteForce, Exact, Heuristic, ParallelExact, Portfolio, ProvedExact, RootWitness};
 use campion_runner::{Adapter, CostValue, RecordedSolution, RunError, RunRecord, run};
@@ -217,15 +217,15 @@ fn exact_and_heuristic_runs_record_their_trace() {
     let two = NonZeroUsize::new(2).unwrap();
     let files = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let proved = ProvedExact::new(
-        Exact::<i64>::DFS_BAB,
+        Exact::<i64>::new(Config::DFS_BAB),
         files.join("traced.opb"),
         files.join("traced.pbp"),
     );
     let exact = [
-        run(&Exact::<i64>::DFS_BAB, &path, limits).unwrap(),
+        run(&Exact::<i64>::new(Config::DFS_BAB), &path, limits).unwrap(),
         run(&proved, &path, limits).unwrap(),
-        run(&Exact::<i64>::HBFS_WDEG_EDAC, &path, limits).unwrap(),
-        run(&ParallelExact::<i64>::phbfs_wdeg_edac(two), &path, limits).unwrap(),
+        run(&Exact::<i64>::new(Config::HBFS_WDEG_EDAC), &path, limits).unwrap(),
+        run(&ParallelExact::<i64>::new(Config::PHBFS_WDEG_EDAC, two), &path, limits).unwrap(),
         run(&Portfolio::<i64>::new(exact::Portfolio::default(), two), &path, limits).unwrap(),
         run(&Portfolio::<i64>::primal(NonZeroUsize::new(4).unwrap()), &path, limits).unwrap(),
     ];
@@ -246,12 +246,12 @@ fn an_exact_run_records_the_root_bound_that_its_witness_proves() {
     let path = k4_negative_unary();
     let files = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let proved = ProvedExact::new(
-        Exact::<i64>::DFS_BAB,
+        Exact::<i64>::new(Config::DFS_BAB),
         files.join("witness.opb"),
         files.join("witness.pbp"),
     );
     let records = [
-        run(&Exact::<i64>::DFS_BAB, &path, Limits::default()).unwrap(),
+        run(&Exact::<i64>::new(Config::DFS_BAB), &path, Limits::default()).unwrap(),
         run(&proved, &path, Limits::default()).unwrap(),
     ];
     for record in records {
@@ -293,14 +293,14 @@ fn an_exact_run_that_records_its_certificate_keeps_one_that_checks_against_the_i
     let threads = NonZeroUsize::new(2).unwrap();
     let records = [
         run(
-            &Exact::<i64>::DFS_BAB.record_certificate(true),
+            &Exact::<i64>::new(Config::DFS_BAB).record_certificate(true),
             &path,
             Limits::default(),
         )
         .unwrap(),
         run(
             &ProvedExact::new(
-                Exact::<i64>::DFS_BAB.record_certificate(true),
+                Exact::<i64>::new(Config::DFS_BAB).record_certificate(true),
                 files.join("stored.opb"),
                 files.join("stored.pbp"),
             ),
@@ -309,7 +309,7 @@ fn an_exact_run_that_records_its_certificate_keeps_one_that_checks_against_the_i
         )
         .unwrap(),
         run(
-            &ParallelExact::<i64>::phbfs_wdeg_edac(threads).record_certificate(true),
+            &ParallelExact::<i64>::new(Config::PHBFS_WDEG_EDAC, threads).record_certificate(true),
             &path,
             Limits::default(),
         )
@@ -338,7 +338,7 @@ fn an_exact_run_that_records_its_certificate_keeps_one_that_checks_against_the_i
 #[test]
 fn an_exact_run_keeps_no_certificate_by_default() {
     let record = run(
-        &Exact::<i64>::DFS_BAB.record_certificate(false),
+        &Exact::<i64>::new(Config::DFS_BAB).record_certificate(false),
         &k4_negative_unary(),
         Limits::default(),
     )
@@ -353,7 +353,7 @@ fn a_tampered_stored_certificate_is_rejected() {
     let path = k4_negative_unary();
     let instance = pbqp::read::<i64>(&fs::read(&path).unwrap()).unwrap();
     let record = run(
-        &Exact::<i64>::DFS_BAB.record_certificate(true),
+        &Exact::<i64>::new(Config::DFS_BAB).record_certificate(true),
         &path,
         Limits::default(),
     )

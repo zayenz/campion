@@ -35,4 +35,4 @@ D12 in `brief.md` delays DFS work stealing to S7 and says it reuses the path sto
 ## Validation
 
 - Run `just check`.
-- Run `just bench` and `just crosscheck-toulbar2` on the new manifests from a clean checkout, on the M1 Max with one run at a time.
+- Run `just bench` and `just crosscheck-toulbar2` with the new configuration through `--solver` on the existing manifests from a clean checkout, on the M1 Max with one run at a time.

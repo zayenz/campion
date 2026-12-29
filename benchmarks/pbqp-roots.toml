@@ -3,12 +3,13 @@
 # was added: ecjpake_zkp_write, mpi_miller_rabin, convertToWithoutRowidTable,
 # sqlite3GenerateConstraintChecks and BZ2_compressBlock.2 (pbqp-100).
 #
-# The entries are those of pbqp-compiler.toml; keep them in step with it and with
-# pbqp-roots-lap.toml, which lists them for the other configuration. One search node
-# stops each run after the root, so a run record's bound is the root bound,
-# unless the root proves the optimum. To measure it:
+# The entries are those of pbqp-compiler.toml; keep them in step with it. One search
+# node stops each run after the root, so a run record's bound is the root bound,
+# unless the root proves the optimum. To measure it, and that of the configuration
+# that adds the LAP clique bound:
 #
 #   just bench benchmarks/pbqp-roots.toml
+#   just bench benchmarks/pbqp-roots.toml --solver pbqp.dfs_bab_wdeg_edac_lap
 
 solver = "pbqp.dfs_bab_wdeg_edac"
 time_limit_seconds = 60

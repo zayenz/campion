@@ -32,6 +32,10 @@ experimental or benchmark-only configurations built from them:
 - [Local-search seed and primal workers](#local-search-seed-and-primal-workers)
 - [Shared closed regions](#shared-closed-regions)
 
+The `solver` of a benchmark manifest is only its default. The commands on this
+page name another one with `--solver`, so every configuration runs on the same
+instances. `benchmarks/pbqp-gap.toml` says how to compare them.
+
 ## Weighted-degree ordering
 
 `exact::Config::DFS_BAB_WDEG`, with the id `pbqp.dfs_bab_wdeg` in run
@@ -44,13 +48,13 @@ of `exact::Order::WeightedDegree` states how failures are blamed and how ties
 and new edges are handled.
 
 It is a benchmark id for comparing orderings, not a registered algorithm, so
-the command line and the bindings do not offer it. Its manifests list the same
-instances as those of `pbqp.dfs_bab`:
+the command line and the bindings do not offer it. It runs on the manifests of
+`pbqp.dfs_bab`:
 
 ```sh
-just bench benchmarks/pbqp-dfs-bab-wdeg.toml > target/pbqp-dfs-bab-wdeg.jsonl
-just bench benchmarks/pbqp-gap-wdeg.toml > target/pbqp-gap-wdeg.jsonl
-just crosscheck-toulbar2 benchmarks/pbqp-dfs-bab-wdeg.toml benchmarks/pbqp-gap-wdeg.toml
+just bench benchmarks/pbqp-dfs-bab.toml --solver pbqp.dfs_bab_wdeg > target/pbqp-dfs-bab-wdeg.jsonl
+just bench benchmarks/pbqp-gap.toml --solver pbqp.dfs_bab_wdeg > target/pbqp-gap-wdeg.jsonl
+just crosscheck-toulbar2 --solver pbqp.dfs_bab_wdeg benchmarks/pbqp-dfs-bab.toml benchmarks/pbqp-gap.toml
 ```
 
 `benchmarks/pbqp-gap.toml` runs `pbqp.dfs_bab` on the same eight gap
@@ -71,13 +75,13 @@ ends propagation on `f64` costs, where the result can be slightly weaker
 than on `i64`.
 
 It is a benchmark id for comparing bounds, not a registered algorithm, so the
-command line and the bindings do not offer it. Its manifests list the same
-instances as those of `pbqp.dfs_bab`:
+command line and the bindings do not offer it. It runs on the manifests of
+`pbqp.dfs_bab`:
 
 ```sh
-just bench benchmarks/pbqp-dfs-bab-fdac.toml > target/pbqp-dfs-bab-fdac.jsonl
-just bench benchmarks/pbqp-gap-fdac.toml > target/pbqp-gap-fdac.jsonl
-just crosscheck-toulbar2 benchmarks/pbqp-dfs-bab-fdac.toml benchmarks/pbqp-gap-fdac.toml
+just bench benchmarks/pbqp-dfs-bab.toml --solver pbqp.dfs_bab_fdac > target/pbqp-dfs-bab-fdac.jsonl
+just bench benchmarks/pbqp-gap.toml --solver pbqp.dfs_bab_fdac > target/pbqp-gap-fdac.jsonl
+just crosscheck-toulbar2 --solver pbqp.dfs_bab_fdac benchmarks/pbqp-dfs-bab.toml benchmarks/pbqp-gap.toml
 just toulbar2-reference benchmarks/pbqp-gap.toml --lc-level 3 --configuration bare
 ```
 
@@ -110,13 +114,13 @@ so node counts can differ. The rustdoc of `exact::Consistency::Edac` states
 the counted unit, the reset and the behaviour on `f64` costs.
 
 It is a benchmark id for comparing bounds, not a registered algorithm, so the
-command line and the bindings do not offer it. Its manifests list the same
-instances as those of `pbqp.dfs_bab`:
+command line and the bindings do not offer it. It runs on the manifests of
+`pbqp.dfs_bab`:
 
 ```sh
-just bench benchmarks/pbqp-dfs-bab-edac.toml > target/pbqp-dfs-bab-edac.jsonl
-just bench benchmarks/pbqp-gap-edac.toml > target/pbqp-gap-edac.jsonl
-just crosscheck-toulbar2 benchmarks/pbqp-dfs-bab-edac.toml benchmarks/pbqp-gap-edac.toml
+just bench benchmarks/pbqp-dfs-bab.toml --solver pbqp.dfs_bab_edac > target/pbqp-dfs-bab-edac.jsonl
+just bench benchmarks/pbqp-gap.toml --solver pbqp.dfs_bab_edac > target/pbqp-gap-edac.jsonl
+just crosscheck-toulbar2 --solver pbqp.dfs_bab_edac benchmarks/pbqp-dfs-bab.toml benchmarks/pbqp-gap.toml
 just toulbar2-reference benchmarks/pbqp-gap.toml --lc-level 4 --configuration bare
 ```
 
@@ -151,15 +155,14 @@ the lower bound that the search reports.
 
 It is a benchmark id for comparing search strategies, not a registered
 algorithm. The command line offers it as `--algorithm hbfs-wdeg-edac`, so
-that `just proof-check` can run it, and the bindings do not. Its manifests
-list the same instances as `benchmarks/pbqp-gap.toml`, `pbqp-mid.toml` and
-`pbqp-compiler.toml`:
+that `just proof-check` can run it, and the bindings do not. To measure it on
+the gap, mid and compiler tracks:
 
 ```sh
-just bench benchmarks/pbqp-gap-hbfs.toml > target/pbqp-gap-hbfs.jsonl
-just bench benchmarks/pbqp-mid-hbfs.toml > target/pbqp-mid-hbfs.jsonl
-just bench benchmarks/pbqp-compiler-hbfs.toml > target/pbqp-compiler-hbfs.jsonl
-just crosscheck-toulbar2 benchmarks/pbqp-gap-hbfs.toml benchmarks/pbqp-mid-hbfs.toml benchmarks/pbqp-compiler-hbfs.toml
+just bench benchmarks/pbqp-gap.toml --solver pbqp.hbfs_wdeg_edac > target/pbqp-gap-hbfs.jsonl
+just bench benchmarks/pbqp-mid.toml --solver pbqp.hbfs_wdeg_edac > target/pbqp-mid-hbfs.jsonl
+just bench benchmarks/pbqp-compiler.toml --solver pbqp.hbfs_wdeg_edac > target/pbqp-compiler-hbfs.jsonl
+just crosscheck-toulbar2 --solver pbqp.hbfs_wdeg_edac benchmarks/pbqp-gap.toml benchmarks/pbqp-mid.toml benchmarks/pbqp-compiler.toml
 ```
 
 The cross-check reports an instance either solver leaves unproved within the
@@ -208,13 +211,13 @@ round. Proof mode refuses the configuration, and a portfolio refuses it as a
 worker.
 
 It is registered as experimental in `algorithms.toml`, and neither the
-command line nor the bindings offer it. Its manifests list the instances of
-`benchmarks/pbqp-gap.toml` and `pbqp-compiler.toml` at 8 threads:
+command line nor the bindings offer it. Its manifests give the instances of
+`benchmarks/pbqp-gap.toml` and `pbqp-compiler.toml` a thread count, here 8:
 
 ```sh
-just bench benchmarks/pbqp-gap-dhbfs-8.toml > target/pbqp-gap-dhbfs-8.jsonl
-just bench benchmarks/pbqp-compiler-dhbfs-8.toml > target/pbqp-compiler-dhbfs-8.jsonl
-just crosscheck-toulbar2 benchmarks/pbqp-gap-dhbfs-8.toml benchmarks/pbqp-compiler-dhbfs-8.toml
+just bench benchmarks/pbqp-gap-threads-8.toml --solver pbqp.dhbfs_wdeg_edac > target/pbqp-gap-dhbfs-8.jsonl
+just bench benchmarks/pbqp-compiler-threads-8.toml --solver pbqp.dhbfs_wdeg_edac > target/pbqp-compiler-dhbfs-8.jsonl
+just crosscheck-toulbar2 --solver pbqp.dhbfs_wdeg_edac benchmarks/pbqp-gap-threads-8.toml benchmarks/pbqp-compiler-threads-8.toml
 ```
 
 ## Restarts
@@ -236,14 +239,13 @@ and the proof of a stopped solve concludes the root's lower bound.
 
 It is a benchmark id for measuring restarts, not a registered algorithm. The
 command line offers it as `--algorithm dfs-bab-wdeg-edac-luby`, so that
-`just proof-check` can run it, and the bindings do not. Its manifests list
-the same instances as `benchmarks/pbqp-gap.toml`, `pbqp-mid.toml` and
-`pbqp-compiler.toml`:
+`just proof-check` can run it, and the bindings do not. To measure it on the
+gap, mid and compiler tracks:
 
 ```sh
-just bench benchmarks/pbqp-gap-luby.toml > target/pbqp-gap-luby.jsonl
-just bench benchmarks/pbqp-mid-luby.toml > target/pbqp-mid-luby.jsonl
-just bench benchmarks/pbqp-compiler-luby.toml > target/pbqp-compiler-luby.jsonl
+just bench benchmarks/pbqp-gap.toml --solver pbqp.dfs_bab_wdeg_edac_luby > target/pbqp-gap-luby.jsonl
+just bench benchmarks/pbqp-mid.toml --solver pbqp.dfs_bab_wdeg_edac_luby > target/pbqp-mid-luby.jsonl
+just bench benchmarks/pbqp-compiler.toml --solver pbqp.dfs_bab_wdeg_edac_luby > target/pbqp-compiler-luby.jsonl
 ```
 
 To measure how much restarts and hybrid best-first search depend on the
@@ -281,12 +283,13 @@ was measured against the default and not promoted: it proves the same
 instances, but its median pairwise PAR2 is 1.07% higher.
 [Its page](pbqp-dfs-bab-wdeg-edac-alt.md) has its measured results.
 `pbqp.dfs_bab_wdeg_fdac_alt` is a benchmark id, not a registered algorithm.
-Their gap manifests list the same instances as `benchmarks/pbqp-gap.toml`:
+To measure both on the gap track:
 
 ```sh
-just bench benchmarks/pbqp-gap-edac-alt.toml > target/pbqp-gap-edac-alt.jsonl
-just bench benchmarks/pbqp-gap-fdac-alt.toml > target/pbqp-gap-fdac-alt.jsonl
-just crosscheck-toulbar2 benchmarks/pbqp-gap-edac-alt.toml benchmarks/pbqp-gap-fdac-alt.toml
+just bench benchmarks/pbqp-gap.toml --solver pbqp.dfs_bab_wdeg_edac_alt > target/pbqp-gap-edac-alt.jsonl
+just bench benchmarks/pbqp-gap.toml --solver pbqp.dfs_bab_wdeg_fdac_alt > target/pbqp-gap-fdac-alt.jsonl
+just crosscheck-toulbar2 --solver pbqp.dfs_bab_wdeg_edac_alt benchmarks/pbqp-gap.toml
+just crosscheck-toulbar2 --solver pbqp.dfs_bab_wdeg_fdac_alt benchmarks/pbqp-gap.toml
 ```
 
 ## RII at the root only
@@ -301,7 +304,7 @@ no search node. `pbqp.dfs_bab_wdeg_edac_rii` (`exact::Rii::Search`) runs it
 at every search node as well. Chains of degree-two nodes, as in the generated
 layout instances, shrink at the root, while search nodes keep the default's
 per-node cost. The command line runs it with
-`--algorithm dfs-bab-wdeg-edac-rii-root`, and the portfolio text form sets it
+`--algorithm dfs-bab-wdeg-edac-rii-root`, and the configuration text sets it
 on any configuration with `rii=root`. The bindings do not offer it.
 
 Certificates and proofs follow the `-rii` configurations. An edge that RII
@@ -380,16 +383,15 @@ instructions with restricted pairs and 6.0% more with the root pass. The root
 bound rises on 5 of the 73 instances (`uniform-40-1` from −4944 to −4787) and
 never falls.
 
-Its manifests list the same instances as `benchmarks/pbqp-gap.toml`,
-`pbqp-mid.toml` and `pbqp-compiler.toml`; `benchmarks/pbqp_study.py` derives
-those of `pbqp.dfs_bab_wdeg_edac_dee_sns`:
+To measure it on the gap, mid and compiler tracks, and to compare it with
+`pbqp.dfs_bab_wdeg_edac_dee_sns`:
 
 ```sh
-just bench benchmarks/pbqp-gap-dee.toml > target/pbqp-gap-dee.jsonl
-just bench benchmarks/pbqp-mid-dee.toml > target/pbqp-mid-dee.jsonl
-just bench benchmarks/pbqp-compiler-dee.toml > target/pbqp-compiler-dee.jsonl
+just bench benchmarks/pbqp-gap.toml --solver pbqp.dfs_bab_wdeg_edac_dee > target/pbqp-gap-dee.jsonl
+just bench benchmarks/pbqp-mid.toml --solver pbqp.dfs_bab_wdeg_edac_dee > target/pbqp-mid-dee.jsonl
+just bench benchmarks/pbqp-compiler.toml --solver pbqp.dfs_bab_wdeg_edac_dee > target/pbqp-compiler-dee.jsonl
 just pbqp-study run target/release/campion-bench target/pbqp-dee pbqp.dfs_bab_wdeg_edac pbqp.dfs_bab_wdeg_edac_dee pbqp.dfs_bab_wdeg_edac_dee_sns
-just crosscheck-toulbar2 benchmarks/pbqp-gap-dee.toml benchmarks/pbqp-mid-dee.toml benchmarks/pbqp-compiler-dee.toml
+just crosscheck-toulbar2 --solver pbqp.dfs_bab_wdeg_edac_dee benchmarks/pbqp-gap.toml benchmarks/pbqp-mid.toml benchmarks/pbqp-compiler.toml
 ```
 
 ## Virtual arc consistency
@@ -448,15 +450,14 @@ nodes against 320. It adds nothing on CELAR6, the register allocation
 instances and the compiler instances, which hold most of the nodes, so the
 totals barely move.
 
-Its manifests list the same instances as `benchmarks/pbqp-gap.toml`,
-`pbqp-mid.toml` and `pbqp-compiler.toml`:
+To measure it on the gap, mid and compiler tracks:
 
 ```sh
-just bench benchmarks/pbqp-gap-vac-root.toml > target/pbqp-gap-vac-root.jsonl
-just bench benchmarks/pbqp-mid-vac-root.toml > target/pbqp-mid-vac-root.jsonl
-just bench benchmarks/pbqp-compiler-vac-root.toml > target/pbqp-compiler-vac-root.jsonl
-just crosscheck-toulbar2 benchmarks/pbqp-gap-vac-root.toml benchmarks/pbqp-mid-vac-root.toml benchmarks/pbqp-compiler-vac-root.toml
-just toulbar2-reference benchmarks/pbqp-gap-vac-root.toml --configuration vac
+just bench benchmarks/pbqp-gap.toml --solver pbqp.dfs_bab_wdeg_vac_root > target/pbqp-gap-vac-root.jsonl
+just bench benchmarks/pbqp-mid.toml --solver pbqp.dfs_bab_wdeg_vac_root > target/pbqp-mid-vac-root.jsonl
+just bench benchmarks/pbqp-compiler.toml --solver pbqp.dfs_bab_wdeg_vac_root > target/pbqp-compiler-vac-root.jsonl
+just crosscheck-toulbar2 --solver pbqp.dfs_bab_wdeg_vac_root benchmarks/pbqp-gap.toml benchmarks/pbqp-mid.toml benchmarks/pbqp-compiler.toml
+just toulbar2-reference benchmarks/pbqp-gap.toml --configuration vac
 ```
 
 ### To a depth limit
@@ -490,20 +491,20 @@ nothing, and shrinks the grid and example trees further (`grid-9x9-1` 183 to
 95 nodes, `example` 110 to 71). Some register allocation instances grow, and
 the times of all three configurations are equal within the load noise.
 
-Its manifests list the same instances again:
+To measure it on the same tracks:
 
 ```sh
-just bench benchmarks/pbqp-gap-vac.toml > target/pbqp-gap-vac.jsonl
-just bench benchmarks/pbqp-mid-vac.toml > target/pbqp-mid-vac.jsonl
-just bench benchmarks/pbqp-compiler-vac.toml > target/pbqp-compiler-vac.jsonl
-just crosscheck-toulbar2 benchmarks/pbqp-gap-vac.toml benchmarks/pbqp-mid-vac.toml benchmarks/pbqp-compiler-vac.toml
+just bench benchmarks/pbqp-gap.toml --solver pbqp.dfs_bab_wdeg_vac > target/pbqp-gap-vac.jsonl
+just bench benchmarks/pbqp-mid.toml --solver pbqp.dfs_bab_wdeg_vac > target/pbqp-mid-vac.jsonl
+just bench benchmarks/pbqp-compiler.toml --solver pbqp.dfs_bab_wdeg_vac > target/pbqp-compiler-vac.jsonl
+just crosscheck-toulbar2 --solver pbqp.dfs_bab_wdeg_vac benchmarks/pbqp-gap.toml benchmarks/pbqp-mid.toml benchmarks/pbqp-compiler.toml
 ```
 
 ## LAP clique bound
 
 `exact::Config::DFS_BAB_WDEG_EDAC_LAP`, with the id
 `pbqp.dfs_bab_wdeg_edac_lap` in run records, is `pbqp.dfs_bab_wdeg_edac`
-with the LAP clique bound (`Config::lap`, `lap=on` in portfolio text). Soft
+with the LAP clique bound (`Config::lap`, `lap=on` in configuration text). Soft
 arc consistencies cannot raise the bound on a register-allocation colouring
 core: k nodes that interfere pairwise and share fewer than k registers must
 spill, but every pair of them alone can be coloured. The bound counts that
@@ -559,15 +560,15 @@ dead-end elimination, VAC, RII or RM.
 (`SolveError::CliqueBoundNeedsScalarCosts`): a clique's LAP sums many costs,
 and the assignment solver's range check bounds scalar costs only.
 
-**Measured.** On the compiler track at 60 s (`pbqp-compiler-lap.toml`, 24
-November 2026, measured under load), the bound proves all 30 instances,
+**Measured.** On the compiler track at 60 s (24 November 2026,
+measured under load), the bound proves all 30 instances,
 where `pbqp.dfs_bab_wdeg_edac` proves 25. It raises the roots of the other
 five from 12, 24, 25, 151 and 23 to 21.00157, 78.00062, 59.04024, 1006.33942
-and 26 (`pbqp-roots-lap.toml`), and proves them in 1, 1, 59, 3,809 and 408
+and 26 (`pbqp-roots.toml`), and proves them in 1, 1, 59, 3,809 and 408
 nodes. The largest, `sqlite3GenerateConstraintChecks`, takes 9.6 s; there an
 evaluation of its three cliques averages 23 µs, a forced-pair pass 112 µs,
 the slot 5% of the run and the root selection 0.66 s. Where no clique gains,
-as on all eight instances of `pbqp-gap-lap.toml`, the slot is empty and the
+as on all eight instances of `pbqp-gap.toml`, the slot is empty and the
 search is node for node that of `pbqp.dfs_bab_wdeg_edac`.
 
 ## Improving substitutions
@@ -575,7 +576,7 @@ search is node for node that of `pbqp.dfs_bab_wdeg_edac`.
 `exact::Config::DFS_BAB_WDEG_EDAC_SUBST`, with the id
 `pbqp.dfs_bab_wdeg_edac_subst` in run records, is `pbqp.dfs_bab_wdeg_edac`
 with improving-substitution pruning at the root (`Config::subst`, `subst=on`
-in portfolio text; Shekhovtsov, Swoboda & Savchynskyy, arXiv 1508.07902). The
+in configuration text; Shekhovtsov, Swoboda & Savchynskyy, arXiv 1508.07902). The
 command line runs it with `--algorithm dfs-bab-wdeg-edac-subst`; the bindings
 do not offer it. Dead-end elimination removes an option that one witness
 option of the same node dominates. This pass removes options that no single
@@ -656,10 +657,10 @@ ProteinDesign instances it removes 0, 51 and 22 options, where Shekhovtsov's
 spends the whole budget in 218 rounds and removes nothing.
 
 ```sh
-just bench benchmarks/pbqp-gap-subst.toml > target/pbqp-gap-subst.jsonl
-just bench benchmarks/pbqp-mid-subst.toml > target/pbqp-mid-subst.jsonl
-just bench benchmarks/pbqp-compiler-subst.toml > target/pbqp-compiler-subst.jsonl
-just crosscheck-toulbar2 benchmarks/pbqp-gap-subst.toml benchmarks/pbqp-mid-subst.toml benchmarks/pbqp-compiler-subst.toml
+just bench benchmarks/pbqp-gap.toml --solver pbqp.dfs_bab_wdeg_edac_subst > target/pbqp-gap-subst.jsonl
+just bench benchmarks/pbqp-mid.toml --solver pbqp.dfs_bab_wdeg_edac_subst > target/pbqp-mid-subst.jsonl
+just bench benchmarks/pbqp-compiler.toml --solver pbqp.dfs_bab_wdeg_edac_subst > target/pbqp-compiler-subst.jsonl
+just crosscheck-toulbar2 --solver pbqp.dfs_bab_wdeg_edac_subst benchmarks/pbqp-gap.toml benchmarks/pbqp-mid.toml benchmarks/pbqp-compiler.toml
 ```
 
 ## Bucket elimination at the root
@@ -667,7 +668,7 @@ just crosscheck-toulbar2 benchmarks/pbqp-gap-subst.toml benchmarks/pbqp-mid-subs
 `exact::Config::DFS_BAB_WDEG_EDAC_BE`, with the id `pbqp.dfs_bab_wdeg_edac_be`
 in run records, is `pbqp.dfs_bab_wdeg_edac` that solves a narrow root by
 bucket elimination instead of searching it (`Config::bucket_elimination`,
-`be=on` in portfolio text; Dechter 1999, Bertelè and Brioschi 1972). The
+`be=on` in configuration text; Dechter 1999, Bertelè and Brioschi 1972). The
 command line runs it with `--algorithm dfs-bab-wdeg-edac-be`; the bindings do
 not offer it.
 
@@ -743,13 +744,13 @@ compiler instances. μ ranges from 3.6 to 317.6 bits, median 23.8;
 and under 3 ms elsewhere.
 
 ```sh
-just bench benchmarks/pbqp-gap-be.toml > target/pbqp-gap-be.jsonl
-just bench benchmarks/pbqp-mid-be.toml > target/pbqp-mid-be.jsonl
-just bench benchmarks/pbqp-compiler-be.toml > target/pbqp-compiler-be.jsonl
-just bench benchmarks/pbqp-gap-wdeg-edac.toml > target/pbqp-gap-wdeg-edac.jsonl
-just bench benchmarks/pbqp-mid-wdeg-edac.toml > target/pbqp-mid-wdeg-edac.jsonl
-just bench benchmarks/pbqp-compiler-wdeg-edac.toml > target/pbqp-compiler-wdeg-edac.jsonl
-just crosscheck-toulbar2 benchmarks/pbqp-gap-be.toml benchmarks/pbqp-mid-be.toml benchmarks/pbqp-compiler-be.toml
+just bench benchmarks/pbqp-gap.toml --solver pbqp.dfs_bab_wdeg_edac_be > target/pbqp-gap-be.jsonl
+just bench benchmarks/pbqp-mid.toml --solver pbqp.dfs_bab_wdeg_edac_be > target/pbqp-mid-be.jsonl
+just bench benchmarks/pbqp-compiler.toml --solver pbqp.dfs_bab_wdeg_edac_be > target/pbqp-compiler-be.jsonl
+just bench benchmarks/pbqp-gap.toml --solver pbqp.dfs_bab_wdeg_edac > target/pbqp-gap-wdeg-edac.jsonl
+just bench benchmarks/pbqp-mid.toml --solver pbqp.dfs_bab_wdeg_edac > target/pbqp-mid-wdeg-edac.jsonl
+just bench benchmarks/pbqp-compiler.toml --solver pbqp.dfs_bab_wdeg_edac > target/pbqp-compiler-wdeg-edac.jsonl
+just crosscheck-toulbar2 --solver pbqp.dfs_bab_wdeg_edac_be benchmarks/pbqp-gap.toml benchmarks/pbqp-mid.toml benchmarks/pbqp-compiler.toml
 ```
 
 ## Decomposition during search
@@ -757,7 +758,7 @@ just crosscheck-toulbar2 benchmarks/pbqp-gap-be.toml benchmarks/pbqp-mid-be.toml
 `exact::Config::DFS_BAB_WDEG_EDAC_DDS`, with the id
 `pbqp.dfs_bab_wdeg_edac_dds` in run records, is `pbqp.dfs_bab_wdeg_edac`
 that splits every stable search node into its independent components, not
-only the root (`Config::dds`, `dds=on` in portfolio text; Mann, Tack and Will
+only the root (`Config::dds`, `dds=on` in configuration text; Mann, Tack and Will
 2007, with the budgets of AND/OR branch and bound, Marinescu and Dechter
 2005). The command line runs it with `--algorithm dfs-bab-wdeg-edac-dds`;
 the bindings do not offer it.
@@ -833,10 +834,10 @@ and the split counts are in
 `.zdev/pbqp/background/decomposition-during-search.md`, §7.
 
 ```sh
-just bench benchmarks/pbqp-gap-dds.toml > target/pbqp-gap-dds.jsonl
-just bench benchmarks/pbqp-compiler-dds.toml > target/pbqp-compiler-dds.jsonl
-just bench benchmarks/pbqp-layout-dds.toml > target/pbqp-layout-dds.jsonl
-just crosscheck-toulbar2 benchmarks/pbqp-gap-dds.toml benchmarks/pbqp-compiler-dds.toml
+just bench benchmarks/pbqp-gap.toml --solver pbqp.dfs_bab_wdeg_edac_dds > target/pbqp-gap-dds.jsonl
+just bench benchmarks/pbqp-compiler.toml --solver pbqp.dfs_bab_wdeg_edac_dds > target/pbqp-compiler-dds.jsonl
+just bench benchmarks/pbqp-layout.toml --solver pbqp.dfs_bab_wdeg_edac_dds > target/pbqp-layout-dds.jsonl
+just crosscheck-toulbar2 --solver pbqp.dfs_bab_wdeg_edac_dds benchmarks/pbqp-gap.toml benchmarks/pbqp-compiler.toml
 ```
 
 ## Local-search seed and primal workers
@@ -849,7 +850,7 @@ with its generator seeded with 0. Each improving solution that satisfies
 the assumptions goes to the incumbent, so branch and bound starts with the
 cheapest as its cutoff. The seed stops early if the solve must stop, and it
 does not run when RN settles the instance or a warm start is given. In
-portfolio text the setting is `ls=descent:MOVES`, `ls=tabu:MOVES` or
+configuration text the setting is `ls=descent:MOVES`, `ls=tabu:MOVES` or
 `ls=none`. Proof mode logs each seed solution with `soli`, like RN's, and
 VeriPB accepts the proofs. It is registered at preview, with CLI and binding
 support; see [its page](pbqp-dfs-bab-wdeg-edac-ls.md).
@@ -875,14 +876,13 @@ the benchmark id `pbqp.portfolio_primal`, is `pbqp.dfs_bab_wdeg_edac` with
 `pbqp.lns`, `pbqp.ls_descent` and `pbqp.fusion`. It is registered at
 experimental and neither the command line nor the bindings offer it.
 
-Their manifests list the instances of `benchmarks/pbqp-gap.toml` and
-`pbqp-compiler.toml`:
+To measure both on the gap and compiler tracks:
 
 ```sh
-just bench benchmarks/pbqp-gap-ls-seed.toml > target/pbqp-gap-ls-seed.jsonl
-just bench benchmarks/pbqp-compiler-ls-seed.toml > target/pbqp-compiler-ls-seed.jsonl
-just bench benchmarks/pbqp-gap-portfolio-primal-4.toml > target/pbqp-gap-portfolio-primal-4.jsonl
-just bench benchmarks/pbqp-compiler-portfolio-primal-4.toml > target/pbqp-compiler-portfolio-primal-4.jsonl
+just bench benchmarks/pbqp-gap.toml --solver pbqp.dfs_bab_wdeg_edac_ls > target/pbqp-gap-ls-seed.jsonl
+just bench benchmarks/pbqp-compiler.toml --solver pbqp.dfs_bab_wdeg_edac_ls > target/pbqp-compiler-ls-seed.jsonl
+just bench benchmarks/pbqp-gap-threads-4.toml --solver pbqp.portfolio_primal > target/pbqp-gap-portfolio-primal-4.jsonl
+just bench benchmarks/pbqp-compiler-threads-4.toml --solver pbqp.portfolio_primal > target/pbqp-compiler-portfolio-primal-4.jsonl
 ```
 
 In the initial measurements, taken under heavy load, the seed cut the gap

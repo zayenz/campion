@@ -19,17 +19,49 @@
 # `just crosscheck-toulbar2 benchmarks/pbqp-gap.toml` reports the unproved instances
 # as UNPROVEN and fails until pbqp.dfs_bab proves them.
 #
-# pbqp-gap-wdeg.toml, pbqp-gap-fdac.toml, pbqp-gap-edac.toml, pbqp-gap-hbfs.toml,
-# pbqp-gap-luby.toml and pbqp-gap-dee.toml list the same instances for
-# pbqp.dfs_bab_wdeg, pbqp.dfs_bab_fdac, pbqp.dfs_bab_edac, pbqp.hbfs_wdeg_edac,
-# pbqp.dfs_bab_wdeg_edac_luby and pbqp.dfs_bab_wdeg_edac_dee, and
-# pbqp-gap-portfolio-1.toml, -2, -4 and -8 for pbqp.portfolio at 1, 2, 4 and 8
-# threads, pbqp-gap-ls-descent.toml and pbqp-gap-ls-tabu.toml for
-# pbqp.ls_descent and pbqp.ls_tabu, pbqp-gap-lns.toml for pbqp.lns,
-# pbqp-gap-fusion.toml for pbqp.fusion, pbqp-gap-rn-beam.toml for pbqp.rn_beam,
-# pbqp-gap-ls-seed.toml for pbqp.dfs_bab_wdeg_edac_ls and
-# pbqp-gap-portfolio-primal-4.toml for pbqp.portfolio_primal at 4 threads, and
-# pbqp-gap-lap.toml for pbqp.dfs_bab_wdeg_edac_lap, so keep the nineteen in step.
+# `solver` below is only the default. `--solver` runs any other PBQP solver on the same
+# instances: an id, or the text of an exact configuration, which the section
+# "Configuration text" of campion_pbqp::exact defines.
+#
+#   just bench benchmarks/pbqp-gap.toml --solver pbqp.dfs_bab_wdeg_edac
+#   just bench benchmarks/pbqp-gap.toml --solver 'pbqp.dfs_bab_wdeg_edac(seed=none)'
+#   just crosscheck-toulbar2 --solver pbqp.dfs_bab_wdeg_edac benchmarks/pbqp-gap.toml
+#
+# algorithms.toml lists the ids that are registered algorithms; the others are ids for
+# benchmarks. These hold on every PBQP track:
+#
+# - Exact configurations. Compare pbqp.dfs_bab_wdeg_edac_be, _dds and _ls with their
+#   baseline, pbqp.dfs_bab_wdeg_edac, and pbqp.dfs_bab_wdeg_edac_subst with
+#   pbqp.dfs_bab_wdeg_edac_dee as well. _ls improves its RN seed by descent within
+#   10,000 moves. pbqp.dfs_bab_wdeg_vac_root runs VAC-epsilon at the root, and
+#   pbqp.dfs_bab_wdeg_vac also down to depth 2.
+# - toulbar2's counterparts, as options of `just toulbar2-reference MANIFEST`: for
+#   pbqp.dfs_bab_fdac `--lc-level 3 --configuration bare`, for pbqp.dfs_bab_edac
+#   `--lc-level 4 --configuration bare`, and for pbqp.dfs_bab_wdeg_vac_root
+#   `--configuration vac`.
+# - RN heuristics. pbqp.rn_llvm, pbqp.rn_early_llvm, pbqp.rn_early_ratio and pbqp.rn_beam
+#   make one pass and take no node limit. They prove an optimum only when the reductions
+#   alone solve the instance. Compare them by cost and time. pbqp.rn_beam has the default
+#   width of campion_pbqp::heuristic::beam::Config unless an entry sets another with
+#   `options = { width = W }`; the run record names it.
+# - Primal search. pbqp.ls_descent, pbqp.ls_tabu, pbqp.lns and pbqp.fusion use seed 0
+#   unless an entry sets another with `options = { seed = S }`; the run record names it.
+#   Compare them by primal integral and time to best-known in benchmarks/pbqp_primal.py.
+#   Local search proves an optimum only when RN's reductions solve the instance or it
+#   finds an assignment of normalised cost zero, and otherwise runs to the limit. LNS runs
+#   to the limit unless a repair of every movable node finishes, and fusion unless a source
+#   proves its solution optimal or refills stop improving.
+# - A heuristic or primal run that ends with a worse solution than a known optimum does
+#   not contradict it.
+# - Parallel solvers need a thread count per entry, which pbqp-gap-threads-1.toml, -2, -4
+#   and -8 and pbqp-compiler-threads-1.toml, -2, -4 and -8 give. The time limit is one
+#   wall-clock limit for all threads. The threads of pbqp.phbfs_wdeg_edac share one open
+#   list. pbqp.dhbfs_wdeg_edac runs the same search in rounds of 8 tasks; its result does
+#   not depend on the thread count, except that it checks the time limit only between
+#   rounds. pbqp.portfolio at N threads runs the first N workers of its default list,
+#   which share the incumbent and the root regions they close. pbqp.portfolio_primal runs
+#   pbqp.dfs_bab_wdeg_edac with pbqp.lns, pbqp.ls_descent and pbqp.fusion, which share the
+#   incumbent, so measure it at 4 threads against pbqp.portfolio at 4.
 
 solver = "pbqp.dfs_bab"
 time_limit_seconds = 60

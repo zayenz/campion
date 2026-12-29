@@ -168,6 +168,6 @@ just pbqp-study summarize target/pbqp-study pbqp.dfs_bab_wdeg_edac \
   pbqp.phbfs_wdeg_edac@1 pbqp.phbfs_wdeg_edac@2 pbqp.phbfs_wdeg_edac@4 pbqp.phbfs_wdeg_edac@8
 ```
 
-The manifests `benchmarks/pbqp-{gap,compiler}-phbfs-{1,2,4,8}.toml` run the
+The manifests `benchmarks/pbqp-{gap,compiler}-threads-{1,2,4,8}.toml` run the
 same thread counts with `just bench`, and `just crosscheck-toulbar2` checks
 their optima. The output is evidence, so it is not committed.

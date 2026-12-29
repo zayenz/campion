@@ -56,15 +56,16 @@ assignment: 1 1
 
 ## Measured results
 
-These figures come from `benchmarks/pbqp-rn-llvm.toml`,
-`benchmarks/pbqp-rn-early-llvm.toml` and `benchmarks/pbqp-rn-early-ratio.toml`,
-which list the same 17 generated instances. They were measured at commit
-`a8a60d76` on an Apple M1 Max with 10 logical cores and 64 GiB of memory,
-running macOS. To reproduce them, run each manifest from a clean checkout. The
-output is evidence, so it is not committed.
+These figures come from the three configurations on the 17 generated instances
+of `benchmarks/pbqp-rn-llvm.toml`. They were measured at commit `a8a60d76` on an
+Apple M1 Max with 10 logical cores and 64 GiB of memory, running macOS. To
+reproduce them, run these commands from a clean checkout. The output is
+evidence, so it is not committed.
 
 ```sh
 just bench benchmarks/pbqp-rn-llvm.toml > target/pbqp-rn-llvm.jsonl
+just bench benchmarks/pbqp-rn-llvm.toml --solver pbqp.rn_early_llvm > target/pbqp-rn-early-llvm.jsonl
+just bench benchmarks/pbqp-rn-llvm.toml --solver pbqp.rn_early_ratio > target/pbqp-rn-early-ratio.jsonl
 ```
 
 Every run took under 1 ms. Costs are the cost found; the gap columns give each
