@@ -223,9 +223,10 @@ comes first, then finishing what is built, then the rest of the toolbox.
    and bindings (`graph-076` to `graph-078`, which now cover it alone).
    Planarity, edge colouring, k-best spanning trees, k-best arborescences and
    further generators (`graph-072`, `graph-075`, `graph-084`, `graph-085`,
-   `graph-089`) are parked behind the attended graph-101 gate until a
-   caller, workload or benchmark needs them. A second k-best family would
-   multiply promotion and binding work before k-best assignment is preview.
+   `graph-089`) were parked until a caller needed them; the user unparked all
+   five on 2026-12-29 (graph-101), after k-best assignment reached preview.
+   Planarity and edge colouring are then promoted and bound (graph-102 to
+   graph-104); the other three are library building blocks.
 
 ## Settled decisions
 

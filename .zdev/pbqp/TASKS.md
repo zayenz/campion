@@ -4,8 +4,8 @@
 
 - Total: 142
 - Ready: 3
-- Blocked: 8
-- Done: 131
+- Blocked: 7
+- Done: 132
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -101,7 +101,7 @@
 | [pbqp-090](tasks/090-promote-the-s5b-configuration.md) | Promote the S5b configuration | search | blocked | pbqp-089 |
 | [pbqp-091](tasks/091-add-dfs-work-stealing-by-path-replay.md) | Add DFS work stealing by path replay | later | blocked | pbqp-065, pbqp-090, pbqp-095 |
 | [pbqp-092](tasks/092-research-merging-parallel-veripb-proofs.md) | Research merging parallel VeriPB proofs | later | blocked | pbqp-060, pbqp-065, pbqp-090, pbqp-095, pbqp-138 |
-| [pbqp-093](tasks/093-read-opengm-order-2-hdf5-instances-in-rust.md) | Read OpenGM order-2 HDF5 instances in Rust | later | blocked | pbqp-049, pbqp-090, pbqp-142 |
+| [pbqp-093](tasks/093-read-opengm-order-2-hdf5-instances-in-rust.md) | Read OpenGM order-2 HDF5 instances in Rust | later | blocked | pbqp-049, pbqp-090 |
 | [pbqp-094](tasks/094-decide-whether-listener-based-reuse-across-edits-is-needed.md) | Decide whether listener-based reuse across edits is needed | later | blocked | pbqp-090, pbqp-095 |
 | [pbqp-095](tasks/095-measure-trw-s-or-lp-bounds-at-the-root.md) | Classify the hard-track misses, then try a root-only TRW-S bound if root gaps dominate | later | done | pbqp-081 |
 | [pbqp-096](tasks/096-measure-whether-sparse-or-structured-matrices-pay.md) | Measure whether sparse or structured matrices pay | later | blocked | pbqp-049, pbqp-090, pbqp-095 |
@@ -142,7 +142,7 @@
 | [pbqp-131](tasks/131-solve-independent-root-components-under-one-budget.md) | Solve independent root components under one budget | search | done | — |
 | [pbqp-132](tasks/132-decompose-into-independent-components-during-search.md) | Decompose into independent components during search | search | done | pbqp-131, pbqp-088 |
 | [pbqp-133](tasks/133-re-evaluate-rii-for-the-default-on-chain-heavy-layout-instan.md) | Re-evaluate RII for the default on chain-heavy layout instances | search | done | pbqp-123 |
-| [pbqp-134](tasks/134-break-interchangeable-register-symmetry-during-dfs.md) | Break interchangeable-register symmetry during DFS | search | blocked | pbqp-142 |
+| [pbqp-134](tasks/134-break-interchangeable-register-symmetry-during-dfs.md) | Break interchangeable-register symmetry during DFS | search | ready | — |
 | [pbqp-135](tasks/135-align-register-labels-before-fusing.md) | Align register labels before fusing | primal | blocked | pbqp-134 |
 | [pbqp-136](tasks/136-make-primal-worker-setup-and-nested-local-searches-interrupt.md) | Make primal-worker setup and nested local searches interruptible | primal | done | — |
 | [pbqp-137](tasks/137-log-proofs-for-the-lap-clique-bound.md) | Log proofs for the LAP clique bound | search | done | — |
@@ -150,4 +150,4 @@
 | [pbqp-139](tasks/139-align-pbqp-heuristic-config-and-exact-config-naming-with-fam.md) | Document `Config` as PBQP's name for preset configurations | — | done | — |
 | [pbqp-140](tasks/140-rerun-pbqp-promotion-comparisons-on-a-quiet-machine.md) | Rerun the close PBQP promotion calls on a quiet machine | — | ready | — |
 | [pbqp-141](tasks/141-refuse-lex-solves-whose-trailing-components-leave-i64-instea.md) | Refuse `Lex` solves whose trailing components leave i64 instead of clamping them | — | done | — |
-| [pbqp-142](tasks/142-revisit-parked-pbqp-tasks.md) | Revisit parked pbqp tasks | — | ready | — |
+| [pbqp-142](tasks/142-revisit-parked-pbqp-tasks.md) | Revisit parked pbqp tasks | — | done | — |

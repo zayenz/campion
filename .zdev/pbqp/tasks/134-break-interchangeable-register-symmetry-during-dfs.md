@@ -8,11 +8,11 @@ complexity = "advanced"
 afk = true
 priority = "low"
 slice = "search"
-blocked_by = ["pbqp-142"]
+blocked_by = []
 +++
 # Break interchangeable-register symmetry during DFS
 
-Parked (user, 2026-12-29): the rule missed its early gate. Together with the LAP clique bound it needs 3,377 nodes on sqlite3GenerateConstraintChecks against LAP's 3,809, where the gate asked for at most 3,047, though its median CPU time is 59% lower (6.5 s against 15.9 s, measured under load). Alone it removed nothing on the layout and hard instances. The unreviewed prototype, with its tests, is branch `zdev/parallel/pbqp-134` (a64cae5d, on 2c82be86, so it predates `Cost: Clone`); the measurements are in `~/projects/campion-evidence/campion/pbqp-134/gate/pbqp-134-outcome.txt`. Reconsider when pbqp-142 (revisit parked pbqp tasks) asks the user, or when a workload needs LAP and symmetry together.
+Unparked by the user on 2026-12-29 (pbqp-142), knowing that the rule missed its early gate, so the gate no longer stops this task. Together with the LAP clique bound it needs 3,377 nodes on sqlite3GenerateConstraintChecks against LAP's 3,809 (the gate asked for at most 3,047), and its median CPU time is 59% lower (6.5 s against 15.9 s, measured under load). Alone it removed nothing on the layout and hard instances. The unreviewed prototype, with its tests, is branch `zdev/parallel/pbqp-134` (a64cae5d, on 2c82be86, so it predates `Cost: Clone` and pbqp-106's text form); start from it. The measurements are in `~/projects/campion-evidence/campion/pbqp-134/gate/pbqp-134-outcome.txt`.
 
 ## Outcome
 
@@ -27,7 +27,8 @@ pbqp-085 chose this candidate (A) by the D17 rule: on the compiler track it prov
 - Exact automorphisms only: fragments from one-to-one ∞ entries, and swaps checked against unary costs and every edge entry; no classes from colour refinement alone.
 - Fragments that an assumption mentions are left out of their classes.
 - DFS with binary branching and DEE off only; other strategies and DEE are refused with a typed error.
-- No change to defaults; promotion is pbqp-089's decision or a later task's.
+- No change to defaults; promotion is a later task's decision.
+- One new id only. Symmetry with the LAP clique bound is reached through the configuration text (pbqp-106), not through a second id.
 - Unsplit DFS only: component-local symmetry and decomposition during search stay with pbqp-132 and later work; a component's completion or budget cutoff must not count as a clean closure of a whole branch.
 
 ## Done when
@@ -36,7 +37,7 @@ pbqp-085 chose this candidate (A) by the D17 rule: on the compiler track it prov
 - [ ] Property tests show that the configuration's optimum equals brute force on every instance generator and on flat register-allocation instances with random assumptions and warm starts, that a focused example removes symmetric registers after a clean closure and none after a limit cut, and that other strategies and DEE are refused.
 - [ ] Proof mode refuses the configuration with a typed `ProofError` variant, and a test shows the refusal.
 - [ ] The class finder runs only when search branches below the root, so instances the root decides pay nothing for it.
-- [ ] Its bench runs through `--solver` on the pairwise and compiler manifests from a clean checkout, one run at a time under the load rule, and the task result reports proved counts, PAR2 and the finder time against `pbqp.dfs_bab_wdeg_edac` and `pbqp.dfs_bab_wdeg_edac_lap` over the full tracks. Every instance it proves has the default's optimum, and the toulbar2 cross-check passes on the instances that both solvers prove.
+- [ ] Its bench runs through `--solver` on the pairwise and compiler manifests from a clean checkout, one run at a time under the load rule, and the task result reports proved counts, PAR2 and the finder time against `pbqp.dfs_bab_wdeg_edac`, `pbqp.dfs_bab_wdeg_edac_lap` and LAP with symmetry over the full tracks. Every instance it proves has the default's optimum, and the toulbar2 cross-check passes on the instances that both solvers prove.
 
 ## Validation
 

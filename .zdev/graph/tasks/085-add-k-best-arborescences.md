@@ -7,11 +7,11 @@ status = "open"
 complexity = "advanced"
 afk = true
 priority = "low"
-blocked_by = ["graph-101"]
+blocked_by = []
 +++
 # Add k-best arborescences
 
-Parked: no caller needs ranked arborescences, and a further k-best family would multiply binding and promotion work before k-best assignment reaches preview (external review of 2026-12-12). Reconsider when a caller or benchmark needs ranked arborescences, after k-best assignment (graph-069) is preview.
+Unparked by the user on 2026-12-29 (graph-101): the classical toolbox wants ranked arborescences without waiting for a caller, and k-best assignment (graph-069) is now preview.
 
 ## Outcome
 

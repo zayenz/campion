@@ -7,11 +7,11 @@ status = "open"
 complexity = "standard"
 afk = true
 priority = "low"
-blocked_by = ["graph-101"]
+blocked_by = []
 +++
 # Add Barabási-Albert, random regular, named and degree-sequence generators
 
-Parked: no manifest or test needs these generators yet (external review of 2026-12-12). Reconsider when a manifest, test or benchmark needs one of these graph families.
+Unparked by the user on 2026-12-29 (graph-101): the classical toolbox wants these generators without waiting for a manifest.
 
 ## Outcome
 

@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-142"
 key = "revisit-parked"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 priority = "low"
 blocked_by = []
@@ -25,10 +25,18 @@ This attended gate holds the parked pbqp tasks that have no natural trigger task
 
 ## Done when
 
-- [ ] The user has decided each parked task blocked by this gate, and each is rewritten and unparked or closed as won't-do with the decision recorded in its Result.
-- [ ] `brief.md` and the slice briefs describe the outcome.
+- [x] The user has decided each parked task blocked by this gate, and each is rewritten and unparked or closed as won't-do with the decision recorded in its Result.
+- [x] `brief.md` and the slice briefs describe the outcome.
 
 ## Validation
 
 - Run `zdev check pbqp --format json`.
 - Run `git diff --check`.
+
+## Result
+
+The user kept both parked tasks on 2026-12-29: pbqp-134 is unparked with its early gate waived, and pbqp-093 stays with libhdf5 as a system build dependency and follows pbqp-090.
+
+Validation:
+
+- zdev check --format json: ok; git diff --check: clean

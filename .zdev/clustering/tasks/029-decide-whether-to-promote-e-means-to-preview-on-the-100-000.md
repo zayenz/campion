@@ -5,10 +5,13 @@ key = "e-means-preview-decision"
 area = "clustering"
 status = "open"
 complexity = "standard"
+afk = true
 priority = "low"
 blocked_by = []
 +++
 # Decide whether to promote e-means to preview on the 100,000-point evidence
+
+Decided by the user on 2026-12-29: promote e-means to preview for the measured regime. What remains is the promotion itself, which needs no further answer.
 
 ## Outcome
 

@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-101"
 key = "revisit-parked"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 priority = "low"
 blocked_by = []
@@ -24,8 +24,16 @@ After the external review of 2026-12-12 the graph area parked planarity (graph-0
 
 ## Done when
 
-- [ ] Each of graph-072, graph-075, graph-084, graph-085 and graph-089 is either rewritten around a named caller, workload or benchmark with its parked paragraph removed, or recorded for closure as won't-do with the reason.
+- [x] Each of graph-072, graph-075, graph-084, graph-085 and graph-089 is either rewritten around a named caller, workload or benchmark with its parked paragraph removed, or recorded for closure as won't-do with the reason.
 
 ## Validation
 
 - Run `zdev check --format json`.
+
+## Result
+
+The user unparked all five tasks on 2026-12-29: graph-072, graph-075, graph-084, graph-085 and graph-089. graph-102 to graph-104 promote and bind planarity and edge colouring.
+
+Validation:
+
+- zdev check --format json: ok
