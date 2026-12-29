@@ -47,10 +47,10 @@ pub use satisfiability::*;
 pub use trails::*;
 
 /// The most candidate edges an oracle agrees to enumerate. For
-/// [`minimum_spanning_forest`], [`minimum_one_tree_weight`], [`maximum_weight_matching`]
-/// and [`maximum_cardinality_matching`] a candidate is an edge that is neither a self-loop
-/// nor infinite, for [`maximum_matching_size`] an edge that is not a
-/// self-loop, and for [`simple_cycles`] any edge.
+/// [`minimum_spanning_forest`], [`k_best_spanning_trees`], [`minimum_one_tree_weight`],
+/// [`maximum_weight_matching`] and [`maximum_cardinality_matching`] a candidate is an edge
+/// that is neither a self-loop nor infinite, for [`maximum_matching_size`] an edge that is
+/// not a self-loop, and for [`simple_cycles`] any edge.
 pub const MAX_EDGES: usize = 24;
 
 /// The most nodes on either side that the assignment oracles agree to enumerate.

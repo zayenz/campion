@@ -36,6 +36,8 @@
 //! the parts would cancel. With `i64` a forest holding `i64::MIN` or
 //! `i64::MIN + 1` overflows, and the lowest total accepted is `i64::MIN + 2`. Only
 //! the forest is summed, so edges outside it can be as heavy as they like.
+//! [`k_best_spanning_trees`] judges every finite weight instead, as
+//! [its section](#k-best-spanning-trees) says.
 //!
 //! # Checking
 //!
@@ -49,6 +51,63 @@
 //! [`minimum_one_tree`] builds the 1-tree of the Held-Karp bound on Kruskal's
 //! algorithm, with the same weight rules. [`random_spanning_tree`] ignores weights
 //! and draws a spanning tree uniformly at random, by Wilson's algorithm.
+//!
+//! # K-best spanning trees
+//!
+//! [`k_best_spanning_trees`] lists the k cheapest distinct spanning trees of a graph.
+//! Infinite edges and self-loops are absent, as above. Two trees are distinct when their
+//! sets of edges differ, so trees that differ only in which of several parallel edges they
+//! use are listed apart. If fewer than k exist, the list holds them all. A graph that is
+//! disconnected, or that only infinite edges connect, has no spanning tree and gives an
+//! empty list. A graph of no nodes or one node has one tree, with no edges.
+//!
+//! Trees are in ascending order of weight, and trees of equal weight in lexicographic order
+//! of their edge ids, each tree's in ascending order. Permuting the input may therefore
+//! change which of several tied trees come first, and which make the list, but not the list
+//! of weights.
+//!
+//! The search partitions the trees, as Lawler does. A part is the set of trees that use
+//! some forced edges and no forbidden one. Once the first tree T of a part is listed, write
+//! e_1 to e_r for its edges that the part does not force, in ascending id order. Child t
+//! forbids e_t and forces e_1 to e_(t−1). The children share no tree, and together they hold
+//! every tree of the part but T, because another one lacks some e_t, and the first such t
+//! names its child.
+//!
+//! No part runs Kruskal's algorithm again. The first tree of child t is T with e_t swapped
+//! for the first edge, by (cost, edge id), that is neither in T nor forbidden and that joins
+//! the two halves of T without e_t. If there is no such edge, the child is empty. One pass
+//! over the sorted edges finds the swaps of all children, as in Gabow's use of edge
+//! exchanges. The minimum tree under the strict order by (cost, edge id) also comes first
+//! by edge ids among the trees of its weight, so the first tree of the queued parts is the
+//! first of all trees not yet listed.
+//!
+//! For n nodes and m edges this takes O(m log m) time once, and for each listed tree
+//! O(m α(n)) to find the swaps, with α the inverse Ackermann function, and
+//! O(n² log k + nk) to write out and queue up to n − 1 children. The queue holds at most as
+//! many parts as there are trees still to list, each with O(n + k) edge ids.
+//!
+//! Every finite weight counts towards the range, except a self-loop's. Take 16n and round it
+//! up to a power of two: that many times the largest magnitude must stay below
+//! [`Cost::INFINITY`], and for lexicographic costs the largest magnitude of a component
+//! counts. [`assignment`](crate::assignment#range) has the same rule. With three nodes the
+//! largest magnitude accepted on `i64` is 2⁵⁷ − 1. The rule is stricter than the one for a
+//! single forest, because a later tree could use a heavy edge that the minimum tree avoids.
+//! Give an edge an infinite weight to forbid it, not a large one.
+//!
+//! The order is exact on integer and lexicographic costs. An `f64` total is rounded, so
+//! trees of nearly equal weight can be listed out of order, and one near the k-th weight can
+//! be missing from the list. No tree is listed twice, and a k above the number of trees
+//! still lists them all.
+//!
+//! No certificate comes with the list. Tests compare the whole list, edges and weights, with
+//! [`brute_force::k_best_spanning_trees`](crate::brute_force::k_best_spanning_trees) on
+//! small graphs.
+//!
+//! - E. L. Lawler, A procedure for computing the K best solutions to discrete optimization
+//!   problems and its application to the shortest path problem, Management Science 18(7),
+//!   1972.
+//! - H. N. Gabow, Two algorithms for generating weighted spanning trees in order, SIAM
+//!   Journal on Computing 6(1), 1977.
 
 use std::cmp::Ordering;
 use std::error::Error;
@@ -60,17 +119,20 @@ use crate::{EdgeId, Graph, UnionFind};
 
 mod check;
 mod filter_kruskal;
+mod k_best;
 mod one_tree;
 mod prim;
 mod wilson;
 
 pub use check::Violation;
 pub use filter_kruskal::filter_kruskal;
+pub use k_best::k_best_spanning_trees;
 pub use one_tree::{OneTree, OneTreeError, minimum_one_tree};
 pub use prim::{DenseForestError, ParentForest, dense_prim, prim};
 pub use wilson::{DisconnectedGraph, random_spanning_tree};
 
-/// A minimum spanning forest.
+/// A spanning forest with its weight. It is a minimum one when a function that finds
+/// minimum forests returns it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Forest<C> {
     /// The forest's edges, in ascending id order.

@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 104
-- Ready: 4
+- Ready: 3
 - Blocked: 3
-- Done: 97
+- Done: 98
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -92,7 +92,7 @@
 | [graph-081](tasks/081-add-a-fundamental-cycle-basis.md) | Add a fundamental cycle basis | done | — |
 | [graph-082](tasks/082-enumerate-simple-cycles-by-johnson-s-algorithm.md) | Enumerate simple cycles by Johnson's algorithm | done | — |
 | [graph-083](tasks/083-add-a-greedy-feedback-arc-set.md) | Add a greedy feedback arc set | done | — |
-| [graph-084](tasks/084-add-k-best-spanning-trees.md) | Add k-best spanning trees | ready | — |
+| [graph-084](tasks/084-add-k-best-spanning-trees.md) | Add k-best spanning trees | done | — |
 | [graph-085](tasks/085-add-k-best-arborescences.md) | Add k-best arborescences | ready | — |
 | [graph-086](tasks/086-add-the-1-tree-and-wilson-s-random-spanning-tree.md) | Add the 1-tree and Wilson's random spanning tree | done | — |
 | [graph-087](tasks/087-add-lowest-common-ancestors-and-tree-isomorphism.md) | Add lowest common ancestors and tree isomorphism | done | — |

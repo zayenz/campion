@@ -72,6 +72,8 @@
 //! [`spanning::dense_prim`] serves complete graphs given as a cost matrix.
 //! [`spanning::minimum_one_tree`] gives the 1-tree of the Held-Karp bound, and
 //! [`spanning::random_spanning_tree`] a uniformly random spanning tree.
+//! [`spanning::k_best_spanning_trees`] lists the k cheapest spanning trees in order
+//! of weight.
 //!
 //! [`matching::maximum_bipartite_matching`] runs Hopcroft-Karp on a graph split
 //! by [`Sides`], and returns a König cover that proves its matching maximum.

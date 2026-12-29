@@ -24,12 +24,7 @@ use crate::{EdgeId, Graph, NodeId, arborescence};
 /// than [`MAX_EDGES`] candidates.
 pub fn minimum_spanning_forest<C: Cost + Copy>(graph: &Graph, weights: &[C]) -> Result<Forest<C>, BruteForceError> {
     let instance = Instance::new(graph, weights)?;
-    let mut candidates = instance.candidates();
-    if candidates.len() > MAX_EDGES {
-        return Err(BruteForceError::TooManyEdges {
-            edges: candidates.len(),
-        });
-    }
+    let mut candidates = enumerable_candidates(&instance)?;
     let cost = |edge: &EdgeId| weights[edge.index()];
     candidates.sort_unstable_by(|&first, &second| instance.edge_order(first, second));
     // Checked in the order the search sums, because `f64` rounding depends on it.
@@ -40,6 +35,18 @@ pub fn minimum_spanning_forest<C: Cost + Copy>(graph: &Graph, weights: &[C]) -> 
     let mut edges: Vec<EdgeId> = positions.iter().map(|&position| candidates[position]).collect();
     edges.sort_unstable();
     Ok(Forest { edges, weight })
+}
+
+/// Returns the candidate edges of `instance` in id order, or
+/// [`BruteForceError::TooManyEdges`] if there are more than [`MAX_EDGES`].
+fn enumerable_candidates<C: Cost + Copy>(instance: &Instance<'_, C>) -> Result<Vec<EdgeId>, BruteForceError> {
+    let candidates = instance.candidates();
+    if candidates.len() > MAX_EDGES {
+        return Err(BruteForceError::TooManyEdges {
+            edges: candidates.len(),
+        });
+    }
+    Ok(candidates)
 }
 
 /// Returns the positions and the total of the cheapest spanning forest, keeping
@@ -77,6 +84,65 @@ fn advance(positions: &mut [usize], candidates: usize) -> bool {
     true
 }
 
+/// Lists the `k` cheapest spanning trees of `graph` in ascending order of (weight, edge
+/// ids), by trying every set of candidate edges of the right size. Two trees are distinct
+/// when their sets of edges differ. If fewer than `k` exist, the list holds them all, and
+/// a disconnected graph gives an empty list.
+///
+/// ```
+/// use campion_graph::{EdgeId, Graph, brute_force};
+///
+/// let triangle = Graph::from_edges(3, &[0, 1, 2], &[1, 2, 0])?;
+///
+/// let trees = brute_force::k_best_spanning_trees(&triangle, &[4_i64, 1, 2], 2)?;
+///
+/// assert_eq!(trees[0].edges, [EdgeId::new(1), EdgeId::new(2)]);
+/// assert_eq!(trees[1].edges, [EdgeId::new(0), EdgeId::new(1)]);
+/// assert_eq!([trees[0].weight, trees[1].weight], [3, 5]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// As in [`minimum_spanning_forest`], every candidate is summed before the search, and
+/// [`ForestError::Overflow`] reports a sum that overflows. A tree's weight is a plain sum
+/// in id order.
+///
+/// Returns [`BruteForceError::TooManyEdges`] without searching if there are more than
+/// [`MAX_EDGES`] candidates.
+pub fn k_best_spanning_trees<C: Cost + Copy>(
+    graph: &Graph,
+    weights: &[C],
+    k: usize,
+) -> Result<Vec<Forest<C>>, BruteForceError> {
+    let candidates = enumerable_candidates(&Instance::new(graph, weights)?)?;
+    checked_total(candidates.iter().map(|edge| weights[edge.index()])).ok_or(ForestError::Overflow)?;
+    let ends = CompactEnds::new(graph, &candidates);
+    // `ends` leaves out isolated nodes, so the graph's own node count decides this.
+    let is_disconnected = ends.forest_size() + 1 < graph.node_count() as usize;
+    if is_disconnected {
+        return Ok(Vec::new());
+    }
+
+    let mut positions: Vec<usize> = (0..ends.forest_size()).collect();
+    let mut trees = Vec::new();
+    loop {
+        if ends.is_forest(&positions) {
+            let edges: Vec<EdgeId> = positions.iter().map(|&position| candidates[position]).collect();
+            let weight = edges.iter().fold(C::ZERO, |sum, edge| sum.plus(weights[edge.index()]));
+            trees.push(Forest { edges, weight });
+        }
+        if !advance(&mut positions, candidates.len()) {
+            break;
+        }
+    }
+    trees.sort_by(|first, second| {
+        (first.weight, &first.edges)
+            .partial_cmp(&(second.weight, &second.edges))
+            .expect("the order is total on validated costs")
+    });
+    trees.truncate(k);
+    Ok(trees)
+}
+
 /// Finds the weight of a minimum 1-tree of `graph` for `special`, with the meaning of
 /// [`spanning::minimum_one_tree`](crate::spanning::minimum_one_tree), by trying every
 /// set of as many candidate edges as `graph` has nodes. A set is a 1-tree when exactly
@@ -98,12 +164,7 @@ pub fn minimum_one_tree_weight<C: Cost + Copy>(
         "the special node is in the graph"
     );
     let instance = Instance::new(graph, weights)?;
-    let candidates = instance.candidates();
-    if candidates.len() > MAX_EDGES {
-        return Err(BruteForceError::TooManyEdges {
-            edges: candidates.len(),
-        });
-    }
+    let candidates = enumerable_candidates(&instance)?;
     let costs: Vec<C> = candidates.iter().map(|edge| weights[edge.index()]).collect();
     checked_total(costs.iter().copied()).ok_or(ForestError::Overflow)?;
     let size = graph.node_count() as usize;
