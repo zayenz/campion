@@ -194,9 +194,10 @@ more than 6 digits needs the caller to choose the count to read exactly, and
 without that a cost that needs more than 6 fraction digits is an error.
 
 A `Lex<K>` reader reads only `cost lex W` files with `W` at most `K`, and pads
-each cost with zeros up to `K` components. Its instance has no digits. A scalar
-reader refuses a `cost lex` file, and a `Lex<K>` reader a scalar one, each with
-a typed error. The instance builder also refuses a lexicographic instance whose
+each cost with zeros up to `K` components. A `HeapLex` reader reads every
+`cost lex W` file, and its costs have `W` components. Their instances have no
+digits. A scalar reader refuses a `cost lex` file, and a lexicographic reader a
+scalar one, each with a typed error. The instance builder also refuses a lexicographic instance whose
 components are too large: for each component, the sum over the node vectors
 and edge matrices of each table's largest finite magnitude must be at most 2⁴⁷.
 
@@ -204,7 +205,8 @@ A writer picks the cost line from the instance: `cost int` for an `i64` instance
 with no digits, `cost decimal D` for one with `D` digits, `cost float` for an
 `f64` instance, and `cost lex W` for a `Lex<K>` instance, where `W` is the
 smallest width, at least 1, that holds every finite cost's nonzero components.
-The file therefore does not depend on `K`.
+The file therefore does not depend on `K`. For a `HeapLex` instance, `W` is the
+width of its costs. A writer refuses an instance that needs a `W` above 64.
 
 ## Compressed files
 

@@ -1,10 +1,11 @@
 //! The incremental state of local search: an assignment, the gain of every
 //! option of every node against it, and its total score.
 
+use std::cmp::Ordering;
 use std::fmt::Debug;
-use std::ops::{Add, Sub};
+use std::ops::{AddAssign, SubAssign};
 
-use campion_core::{Cost, Lex};
+use campion_core::{Cost, HeapLex, Lex};
 
 use crate::model::{Assignment, NodeId};
 use crate::working::{Adjacent, AtFirst, AtSecond, Orientation, Side, WorkingGraph};
@@ -14,7 +15,7 @@ use crate::working::{Adjacent, AtFirst, AtSecond, Orientation, Side, WorkingGrap
 pub(crate) trait GainCost: Cost {
     /// The type of a sum of finite costs. It never saturates into ∞, so an ∞
     /// count and a finite sum stay apart.
-    type Sum: Copy + PartialOrd + Debug + Add<Output = Self::Sum> + Sub<Output = Self::Sum>;
+    type Sum: Clone + PartialOrd + Debug + AddAssign + SubAssign;
 
     /// The empty sum.
     const ZERO_SUM: Self::Sum;
@@ -24,12 +25,14 @@ pub(crate) trait GainCost: Cost {
 
     /// Returns whether two sums may stand for the same cost, so that the
     /// checker should compare the assignments behind them.
-    fn sums_may_tie(first: Self::Sum, second: Self::Sum) -> bool;
+    fn sums_may_tie(first: &Self::Sum, second: &Self::Sum) -> bool;
 
     /// Returns `sum` + `added` − `taken`, where `sum` holds every term of
     /// `taken`.
-    fn exchange_sums(sum: Self::Sum, added: Self::Sum, taken: Self::Sum) -> Self::Sum {
-        sum + added - taken
+    fn exchange_sums(mut sum: Self::Sum, added: Self::Sum, taken: Self::Sum) -> Self::Sum {
+        sum += added;
+        sum -= taken;
+        sum
     }
 }
 
@@ -45,7 +48,7 @@ impl GainCost for i64 {
     }
 
     /// i128 sums are exact, so only equal sums tie.
-    fn sums_may_tie(first: i128, second: i128) -> bool {
+    fn sums_may_tie(first: &i128, second: &i128) -> bool {
         first == second
     }
 }
@@ -63,7 +66,7 @@ impl GainCost for i128 {
     }
 
     /// i128 sums are exact, so only equal sums tie.
-    fn sums_may_tie(first: i128, second: i128) -> bool {
+    fn sums_may_tie(first: &i128, second: &i128) -> bool {
         first == second
     }
 
@@ -88,7 +91,7 @@ impl<const K: usize> GainCost for Lex<K> {
     }
 
     /// The sums are exact, so only equal sums tie.
-    fn sums_may_tie(first: LexSum<K>, second: LexSum<K>) -> bool {
+    fn sums_may_tie(first: &LexSum<K>, second: &LexSum<K>) -> bool {
         first == second
     }
 }
@@ -97,19 +100,88 @@ impl<const K: usize> GainCost for Lex<K> {
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
 pub(crate) struct LexSum<const K: usize>([i128; K]);
 
-impl<const K: usize> Add for LexSum<K> {
-    type Output = Self;
-
-    fn add(self, other: Self) -> Self {
-        Self(std::array::from_fn(|k| self.0[k] + other.0[k]))
+impl<const K: usize> AddAssign for LexSum<K> {
+    fn add_assign(&mut self, other: Self) {
+        for (own, other) in self.0.iter_mut().zip(other.0) {
+            *own += other;
+        }
     }
 }
 
-impl<const K: usize> Sub for LexSum<K> {
-    type Output = Self;
+impl<const K: usize> SubAssign for LexSum<K> {
+    fn sub_assign(&mut self, other: Self) {
+        for (own, other) in self.0.iter_mut().zip(other.0) {
+            *own -= other;
+        }
+    }
+}
 
-    fn sub(self, other: Self) -> Self {
-        Self(std::array::from_fn(|k| self.0[k] - other.0[k]))
+/// Sums as [`Lex`] of the same width does, with the same range rule.
+impl GainCost for HeapLex {
+    type Sum = HeapLexSum;
+
+    const ZERO_SUM: HeapLexSum = HeapLexSum(Vec::new());
+
+    fn to_sum(self) -> HeapLexSum {
+        let components = self.components().expect("a lexicographic cost has components");
+        HeapLexSum(components.iter().copied().map(i128::from).collect())
+    }
+
+    /// The sums are exact, so only equal sums tie.
+    fn sums_may_tie(first: &HeapLexSum, second: &HeapLexSum) -> bool {
+        first == second
+    }
+}
+
+/// A componentwise sum of [`HeapLex`] costs, ordered as they are. The empty
+/// sum has no width and reads as zeros at the other operand's width, as
+/// [`HeapLex::ZERO`](Cost::ZERO) does.
+#[derive(Clone, Debug)]
+pub(crate) struct HeapLexSum(Vec<i128>);
+
+impl HeapLexSum {
+    /// Applies `op` to each component of this sum and of `other`, giving
+    /// this sum `other`'s width if it has none.
+    fn combine(&mut self, other: Self, op: fn(&mut i128, i128)) {
+        if self.0.is_empty() {
+            self.0 = vec![0; other.0.len()];
+        }
+        if other.0.is_empty() {
+            return;
+        }
+        assert_eq!(self.0.len(), other.0.len(), "lexicographic sums of two widths met");
+        for (own, other) in self.0.iter_mut().zip(other.0) {
+            op(own, other);
+        }
+    }
+}
+
+impl AddAssign for HeapLexSum {
+    fn add_assign(&mut self, other: Self) {
+        self.combine(other, |own, other| *own += other);
+    }
+}
+
+impl SubAssign for HeapLexSum {
+    fn sub_assign(&mut self, other: Self) {
+        self.combine(other, |own, other| *own -= other);
+    }
+}
+
+impl PartialEq for HeapLexSum {
+    fn eq(&self, other: &Self) -> bool {
+        self.partial_cmp(other) == Some(Ordering::Equal)
+    }
+}
+
+impl PartialOrd for HeapLexSum {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        let component = |sum: &Self, k: usize| sum.0.get(k).copied().unwrap_or(0);
+        let order = (0..self.0.len().max(other.0.len()))
+            .map(|k| component(self, k).cmp(&component(other, k)))
+            .find(|order| order.is_ne())
+            .unwrap_or(Ordering::Equal);
+        Some(order)
     }
 }
 
@@ -125,7 +197,7 @@ impl GainCost for f64 {
 
     /// Incremental f64 sums drift from the checker's sum, so sums within a
     /// relative 1e-9 of each other may tie; the checker then decides.
-    fn sums_may_tie(first: f64, second: f64) -> bool {
+    fn sums_may_tie(first: &f64, second: &f64) -> bool {
         (first - second).abs() <= 1e-9 * first.abs().max(second.abs()).max(1.0)
     }
 }
@@ -135,13 +207,13 @@ impl GainCost for f64 {
 /// The derived order is lexicographic in field order: fewer ∞ terms first,
 /// then the lower finite sum, so violations count before any finite cost
 /// without a big-M penalty.
-#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, PartialEq, PartialOrd)]
 pub(crate) struct Score<S> {
     infinite: usize,
     finite: S,
 }
 
-impl<S: Copy + Add<Output = S> + Sub<Output = S>> Score<S> {
+impl<S: Clone + AddAssign + SubAssign> Score<S> {
     /// Returns whether the sum has no ∞ term.
     pub(crate) fn is_finite(&self) -> bool {
         self.infinite == 0
@@ -158,7 +230,7 @@ impl<S: Copy + Add<Output = S> + Sub<Output = S>> Score<S> {
     /// Returns whether `self` and `other` have the same ∞ count and finite
     /// sums that [`GainCost::sums_may_tie`] lets through.
     pub(crate) fn may_tie<C: GainCost<Sum = S>>(&self, other: &Self) -> bool {
-        self.infinite == other.infinite && C::sums_may_tie(self.finite, other.finite)
+        self.infinite == other.infinite && C::sums_may_tie(&self.finite, &other.finite)
     }
 
     /// Adds one term.
@@ -166,7 +238,7 @@ impl<S: Copy + Add<Output = S> + Sub<Output = S>> Score<S> {
         if cost.is_infinite() {
             self.infinite += 1;
         } else {
-            self.finite = self.finite + cost.to_sum();
+            self.finite += cost.to_sum();
         }
     }
 
@@ -175,7 +247,7 @@ impl<S: Copy + Add<Output = S> + Sub<Output = S>> Score<S> {
         if cost.is_infinite() {
             self.infinite -= 1;
         } else {
-            self.finite = self.finite - cost.to_sum();
+            self.finite -= cost.to_sum();
         }
     }
 
@@ -269,8 +341,8 @@ impl<'g, C: GainCost> State<'g, C> {
         &self.gains[self.starts[node.index()]..self.starts[node.index() + 1]]
     }
 
-    pub(crate) fn score(&self) -> Score<C::Sum> {
-        self.score
+    pub(crate) fn score(&self) -> &Score<C::Sum> {
+        &self.score
     }
 
     pub(crate) fn assignment(&self) -> &Assignment {
@@ -282,7 +354,8 @@ impl<'g, C: GainCost> State<'g, C> {
     pub(crate) fn score_after(&self, node: NodeId, option: usize) -> Score<C::Sum> {
         let gains = self.gains(node);
         self.score
-            .exchange::<C>(gains[option], gains[self.assignment[node.index()]])
+            .clone()
+            .exchange::<C>(gains[option].clone(), gains[self.assignment[node.index()]].clone())
     }
 
     /// Moves `node` to `option` and updates the score and the gains of its
@@ -356,7 +429,7 @@ mod tests {
         // score has to equal the edge-by-edge sum.
         assert_eq!(state.score().is_finite(), direct.is_finite());
         if direct.is_finite() {
-            assert_eq!(state.score(), direct);
+            assert_eq!(*state.score(), direct);
         }
     }
 
@@ -377,7 +450,7 @@ mod tests {
             state.move_to(NodeId::new(node), option_at(node, option));
             assert_matches_scratch(&graph, &state);
         }
-        state.score()
+        state.score().clone()
     }
 
     /// Generated instances with forbidden pairs and forbidden unary options,

@@ -4,7 +4,7 @@ use std::io;
 use std::num::{IntErrorKind, ParseIntError};
 use std::str::FromStr;
 
-use campion_core::{Cost, Lex};
+use campion_core::{Cost, HeapLex, Lex};
 
 use super::{ReadError, ReadErrorKind};
 use crate::formats::DEFAULT_DIGITS;
@@ -22,18 +22,19 @@ const I64_LIMIT: f64 = 9_223_372_036_854_775_808.0;
 /// 2^127. Every whole `f64` of smaller magnitude fits in `i128`.
 const I128_LIMIT: f64 = 170_141_183_460_469_231_731_687_303_715_884_105_728.0;
 
-/// A cost type that instance files can hold: `i64`, `i128`, `f64` or
-/// [`Lex`]. Only the `.pbqp` format holds `Lex` costs.
-pub trait FileCost: Cost + Copy + Conversion {}
+/// A cost type that instance files can hold: `i64`, `i128`, `f64`, [`Lex`]
+/// or [`HeapLex`]. Only the `.pbqp` format holds the two lexicographic types.
+pub trait FileCost: Cost + Conversion {}
 
 impl FileCost for i64 {}
 impl FileCost for i128 {}
 impl<const K: usize> FileCost for Lex<K> {}
+impl FileCost for HeapLex {}
 impl FileCost for f64 {}
 
 /// How a file writes its costs. In a `.pbqp` file, `cost int` and `cost decimal 0`
 /// allow the same costs, but only decimal and float costs scale to the default
-/// digits. `Lex` costs are vectors of `width` integers.
+/// digits. Lexicographic costs are vectors of `width` integers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CostFormat {
     Int,
@@ -57,14 +58,14 @@ impl CostFormat {
 
 /// The conversions behind [`FileCost`]. This trait sits in a private module, so
 /// nothing outside the crate can implement `FileCost`.
-pub trait Conversion: Cost + Copy {
+pub trait Conversion: Cost {
     /// Returns the scale of an instance read from `format`, where `requested`
     /// is the scale the caller asked for.
     fn target_digits(format: CostFormat, requested: Option<u32>) -> u32;
 
     /// Refuses a file whose costs `format` describes if this type cannot hold
-    /// them: a scalar type refuses `cost lex` files, and `Lex` refuses scalar
-    /// files and wider vectors.
+    /// them: a scalar type refuses `cost lex` files, both lexicographic types
+    /// refuse scalar files, and `Lex` also refuses wider vectors.
     fn check_format(format: CostFormat) -> Result<(), ReadErrorKind> {
         format.max_fraction().map(|_| ())
     }
@@ -84,7 +85,7 @@ pub trait Conversion: Cost + Copy {
     fn from_float(value: f64, token: &str, digits: u32) -> Result<Self, ReadErrorKind>;
 
     /// Returns the scale with which a writer writes `instance`'s costs: its
-    /// digits, or for `Lex` costs the width that [`write_finite`](Self::write_finite) writes.
+    /// digits, or for lexicographic costs the width that [`write_finite`](Self::write_finite) writes.
     fn written_scale(instance: &Instance<Self>) -> u32 {
         instance.digits()
     }
@@ -93,11 +94,11 @@ pub trait Conversion: Cost + Copy {
     fn cost_line(digits: u32) -> String;
 
     /// Writes a finite cost at the scale `digits`.
-    fn write_finite(self, digits: u32, out: &mut impl io::Write) -> io::Result<()>;
+    fn write_finite(&self, digits: u32, out: &mut impl io::Write) -> io::Result<()>;
 
     /// Returns a finite cost as an integer, if it is one. An `f64` must also
     /// be below 2⁶³ in magnitude.
-    fn to_integer(self) -> Option<i128>;
+    fn to_integer(&self) -> Option<i128>;
 }
 
 /// Refuses a target that cannot hold the costs of a file in `format`, as
@@ -116,7 +117,7 @@ pub(super) fn parse_cost<C: FileCost>(token: &str, format: CostFormat, digits: u
 }
 
 /// Writes a cost, which may be infinity, at the scale `digits`.
-pub(super) fn write_cost<C: FileCost>(cost: C, digits: u32, out: &mut impl io::Write) -> io::Result<()> {
+pub(super) fn write_cost<C: FileCost>(cost: &C, digits: u32, out: &mut impl io::Write) -> io::Result<()> {
     if cost.is_infinite() {
         return write!(out, "{INFINITY_TOKEN}");
     }
@@ -181,12 +182,12 @@ impl Conversion for i64 {
         integer_cost_line(digits)
     }
 
-    fn write_finite(self, digits: u32, out: &mut impl io::Write) -> io::Result<()> {
-        write_scaled(self.into(), digits, out)
+    fn write_finite(&self, digits: u32, out: &mut impl io::Write) -> io::Result<()> {
+        write_scaled((*self).into(), digits, out)
     }
 
-    fn to_integer(self) -> Option<i128> {
-        Some(self.into())
+    fn to_integer(&self) -> Option<i128> {
+        Some((*self).into())
     }
 }
 
@@ -221,12 +222,12 @@ impl Conversion for i128 {
         integer_cost_line(digits)
     }
 
-    fn write_finite(self, digits: u32, out: &mut impl io::Write) -> io::Result<()> {
-        write_scaled(self, digits, out)
+    fn write_finite(&self, digits: u32, out: &mut impl io::Write) -> io::Result<()> {
+        write_scaled(*self, digits, out)
     }
 
-    fn to_integer(self) -> Option<i128> {
-        Some(self)
+    fn to_integer(&self) -> Option<i128> {
+        Some(*self)
     }
 }
 
@@ -273,12 +274,12 @@ impl Conversion for f64 {
         "cost float".into()
     }
 
-    fn write_finite(self, _digits: u32, out: &mut impl io::Write) -> io::Result<()> {
+    fn write_finite(&self, _digits: u32, out: &mut impl io::Write) -> io::Result<()> {
         write!(out, "{self}")
     }
 
-    fn to_integer(self) -> Option<i128> {
-        (self.fract() == 0.0 && self.abs() < I64_LIMIT).then_some(self as i128)
+    fn to_integer(&self) -> Option<i128> {
+        (self.fract() == 0.0 && self.abs() < I64_LIMIT).then_some(*self as i128)
     }
 }
 
@@ -318,13 +319,7 @@ impl<const K: usize> Conversion for Lex<K> {
         if width > K {
             return Err(ReadErrorKind::LexWidth { width, capacity: K });
         }
-        let components = token
-            .split(',')
-            .map(|component| parse_component(component, token))
-            .collect::<Result<Vec<i64>, _>>()?;
-        if components.len() != width {
-            return Err(invalid(token));
-        }
+        let components = parse_components(token, width)?;
         let cost = Self::padded(&components).expect("the width fits K");
         below_sentinel(cost, token)
     }
@@ -336,20 +331,13 @@ impl<const K: usize> Conversion for Lex<K> {
     /// Returns the smallest width that holds every finite cost's nonzero
     /// components, at least 1, so the file does not depend on `K`.
     fn written_scale(instance: &Instance<Self>) -> u32 {
-        let vectors = instance
-            .nodes()
-            .iter()
-            .map(|node| instance.vector(node.original_costs()));
-        let matrices = (instance.edges().iter()).map(|edge| instance.matrix(edge.original_matrix()).costs());
         let used = |cost: &Self| {
             cost.to_array()
                 .iter()
                 .rposition(|&component| component != 0)
                 .map_or(1, |last| last + 1)
         };
-        vectors
-            .chain(matrices)
-            .flatten()
+        original_costs(instance)
             .filter(|cost| !cost.is_infinite())
             .map(used)
             .max()
@@ -360,19 +348,114 @@ impl<const K: usize> Conversion for Lex<K> {
         format!("cost lex {width}")
     }
 
-    fn write_finite(self, width: u32, out: &mut impl io::Write) -> io::Result<()> {
-        for (index, component) in self.to_array()[..width as usize].iter().enumerate() {
-            if index > 0 {
-                write!(out, ",")?;
-            }
-            write!(out, "{component}")?;
-        }
-        Ok(())
+    fn write_finite(&self, width: u32, out: &mut impl io::Write) -> io::Result<()> {
+        write_components(&self.to_array()[..width as usize], out)
     }
 
-    fn to_integer(self) -> Option<i128> {
+    fn to_integer(&self) -> Option<i128> {
         None
     }
+}
+
+/// Lexicographic costs of a run-time width, which only `cost lex W` files
+/// hold: a finite cost has the file's `W` components, for any `W`. The scale
+/// is the width `W`, and no costs are ever scaled.
+impl Conversion for HeapLex {
+    fn target_digits(_format: CostFormat, _requested: Option<u32>) -> u32 {
+        0
+    }
+
+    fn builder(_digits: u32) -> Result<InstanceBuilder<Self>, BuildError> {
+        Ok(Instance::builder())
+    }
+
+    fn check_format(format: CostFormat) -> Result<(), ReadErrorKind> {
+        match format {
+            CostFormat::Lex { .. } => Ok(()),
+            _ => Err(ReadErrorKind::ScalarCosts),
+        }
+    }
+
+    fn finite_sum(self, other: Self) -> Option<Self> {
+        match (self.components()?, other.components()?) {
+            ([], _) => Some(other),
+            (_, []) => Some(self),
+            (first, second) => {
+                let sum = (first.iter().zip(second))
+                    .map(|(a, b)| a.checked_add(*b))
+                    .collect::<Option<Vec<i64>>>()?;
+                Some(Self::new(sum)).filter(|sum| !sum.is_infinite())
+            }
+        }
+    }
+
+    fn parse_finite(token: &str, format: CostFormat, _digits: u32) -> Result<Self, ReadErrorKind> {
+        let CostFormat::Lex { width } = format else {
+            return Err(ReadErrorKind::ScalarCosts);
+        };
+        below_sentinel(Self::new(parse_components(token, width)?), token)
+    }
+
+    fn from_float(_value: f64, _token: &str, _digits: u32) -> Result<Self, ReadErrorKind> {
+        Err(ReadErrorKind::ScalarCosts)
+    }
+
+    /// Returns the width that the instance's finite costs share, or 1 if none
+    /// has a width.
+    fn written_scale(instance: &Instance<Self>) -> u32 {
+        original_costs(instance)
+            .filter(|cost| !cost.is_infinite())
+            .filter_map(Cost::components)
+            .map(<[i64]>::len)
+            .find(|&width| width > 0)
+            .unwrap_or(1) as u32
+    }
+
+    fn cost_line(width: u32) -> String {
+        format!("cost lex {width}")
+    }
+
+    fn write_finite(&self, width: u32, out: &mut impl io::Write) -> io::Result<()> {
+        match self.components() {
+            Some(components @ [_, ..]) => write_components(components, out),
+            _ => write_components(&vec![0; width as usize], out),
+        }
+    }
+
+    fn to_integer(&self) -> Option<i128> {
+        None
+    }
+}
+
+/// Returns the original costs of `instance`: those of its nodes, then those of
+/// its edges.
+fn original_costs<C: Cost>(instance: &Instance<C>) -> impl Iterator<Item = &C> {
+    let vectors = (instance.nodes().iter()).map(|node| instance.vector(node.original_costs()));
+    let matrices = (instance.edges().iter()).map(|edge| instance.matrix(edge.original_matrix()).costs());
+    vectors.chain(matrices).flatten()
+}
+
+/// Writes the components of a lexicographic cost as one token.
+fn write_components(components: &[i64], out: &mut impl io::Write) -> io::Result<()> {
+    for (index, component) in components.iter().enumerate() {
+        if index > 0 {
+            write!(out, ",")?;
+        }
+        write!(out, "{component}")?;
+    }
+    Ok(())
+}
+
+/// Parses the lexicographic cost `token`, which must have `width` components.
+fn parse_components(token: &str, width: usize) -> Result<Vec<i64>, ReadErrorKind> {
+    let components = token
+        .split(',')
+        .map(|component| parse_component(component, token))
+        .collect::<Result<Vec<i64>, _>>()?;
+    if components.len() != width {
+        return Err(invalid(token));
+    }
+    Ok(components)
 }
 
 /// Parses one component of the lexicographic cost `token`.

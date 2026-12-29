@@ -223,6 +223,20 @@ fn lexicographic_costs_convert_to_pbqp_at_their_own_width() {
 }
 
 #[test]
+fn more_than_eight_lexicographic_components_do_not_convert() {
+    let target = output("nine-priorities.pbqp");
+    let _ = std::fs::remove_file(&target);
+    let instance = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/nine-priorities.pbqp");
+
+    let result = convert_as("lex", &instance, &target);
+
+    assert_eq!(result.status.code(), Some(ERROR_EXIT));
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(error.contains("more than 8 components"), "{error}");
+    assert!(!target.exists());
+}
+
+#[test]
 fn lexicographic_costs_need_fold_for_another_format() {
     for name in ["lex.wcsp", "lex.cfn", "lex.opb"] {
         let target = output(name);

@@ -1,7 +1,7 @@
 //! The native format through its public API: written instances read back the
 //! same, and malformed files name their line.
 
-use campion_core::{Cost, Lex};
+use campion_core::{Cost, HeapLex, Lex};
 use campion_pbqp::formats::pbqp::{read, read_with_digits, write};
 use campion_pbqp::formats::{FileCost, ReadError, ReadErrorKind};
 use campion_pbqp::generators::{Uniform, uniform};
@@ -12,7 +12,7 @@ const INF: i64 = i64::MAX;
 
 /// Checks that two instances mean the same. `assert_eq!` on instances is too
 /// strict, because table ids depend on the order of interning.
-fn assert_same<C: Cost + Copy + PartialEq>(left: &Instance<C>, right: &Instance<C>) {
+fn assert_same<C: Cost + PartialEq>(left: &Instance<C>, right: &Instance<C>) {
     assert_eq!(left.node_count(), right.node_count());
     assert_eq!(left.edge_count(), right.edge_count());
     assert_eq!(left.offset(), right.offset());
@@ -50,7 +50,7 @@ fn assert_round_trip_at_digits(instance: &Instance<i64>) {
 }
 
 /// Copies `source` into `builder` and labels what `labels` has text for.
-fn labelled<C: Cost + Copy>(source: &Instance<C>, mut builder: InstanceBuilder<C>, labels: &[String]) -> Instance<C> {
+fn labelled<C: Cost>(source: &Instance<C>, mut builder: InstanceBuilder<C>, labels: &[String]) -> Instance<C> {
     let mut labels = labels.iter().cycle();
     for node in source.nodes() {
         let costs = source.vector(node.original_costs()).to_vec();
@@ -741,4 +741,74 @@ fn a_lex_cost_needs_exactly_the_width_and_a_finite_leading_component() {
         "{extreme:?}"
     );
     assert!(read::<Lex<4>>(file("-5,7,0").as_bytes()).is_ok());
+}
+
+#[test]
+fn a_heap_lex_instance_keeps_the_width_of_its_file() {
+    let file = "pbqp 1\ncost lex 12\nnodes 2\nmatrices 0\nedges 1\n\
+                node 0 0,-3,0,0,0,0,0,0,0,0,0,7 inf\n\
+                node 1 1,0,0,0,0,0,0,0,0,0,0,0\n\
+                edge 0 1 inline 0,0,0,0,0,0,0,0,0,0,0,0 0,0,0,0,0,0,0,0,0,0,2,0\n";
+    let instance = read::<HeapLex>(file.as_bytes()).unwrap();
+    assert_eq!(
+        node_costs_of(&instance, 0),
+        [
+            HeapLex::new(vec![0, -3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7]),
+            HeapLex::INFINITY
+        ]
+    );
+    assert_eq!(written(&instance), file);
+    assert_round_trip(&instance);
+}
+
+/// A widthless zero is written with the components of the finite costs, whose
+/// width alone counts.
+#[test]
+fn widthless_heap_lex_costs_are_written_at_the_width_of_the_others() {
+    let mut builder = Instance::<HeapLex>::builder();
+    builder
+        .add_node(vec![
+            HeapLex::ZERO,
+            HeapLex::new(vec![i64::MAX, 1]),
+            HeapLex::new(vec![0, 4, 0]),
+        ])
+        .unwrap();
+    let instance = builder.build().unwrap();
+    let file = written(&instance);
+    assert!(
+        file.starts_with("pbqp 1\ncost lex 3\n") && file.contains("node 0 0,0,0 inf 0,4,0\n"),
+        "{file}"
+    );
+    assert_round_trip(&instance);
+}
+
+#[test]
+fn heap_lex_refuses_scalar_files_and_costs_of_another_width() {
+    let scalar = "pbqp 1\ncost int\nnodes 1\nmatrices 0\nedges 0\nnode 0 1 2\n";
+    assert_eq!(lex_read_error::<HeapLex>(scalar), ReadErrorKind::ScalarCosts);
+    let wcsp = include_bytes!("fixtures/tiny.wcsp");
+    let error = campion_pbqp::formats::wcsp::read::<HeapLex>(wcsp).unwrap_err();
+    assert_eq!(error.kind, ReadErrorKind::ScalarCosts);
+
+    let file = |cost: &str| format!("pbqp 1\ncost lex 9\nnodes 1\nmatrices 0\nedges 0\nnode 0 {cost}\n");
+    for cost in ["0,0,0,0,0,0,0,0", "0,0,0,0,0,0,0,0,0,0", "0"] {
+        let token = cost.to_owned();
+        assert_eq!(
+            lex_read_error::<HeapLex>(&file(cost)),
+            ReadErrorKind::InvalidCost { token },
+            "{cost}"
+        );
+    }
+    let infinite = lex_read_error::<HeapLex>(&file("9223372036854775807,0,0,0,0,0,0,0,0"));
+    assert!(matches!(infinite, ReadErrorKind::CostOutOfRange { .. }), "{infinite:?}");
+}
+
+#[test]
+fn a_heap_lex_instance_wider_than_the_format_is_not_written() {
+    let mut builder = Instance::<HeapLex>::builder();
+    builder.add_node(vec![HeapLex::new(vec![1; 65])]).unwrap();
+    let mut file = Vec::new();
+    let error = write(&builder.build().unwrap(), &mut file).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(file.is_empty());
 }

@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 use std::path::Path;
 use std::time::Instant;
 
-use campion_core::{Cost, Direction, Lex, Limits, Report, Statistics, Status, StopReason};
+use campion_core::{Cost, Direction, HeapLex, Lex, Limits, Report, Statistics, Status, StopReason};
 use serde::{Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
@@ -473,7 +473,7 @@ impl Serialize for CostValue {
 }
 
 /// A cost type that a record can hold.
-pub trait RecordedCost: Cost + Copy {
+pub trait RecordedCost: Cost {
     /// The name of this type in a record.
     const TYPE: &'static str;
 
@@ -531,6 +531,19 @@ impl<const K: usize> RecordedCost for Lex<K> {
             CostValue::Infinite
         } else {
             CostValue::Lex(self.to_array().into())
+        }
+    }
+}
+
+impl RecordedCost for HeapLex {
+    const TYPE: &'static str = "lex";
+
+    /// Records a zero that has no width as one component.
+    fn to_value(self) -> CostValue {
+        match self.components() {
+            _ if self.is_infinite() => CostValue::Infinite,
+            Some(components @ [_, ..]) => CostValue::Lex(components.into()),
+            _ => CostValue::Lex([0].into()),
         }
     }
 }

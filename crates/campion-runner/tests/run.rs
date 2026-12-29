@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use campion_core::{Bound, Direction, Lex, Limits, Outcome, Report, Solution, Statistics, StopReason};
+use campion_core::{Bound, Cost, Direction, HeapLex, Lex, Limits, Outcome, Report, Solution, Statistics, StopReason};
 use campion_runner::{
     Adapter, CostRole, CostValue, Evidence, FamilyError, RecordedCost, RefusalRecord, RunError, RunRecord, Solved,
     SolverInfo, Trace, TracePoint, open, run,
@@ -484,6 +484,24 @@ fn lex_costs_are_arrays_of_their_components() {
 
     let unbounded = json_of(&stub(Outcome::Unknown {
         bound: Some(Bound::from(Lex::<2>::new([i64::MAX, 0]))),
+    }));
+    assert_eq!(unbounded["bound"], "inf");
+}
+
+#[test]
+fn heap_lex_costs_are_recorded_as_lex_costs() {
+    let solution = Solution::new(vec![0], HeapLex::new(vec![0, 3, -2])).unwrap();
+    let record = json_of(&stub(Outcome::Feasible {
+        solution,
+        bound: Some(Bound::from(HeapLex::ZERO)),
+    }));
+    assert_eq!(record["costs"], json!({ "type": "lex", "digits": 0 }));
+    assert_eq!(record["solution"]["cost"], json!([0, 3, -2]));
+    // A zero without a width is one component.
+    assert_eq!(record["bound"], json!([0]));
+
+    let unbounded = json_of(&stub(Outcome::Unknown {
+        bound: Some(Bound::from(HeapLex::INFINITY)),
     }));
     assert_eq!(unbounded["bound"], "inf");
 }

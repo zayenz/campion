@@ -344,7 +344,7 @@ use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::ops::ControlFlow;
 
 use campion_core::{
-    Bound, CancelSignal, Cancellation, Cost, Lex, Limits, Outcome, Report, SolutionChecker, StopReason,
+    Bound, CancelSignal, Cancellation, Cost, HeapLex, Lex, Limits, Outcome, Report, SolutionChecker, StopReason,
 };
 
 pub use crate::certificate::{Certificate, Rejection};
@@ -377,8 +377,9 @@ pub use text::ParseConfigError;
 /// has proofs but no root certificate, for instances whose summed costs do
 /// not fit `i64`; [`Lex`], which is exact, or stops with
 /// [`SolveError::ComponentRange`], with proofs through a fold into integers
-/// but no root certificate, VAC or LAP clique bound; and `f64`, which is not
-/// exact.
+/// but no root certificate, VAC or LAP clique bound; [`HeapLex`], which
+/// solves as `Lex` of its width does but has no proofs; and `f64`, which is
+/// not exact.
 ///
 /// The alternating root DAC passes of [`RootDac::Alternating`] repeat while
 /// c₀ rises by more than 0.5% of its new value, toulbar2's relative rule. A
@@ -395,9 +396,8 @@ pub trait ExactCost: Cost + Send + Sync + sealed::Sealed {}
 impl ExactCost for i64 {}
 impl ExactCost for i128 {}
 impl<const K: usize> ExactCost for Lex<K> {}
+impl ExactCost for HeapLex {}
 impl ExactCost for f64 {}
-#[cfg(test)]
-impl ExactCost for crate::testing::heap_cost::HeapCost {}
 
 #[expect(
     private_bounds,
@@ -407,7 +407,7 @@ impl ExactCost for crate::testing::heap_cost::HeapCost {}
 mod sealed {
     use std::num::NonZeroU32;
 
-    use campion_core::{Bound, Cost, Lex};
+    use campion_core::{Bound, Cost, HeapLex, Lex};
 
     use super::SolveError;
     use crate::builder::BuildError;
@@ -585,11 +585,7 @@ mod sealed {
         /// and `after` differ, exactly in i128. With one component it is the
         /// scalar rule.
         fn rises_enough(before: Self, after: Self) -> bool {
-            let (before, after) = (before.to_array(), after.to_array());
-            match before.iter().zip(&after).find(|(old, new)| old != new) {
-                Some((&old, &new)) if new > old => 200 * (i128::from(new) - i128::from(old)) > i128::from(new).abs(),
-                _ => false,
-            }
+            rises_at_first_difference(before.to_array().into_iter().zip(after.to_array()))
         }
 
         fn scaled(_instance: &Instance<Self>, _scale: NonZeroU32) -> Result<Instance<Self>, SolveError> {
@@ -613,9 +609,9 @@ mod sealed {
         }
     }
 
-    /// The test cost type, which has no certificate and no VAC, as [`Lex`].
-    #[cfg(test)]
-    impl Sealed for crate::testing::heap_cost::HeapCost {
+    /// Lexicographic costs of a run-time width solve as [`Lex`] does: no root
+    /// certificate and no VAC.
+    impl Sealed for HeapLex {
         fn root_certificate<Obs>(
             _graph: &WorkingGraph<'_, Self, Obs>,
             _slot: Option<&Self::Slot>,
@@ -624,15 +620,28 @@ mod sealed {
         }
 
         fn certified_bound(_certificate: Certificate, _offset: Self) -> Bound<Self, Certificate> {
-            unreachable!("heap-cost solves have no certificate")
+            unreachable!("lexicographic solves have no certificate")
         }
 
         const SATURATES: bool = true;
 
         const SPLITS: bool = true;
 
+        /// Applies [`Lex`]'s rule, reading a widthless zero as zeros and a
+        /// widthless infinity as `i64::MAX` at the other cost's width.
         fn rises_enough(before: Self, after: Self) -> bool {
-            Lex::rises_enough(before.to_lex(), after.to_lex())
+            let width = |cost: &Self| cost.components().map_or(0, <[i64]>::len);
+            let component = |cost: &Self, k: usize| {
+                if cost.is_infinite() {
+                    return i64::MAX;
+                }
+                cost.components()
+                    .and_then(|components| components.get(k))
+                    .copied()
+                    .unwrap_or(0)
+            };
+            let pairs = (0..width(&before).max(width(&after))).map(|k| (component(&before, k), component(&after, k)));
+            rises_at_first_difference(pairs)
         }
 
         fn scaled(_instance: &Instance<Self>, _scale: NonZeroU32) -> Result<Instance<Self>, SolveError> {
@@ -644,15 +653,25 @@ mod sealed {
             _upper_bound: Self,
             _stop: Stop,
         ) -> Outcome {
-            unreachable!("heap-cost instances are never scaled for VAC")
+            unreachable!("lexicographic instances are never scaled for VAC")
         }
 
         fn scale_cutoff(_upper_bound: Self, _scale: NonZeroU32) -> Self {
-            unreachable!("heap-cost instances are never scaled for VAC")
+            unreachable!("lexicographic instances are never scaled for VAC")
         }
 
         fn unscale_bound(_bound: Self, _scale: NonZeroU32) -> Self {
-            unreachable!("heap-cost instances are never scaled for VAC")
+            unreachable!("lexicographic instances are never scaled for VAC")
+        }
+    }
+
+    /// Applies the relative rule to the first pair of components, before and
+    /// after, that differ, exactly in i128. With one component it is the
+    /// scalar rule.
+    fn rises_at_first_difference(pairs: impl IntoIterator<Item = (i64, i64)>) -> bool {
+        match pairs.into_iter().find(|(old, new)| old != new) {
+            Some((old, new)) if new > old => 200 * (i128::from(new) - i128::from(old)) > i128::from(new).abs(),
+            _ => false,
         }
     }
 

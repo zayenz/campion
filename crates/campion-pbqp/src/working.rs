@@ -3077,9 +3077,10 @@ mod tests {
     /// for a cost type whose values own heap storage.
     #[test]
     fn moves_undo_and_replay_reuse_storage() {
-        use crate::testing::heap_cost::{HeapCost, allocations_in};
+        use campion_core::HeapLex;
+        use campion_testkit::allocations_in;
 
-        let cost = |first, second| HeapCost::new(&[first, second]);
+        let cost = |first, second| HeapLex::new(vec![first, second]);
         let mut builder = Instance::builder();
         let first = builder.add_node(vec![cost(3, 1), cost(5, 0)]).unwrap();
         let second = builder.add_node(vec![cost(2, 2), cost(4, 1)]).unwrap();
@@ -3090,7 +3091,7 @@ mod tests {
         let instance = builder.build().unwrap();
         let mut graph = WorkingGraph::new(&instance);
         let edge = GraphEdge(0);
-        let round = |graph: &mut WorkingGraph<'_, HeapCost>, [projected, extended, unary]: [HeapCost; 3]| {
+        let round = |graph: &mut WorkingGraph<'_, HeapLex>, [projected, extended, unary]: [HeapLex; 3]| {
             let mark = graph.mark();
             graph.project_edge(edge, Side::First, 0, projected);
             graph.extend_edge(edge, Side::Second, 1, extended);

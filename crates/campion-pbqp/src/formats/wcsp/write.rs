@@ -144,7 +144,7 @@ fn write_function<C: FileCost>(
     upper_bound: i64,
     out: &mut impl io::Write,
 ) -> io::Result<()> {
-    let file_costs = costs.iter().map(|&cost| file_cost(cost, upper_bound));
+    let file_costs = costs.iter().map(|cost| file_cost(cost, upper_bound));
     let tuples: Vec<(usize, i64)> = file_costs
         .enumerate()
         .filter(|&(_, cost)| cost != DEFAULT_COST)
@@ -164,7 +164,7 @@ fn write_function<C: FileCost>(
     Ok(())
 }
 
-fn file_cost<C: FileCost>(cost: C, upper_bound: i64) -> i64 {
+fn file_cost<C: FileCost>(cost: &C, upper_bound: i64) -> i64 {
     if cost.is_infinite() {
         return upper_bound;
     }

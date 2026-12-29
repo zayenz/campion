@@ -8,17 +8,17 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use campion_core::{Lex, Limits};
+use campion_core::{HeapLex, Lex, Limits};
 use campion_pbqp::exact::{Config, ExactCost};
 use campion_pbqp::formats::{FileCost, cfn, pbqp, wcsp};
 use campion_pbqp::proof::{ProofCost, write_opb};
 use campion_pbqp::runner::{BruteForce, Exact, Fusion, Heuristic, LocalSearch, ParallelExact, ProvedExact};
 use campion_pbqp::{Instance, lex};
-use campion_runner::{RecordedCost, read};
+use campion_runner::{RecordedCost, RunError, read};
 use clap::error::ErrorKind;
 use clap::{Args, CommandFactory, Subcommand, ValueEnum};
 
-use crate::{Cli, ERROR_EXIT, parse_seconds, solve_or_record_refusal};
+use crate::{Cli, ERROR_EXIT, parse_seconds, print_run_or_refusal, solve_or_record_refusal};
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
@@ -133,7 +133,8 @@ pub(crate) struct SolveArgs {
     /// model folds each cost into one integer with weights of the proof's
     /// own, which can differ from `convert --fold`'s, a stopped solve proves
     /// the root's bound under every algorithm, and a step whose order the
-    /// fold does not keep stops the solve with an error.
+    /// fold does not keep stops the solve with an error. Lexicographic costs
+    /// of more than 8 components have no proofs, so the solve is refused.
     /// A failed solve leaves existing files untouched
     #[arg(long, value_name = "PATH", requires = "opb")]
     proof: Option<PathBuf>,
@@ -148,8 +149,11 @@ pub(crate) struct SolveArgs {
     /// Cost type: `i64` (default); `i128`, which holds instances whose
     /// summed costs exceed i64, up to about 1.7e38, exactly but more slowly;
     /// or `lex`, which compares the costs of a `.pbqp` file with a
-    /// `cost lex W` line lexicographically, for W up to 8. Only `i64` has a
-    /// root certificate, and the VAC algorithms need `i64` or `i128`
+    /// `cost lex W` line lexicographically. Up to W = 8 the costs have a fixed
+    /// size; a wider file solves with costs on the heap, which retired 2.4 to
+    /// 3.4 times the instructions of a fixed size at W = 12 on generated
+    /// layout instances under depth-first search. Only `i64` has a root
+    /// certificate, and the VAC algorithms need `i64` or `i128`
     #[arg(long, value_enum, default_value_t = CostType::I64)]
     cost_type: CostType,
 
@@ -175,8 +179,9 @@ pub(crate) struct ConvertArgs {
 
     /// Cost type to read the instance with: `i64` (default); `i128`, which
     /// holds instances whose summed costs exceed i64; or `lex`, for a
-    /// `.pbqp` file with lexicographic costs, which only `.pbqp` holds
-    /// without `--fold`. `.wcsp` needs an upper bound that fits i64
+    /// `.pbqp` file with lexicographic costs of at most 8 components, which
+    /// only `.pbqp` holds without `--fold`. `.wcsp` needs an upper bound that
+    /// fits i64
     #[arg(long, value_enum, default_value_t = CostType::I64)]
     cost_type: CostType,
 
@@ -195,7 +200,7 @@ enum CostType {
     I64,
     #[value(name = "i128")]
     I128,
-    // `Lex<K>`, with K the smallest shipped size that holds the file's width.
+    // The cost type that `lex_form` chooses for the file's width.
     #[value(name = "lex")]
     Lex,
 }
@@ -271,11 +276,11 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
             CostType::I128 => solve_proved::<i128>(args, opb, proof),
             // The adapter refuses a lexicographic instance whose proof fold
             // leaves i128 before it creates either file.
-            CostType::Lex => match lex_size(&args.instance) {
-                Ok(2) => solve_proved::<Lex<2>>(args, opb, proof),
-                Ok(4) => solve_proved::<Lex<4>>(args, opb, proof),
-                Ok(_) => solve_proved::<Lex<8>>(args, opb, proof),
-                Err(error) => error_exit(&error),
+            CostType::Lex => match lex_form(&args.instance) {
+                LexForm::Two => solve_proved::<Lex<2>>(args, opb, proof),
+                LexForm::Four => solve_proved::<Lex<4>>(args, opb, proof),
+                LexForm::Eight => solve_proved::<Lex<8>>(args, opb, proof),
+                LexForm::Heap => refuse_heap_proof(args),
             },
         };
     }
@@ -287,32 +292,43 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
     match args.cost_type {
         CostType::I64 => solve_typed::<i64>(args),
         CostType::I128 => solve_typed::<i128>(args),
-        CostType::Lex => match lex_size(&args.instance) {
-            Ok(2) => solve_typed::<Lex<2>>(args),
-            Ok(4) => solve_typed::<Lex<4>>(args),
-            Ok(_) => solve_typed::<Lex<8>>(args),
-            Err(error) => error_exit(&error),
+        CostType::Lex => match lex_form(&args.instance) {
+            LexForm::Two => solve_typed::<Lex<2>>(args),
+            LexForm::Four => solve_typed::<Lex<4>>(args),
+            LexForm::Eight => solve_typed::<Lex<8>>(args),
+            LexForm::Heap => solve_typed::<HeapLex>(args),
         },
     }
 }
 
-/// Returns the K of the `Lex<K>` that reads `instance`: the smallest shipped
-/// size, 2, 4 or 8, that holds the width of its `cost lex` line. A file that
-/// has no such line, or cannot be opened, gives 2, and reading it then
-/// reports the problem. campion-bench chooses K by the same rule.
-fn lex_size(instance: &Path) -> Result<usize, String> {
+/// The lexicographic cost type that reads an instance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LexForm {
+    /// `Lex<2>`.
+    Two,
+    /// `Lex<4>`.
+    Four,
+    /// `Lex<8>`, the largest shipped size.
+    Eight,
+    /// [`HeapLex`], for wider costs.
+    Heap,
+}
+
+/// Returns the cost type that reads `instance`: the smallest shipped `Lex<K>`
+/// that holds the width of its `cost lex` line, or [`HeapLex`] if none does. A
+/// file that has no such line, or cannot be opened, gives `Lex<2>`, and
+/// reading it then reports the problem. campion-bench chooses K by the same
+/// rule, and refuses a width above 8.
+fn lex_form(instance: &Path) -> LexForm {
     let width = campion_runner::open(instance)
         .ok()
         .filter(|file| file.format == "pbqp")
         .and_then(|file| pbqp::cost_width(&file.bytes));
-    match width.unwrap_or(1) {
-        1..=2 => Ok(2),
-        3..=4 => Ok(4),
-        5..=8 => Ok(8),
-        width => Err(format!(
-            "the lexicographic width {width} of {} exceeds the largest shipped size, 8",
-            instance.display()
-        )),
+    match width {
+        None | Some(0..=2) => LexForm::Two,
+        Some(3..=4) => LexForm::Four,
+        Some(5..=8) => LexForm::Eight,
+        Some(_) => LexForm::Heap,
     }
 }
 
@@ -329,6 +345,18 @@ fn solve_proved<C: FileCost + RecordedCost + ProofCost>(args: &SolveArgs, opb: &
     let exact = Exact::<C>::new(config).record_certificate(args.record_certificate);
     let adapter = ProvedExact::new(exact, opb, proof);
     solve_or_record_refusal(&adapter, &args.instance, limits(args), args.json)
+}
+
+/// Refuses to solve with a proof an instance whose costs need [`HeapLex`],
+/// which has no proofs, before either file is created.
+fn refuse_heap_proof(args: &SolveArgs) -> ExitCode {
+    let config = sequential_exact(args.algorithm).expect("solve_pbqp checked that the algorithm writes proofs");
+    let exact = Exact::<HeapLex>::new(config).record_certificate(args.record_certificate);
+    let refusal = RunError::UnsupportedOption {
+        path: args.instance.clone(),
+        message: "proofs take lexicographic costs of at most 8 components, and this file's have more".to_owned(),
+    };
+    print_run_or_refusal(&exact, &args.instance, limits(args), Err(refusal), args.json)
 }
 
 fn limits(args: &SolveArgs) -> Limits {
@@ -414,10 +442,14 @@ fn convert_with(args: &ConvertArgs) -> Result<(), String> {
     match args.cost_type {
         CostType::I64 => write(&read_as::<i64>(instance)?, output),
         CostType::I128 => write(&read_as::<i128>(instance)?, output),
-        CostType::Lex => match lex_size(instance)? {
-            2 => convert_lex(&read_as::<Lex<2>>(instance)?, output, args.fold),
-            4 => convert_lex(&read_as::<Lex<4>>(instance)?, output, args.fold),
-            _ => convert_lex(&read_as::<Lex<8>>(instance)?, output, args.fold),
+        CostType::Lex => match lex_form(instance) {
+            LexForm::Two => convert_lex(&read_as::<Lex<2>>(instance)?, output, args.fold),
+            LexForm::Four => convert_lex(&read_as::<Lex<4>>(instance)?, output, args.fold),
+            LexForm::Eight => convert_lex(&read_as::<Lex<8>>(instance)?, output, args.fold),
+            LexForm::Heap => Err(format!(
+                "cannot convert {}: its lexicographic costs have more than 8 components, the most that convert takes",
+                instance.display()
+            )),
         },
     }
 }

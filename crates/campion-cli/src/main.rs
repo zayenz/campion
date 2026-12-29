@@ -191,6 +191,22 @@ where
     A::Assignment: Certificate,
 {
     let result = run(adapter, instance, limits);
+    print_run_or_refusal(adapter, instance, limits, result, json)
+}
+
+/// Prints the result of `adapter`'s run on `instance`, with a refusal as a
+/// refusal record too if `json` is set, and returns the run's exit code.
+fn print_run_or_refusal<A>(
+    adapter: &A,
+    instance: &Path,
+    limits: Limits,
+    result: Result<RunRecord<A::Assignment, A::Witness>, RunError>,
+    json: bool,
+) -> ExitCode
+where
+    A: Adapter,
+    A::Assignment: Certificate,
+{
     if json
         && let Err(refusal) = &result
         && let Err(error) = print_json(&RefusalRecord::new(adapter, instance, limits, refusal))

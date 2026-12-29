@@ -233,6 +233,7 @@ dependencies = [
 name = "campion-core"
 version = "0.0.0"
 dependencies = [
+ "campion-testkit",
  "proptest",
 ]
 

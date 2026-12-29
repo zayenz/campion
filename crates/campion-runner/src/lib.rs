@@ -194,8 +194,8 @@ fn open_and_read<A: Adapter>(adapter: &A, path: &Path) -> Result<(input::Instanc
 /// The reason [`run`] or [`read`] returned nothing.
 #[derive(Debug)]
 pub enum RunError {
-    /// The adapter cannot honour a limit of the run, which it refused
-    /// before the file was opened.
+    /// The adapter cannot honour a limit or another option of the run, which
+    /// was refused before the adapter read the file.
     UnsupportedOption { path: PathBuf, message: String },
     /// The file could not be opened or read.
     Open { path: PathBuf, source: io::Error },

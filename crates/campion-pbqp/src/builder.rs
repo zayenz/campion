@@ -511,7 +511,7 @@ fn shifted<C: Cost>(costs: &[C], shift: C) -> Vec<C> {
 
 #[cfg(test)]
 mod tests {
-    use campion_core::Lex;
+    use campion_core::{HeapLex, Lex};
 
     use super::*;
 
@@ -1019,5 +1019,30 @@ mod tests {
         let lowest = Lex::new([-COMPONENT_LIMIT, COMPONENT_LIMIT, -COMPONENT_LIMIT]);
         let instance = nodes_only(vec![vec![lowest, Lex::new([0, -1, 5]), Lex::INFINITY]]).unwrap();
         assert_eq!(instance.offset(), lowest);
+    }
+
+    #[test]
+    fn heap_costs_of_two_widths_are_refused() {
+        let twelve = HeapLex::new(vec![1; 12]);
+        let nine = HeapLex::new(vec![1; 9]);
+        let refusal = nodes_only(vec![vec![HeapLex::ZERO, twelve], vec![nine, HeapLex::INFINITY]]).unwrap_err();
+        assert_eq!(refusal, BuildError::MixedWidths { expected: 12, found: 9 });
+    }
+
+    /// A widthless entry in a table does not hide its other entries from the
+    /// range rule.
+    #[test]
+    fn the_builder_bounds_components_beside_a_widthless_cost() {
+        let refusal = nodes_only(vec![vec![HeapLex::new(vec![0, 1 << 50]), HeapLex::ZERO]]).unwrap_err();
+        assert_eq!(refusal, BuildError::ComponentRange { component: 1 });
+    }
+
+    #[test]
+    fn widthless_heap_costs_fit_beside_any_width() {
+        let vectors = vec![
+            vec![HeapLex::ZERO, HeapLex::new(vec![1, 5]), HeapLex::INFINITY],
+            vec![HeapLex::new(vec![2, -1]), HeapLex::ZERO],
+        ];
+        assert!(nodes_only(vectors).is_ok());
     }
 }

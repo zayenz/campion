@@ -50,10 +50,10 @@ use crate::{Adapter, CostRole, CostScale, RunError, SCHEMA_VERSION, SolverInfo, 
 ///   `trace` are always `null`: nothing was solved.
 /// - `stop` has the `reason` `refused`, the `kind` of refusal and the
 ///   `message` that explains it. The kind is `unsupported_option` when the
-///   solver cannot honour a limit of the run, `open`, `decompress` or
-///   `unknown_format` when the file cannot be opened, `read` when the adapter
-///   cannot read it, and `solve` when the adapter refused to solve the
-///   instance it read.
+///   solver cannot honour a limit or another option of the run, `open`,
+///   `decompress` or `unknown_format` when the file cannot be opened, `read`
+///   when the adapter cannot read it, and `solve` when the adapter refused to
+///   solve the instance it read.
 ///
 /// A command line that a program refuses before it runs anything, such as
 /// one with an unknown option, is not a run, so it has no record.

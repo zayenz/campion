@@ -115,12 +115,10 @@ pub(crate) trait Slot<C>: Clone + std::fmt::Debug + Send {
 
 /// The slot of a cost type without one. It has no values: the solver
 /// refuses the LAP clique bound for such costs, so no slot is ever selected.
-/// Only the test cost type uses it so far.
-#[cfg(test)]
+/// [`HeapLex`](campion_core::HeapLex) uses it.
 #[derive(Debug, Clone)]
 pub(crate) enum NoSlot {}
 
-#[cfg(test)]
 impl<C> Slot<C> for NoSlot {
     fn select<O: Observer<C>>(_graph: &WorkingGraph<'_, C, O>) -> Self {
         unreachable!("the solver refuses the LAP clique bound for costs without a clique slot")

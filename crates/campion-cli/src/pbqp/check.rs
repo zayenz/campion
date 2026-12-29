@@ -4,14 +4,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use campion_core::{Lex, SolutionChecker};
+use campion_core::{HeapLex, Lex, SolutionChecker};
 use campion_pbqp::formats::FileCost;
 use campion_pbqp::{Assignment, Violation};
 use campion_runner::RecordedCost;
 use clap::Args;
 use serde_json::Value;
 
-use super::{CostType, error_exit, lex_size, read_as};
+use super::{CostType, LexForm, error_exit, lex_form, read_as};
 use crate::real_cost;
 
 /// The exit code of an assignment that is not a solution.
@@ -57,11 +57,11 @@ pub(super) fn check(args: &CheckArgs) -> ExitCode {
     match args.cost_type {
         CostType::I64 => check_as::<i64>(instance, &assignment),
         CostType::I128 => check_as::<i128>(instance, &assignment),
-        CostType::Lex => match lex_size(instance) {
-            Ok(2) => check_as::<Lex<2>>(instance, &assignment),
-            Ok(4) => check_as::<Lex<4>>(instance, &assignment),
-            Ok(_) => check_as::<Lex<8>>(instance, &assignment),
-            Err(error) => error_exit(&error),
+        CostType::Lex => match lex_form(instance) {
+            LexForm::Two => check_as::<Lex<2>>(instance, &assignment),
+            LexForm::Four => check_as::<Lex<4>>(instance, &assignment),
+            LexForm::Eight => check_as::<Lex<8>>(instance, &assignment),
+            LexForm::Heap => check_as::<HeapLex>(instance, &assignment),
         },
     }
 }

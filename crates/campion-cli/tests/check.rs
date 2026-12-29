@@ -91,6 +91,15 @@ fn check_prints_a_lexicographic_cost_as_its_components() {
 
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     assert_eq!(text(&output.stdout), "status: valid\ncost: 0,0,7,0\n");
+
+    let output = check(
+        &fixture("tests/fixtures/nine-priorities.pbqp"),
+        "1 1",
+        &["--cost-type", "lex"],
+    );
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "status: valid\ncost: 0,0,0,0,0,0,0,1,4\n");
 }
 
 #[test]

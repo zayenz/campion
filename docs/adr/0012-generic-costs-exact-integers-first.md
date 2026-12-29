@@ -38,6 +38,18 @@ error, and two widths that meet later panic. Working state is updated in
 place, so a solver's moves, trail and incumbent allocate no cost storage once
 warm. Code written for small scalar costs states `Copy` as an extra bound.
 
+### Amendment, 2026-12-29
+
+`HeapLex` is that cost: a lexicographic cost with its components on the heap,
+which orders, adds and fails as `Lex<K>` of its width does. PBQP's solvers,
+checker and `.pbqp` files accept it. Against `Lex<12>` on six generated layout
+runs it gave the same status, optimum, bound and nodes, and retired 2.4 to
+3.4 times the instructions, because every cost that a read computes is an
+allocation. The user accepted that overhead, so `campion pbqp solve` and
+`check` use `Lex<K>` up to 8 priorities, the largest size they ship, and
+`HeapLex` above. `HeapLex` has no proofs: proof logging requires `Copy`, and
+the command refuses `--proof` for it before it creates a file.
+
 ## Consequences
 
 Both exact and floating-point users are served, but family code is generic, and

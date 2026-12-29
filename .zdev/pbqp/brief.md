@@ -147,12 +147,11 @@ six-priority costs reach about 6.6e27):
   code chooses any K. The CLI and bench ship `Lex<2>`, `Lex<4>` and
   `Lex<8>` and pick the smallest that holds an instance's priorities,
   padding missing trailing components with zeros.
-- A heap-allocated lexicographic cost, for priority counts chosen at run
-  time, is pbqp-129, which is open. Its prototype gives `Lex<12>`'s results
-  and nodes at 2.40 to 3.36 times the instructions; the user accepted that
-  overhead on 2026-12-29, so formats and the CLI will use it above width 8.
-  Until then the padded shipped widths and the i128 route serve wide
-  instances.
+- `HeapLex` (pbqp-129) is the heap-allocated lexicographic cost for priority
+  counts chosen at run time. It gives `Lex<12>`'s results and nodes at 2.4
+  to 3.4 times the instructions, an overhead the user accepted on
+  2026-12-29, and `campion pbqp solve` and `check` use it above width 8;
+  `convert`, the bench and the bindings do not, and it writes no proofs.
 - A cost type is certified only once its proof task lands; until then proof
   mode refuses it with a typed error before writing any file. i64, i128
   (pbqp-125) and `Lex<K>` (pbqp-127) are certified. For i128 the
@@ -527,10 +526,9 @@ order:
    would reverse the decision of 2026-11-10 in D8.
 
 Beside the order: pbqp-140 reruns the close promotion calls on a quiet
-machine, and pbqp-129 (heap lexicographic cost) is open. Register symmetry
-(pbqp-134) missed its early gate and is parked with its prototype on a branch
-(user, 2026-12-29); fusion label alignment (pbqp-135) is parked behind it.
-CABS/DP (pbqp-087) is not built; D17 keeps the idea.
+machine. Register symmetry (pbqp-134) missed its early gate and is parked
+with its prototype on a branch (user, 2026-12-29); fusion label alignment
+(pbqp-135) is parked behind it. CABS/DP (pbqp-087) is not built; D17 keeps the idea.
 How the order and its amendments came about is in
 [plan-history.md](background/plan-history.md#d14-stage-order-amendments-and-the-old-stage-table).
 

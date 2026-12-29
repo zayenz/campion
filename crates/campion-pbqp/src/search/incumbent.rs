@@ -67,7 +67,7 @@ use std::fmt::Debug;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use campion_core::{Cost, Lex};
+use campion_core::{Cost, HeapLex, Lex};
 
 // Parallel workers share one incumbent.
 const _: () = {
@@ -76,6 +76,7 @@ const _: () = {
     assert_send_sync::<Incumbent<f64, usize>>();
     assert_send_sync::<Incumbent<i128, usize>>();
     assert_send_sync::<Incumbent<Lex<8>, usize>>();
+    assert_send_sync::<Incumbent<HeapLex, usize>>();
 };
 
 /// The best known solution of a solve, shared between its workers.
@@ -190,18 +191,38 @@ impl<const K: usize> SharedCost for Lex<K> {
     }
 }
 
+impl SharedCost for HeapLex {
+    type Cell = Mutex<HeapLex>;
+
+    fn cell(cost: Self) -> Mutex<HeapLex> {
+        Mutex::new(cost)
+    }
+
+    fn load(cell: &Mutex<HeapLex>) -> Self {
+        load_locked(cell)
+    }
+
+    fn store(cell: &Mutex<HeapLex>, cost: &Self) {
+        store_locked(cell, cost);
+    }
+
+    fn is_above(&self, cell: &Mutex<HeapLex>) -> bool {
+        is_above_locked(self, cell)
+    }
+}
+
 // A plain value carries no invariant that a panic could break, so a poisoned
 // cell is still read and written.
 
-pub(crate) fn load_locked<C: Clone>(cell: &Mutex<C>) -> C {
+fn load_locked<C: Clone>(cell: &Mutex<C>) -> C {
     cell.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
-pub(crate) fn store_locked<C: Clone>(cell: &Mutex<C>, cost: &C) {
+fn store_locked<C: Clone>(cell: &Mutex<C>, cost: &C) {
     cell.lock().unwrap_or_else(PoisonError::into_inner).clone_from(cost);
 }
 
-pub(crate) fn is_above_locked<C: PartialOrd>(cost: &C, cell: &Mutex<C>) -> bool {
+fn is_above_locked<C: PartialOrd>(cost: &C, cell: &Mutex<C>) -> bool {
     *cost > *cell.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -638,5 +659,23 @@ mod tests {
     #[test]
     fn f64_readers_see_whole_solutions() {
         assert_readers_see_whole_solutions(|cost| cost as f64 * 0.5);
+    }
+
+    /// Once the incumbent holds a heap cost, offers store into its storage,
+    /// so they allocate as often as the same offers of a `Copy` cost.
+    #[test]
+    fn heap_cost_offers_reuse_the_stored_cost() {
+        fn allocations<C: SharedCost>(cost: impl Fn(i64, i64) -> C) -> usize {
+            let incumbent = Incumbent::<C, usize>::new();
+            assert!(incumbent.offer(cost(5, 1), &[0]));
+            let (better, worse) = (cost(3, 2), cost(9, 0));
+            campion_testkit::allocations_in(|| {
+                assert!(incumbent.offer(better, &[1]));
+                assert!(!incumbent.offer(worse, &[0]));
+            })
+        }
+        let heap = allocations(|first, second| HeapLex::new(vec![first, second]));
+        let lex = allocations(|first, second| Lex::new([first, second]));
+        assert_eq!(heap, lex);
     }
 }

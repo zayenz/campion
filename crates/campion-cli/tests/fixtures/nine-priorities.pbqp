@@ -1,0 +1,10 @@
+# Nine priorities, one more than the widest shipped Lex<K> holds. Only the ninth
+# tells the optimum 0 1 from 0 0, and the eighth puts 1 1 above both.
+pbqp 1
+cost lex 9
+nodes 2
+matrices 0
+edges 1
+node 0 0,0,0,0,0,0,0,0,5 0,0,0,0,0,0,0,0,3
+node 1 0,0,0,0,0,0,0,0,9 0,0,0,0,0,0,0,0,1
+edge 0 1 inline 0,0,0,0,0,0,0,0,0 0,0,0,0,0,0,0,0,0 inf 0,0,0,0,0,0,0,1,0

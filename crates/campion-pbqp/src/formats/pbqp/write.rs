@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::io;
 
-use super::needs_escape;
+use super::{MAX_LEX_WIDTH, needs_escape};
 use crate::formats::FileCost;
 use crate::formats::cost::write_cost;
 use crate::{Edge, Instance, Matrix, MatrixId, Node};
@@ -12,9 +12,21 @@ use crate::{Edge, Instance, Matrix, MatrixId, Node};
 ///
 /// A matrix that two or more edges use becomes a shared matrix, and every other
 /// matrix is written inline. Edges keep their ids and their stored orientation.
+///
+/// # Errors
+///
+/// Returns an [`InvalidInput`](io::ErrorKind::InvalidInput) error, and writes
+/// nothing, if lexicographic costs need more than the format's 64 components.
+/// Any other error comes from `out`.
 pub fn write<C: FileCost>(instance: &Instance<C>, out: &mut impl io::Write) -> io::Result<()> {
     let shared = SharedMatrices::of(instance);
     let scale = C::written_scale(instance);
+    if C::ZERO.components().is_some() && scale > MAX_LEX_WIDTH {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("a .pbqp file holds at most {MAX_LEX_WIDTH} lexicographic components, not {scale}"),
+        ));
+    }
 
     writeln!(out, "pbqp 1")?;
     writeln!(out, "{}", C::cost_line(scale))?;
@@ -110,7 +122,7 @@ fn edge_start(edge: &Edge) -> String {
 
 /// Writes costs separated by spaces.
 fn write_costs<C: FileCost>(costs: &[C], scale: u32, out: &mut impl io::Write) -> io::Result<()> {
-    for (index, &cost) in costs.iter().enumerate() {
+    for (index, cost) in costs.iter().enumerate() {
         if index > 0 {
             write!(out, " ")?;
         }

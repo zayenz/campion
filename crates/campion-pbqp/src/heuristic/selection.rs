@@ -350,10 +350,10 @@ mod tests {
 
     #[test]
     fn a_widthless_zero_ties_with_a_wide_zero() {
-        use crate::testing::heap_cost::HeapCost;
+        use campion_core::HeapLex;
 
         let ratio = |cost, degree| SpillRatio { cost, degree };
-        assert_eq!(ratio(HeapCost::ZERO, 1), ratio(HeapCost::new(&[0, 0]), 2));
-        assert!(ratio(HeapCost::ZERO, 1) < ratio(HeapCost::new(&[0, 1]), 2));
+        assert_eq!(ratio(HeapLex::ZERO, 1), ratio(HeapLex::new(vec![0, 0]), 2));
+        assert!(ratio(HeapLex::ZERO, 1) < ratio(HeapLex::new(vec![0, 1]), 2));
     }
 }

@@ -537,7 +537,7 @@ impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Descent<'g, 'o, C, O> {
         Self {
             graph,
             best: state.assignment().clone(),
-            best_score: state.score(),
+            best_score: state.score().clone(),
             state,
             moved: Vec::new(),
             incumbent: Incumbent::new(),
@@ -602,7 +602,7 @@ impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Descent<'g, 'o, C, O> {
             }
         }
         self.best.clone_from(&best.assignment);
-        self.best_score = self.state.score();
+        self.best_score.clone_from(self.state.score());
         self.moved.clear();
         self.restarts.reset();
         self.incumbent.solution = Solution::new(best.assignment.clone(), best.cost.clone());
@@ -634,9 +634,9 @@ impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Descent<'g, 'o, C, O> {
     /// [`Incumbent::keep_smaller_tie`]) but leaves the best and the restarts
     /// as they are.
     fn consider_current(&mut self) -> ControlFlow<Ending> {
-        if self.state.score() < self.best_score {
+        if *self.state.score() < self.best_score {
             self.best.clone_from(self.state.assignment());
-            self.best_score = self.state.score();
+            self.best_score.clone_from(self.state.score());
             self.moved.clear();
             self.restarts.reset();
             self.offer_best()

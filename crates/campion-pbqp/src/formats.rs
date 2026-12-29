@@ -12,7 +12,8 @@
 //! # Integer targets
 //!
 //! Every reader takes `i64`, `i128` or `f64` costs, and the [`pbqp`] reader
-//! also [`Lex`](campion_core::Lex) costs. Where a format's
+//! also [`Lex`](campion_core::Lex) and [`HeapLex`](campion_core::HeapLex)
+//! costs. Where a format's
 //! documentation describes an `i64` target, an `i128` target follows the same
 //! rules: the same scale, the same limit of 18 fraction digits and the same
 //! ∞ token, with the wider range. A cost that does not fit the target gives
@@ -22,12 +23,14 @@
 //! # Lexicographic targets
 //!
 //! Only [`pbqp`] files hold [`Lex`](campion_core::Lex) costs, under a
-//! `cost lex W` line that `formats/pbqp.md` of this crate specifies. Every
-//! reader checks the target before it reads a cost: a `Lex` target refuses
-//! any other file with [`ScalarCosts`](ReadErrorKind::ScalarCosts) and a
-//! wider one with [`LexWidth`](ReadErrorKind::LexWidth), and a scalar target
-//! refuses a `cost lex` file with [`LexCosts`](ReadErrorKind::LexCosts). The [`wcsp`]
-//! and [`cfn`] writers refuse `Lex` costs.
+//! `cost lex W` line that `formats/pbqp.md` of this crate specifies.
+//! [`HeapLex`](campion_core::HeapLex) takes its width from the file, so it
+//! reads any `W`. Every reader checks the target before it reads a cost: a
+//! lexicographic target refuses any other file with
+//! [`ScalarCosts`](ReadErrorKind::ScalarCosts), `Lex` refuses a wider file
+//! with [`LexWidth`](ReadErrorKind::LexWidth), and a scalar target refuses a
+//! `cost lex` file with [`LexCosts`](ReadErrorKind::LexCosts). The [`wcsp`]
+//! and [`cfn`] writers refuse lexicographic costs.
 //!
 //! The writers of [`pbqp`] and [`cfn`] write `i128` costs. The [`wcsp`] writer
 //! writes `i128` costs whose upper bound fits `i64`, since toulbar2 reads

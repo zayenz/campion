@@ -113,13 +113,13 @@ impl<C: FileCost> CostSums<C> {
     }
 
     pub(super) fn add_constant(&mut self, cost: C) -> Result<(), ReadErrorKind> {
-        self.constant = sum(self.constant, cost)?;
+        self.constant = sum(self.constant.clone(), cost)?;
         Ok(())
     }
 
     pub(super) fn add_unary(&mut self, node: usize, costs: &[C]) -> Result<(), ReadErrorKind> {
-        for (total, &cost) in self.costs[node].iter_mut().zip(costs) {
-            *total = sum(*total, cost)?;
+        for (total, cost) in self.costs[node].iter_mut().zip(costs) {
+            *total = sum(total.clone(), cost.clone())?;
         }
         Ok(())
     }
@@ -131,7 +131,7 @@ impl<C: FileCost> CostSums<C> {
         match self.costs.first_mut() {
             Some(costs) => {
                 for cost in costs {
-                    *cost = sum(*cost, self.constant)?;
+                    *cost = sum(cost.clone(), self.constant.clone())?;
                 }
             }
             None if self.constant != C::ZERO => self.costs.push(vec![self.constant]),
@@ -167,7 +167,7 @@ impl<C: FileCost> NodeCosts<C> {
     /// Adds a constant, which is a table with one cell.
     pub(super) fn add_constant(&mut self, table: &Table<C>) -> Result<(), ReadErrorKind> {
         self.count_highest(highest_finite(&table.exact));
-        self.sums.add_constant(table.costs[0])
+        self.sums.add_constant(table.costs[0].clone())
     }
 
     pub(super) fn add_unary(&mut self, node: usize, table: &Table<C>) -> Result<(), ReadErrorKind> {

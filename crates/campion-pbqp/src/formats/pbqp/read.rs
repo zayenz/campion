@@ -38,7 +38,7 @@ pub fn read<C: FileCost>(input: &[u8]) -> Result<Instance<C>, ReadError> {
 
 /// Returns the width `W` of a file whose cost line is `cost lex W`, or
 /// `None` for any other file, reading only up to its cost line. A caller
-/// that picks a [`Lex`](campion_core::Lex) width per file reads it first.
+/// that picks a lexicographic cost type per file reads it first.
 ///
 /// ```
 /// use campion_pbqp::formats::pbqp;

@@ -162,8 +162,6 @@ use clique_slot::{Slot, SlotValue};
 pub(crate) use control::Control;
 pub use decision::Decision;
 pub(crate) use incumbent::{Incumbent, SharedCost, Solution};
-#[cfg(test)]
-pub(crate) use incumbent::{is_above_locked, load_locked, store_locked};
 use substitution::Substitution;
 
 use crate::bitset::Bitset;

@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 142
-- Ready: 4
+- Ready: 3
 - Blocked: 8
-- Done: 130
+- Done: 131
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -137,7 +137,7 @@
 | [pbqp-126](tasks/126-add-a-fixed-width-lexicographic-priority-cost.md) | Add a fixed-width lexicographic priority cost | — | done | pbqp-124 |
 | [pbqp-127](tasks/127-log-veripb-proofs-for-lexicographic-pbqp-solves.md) | Log VeriPB proofs for lexicographic PBQP solves | proofs | done | pbqp-126, pbqp-125 |
 | [pbqp-128](tasks/128-relax-cost-from-copy-to-clone.md) | Specify run-time-width costs and relax `Cost` from `Copy` to `Clone` | — | done | pbqp-126, pbqp-141 |
-| [pbqp-129](tasks/129-add-a-heap-allocated-lexicographic-cost.md) | Prototype and add a heap-allocated lexicographic cost | — | ready | pbqp-128 |
+| [pbqp-129](tasks/129-add-a-heap-allocated-lexicographic-cost.md) | Prototype and add a heap-allocated lexicographic cost | — | done | pbqp-128 |
 | [pbqp-130](tasks/130-give-campion-pbqp-node-limits-seeds-refusal-records-and-a-ch.md) | Give `campion pbqp` node limits, a descent seed, stop and refusal records and a check command | — | done | pbqp-071, structure-023 (structure: done) |
 | [pbqp-131](tasks/131-solve-independent-root-components-under-one-budget.md) | Solve independent root components under one budget | search | done | — |
 | [pbqp-132](tasks/132-decompose-into-independent-components-during-search.md) | Decompose into independent components during search | search | done | pbqp-131, pbqp-088 |

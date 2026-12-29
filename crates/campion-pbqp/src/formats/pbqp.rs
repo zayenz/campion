@@ -48,12 +48,18 @@
 //!   target refuses a `cost lex` file, and a `Lex` target a scalar one.
 //!   [`write()`] writes the smallest width that holds every finite cost, so
 //!   the file does not depend on K.
+//! - A [`HeapLex`](campion_core::HeapLex) target reads a `cost lex W` file of
+//!   any W with W components per cost, and refuses a scalar file. [`write()`]
+//!   writes the width of the instance's costs.
 
 mod read;
 mod write;
 
 pub use read::{cost_width, read, read_with_digits};
 pub use write::write;
+
+/// The largest W of a `cost lex W` line, as `formats/pbqp.iris` states it.
+const MAX_LEX_WIDTH: u32 = 64;
 
 /// Returns whether a label must write `character` as an escape.
 fn needs_escape(character: char) -> bool {

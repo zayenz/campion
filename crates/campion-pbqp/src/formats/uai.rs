@@ -239,7 +239,7 @@ impl<C: FileCost> Factors<'_, C> {
         }
         let costs = self.table_costs(index, found)?;
         let added = match *scope.variables {
-            [] => self.sums.add_constant(costs[0]),
+            [] => self.sums.add_constant(costs[0].clone()),
             [node] => self.sums.add_unary(node, &costs),
             [first, second] => self.add_binary(first, second, costs, scope.line),
             _ => unreachable!("read_scope refuses every larger scope"),

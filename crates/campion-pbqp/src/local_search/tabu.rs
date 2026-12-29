@@ -35,7 +35,7 @@ pub(super) struct Tabu<'g, 'o, C: ExactCost, O: ?Sized> {
 }
 
 /// A move of one node to another option, and the score it gives.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Move<S> {
     node: NodeId,
     option: usize,
@@ -61,7 +61,7 @@ impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Tabu<'g, 'o, C, O> {
         let released = vec![0; graph.node_count()].into_boxed_slice();
         Self {
             graph,
-            best_score: state.score(),
+            best_score: state.score().clone(),
             state,
             incumbent: Incumbent::new(),
             released,
@@ -90,7 +90,7 @@ impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Tabu<'g, 'o, C, O> {
                 return self.stop();
             };
             // A move that does not lower the score makes this iteration a turn.
-            let lowers_score = chosen.score < self.state.score();
+            let lowers_score = chosen.score < *self.state.score();
             if !lowers_score {
                 if let ControlFlow::Break(ending) = self.consider_current() {
                     return ending;
@@ -113,10 +113,10 @@ impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Tabu<'g, 'o, C, O> {
         // The best score is that of the lowest assignment up to the last
         // turn, and the path has only gone down since the move after it, so
         // the lowest score reached is the lower of the two.
-        let lowest = if self.state.score() < self.best_score {
-            self.state.score()
+        let lowest = if *self.state.score() < self.best_score {
+            self.state.score().clone()
         } else {
-            self.best_score
+            self.best_score.clone()
         };
         let released = &self.released;
         let is_allowed =
@@ -143,8 +143,8 @@ impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Tabu<'g, 'o, C, O> {
     /// is lower. One whose score may tie the best one can still become the
     /// incumbent (see [`Incumbent::keep_smaller_tie`]).
     fn consider_current(&mut self) -> ControlFlow<Ending> {
-        if self.state.score() < self.best_score {
-            self.best_score = self.state.score();
+        if *self.state.score() < self.best_score {
+            self.best_score.clone_from(self.state.score());
             return self.offer_current();
         }
         if self.best_score.is_finite() && self.state.score().may_tie::<C>(&self.best_score) {
@@ -198,7 +198,7 @@ fn least_move<C: GainCost>(
             if !is_allowed(&candidate) {
                 continue;
             }
-            match chosen {
+            match &chosen {
                 Some(least) if least.score < candidate.score => {}
                 Some(least) if least.score == candidate.score => {
                     // Reservoir sampling keeps each of the tied moves with

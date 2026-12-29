@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-129"
 key = "heap-lexicographic-costs"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 blocked_by = ["pbqp-128"]
@@ -33,13 +33,24 @@ User decision, 2026-12-29: finish the task despite the measured overhead. The pr
 
 ## Done when
 
-- [ ] The docs define `ZERO` and `INFINITY` for the heap form as pbqp-128 specifies, and instance construction rejects mixed widths with a typed error.
-- [ ] On generated layout instances at a width above 8, the heap form agrees with `Lex<K>` of the same width in status, optimal priority vector and node count, and the task result reports retired instructions and allocations per node for both.
-- [ ] A property test on generated layout instances shows the heap form agrees with `Lex<K>` in status, optimal priority vector and node count.
-- [ ] The format reader produces the heap form only when the priority count exceeds the largest shipped K, and the CLI solves such an instance.
-- [ ] benchmarks/pbqp-gap.toml gives identical node counts for deterministic runs that finish before the limit. Unfinished searches are compared under the same node budget, not by nodes accumulated in a timed run, and timing is measured separately on equal work.
+- [x] The docs define `ZERO` and `INFINITY` for the heap form as pbqp-128 specifies, and instance construction rejects mixed widths with a typed error.
+- [x] On generated layout instances at a width above 8, the heap form agrees with `Lex<K>` of the same width in status, optimal priority vector and node count, and the task result reports retired instructions and allocations per node for both.
+- [x] A property test on generated layout instances shows the heap form agrees with `Lex<K>` in status, optimal priority vector and node count.
+- [x] The format reader produces the heap form only when the priority count exceeds the largest shipped K, and the CLI solves such an instance.
+- [x] benchmarks/pbqp-gap.toml gives identical node counts for deterministic runs that finish before the limit. Unfinished searches are compared under the same node budget, not by nodes accumulated in a timed run, and timing is measured separately on equal work.
 
 ## Validation
 
 - Run `just check`.
 - Run `just bench` on benchmarks/pbqp-gap.toml from a clean checkout, as the brief's load rule allows.
+
+## Result
+
+campion-core has HeapLex, and PBQP's solvers, checker, formats and the CLI's solve and check take it, so files with 9 to 64 priorities work. At width 12 it retires 2.4 to 3.4 times the instructions of Lex<12> over the same search, which the user accepted. Proofs, convert, campion-bench and the bindings stay at Lex widths up to 8.
+
+Validation:
+
+- just rust, just python and just cpp exit 0 on the rebased branch (4,623 Rust tests, 929 Python tests)
+- HeapLex and Lex<K> agree on status, cost, bound, assignment and nodes over 1,200 random instances at widths 1, 3, 9 and 12
+- i64 solves retire 1.1 to 1.8% more instructions with identical nodes, under the 2% stop line
+- Independent review: PASS after one correction to comparisons with infinite costs

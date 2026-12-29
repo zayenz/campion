@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use campion_core::{Cost, Lex};
+use campion_core::{Cost, HeapLex, Lex};
 use campion_random::SplitMix64;
 
 use crate::builder::BuildError;
@@ -366,14 +366,18 @@ impl LayoutPriorities {
             self.priority_count,
             self.priority_count
         );
-        self.instance(|vector| {
-            let components: Vec<i64> = vector
-                .iter()
-                .map(|&value| i64::try_from(value))
-                .collect::<Result<_, _>>()
-                .map_err(|_| BuildError::CostRange)?;
-            Ok(Lex::padded(&components).expect("the width was checked"))
-        })
+        self.instance(|vector| Ok(Lex::padded(&signed(vector)?).expect("the width was checked")))
+    }
+
+    /// Returns the vectors as lexicographic costs of a run-time width, one
+    /// component per priority, in order.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`BuildError`] if the builder refuses the instance, as
+    /// [`lex`](Self::lex) does.
+    pub fn heap_lex(&self) -> Result<Instance<HeapLex>, BuildError> {
+        self.instance(|vector| Ok(HeapLex::new(signed(vector)?)))
     }
 
     /// Returns the instance whose cost for each priority vector is `cost`'s.
@@ -443,6 +447,15 @@ fn add_spread<'a>(spreads: &mut [i128], vectors: impl Iterator<Item = &'a [u64]>
     for (priority, spread) in spreads.iter_mut().enumerate() {
         *spread += i128::from(highest[priority].saturating_sub(lowest[priority]));
     }
+}
+
+/// Returns a priority vector as lexicographic components, or
+/// [`BuildError::CostRange`] if a priority does not fit `i64`.
+fn signed(vector: &[u64]) -> Result<Vec<i64>, BuildError> {
+    vector
+        .iter()
+        .map(|&value| i64::try_from(value).map_err(|_| BuildError::CostRange))
+        .collect()
 }
 
 /// Returns `total` as a finite `C`, or [`BuildError::CostRange`].

@@ -556,7 +556,7 @@ infeasible clique with a Hall set. It justifies a forced-pair removal by the
 duals of the clique with the node held to the removed option. Proof mode
 still refuses the bound (`ProofError::CliqueBound`) under HBFS and with
 dead-end elimination, VAC, RII or RM.
-`Lex<K>` solves refuse the bound too
+`Lex<K>` and `HeapLex` solves refuse the bound too
 (`SolveError::CliqueBoundNeedsScalarCosts`): a clique's LAP sums many costs,
 and the assignment solver's range check bounds scalar costs only.
 

@@ -134,7 +134,7 @@ impl<const K: usize> Lex<K> {
 /// Panics if `exact` is outside `i64`, as the [arithmetic](Lex#arithmetic)
 /// describes.
 #[inline]
-fn narrow_trailing(component: usize, exact: i128) -> i64 {
+pub(super) fn narrow_trailing(component: usize, exact: i128) -> i64 {
     i64::try_from(exact).unwrap_or_else(|_| panic!("lexicographic component {component} left i64: {exact}"))
 }
 

@@ -93,14 +93,14 @@ and formats of its own, as `campion-path-search` and `campion-flow` did.
 - **Costs.** `Cost` defines an ordered, additive cost with an explicit infinity
   and saturating arithmetic, implemented for `i64`, `i128`, `Lex<K>`
   (fixed-width lexicographic `i64` priority vectors, which saturate on the
-  leading component and panic when a trailing one leaves `i64`), and `f64`. Exact integers
-  are the primary choice and are required for proofs; PBQP proofs for
-  `Lex<K>` fold it into integers
+  leading component and panic when a trailing one leaves `i64`), `HeapLex` (the
+  same with a width chosen at run time and its components on the heap), and
+  `f64`. Exact integers are the primary choice and are required for proofs; PBQP
+  proofs for `Lex<K>` fold it into integers, and `HeapLex` has none
   ([ADR 0012](adr/0012-generic-costs-exact-integers-first.md)). `HalvableCost`
   adds exact halving for blossom duals. `Cost` requires `Clone` rather than
-  `Copy`, so a cost may own heap storage of a width chosen at run time; its
-  documentation gives the rules for such costs and lists the code that still
-  requires `Copy`.
+  `Copy`, so a cost may own heap storage, as `HeapLex` does; its documentation
+  gives the rules for such costs and lists the code that still requires `Copy`.
 - **Solving vocabulary.** Solve status (`Optimal`, `Feasible`, `Infeasible`,
   `Unknown`), `Outcome` with a proven bound and optional solver-chosen dual
   witness (`()` when absent), `Direction` (`Minimise` or `Maximise`), `Limits`
@@ -246,9 +246,10 @@ the minor version.
 - Families opt in with a `proof` feature holding their encoding. Proofs require
   exact integer costs (`i64` or `i128`), or exact costs that fold into them:
   PBQP proofs fold `Lex<K>` with weights of their own and stop with an error
-  at a search step whose order the fold does not keep. For PBQP proof logging details, see
-  [PBQP depth-first branch and bound](algorithms/pbqp-dfs-bab.md) and
-  [PBQP exact techniques](algorithms/pbqp-exact-techniques.md).
+  at a search step whose order the fold does not keep. `HeapLex` has no
+  proofs, and `campion pbqp solve` refuses to write one for it. For PBQP proof
+  logging details, see [PBQP depth-first branch and bound](algorithms/pbqp-dfs-bab.md)
+  and [PBQP exact techniques](algorithms/pbqp-exact-techniques.md).
 
 ## Relation to vallmo
 

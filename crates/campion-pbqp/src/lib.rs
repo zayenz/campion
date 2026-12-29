@@ -56,7 +56,9 @@
 //!
 //! Costs may be `i64`, `i128`, `f64` or [`Lex`](campion_core::Lex), a
 //! lexicographic vector of priorities, which [`lex::fold`] folds into one
-//! exact `i128` for the formats and proofs that need a single number.
+//! exact `i128` for the formats and proofs that need a single number, or
+//! [`HeapLex`](campion_core::HeapLex), the same with a number of priorities
+//! chosen at run time.
 //!
 //! [`tree_decomposition::min_fill`] gives campion-graph's min-fill
 //! elimination order of the interaction graph, with its tree decomposition
@@ -98,6 +100,12 @@ mod search;
 mod testing;
 pub mod tree_decomposition;
 mod working;
+
+/// Counts allocations so that the unit tests can show that heap costs reuse
+/// their storage in the working graph and the incumbent.
+#[cfg(test)]
+#[global_allocator]
+static ALLOCATOR: campion_testkit::CountingAllocator = campion_testkit::CountingAllocator;
 
 pub use builder::{BuildError, InstanceBuilder};
 pub use check::Violation;

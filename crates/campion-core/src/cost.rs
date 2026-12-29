@@ -1,7 +1,9 @@
 use std::fmt::Debug;
 
+mod heap_lex;
 mod lex;
 
+pub use heap_lex::HeapLex;
 pub use lex::Lex;
 
 /// An ordered, additive cost with an explicit infinity.
@@ -22,7 +24,8 @@ pub use lex::Lex;
 /// `i64` is the primary exact cost type and represents infinity as
 /// `i64::MAX`. `i128` is a second exact type, chosen explicitly for costs too
 /// large for `i64`, with infinity as `i128::MAX`. [`Lex`] compares several
-/// `i64` priorities in order. `f64` uses IEEE infinity.
+/// `i64` priorities in order, and [`HeapLex`] does the same for a number of
+/// priorities chosen at run time. `f64` uses IEEE infinity.
 ///
 /// Callers compare costs with the ordinary operators. The order is total on
 /// [valid](Cost::is_valid) costs, because `plus` and `minus` never turn valid
@@ -45,15 +48,14 @@ pub use lex::Lex;
 ///
 /// Code written for small scalar costs states `Copy` as an extra bound:
 /// campion-graph, campion-path-search, campion-flow and campion-clustering,
-/// [`HalvableCost`], campion-runner's recorded costs, the bindings, and in
-/// campion-pbqp the proof logs, VAC, the LAP clique slot and the file
-/// formats.
+/// [`HalvableCost`], the bindings, and in campion-pbqp the proof logs, VAC
+/// and the LAP clique slot.
 ///
 /// # Run-time widths
 ///
 /// A cost type may fix its number of components when it makes a value
-/// rather than in its type, as a lexicographic cost on the heap does. Such a
-/// type follows these rules.
+/// rather than in its type, as [`HeapLex`] does. Such a type follows these
+/// rules.
 ///
 /// - [`ZERO`](Cost::ZERO) and [`INFINITY`](Cost::INFINITY) are constants, so
 ///   they have no width. An operation reads a widthless value at the other
@@ -65,9 +67,9 @@ pub use lex::Lex;
 ///   as 0.
 /// - All finite costs of one instance have the same width. A family checks
 ///   this when it builds an instance and returns a typed error, as PBQP's
-///   `BuildError::MixedWidths` does.
-/// - Two values of different widths that meet later, in an operation or a
-///   comparison, are a bug in the caller, and the type panics in every
+///   `BuildError::MixedWidths` does. An infinite cost may have any width.
+/// - Two finite values of different widths that meet later, in an operation
+///   or a comparison, are a bug in the caller, and the type panics in every
 ///   build with a message that names both widths.
 pub trait Cost: Clone + PartialOrd + Debug {
     /// The cost of a free choice, and the identity of [`plus`](Cost::plus).

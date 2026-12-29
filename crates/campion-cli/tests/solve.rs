@@ -246,20 +246,57 @@ fn cost_type_lex_solves_lexicographic_costs_at_the_next_shipped_width() {
     );
 }
 
+/// An instance whose nine priorities no shipped `Lex<K>` holds.
+fn nine_priorities() -> PathBuf {
+    fixture("tests/fixtures/nine-priorities.pbqp")
+}
+
 #[test]
-fn a_lexicographic_width_beyond_eight_is_an_error() {
-    let path = output("nine.pbqp");
-    let file = "pbqp 1\ncost lex 9\nnodes 1\nmatrices 0\nedges 0\nnode 0 0,0,0,0,0,0,0,0,1\n";
-    std::fs::write(&path, file).unwrap();
+fn cost_type_lex_solves_more_priorities_than_the_widest_shipped_size() {
+    let output = solve(&nine_priorities(), &["--cost-type", "lex", "--json"]);
 
-    let output = solve(&path, &["--cost-type", "lex"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let record = record_of(&output);
+    assert_eq!(record["costs"], json!({ "type": "lex", "digits": 0 }));
+    assert_eq!(record["status"], "optimal");
+    let optimum = json!([0, 0, 0, 0, 0, 0, 0, 0, 6]);
+    assert_eq!(record["solution"], json!({ "cost": optimum, "certificate": [0, 1] }));
+    assert_eq!(record["bound"], optimum);
+}
 
-    assert_eq!(output.status.code(), Some(ERROR_EXIT));
-    let error = text(&output.stderr);
+/// Eight priorities still solve with a fixed-size cost, which has proofs.
+#[test]
+fn only_lexicographic_costs_of_at_most_eight_priorities_write_proofs() {
+    let eight = output("eight-priorities.pbqp");
+    let file = "pbqp 1\ncost lex 8\nnodes 1\nmatrices 0\nedges 0\nnode 0 0,0,0,0,0,0,0,1 0,0,0,0,0,0,0,2\n";
+    std::fs::write(&eight, file).unwrap();
+    let (opb, proof) = (output("priorities.opb"), output("priorities.pbp"));
+    let solve_proved = |instance: &Path| {
+        let _ = std::fs::remove_file(&opb);
+        let _ = std::fs::remove_file(&proof);
+        let paths = [opb.to_str().unwrap(), proof.to_str().unwrap()];
+        solve(
+            instance,
+            &["--cost-type", "lex", "--opb", paths[0], "--proof", paths[1], "--json"],
+        )
+    };
+
+    let proved = solve_proved(&eight);
+    assert_eq!(proved.status.code(), Some(0), "{}", text(&proved.stderr));
+    assert!(opb.exists() && proof.exists());
+
+    let refused = solve_proved(&nine_priorities());
+    assert_eq!(refused.status.code(), Some(ERROR_EXIT));
+    let record = record_of(&refused);
+    assert_eq!(record["solver"]["id"], "pbqp.dfs_bab_wdeg_edac");
+    assert_eq!(record["status"], Value::Null);
+    assert_eq!(record["stop"]["kind"], "unsupported_option");
     assert!(
-        error.contains("width 9") && error.contains("exceeds the largest shipped size, 8"),
-        "{error}"
+        text(&refused.stderr).contains("proofs take lexicographic costs of at most 8 components"),
+        "{}",
+        text(&refused.stderr)
     );
+    assert!(!opb.exists() && !proof.exists());
 }
 
 #[test]

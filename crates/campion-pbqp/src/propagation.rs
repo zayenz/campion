@@ -72,11 +72,11 @@ pub(crate) mod virtual_arc_consistency;
 
 use std::collections::VecDeque;
 
-use campion_core::{Cost, Lex};
+use campion_core::{Cost, HeapLex, Lex};
 
 use crate::bitset::Bitset;
 use crate::model::NodeId;
-use crate::search::clique_slot::{CliqueSlot, Slot};
+use crate::search::clique_slot::{CliqueSlot, NoSlot, Slot};
 use crate::working::{GraphChange, GraphEdge, HistoryToken, Observer, Side, WorkingGraph};
 use dead_end_elimination::DeadEndElimination;
 pub(crate) use directional_projection::DacOrder;
@@ -97,7 +97,7 @@ pub(crate) trait PruningTop: Cost {
     type Slot: Slot<Self>;
 
     /// Returns the `top` for the incumbent cost `upper_bound`, both in the
-    /// normalised scale. On i64, i128 and [`Lex`] it is the upper bound itself. On f64 it is
+    /// normalised scale. On i64, i128, [`Lex`] and [`HeapLex`] it is the upper bound itself. On f64 it is
     /// UB + ε·max(1, |UB|), so that the rounding of cost moves cannot prune an
     /// optimum; ∞ stays ∞.
     fn pruning_top(upper_bound: Self, epsilon: f64) -> Self;
@@ -121,6 +121,15 @@ impl PruningTop for i128 {
 
 impl<const K: usize> PruningTop for Lex<K> {
     type Slot = CliqueSlot<Self>;
+
+    fn pruning_top(upper_bound: Self, _epsilon: f64) -> Self {
+        upper_bound
+    }
+}
+
+/// The LAP clique bound needs scalar costs, so a heap cost has no slot.
+impl PruningTop for HeapLex {
+    type Slot = NoSlot;
 
     fn pruning_top(upper_bound: Self, _epsilon: f64) -> Self {
         upper_bound
