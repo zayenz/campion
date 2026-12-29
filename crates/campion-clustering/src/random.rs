@@ -32,7 +32,6 @@ pub(crate) fn unit_f64(random: &mut SplitMix64) -> f64 {
 /// Returns a value in (0, 1), the midpoint of one of 2^52 equal steps, from the top
 /// 52 bits of a draw. Each midpoint takes 53 bits, which `f64` holds exactly, so the
 /// value is never 0 or 1 and its logarithm is finite and negative.
-#[cfg(feature = "experimental")]
 pub(crate) fn open_unit_f64(random: &mut SplitMix64) -> f64 {
     const SCALE: f64 = 1.0 / (1_u64 << 52) as f64;
     ((random.next_u64() >> 12) as f64 + 0.5) * SCALE

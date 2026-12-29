@@ -1,15 +1,15 @@
 # e-means
 
-Maturity: experimental. [Measured on SIFT and DEEP](#measured-on-sift-and-deep) shows
-where it stands against Lloyd's algorithm, mini-batch and Faiss's implementation, and
-[Recommendation on promotion](#recommendation-on-promotion) draws on it; promotion to
-preview is a separate decision. Until then it may change or disappear in any release.
-The module is `campion_clustering::experimental::e_means`, behind the crate's
-`experimental` feature, which is never a default, and its id in run records and
-`algorithms.toml` is `clustering.e_means`. The facade's features do not turn
-`experimental` on, and no binding reaches it. `campion-cli` and `campion-bench` reach it
-only when built with their `clustering-experimental` feature, which is not a default
-either.
+Maturity: preview, for the measured regime: n = 100,000 points and k = 4096 on subsets of
+SIFT and DEEP. No other size was measured on real data, the seconds come from a heavily
+loaded machine, and Faiss's implementation was 5 to 11 times faster.
+[Measured on SIFT and DEEP](#measured-on-sift-and-deep) has the figures and
+[Evidence for preview](#evidence-for-preview) sums them up with their limits.
+
+The module is `campion_clustering::e_means`, and its id in run records and
+`algorithms.toml` is `clustering.e_means`. The facade reaches it as
+`campion::clustering::e_means` with the default `clustering` feature. Python and C++ do
+not reach it yet.
 
 ## What it does
 
@@ -137,6 +137,9 @@ training happened apart from that pass.
 The result is a `kmeans::Clustering`, which the `kmeans::Instance` checker accepts as for
 Lloyd: it recomputes the partition SSE from the labels and the points alone.
 
+A test on 20 seeds of 8 uniform points in three dimensions, each with k from 1 to 4, finds
+no cost below the brute-force oracle's optimum.
+
 Unit tests check, against values worked out by hand from these rules, the passes of
 fractional budgets (T = 2.5 and 1.25, n = 5 with T = 0.5 giving 2 rows, and budgets
 whose rows round to zero), the step at the first, middle and last batches, the power of
@@ -168,7 +171,7 @@ Lloyd@25's:
 | 10,000 | 8 | 16 | 100 | 30 | 3 | 1.000003 | 1.043619 | 0.999440 |
 
 These are measurements of this code on this small corpus, not a guarantee and not the
-evidence that promotion needs, which is under
+evidence for preview, which is under
 [Measured on SIFT and DEEP](#measured-on-sift-and-deep): another seed, setting or data
 set can give a different ratio, on either side of one. Here e-means's SSE is within 0.06% of Lloyd@25's in five
 of six runs, below it in two, and 4.4% above it once. The test fails if a ratio changes,
@@ -176,10 +179,8 @@ so a change to the algorithm's arithmetic or random draws shows up here.
 
 ## Command line
 
-The command needs `campion-cli` built with `clustering-experimental`:
-
 ```sh
-cargo run --release -p campion-cli --features clustering-experimental -- clustering kmeans crates/campion-clustering/tests/fixtures/two-pairs.points -k 2 --algorithm e-means --epochs 3 --batch-size 2 --peak-step 0.5
+cargo run --release -p campion-cli -- clustering kmeans crates/campion-clustering/tests/fixtures/two-pairs.points -k 2 --algorithm e-means --epochs 3 --batch-size 2 --peak-step 0.5
 ```
 
 ```text
@@ -210,7 +211,7 @@ the training batches as nodes.
 ## Rust
 
 ```rust
-use campion_clustering::experimental::e_means::{self, BatchSize, Epochs, PeakStep};
+use campion_clustering::e_means::{self, BatchSize, Epochs, PeakStep};
 use campion_clustering::kmeans::Instance;
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::Points;
@@ -235,26 +236,18 @@ assert_eq!(run.training.batches, 6);
 assert_eq!(run.final_pass.rows, 4);
 ```
 
-The crate must be built with its `experimental` feature:
-
-```toml
-campion-clustering = { version = "…", features = ["experimental"] }
-```
-
 ## Benchmarks
 
 `benchmarks/clustering-e-means.toml` holds the instances of
 `benchmarks/clustering-lloyd.toml`: three overlapping Gaussian mixtures, up to 50,000
 points in 8 dimensions with 16 clusters, whose known values are the partition SSE of the
 generating components. Each entry's options give k, seed 1, 3 epochs, batches of 256
-points and a peak step of 0.5. The manifest test, which runs when `campion-bench` is
-built with `clustering-experimental`, solves each instance, checks the labels with the
-checker and recomputes each known value. A `campion-bench` built without the feature
-refuses the manifest with a message that names it. Results are not committed. To run
-them:
+points and a peak step of 0.5. The manifest test solves each instance, checks the
+labels with the checker and recomputes each known value. Results are not committed. To
+run them:
 
 ```sh
-cargo run --release --locked -p campion-bench --features clustering-experimental -- benchmarks/clustering-e-means.toml > target/clustering-e-means.jsonl
+cargo run --release --locked -p campion-bench -- benchmarks/clustering-e-means.toml > target/clustering-e-means.jsonl
 ```
 
 ## Measured on SIFT and DEEP
@@ -262,9 +255,8 @@ cargo run --release --locked -p campion-bench --features clustering-experimental
 Two scripts measure e-means on real data. `benchmarks/emeans_evidence.py`, through
 `just emeans-evidence`, compares it with Lloyd@25 and mini-batch, and
 `benchmarks/emeans_crosscheck.py`, through `just crosscheck-emeans`, with Faiss's
-`NumpyEmeans`. Both run `campion clustering kmeans --json` built with
-`clustering-experimental`, through the optional `emeans` dependency group (`faiss-cpu`
-1.16.0, NumPy 2.5.4 on Accelerate).
+`NumpyEmeans`. Both run `campion clustering kmeans --json`, through the
+optional `emeans` dependency group (`faiss-cpu` 1.16.0, NumPy 2.5.4 on Accelerate).
 
 **Data.** SIFT is the first 100,000 vectors of SIFT1M's `sift_base.fvecs` (TEXMEX,
 128 dimensions), with its 10,000 query vectors held out. DEEP is the first 100,000
@@ -379,26 +371,28 @@ seed, through the same script functions. Each run is independent and determinist
 its seed, so the SSEs are those that the commands print, and only the seconds depend on
 how the runs shared the machine. Results stay out of the repository.
 
-## Recommendation on promotion
+## Evidence for preview
 
-The quality evidence supports promoting e-means to preview. On both data sets it
-reaches Lloyd@25's training SSE within the paper's 1.4 to 2.6 epochs, at T = 2.5 on
-SIFT and T = 2 on DEEP. That takes 3.5 and 3 assignment passes against Lloyd@25's 25,
-and a median 101 s against 533 s and 73 s against 366 s. At T = 3 it is 0.9% and 1.1%
-below Lloyd@25, and from T = 2 on its held-out SSE is below Lloyd@25's on both. Its
-results agree with Faiss's reference implementation within the seed-to-seed spread,
-0.018% to 0.064% apart against tolerances of 0.09% to 0.24%. Mini-batch, the other
-stochastic method, stays 6% to 13% above Lloyd@25 on the training rows even at five
+The user promoted e-means to preview on 2026-12-29 for the regime measured above. On both
+data sets it reaches Lloyd@25's training SSE within the paper's 1.4 to 2.6 epochs, at
+T = 2.5 on SIFT and T = 2 on DEEP. That takes 3.5 and 3 assignment passes against
+Lloyd@25's 25, and a median 101 s against 533 s and 73 s against 366 s. At T = 3 it is
+0.9% and 1.1% below Lloyd@25, and from T = 2 on its held-out SSE is below Lloyd@25's on
+both. Its results agree with Faiss's reference implementation within the seed-to-seed
+spread, 0.018% to 0.064% apart against tolerances of 0.09% to 0.24%. Mini-batch, the
+other stochastic method, stays 6% to 13% above Lloyd@25 on the training rows even at five
 epochs.
 
-The limits of the evidence are these. Only n = 100,000 with k = 4096 was measured, not a
-million points. The seconds come from a heavily loaded machine, although the pass counts
-do not. Campion's e-means took 5 to 11 times as long as Faiss's on the same settings,
-because of the assignment kernel, not the algorithm. Those times were measured before
-the [assignment kernel](clustering-lloyd.md#assignment-kernel) was tiled, which cut a
-two-iteration Lloyd run on the same SIFT rows at k = 4096 to 0.21 of its time; e-means
-has not been compared with Faiss again since. Preview could state these limits; whether to
-promote is the user's decision.
+The evidence has these limits:
+
+- Only n = 100,000 with k = 4096 was measured, on SIFT and DEEP, not a million points.
+- The seconds come from a heavily loaded machine. The pass counts do not depend on the
+  load.
+- Campion's e-means took 5 to 11 times as long as Faiss's on the same settings, because of
+  the assignment kernel, not the algorithm. Those times were measured before the
+  [assignment kernel](clustering-lloyd.md#assignment-kernel) was tiled, which cut a
+  two-iteration Lloyd run on the same SIFT rows at k = 4096 to 0.21 of its time. e-means
+  has not been compared with Faiss again since.
 
 ## References
 

@@ -186,7 +186,7 @@ fn peak_step_law(points: usize, clusters: usize, batch_size: usize, epochs: f64)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::experimental::e_means::{BatchSize, Epochs, PeakStep};
+    use crate::e_means::{BatchSize, Epochs, PeakStep};
     use crate::kmeans::seeding::Seeding;
 
     fn pass_rows(points: usize, epochs: f64) -> Vec<usize> {

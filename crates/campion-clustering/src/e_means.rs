@@ -1,5 +1,5 @@
 //! e-means, a mini-batch k-means method with exponential moving averages (solver
-//! `clustering.e_means`, experimental).
+//! `clustering.e_means`).
 //!
 //! From initial centres chosen by a [`Seeding`], it trains on shuffled batches of points
 //! for a budget of epochs, moving each centroid towards the mean of its batch points by
@@ -9,7 +9,7 @@
 //! nearest centroid:
 //!
 //! ```
-//! use campion_clustering::experimental::e_means::{self, BatchSize, Epochs, PeakStep};
+//! use campion_clustering::e_means::{self, BatchSize, Epochs, PeakStep};
 //! use campion_clustering::kmeans::Instance;
 //! use campion_clustering::kmeans::seeding::Seeding;
 //! use campion_clustering::Points;

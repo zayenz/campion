@@ -566,8 +566,7 @@ fn linkage_usage_errors_and_failed_solves() {
     assert!(text(&output.stderr).contains("not p-median files"));
 }
 
-/// `--algorithm e-means`, which needs the `clustering-experimental` feature.
-#[cfg(feature = "clustering-experimental")]
+/// `--algorithm e-means`.
 mod e_means {
     use super::*;
 

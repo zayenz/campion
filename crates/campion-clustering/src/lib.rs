@@ -30,7 +30,8 @@
 //! - [`lloyd`] holds Lloyd's algorithm, and [`hamerly`] Hamerly's acceleration of it,
 //!   which gives the same iterates with fewer distance computations.
 //! - [`minibatch`] holds Sculley's mini-batch k-means, which trains on random batches
-//!   of points.
+//!   of points, and [`e_means`] e-means, which trains on shuffled batches with
+//!   exponential moving averages.
 //! - [`kmeans_1d`] holds the exact dynamic programme for one-dimensional points.
 //! - [`kmedoids`] holds the k-medoids instance over a [`Dissimilarity`], its result,
 //!   the initialisation methods and the checker, and [`fasterpam`] the FasterPAM swap
@@ -53,9 +54,6 @@
 //!   p-median files, read as dissimilarity matrices.
 //! - `generators` holds seeded point and dissimilarity generators, behind the `generators` feature, and
 //!   `runner` the `campion-runner` adapters, behind the `runner` feature.
-//! - `experimental` holds algorithms that are still being explored, behind the
-//!   `experimental` feature, which is never a default: `experimental::e_means`, the
-//!   e-means mini-batch method.
 //!
 //! The `parallel` feature, off by default, runs the k-means assignment step of Lloyd,
 //! Hamerly, mini-batch and e-means, and the building of dissimilarity matrices from
@@ -70,8 +68,7 @@ pub mod agreement;
 pub mod brute_force;
 pub mod dbscan;
 pub mod dissimilarity;
-#[cfg(feature = "experimental")]
-pub mod experimental;
+pub mod e_means;
 pub mod fasterpam;
 #[cfg(feature = "formats")]
 pub mod formats;

@@ -63,7 +63,7 @@ Related guides:
 | `campion-resource-constrained-path` | family | Elementary resource-constrained shortest paths on `campion-graph` | no (experimental) |
 | `campion-stable-matching` | family | Stable marriage, hospitals/residents, and stable roommates | yes |
 | `campion-clique` | family | Maximum clique, independent set, and minimum vertex cover | yes |
-| `campion-clustering` | family | k-means, k-medoids, k-center, DBSCAN, and hierarchical linkage | yes |
+| `campion-clustering` | family | k-means (e-means included), k-medoids, k-center, DBSCAN, and hierarchical linkage | yes |
 | `campion` | facade | Re-exports each family as `campion::<family>` behind a Cargo feature | yes |
 | `campion-runner` | tools | Uniform solver adapter and versioned JSON run record | yes |
 | `campion-cli` | tools | The `campion` binary | yes |

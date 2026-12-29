@@ -71,7 +71,7 @@ interfaces, assumptions and checks for each solver.
 | `crates/campion-flow` | Minimum-cost flow, transportation, b-matching, and Chinese postman | [Minimum-cost flow](docs/algorithms/README.md#minimum-cost-flow) |
 | `crates/campion-network` | Distances, centralities (PageRank, eigenvector, Katz, HITS, betweenness, closeness), and Louvain/Leiden communities | [Network analysis](docs/algorithms/README.md#network-analysis) |
 | `crates/campion-clique` | Maximum clique, maximum independent set, and minimum vertex cover | [Clique, independent set and vertex cover](docs/algorithms/README.md#clique-independent-set-and-vertex-cover) |
-| `crates/campion-clustering` | k-means (Lloyd, Hamerly, mini-batch, 1-D exact), k-medoids, k-center, DBSCAN, and hierarchical linkage | [Clustering](docs/algorithms/README.md#clustering) |
+| `crates/campion-clustering` | k-means (Lloyd, Hamerly, mini-batch, e-means, 1-D exact), k-medoids, k-center, DBSCAN, and hierarchical linkage | [Clustering](docs/algorithms/README.md#clustering) |
 | `crates/campion-project-scheduling` | Critical path method (CPM), simple temporal networks (STN), and RCPSP | [Project scheduling](docs/algorithms/README.md#project-scheduling) |
 | `crates/campion-machine-scheduling` | Single-machine, parallel-machine, and fixed-interval scheduling | [Machine scheduling](docs/algorithms/README.md#machine-scheduling) |
 | `crates/campion-shop-scheduling` | Flow-, job- and open-shop model, checker, file formats, disjunctive-graph evaluator, Johnson's rule for F2‖Cmax, NEH for F\|prmu\|Cmax, Giffler and Thompson's algorithm, shifting bottleneck and tabu search with N5 for J‖Cmax, and an experimental brute-force oracle | [Shop scheduling](docs/algorithms/README.md#shop-scheduling) |

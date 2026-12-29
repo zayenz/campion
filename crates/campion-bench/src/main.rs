@@ -23,16 +23,13 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use campion_clique::runner::{BranchAndReduce, MaxClique, MaxIndependentSet, MinVertexCover};
-#[cfg(feature = "clustering-experimental")]
-use campion_clustering::experimental::e_means::{self, BatchSize, Epochs, PeakStep};
+use campion_clustering::e_means::{self, BatchSize, Epochs, PeakStep};
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::kmedoids::Initialisation;
 use campion_clustering::linkage::ParseMethodError;
-#[cfg(feature = "clustering-experimental")]
-use campion_clustering::runner::EMeans;
 use campion_clustering::runner::{
-    BruteForce as KMeansBruteForce, Dbscan, FasterPamPmed, GonzalezPmed, Hamerly, KMeans1d, Linkage, Lloyd, MiniBatch,
-    PointSet,
+    BruteForce as KMeansBruteForce, Dbscan, EMeans, FasterPamPmed, GonzalezPmed, Hamerly, KMeans1d, Linkage, Lloyd,
+    MiniBatch, PointSet,
 };
 use campion_clustering::{fasterpam, gonzalez, lloyd, minibatch};
 use campion_core::Lex;
@@ -301,15 +298,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "clustering.gonzalez" => run_entries(gonzalez_adapter, &manifest, &cache, out),
         "clustering.dbscan" => run_entries(dbscan_adapter, &manifest, &cache, out),
         "clustering.linkage" => run_entries(linkage_adapter, &manifest, &cache, out),
-        #[cfg(feature = "clustering-experimental")]
         "clustering.e_means" => run_kmeans_entries(e_means_adapter, &manifest, &cache, out),
-        #[cfg(not(feature = "clustering-experimental"))]
-        "clustering.e_means" => Err(BenchError::Manifest {
-            path: cli.manifest.clone(),
-            reason: "the experimental solver 'clustering.e_means' needs campion-bench built with the \
-                     clustering-experimental feature"
-                .to_owned(),
-        }),
         unknown => Err(BenchError::Manifest {
             path: cli.manifest.clone(),
             reason: format!("the solver '{unknown}' is unknown"),
@@ -876,7 +865,6 @@ fn minibatch_adapter(options: &Options) -> Result<MiniBatch, String> {
 /// `rows`, by default all, `seed`, by default 0, `seeding` by its name, by default
 /// `uniform` as in the reference code, and `batch_size` and `peak_step`, by default from
 /// the scaling laws, as on the command line.
-#[cfg(feature = "clustering-experimental")]
 fn e_means_adapter(options: &Options) -> Result<EMeans, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -1770,7 +1758,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "clustering-experimental")]
     fn e_means_entries_record_training_apart_from_the_final_pass() {
         let (url, digest) = two_pairs_source();
         // Three epochs of two batches, and a tenth of an epoch, whose 0.4 rows round to
@@ -1826,7 +1813,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "clustering-experimental")]
     fn e_means_options_are_refused_before_any_fetch() {
         let missing = "file:///nonexistent/two-pairs.points";
         let (_, digest) = two_pairs_source();

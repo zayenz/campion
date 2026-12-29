@@ -10,9 +10,6 @@ readme = "../../README.md"
 
 [features]
 default = ["formats"]
-# Speculative algorithms under `experimental::`, which may change or disappear. Never a
-# default, and no binding or facade feature turns it on.
-experimental = []
 # Reading p-median files needs campion-path-search's all-pairs shortest paths.
 formats = ["dep:campion-path-search", "dep:gecode-iris"]
 generators = []
@@ -33,9 +30,9 @@ rayon = { version = "1.12", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 
 [dev-dependencies]
-# Turns on `experimental`, `generators`, `parallel` and `runner` for every test run, so
+# Turns on `generators`, `parallel` and `runner` for every test run, so
 # that `just rust` covers them.
-campion-clustering = { path = ".", features = ["experimental", "generators", "parallel", "runner"] }
+campion-clustering = { path = ".", features = ["generators", "parallel", "runner"] }
 campion-testkit = { path = "../campion-testkit" }
 divan = "0.1.21"
 proptest = "1"

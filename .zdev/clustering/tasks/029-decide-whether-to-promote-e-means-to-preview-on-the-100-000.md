@@ -3,7 +3,7 @@ schema_version = 1
 id = "clustering-029"
 key = "e-means-preview-decision"
 area = "clustering"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -30,9 +30,20 @@ The brief says e-means lives in `experimental::` behind the `experimental` featu
 
 ## Done when
 
-- [ ] The owner's decision is recorded in the clustering brief.
-- [ ] If promoted: e-means lives at its public module path, its `algorithms.toml` entry is at preview, and its documentation states the measured regime and limits; if not, the brief names what evidence would change the decision.
+- [x] The owner's decision is recorded in the clustering brief.
+- [x] If promoted: e-means lives at its public module path, its `algorithms.toml` entry is at preview, and its documentation states the measured regime and limits; if not, the brief names what evidence would change the decision.
 
 ## Validation
 
 - `just check` if promoted; otherwise `git diff --check`.
+
+## Result
+
+The user approved the promotion on 2026-12-29. e-means moved to campion_clustering::e_means with no feature gate and is listed at preview; a seeded property test checks its results against the checker and the brute-force optimum; the page and brief state the tested regime (SIFT and DEEP, n = 100,000, k = 4096) and that there are no bindings yet.
+
+Validation:
+
+- Independent review PASS with no required corrections
+- cargo test --workspace: everything passed except campion-bench's the_subset_dp_manifest_holds_checked_results, which reached its 60 s wall-clock limit at load 160-210 with about 7 s of CPU time; run alone it failed three times and passed twice, and the change does not touch it
+- just python: 929 passed; just cpp: exit 0 (implementer)
+- cargo check --workspace --all-targets on the branch rebased onto 9b29caec

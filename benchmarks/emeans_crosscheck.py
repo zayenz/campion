@@ -2,8 +2,8 @@
 `just crosscheck-emeans`.
 
 Usage: python emeans_crosscheck.py CAMPION [--dataset sift|deep]... [--rows N] [-k K]
-[--epochs T] [--seeds S]. CAMPION must be built with `clustering-experimental`. The
-recipe runs the script with the optional `emeans` dependency group.
+[--epochs T] [--seeds S]. The recipe runs the script with the optional `emeans`
+dependency group.
 
 Data. SIFT1M's base and query vectors come from the TEXMEX corpus, whose tarball is
 served only over FTP, and DEEP's from the big-ann-benchmarks bucket: its 10M base file,
@@ -149,7 +149,7 @@ class Scores:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Compare Campion's e-means with Faiss's NumpyEmeans.")
-    parser.add_argument("campion", help="the campion binary, built with clustering-experimental")
+    parser.add_argument("campion", help="the campion binary")
     parser.add_argument("--dataset", choices=DATASETS, action="append", dest="datasets")
     parser.add_argument("--rows", type=int, default=100_000, help="training rows, the first of the base file")
     parser.add_argument("-k", type=int, default=4096, help="clusters")

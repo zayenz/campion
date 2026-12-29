@@ -6,7 +6,7 @@
 
 use std::num::{NonZeroU32, NonZeroUsize};
 
-use campion_clustering::experimental::e_means::{self, BatchSize, Epochs, PeakStep};
+use campion_clustering::e_means::{self, BatchSize, Epochs, PeakStep};
 use campion_clustering::generators::{GaussianMixture, gaussian_mixture, uniform_points};
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::kmeans::{Clustering, Instance};

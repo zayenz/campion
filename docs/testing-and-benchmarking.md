@@ -17,8 +17,8 @@ generators (behind the `generators` feature, drawing from `campion-random`).
 `just check` runs formatting, lints, unit tests, property tests against family
 oracles, doc builds, and binding tests across Rust, Python, and C++:
 
-- `just rust` — `cargo fmt`, Clippy, workspace tests, experimental clustering
-  CLI/bench checks, and `cargo doc` with `-D warnings`.
+- `just rust` — `cargo fmt`, Clippy, workspace tests, and `cargo doc` with
+  `-D warnings`.
 - `just python` — builds `campion._campion` with maturin, then runs `ruff`,
   `ty`, and `pytest`.
 - `just cpp` — checks Diplomat headers, builds via CMake, runs CTest,
@@ -36,7 +36,7 @@ tool it needs:
 | `just crosscheck` | NetworkX, SciPy, OR-Tools, scikit-learn (`crosscheck` group) | Graph, network, path-search, and min-cost flow manifests; generated clustering instances (Lloyd, Hamerly, mini-batch, DBSCAN, and hierarchical linkages) |
 | `just crosscheck-toulbar2` | toulbar2 (`toulbar2` group) | Exact PBQP solver against toulbar2 on generated and public manifests, printing solve times of both; `--solver` and manifest paths replace the defaults |
 | `just crosscheck-stable-matching` | Python `matching` (`stable-matching` group) | Gale-Shapley and stable roommates manifests (incomplete-list roommates live in a separate manifest because `matching` rejects them) |
-| `just crosscheck-emeans` | Faiss `NumpyEmeans` (`emeans` group) | Experimental e-means on SIFT and DEEP subsets by median nearest-final-centroid SSE over seeds |
+| `just crosscheck-emeans` | Faiss `NumpyEmeans` (`emeans` group) | e-means on SIFT and DEEP subsets by median nearest-final-centroid SSE over seeds |
 | `just flow-reference` | OR-Tools `SimpleMinCostFlow` (`crosscheck` group) | Times OR-Tools against `campion flow min-cost` with SSP and network simplex on every network of the two min-cost flow manifests, requiring the same cost, and prints medians and paired ratios |
 | `just espprc-reference` | ESPPRC at a pinned revision (cloned and built in `target/espprc`) | Solves ESPPRC's bundled fixtures and seeded instances, each with a pricing sequence of repriced costs, with the three resource-constrained path solvers and ESPPRC; checks every path, compares costs with each other and with enumeration, and prints medians and paired ratios |
 | `just crosscheck-taillard` | Taillard's published files (fetched into `target/taillard`, pinned by SHA-256 in `benchmarks/taillard-published.txt`) | Every flow-shop and job-shop instance that `generators::taillard` generates from Taillard's seeds equals his published one |

@@ -133,7 +133,9 @@ One page per algorithm, grouped by family. Each page states its maturity;
 
 - [Brute force for k-means, k-medoids and k-center](clustering-brute-force.md)
 - [DBSCAN](clustering-dbscan.md)
-- [e-means (experimental)](clustering-e-means.md)
+- [e-means](clustering-e-means.md), preview for the measured regime: n = 100,000 and
+  k = 4096 on SIFT and DEEP only, with seconds from a heavily loaded machine and Faiss 5
+  to 11 times faster; no Python or C++ binding yet
 - [Exact one-dimensional k-means](clustering-kmeans-1d.md)
 - [FasterPAM for k-medoids](clustering-fasterpam.md)
 - [Gonzalez's k-center](clustering-gonzalez.md)

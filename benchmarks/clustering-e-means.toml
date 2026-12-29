@@ -1,10 +1,4 @@
-# Generated Gaussian mixtures for e-means, which is experimental.
-#
-# clustering.e_means lives in campion_clustering::experimental behind the crate's
-# `experimental` feature, so campion-bench runs this manifest only when built with its
-# `clustering-experimental` feature:
-#
-#   cargo run --release --locked -p campion-bench --features clustering-experimental -- benchmarks/clustering-e-means.toml
+# Generated Gaussian mixtures for e-means.
 #
 # Each entry materialises into the cache from its seed and parameters.
 # crates/campion-bench/src/manifest.rs defines the format, and
@@ -31,9 +25,9 @@
 # either must update this file in the same commit, and earlier results are then not
 # comparable.
 #
-# e-means is promoted only on measured evidence on SIFT and DEEP subsets, which
-# docs/algorithms/clustering-e-means.md records under "Measured on SIFT and DEEP"; these
-# instances only show that it runs and is checked.
+# These instances only show that e-means runs and is checked. The evidence for its preview
+# maturity is on SIFT and DEEP subsets, which docs/algorithms/clustering-e-means.md
+# records under "Measured on SIFT and DEEP".
 
 solver = "clustering.e_means"
 time_limit_seconds = 60

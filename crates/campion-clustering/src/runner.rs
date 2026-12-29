@@ -15,8 +15,8 @@
 //! ```
 //!
 //! [`Lloyd`] runs [`lloyd::solve`], [`Hamerly`] runs [`hamerly::solve`], [`MiniBatch`]
-//! runs [`minibatch::solve`], [`KMeans1d`] runs [`kmeans_1d::solve`] and [`BruteForce`]
-//! runs the oracle, [`brute_force::solve`].
+//! runs [`minibatch::solve`], [`EMeans`] runs [`e_means::solve`], [`KMeans1d`] runs
+//! [`kmeans_1d::solve`] and [`BruteForce`] runs the oracle, [`brute_force::solve`].
 //!
 //! Each reads a [file](crate::formats) by its extension into a [`PointSet`]: `.fvecs`,
 //! `.bvecs` and `.fbin` as `f32` points, and any other extension as a points file of
@@ -33,18 +33,15 @@
 //! configuration holds them as `initial_centres`, their indices separated by spaces, in
 //! place of the `seeding`, and the record has no seed.
 //! Mini-batch's configuration holds its `seeding`, `batch_size` and `max_iterations`,
-//! and the record's seed is its seed.
-//!
-//! With the `experimental` feature, `EMeans` runs `experimental::e_means::solve`, as
-//! `clustering.e_means`. Its configuration holds its `seeding`, `epochs`, and its
-//! `batch_size` and `peak_step`, each a value or `auto` for the scaling laws, and the
-//! record's seed is its seed.
+//! and the record's seed is its seed. e-means's configuration holds its `seeding`,
+//! `epochs`, and its `batch_size` and `peak_step`, each a value or `auto` for the
+//! scaling laws, and the record's seed is its seed.
 //!
 //! The certificate is a [`KMeansCertificate`]: each point's label, counted from zero,
 //! and the centroids. Mini-batch's is a [`MiniBatchCertificate`], which adds the work
 //! of its training batches and of its final assignment pass. e-means's is an
-//! `EMeansCertificate`, which adds its planned schedule as well. The cost is the partition
-//! SSE, which the [checker](crate::kmeans) recomputes from the labels. Every adapter
+//! [`EMeansCertificate`], which adds its planned schedule as well. The cost is the
+//! partition SSE, which the [checker](crate::kmeans) recomputes from the labels. Every adapter
 //! honours `Limits.time` and `Limits.nodes` in the unit its solver names: an iteration
 //! for Lloyd and Hamerly, a training batch for mini-batch and e-means, a row of the
 //! programme for k-means 1-D and a partition for brute force. More clusters than points, more points than brute force takes, points in
@@ -120,8 +117,6 @@ use campion_runner::{Adapter, CostRole, FamilyError, SolverInfo};
 use serde::Serialize;
 
 use crate::dissimilarity::{Dissimilarity, Distance};
-#[cfg(feature = "experimental")]
-use crate::experimental::e_means;
 use crate::formats::{self, Pmed};
 use crate::kcenter::HalfUp;
 use crate::kmeans::seeding::Centres;
@@ -130,7 +125,7 @@ use crate::linkage::{Dendrogram, Method};
 use crate::minibatch::Training;
 use crate::points::{Coordinate, Points, PointsView};
 use crate::{
-    brute_force, dbscan, fasterpam, gonzalez, hamerly, kcenter, kmeans_1d, kmedoids, linkage, lloyd, minibatch,
+    brute_force, dbscan, e_means, fasterpam, gonzalez, hamerly, kcenter, kmeans_1d, kmedoids, linkage, lloyd, minibatch,
 };
 
 /// Every solver id that the adapters of this module report. Each one needs an
@@ -139,7 +134,6 @@ pub const SOLVER_IDS: &[&str] = &[
     "clustering.lloyd",
     "clustering.hamerly",
     "clustering.minibatch",
-    #[cfg(feature = "experimental")]
     "clustering.e_means",
     "clustering.kmeans_1d",
     "clustering.brute_force",
@@ -531,7 +525,6 @@ impl PointsSolver for MiniBatch {
 /// An e-means result as a run record holds it: the clustering, with the finalised
 /// centroids, the planned schedule, and the work of training apart from the final
 /// assignment pass.
-#[cfg(feature = "experimental")]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EMeansCertificate {
     /// The labels of the final pass and the finalised centroids, which the record shows
@@ -546,7 +539,6 @@ pub struct EMeansCertificate {
     pub final_pass: FinalPass,
 }
 
-#[cfg(feature = "experimental")]
 impl From<EMeansCertificate> for KMeansCertificate {
     /// Keeps the clustering and drops the schedule and the work.
     fn from(certificate: EMeansCertificate) -> Self {
@@ -555,7 +547,6 @@ impl From<EMeansCertificate> for KMeansCertificate {
 }
 
 /// Runs [`e_means::solve`] on a points file.
-#[cfg(feature = "experimental")]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EMeans {
     /// The number of clusters, k.
@@ -566,7 +557,6 @@ pub struct EMeans {
     pub options: e_means::Options,
 }
 
-#[cfg(feature = "experimental")]
 impl Adapter for EMeans {
     type Instance = PointSet;
     type Cost = f64;
@@ -618,7 +608,6 @@ impl Adapter for EMeans {
     }
 }
 
-#[cfg(feature = "experimental")]
 impl PointsSolver for EMeans {
     type Certificate = EMeansCertificate;
 

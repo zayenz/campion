@@ -6,9 +6,7 @@ use campion_clustering::formats::{Pmed, read_labels, read_points, write_pmed, wr
 use campion_clustering::generators::{
     GaussianMixture, LineClusters, line_clusters, noisy_gaussian_mixture, random_dissimilarity,
 };
-#[cfg(feature = "clustering-experimental")]
-use campion_clustering::runner::EMeansCertificate;
-use campion_clustering::runner::{KMeansCertificate, MiniBatchCertificate, PointSet};
+use campion_clustering::runner::{EMeansCertificate, KMeansCertificate, MiniBatchCertificate, PointSet};
 use campion_clustering::{Coordinate, Points, PointsView};
 use serde::{Deserialize, Serialize};
 
@@ -223,7 +221,6 @@ impl Labelled for MiniBatchCertificate {
     }
 }
 
-#[cfg(feature = "clustering-experimental")]
 impl Labelled for EMeansCertificate {
     fn labels(&self) -> &[usize] {
         &self.clustering.labels
@@ -290,7 +287,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "clustering-experimental")]
     fn the_e_means_manifest_holds_checked_results() {
         assert_clustering_manifest_holds("clustering-e-means", crate::e_means_adapter, |_, _, _| {});
     }

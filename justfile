@@ -27,15 +27,11 @@ fmt: python-env
     uv run --locked --no-sync ruff format bindings/python
     {{ cpp_sources }} | xargs uv run --locked --no-sync clang-format -i
 
-# Check the Rust workspace: format, Clippy, tests and docs, with the command and bench also built with experimental clustering.
+# Check the Rust workspace: format, Clippy, tests and docs.
 rust:
     cargo fmt --all -- --check
     cargo clippy --workspace --all-targets --locked -- -D warnings
     cargo test --workspace --locked
-    cargo clippy -p campion-cli -p campion-bench --all-targets --locked --features campion-cli/clustering-experimental,campion-bench/clustering-experimental -- -D warnings
-    # Only clustering changes with this feature. The workspace run covers the other families.
-    cargo test -p campion-cli --locked --features clustering-experimental --test clustering
-    cargo test -p campion-bench --locked --features clustering-experimental --bin campion-bench -- clustering e_means
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 
 # Test the Rust workspace with the minimum supported Rust version.
@@ -121,12 +117,12 @@ crosscheck-toulbar2 *arguments:
 
 # Compare Campion's e-means with Faiss's NumpyEmeans on SIFT and DEEP subsets by their median nearest-final-centroid SSE over seeds.
 crosscheck-emeans *options:
-    cargo build --release --locked -p campion-cli --features clustering-experimental
+    cargo build --release --locked -p campion-cli
     uv run --locked --isolated --only-group emeans python benchmarks/emeans_crosscheck.py target/release/campion {{ options }}
 
 # Measure e-means's epochs and time to reach Lloyd@25's SSE on SIFT and DEEP subsets, with mini-batch on the same epochs.
 emeans-evidence *options:
-    cargo build --release --locked -p campion-cli --features clustering-experimental
+    cargo build --release --locked -p campion-cli
     uv run --locked --isolated --only-group emeans python benchmarks/emeans_evidence.py target/release/campion {{ options }}
 
 # Measure toulbar2's defaults and bare search on a manifest's fetched instances, one JSON line per run.

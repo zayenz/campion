@@ -1,16 +1,15 @@
-//! e-means: its option checks, its stopping rules, revival by dimension, and its SSE
-//! against Lloyd's on a fixed corpus of Gaussian mixtures.
-
-#![cfg(feature = "experimental")]
+//! e-means: its option checks, its stopping rules, revival by dimension, its cost
+//! against the oracle's optimum, and its SSE against Lloyd's on a fixed corpus of Gaussian
+//! mixtures.
 
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-use campion_clustering::experimental::e_means::{self, BatchSize, Epochs, OptionsError, PeakStep, Training};
-use campion_clustering::generators::{GaussianMixture, gaussian_mixture};
+use campion_clustering::e_means::{self, BatchSize, Epochs, OptionsError, PeakStep, Training};
+use campion_clustering::generators::{GaussianMixture, gaussian_mixture, uniform_points};
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::kmeans::{FinalPass, Instance};
-use campion_clustering::{Points, lloyd};
+use campion_clustering::{Points, brute_force, lloyd};
 use campion_core::{Limits, SolutionChecker, Status};
 
 fn options(seed: u64, epochs: f64, batch_size: usize, peak_step: f64) -> e_means::Options {
@@ -145,6 +144,28 @@ fn revival_runs_only_above_two_dimensions() {
         centroids[3] > 1.0 && centroids[4] < 1.0 && centroids[5] > 1.0,
         "{centroids:?}"
     );
+}
+
+#[test]
+fn no_result_beats_the_oracle() {
+    // Three dimensions, where revival is on.
+    for seed in 0..20 {
+        let points = uniform_points::<f64>(8, 3, -1.0..1.0, seed).unwrap();
+        for clusters in 1..=4 {
+            let instance = Instance::new(points.view(), clusters).unwrap();
+            let oracle = brute_force::solve(&instance, Limits::default()).unwrap();
+            let optimum = oracle.outcome.solution().unwrap().cost();
+            let run = e_means::solve(&instance, options(seed, 3.0, 2, 0.5), Limits::default()).unwrap();
+            assert_eq!(run.report.outcome.status(), Status::Feasible);
+            let solution = run.report.outcome.solution().unwrap();
+            assert_eq!(instance.check(solution), Ok(()));
+            let cost = solution.cost();
+            assert!(
+                cost >= optimum,
+                "seed {seed}, k = {clusters}: {cost} is below {optimum}"
+            );
+        }
+    }
 }
 
 /// One mixture of the corpus, and e-means's SSE relative to Lloyd@25's for each seed.

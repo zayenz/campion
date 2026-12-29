@@ -10,7 +10,7 @@ gates).
 
 Add `campion-clustering`, a family crate for partitioning points or objects
 into clusters. It covers k-means, k-medoids, k-center, DBSCAN and hierarchical
-linkage, and the recent e-means mini-batch method as an experimental algorithm.
+linkage, and the recent e-means mini-batch method.
 
 Observable success:
 
@@ -27,8 +27,8 @@ Observable success:
 - With the `parallel` feature, the k-means assignment step runs on rayon and
   gives bit-identical results to the serial build.
 - The classic algorithms reach preview: a command, manifests with recorded
-  results, documentation pages and bindings. e-means stays experimental until
-  its measurements are in, and a later decision promotes it.
+  results, documentation pages and bindings. e-means is at preview
+  too, for the regime measured in `clustering-011`, without bindings so far.
 
 ## Boundaries and non-goals
 
@@ -108,7 +108,7 @@ Observable success:
     computations. Tests compare it with Lloyd step by step.
   - Mini-batch (Sculley 2010): per-centre step 1/count, a fixed batch size and
     an iteration limit.
-  - e-means (experimental): follows Faiss's reference code. Read
+  - e-means: follows Faiss's reference code. Read
     [background/e-means.md](background/e-means.md) before implementing or
     measuring it. Its scaling laws give B and α₀ by default; callers may set
     both, and small tests must.
@@ -207,12 +207,14 @@ Observable success:
     assignment is only ever a separate opt-in experiment with its own accuracy
     checks. Elkan and Yinyang bounds wait until pruning counters justify their
     memory.
-  - e-means promotion is the owner's decision on the measured 100,000-point
-    regime (`clustering-011`); a million-point grid is not the next gate.
-- **e-means evidence.** e-means is promoted only on measured evidence:
-  epochs and wall time to match Lloyd@25's SSE on SIFT and DEEP subsets, over
-  several seeds, plus an opt-in Tier 2 comparison of SSE with Faiss's
-  `NumpyEmeans` through a new `emeans` Python dependency group (`faiss-cpu`).
+- **e-means at preview** (user decision, 2026-12-29). e-means is promoted to
+  preview for the measured regime (`clustering-029`): n = 100,000 and k = 4096
+  on SIFT and DEEP subsets. The evidence (`clustering-011`) is the epochs and
+  wall time to match Lloyd@25's SSE over five seeds, and an opt-in Tier 2
+  comparison of SSE with Faiss's `NumpyEmeans` through the `emeans` Python
+  dependency group (`faiss-cpu`). Its limits: no other size was measured, the
+  seconds come from a heavily loaded machine, and Faiss was 5 to 11 times
+  faster. `docs/algorithms/clustering-e-means.md` holds the figures.
 - **Cross-checks.** `just crosscheck` gains scikit-learn (k-means,
   mini-batch k-means, DBSCAN) and SciPy (linkage) comparisons on generated
   instances. k-means comparisons use fixed initial centroids, so Lloyd's
@@ -225,8 +227,9 @@ Observable success:
   classic algorithms live at their public module paths and enter
   `algorithms.toml` when they land; until `promote`, the crate has
   `publish = false` and the facade's `clustering` feature is off by default.
-  e-means alone lives in `experimental::`, behind the `experimental` feature,
-  and stays there after the others are promoted.
+  e-means started in `experimental::`, behind an `experimental` feature, and
+  moved to `campion_clustering::e_means` on promotion. The crate no longer has
+  that module or feature.
 - **Zero-copy input.** Solver entry points accept validated borrowed
   row-major coordinates as well as owned `Points`, so the Python binding can
   solve straight from a NumPy buffer.

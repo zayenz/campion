@@ -2,9 +2,9 @@
 `just emeans-evidence`.
 
 Usage: python emeans_evidence.py CAMPION [--dataset sift|deep]... [--rows N] [-k K]
-[--epochs T,T,...] [--seeds S] [--minibatch-size B]. CAMPION must be built with
-`clustering-experimental`. The recipe runs the script with the optional `emeans`
-dependency group; the data and the evaluation come from `emeans_crosscheck.py`.
+[--epochs T,T,...] [--seeds S] [--minibatch-size B]. The recipe runs the script with the
+optional `emeans` dependency group; the data and the evaluation come from
+`emeans_crosscheck.py`.
 
 For each dataset and seed, with uniform seeding, so that every method starts from the
 same centres for a seed:
@@ -63,7 +63,7 @@ class Run:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Measure e-means against Lloyd@25 and mini-batch.")
-    parser.add_argument("campion", help="the campion binary, built with clustering-experimental")
+    parser.add_argument("campion", help="the campion binary")
     parser.add_argument("--dataset", choices=DATASETS, action="append", dest="datasets")
     parser.add_argument("--rows", type=int, default=100_000, help="training rows, the first of the base file")
     parser.add_argument("-k", type=int, default=4096, help="clusters")

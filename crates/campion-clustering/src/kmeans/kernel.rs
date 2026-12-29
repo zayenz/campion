@@ -416,7 +416,6 @@ impl ClusterSums {
     /// Sums the points `rows` of `points`, with `labels` their clusters, each below
     /// `clusters`, in chunks of [`CHUNK_POINTS`] rows, so that the same rows and labels
     /// give the same bits whatever the threads.
-    #[cfg(feature = "experimental")]
     pub(crate) fn of_rows<T: Coordinate>(
         points: PointsView<'_, T>,
         rows: &[usize],
@@ -479,7 +478,6 @@ impl ClusterSums {
     }
 
     /// Returns the coordinate sums of the cluster `label`.
-    #[cfg(feature = "experimental")]
     pub(crate) fn sum(&self, label: usize) -> &[f64] {
         let dimension = self.sums.len() / self.sizes.len();
         &self.sums[label * dimension..(label + 1) * dimension]
