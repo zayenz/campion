@@ -3,11 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use campion_graph::generators::{
-    GeneratorError, RandomBipartite, complete, cycle, directed_gnm, fill_weights, gnm, grid, grid_digraph,
-    grid_network, k_tree, partial_k_tree, path, point_distances, product_costs, random_bipartite, random_chordal,
-    random_dag, random_tree, ring_of_cliques, rooted_gnm, series_parallel, star,
+    GeneratorError, RandomBipartite, barabasi_albert, complete, cube, cycle, directed_gnm, dodecahedron, fill_weights,
+    gnm, grid, grid_digraph, grid_network, havel_hakimi, heawood, icosahedron, k_tree, octahedron, partial_k_tree,
+    path, petersen, point_distances, product_costs, random_bipartite, random_chordal, random_dag, random_regular,
+    random_tree, ring_of_cliques, rooted_gnm, series_parallel, star, tetrahedron,
 };
-use campion_graph::{Digraph, Graph, NodeId, components, directed_bfs, two_colour};
+use campion_graph::{Digraph, Graph, NodeId, bfs, components, directed_bfs, two_colour};
 use campion_testkit::property_config;
 use proptest::prelude::*;
 
@@ -130,6 +131,60 @@ fn random_families_pin_their_output_exactly() {
     assert_eq!(
         pairs_of(&random_tree(7, 42).unwrap()),
         [(0, 1), (1, 2), (0, 3), (0, 4), (0, 5), (0, 6)]
+    );
+    assert_eq!(
+        pairs_of(&barabasi_albert(8, 2, 42).unwrap()),
+        [
+            (0, 2),
+            (1, 2),
+            (1, 3),
+            (2, 3),
+            (1, 4),
+            (2, 4),
+            (1, 5),
+            (2, 5),
+            (2, 6),
+            (3, 6),
+            (2, 7),
+            (3, 7)
+        ]
+    );
+    assert_eq!(
+        pairs_of(&random_regular(8, 3, 42).unwrap()),
+        [
+            (0, 3),
+            (0, 5),
+            (0, 7),
+            (1, 2),
+            (1, 3),
+            (1, 7),
+            (2, 4),
+            (2, 5),
+            (3, 6),
+            (4, 6),
+            (4, 7),
+            (5, 6)
+        ]
+    );
+    // This one is made from its missing edges.
+    assert_eq!(
+        pairs_of(&random_regular(7, 4, 42).unwrap()),
+        [
+            (0, 3),
+            (0, 4),
+            (0, 5),
+            (0, 6),
+            (1, 3),
+            (1, 4),
+            (1, 5),
+            (1, 6),
+            (2, 3),
+            (2, 4),
+            (2, 5),
+            (2, 6),
+            (3, 6),
+            (4, 5)
+        ]
     );
 
     let mut weights = [0; 6];
@@ -823,5 +878,214 @@ proptest! {
 
         prop_assert!(is_simple(&graph));
         prop_assert_eq!(reduce_series_parallel(&graph), BTreeSet::from([(0, 1)]));
+    }
+}
+
+fn degrees_of(graph: &Graph) -> Vec<u32> {
+    (0..graph.node_count())
+        .map(|node| graph.neighbours(NodeId::new(node)).len() as u32)
+        .collect()
+}
+
+#[test]
+fn named_graphs_have_their_known_distances() {
+    // How many nodes lie at each distance from every node. The second entry is the degree.
+    let cases: [(&str, Graph, u32, &[usize]); 7] = [
+        ("Petersen", petersen(), 15, &[1, 3, 6]),
+        ("Heawood", heawood(), 21, &[1, 3, 6, 4]),
+        ("tetrahedron", tetrahedron(), 6, &[1, 3]),
+        ("cube", cube(), 12, &[1, 3, 3, 1]),
+        ("octahedron", octahedron(), 12, &[1, 4, 1]),
+        ("dodecahedron", dodecahedron(), 30, &[1, 3, 6, 6, 3, 1]),
+        ("icosahedron", icosahedron(), 30, &[1, 5, 5, 1]),
+    ];
+    for (name, graph, edges, nodes_at_distance) in cases {
+        assert_eq!(graph.edge_count(), edges, "{name}");
+        assert!(is_simple(&graph), "{name}");
+        assert_eq!(
+            degrees_of(&graph),
+            vec![nodes_at_distance[1] as u32; nodes_at_distance.iter().sum()],
+            "{name}"
+        );
+        for source in (0..graph.node_count()).map(NodeId::new) {
+            let mut counts = vec![0; nodes_at_distance.len()];
+            for level in bfs(&graph, source).levels {
+                counts[level.expect("every named graph is connected") as usize] += 1;
+            }
+            assert_eq!(counts, nodes_at_distance, "{name} from {source:?}");
+        }
+    }
+}
+
+#[test]
+fn barabasi_albert_refuses_too_few_nodes_and_too_many_edges() {
+    assert_eq!(
+        barabasi_albert(3, 3, 1).unwrap_err(),
+        GeneratorError::TooFewNodes {
+            requested: 3,
+            minimum: 4
+        }
+    );
+    assert_eq!(
+        barabasi_albert(u32::MAX, 1, 1).unwrap_err(),
+        GeneratorError::TooManyEdges {
+            requested: u64::from(u32::MAX) - 1,
+            limit: EDGE_LIMIT
+        }
+    );
+    assert_eq!(barabasi_albert(5, 0, 1).unwrap().edge_count(), 0);
+}
+
+#[test]
+fn barabasi_albert_prefers_nodes_of_high_degree() {
+    // The first three nodes make a path. Its middle has two of the four edge ends, so node
+    // 3 joins it in half of all graphs, where a uniform choice would give a third.
+    let joins_middle = |seed: &u64| {
+        let graph = barabasi_albert(4, 1, *seed).unwrap();
+        degrees_of(&graph).contains(&3)
+    };
+    let count = (0..4000).filter(joins_middle).count();
+
+    assert!((1850..=2150).contains(&count), "{count}");
+}
+
+#[test]
+fn random_regular_gives_every_degree_that_exists() {
+    // Up to 16 nodes, this covers every degree, up to the complete graph.
+    for nodes in 0..=16 {
+        for degree in 0..nodes + 2 {
+            let result = random_regular(nodes, degree, 5);
+            if nodes > 0 && (degree >= nodes || nodes * degree % 2 == 1) {
+                assert_eq!(result, Err(GeneratorError::NotGraphical), "{nodes} nodes of {degree}");
+                continue;
+            }
+            let graph = result.unwrap();
+            assert!(is_simple(&graph), "{nodes} nodes of {degree}");
+            assert_eq!(degrees_of(&graph), vec![degree; nodes as usize]);
+        }
+    }
+    assert_eq!(random_regular(9, 8, 1).unwrap(), complete(9).unwrap());
+    assert_eq!(
+        random_regular(u32::MAX - 1, 3, 1).unwrap_err(),
+        GeneratorError::TooManyEdges {
+            requested: u64::from(u32::MAX - 1) * 3 / 2,
+            limit: EDGE_LIMIT
+        }
+    );
+}
+
+#[test]
+fn random_regular_reaches_every_small_graph_about_equally_often() {
+    // There are 70 graphs on six nodes of degree 2, and as many of degree 3, which are
+    // made from them. So 7,000 seeds give each about 100, with a standard deviation of 10.
+    for degree in [2, 3] {
+        let mut counts = BTreeMap::new();
+        for seed in 0..7000 {
+            *counts
+                .entry(pairs_of(&random_regular(6, degree, seed).unwrap()))
+                .or_insert(0) += 1;
+        }
+
+        assert_eq!(counts.len(), 70);
+        assert!(counts.values().all(|&count| (50..=150).contains(&count)), "{counts:?}");
+    }
+}
+
+#[test]
+fn growth_and_switches_follow_their_seed() {
+    assert_ne!(barabasi_albert(30, 3, 1).unwrap(), barabasi_albert(30, 3, 2).unwrap());
+    assert_ne!(random_regular(30, 4, 1).unwrap(), random_regular(30, 4, 2).unwrap());
+    assert_ne!(random_regular(30, 25, 1).unwrap(), random_regular(30, 25, 2).unwrap());
+}
+
+/// The Erdős-Gallai test: an even sum, and for each k the k largest degrees need no more
+/// ends than they have among themselves and at the other nodes.
+fn is_graphical(degrees: &[u32]) -> bool {
+    let mut sorted = degrees.to_vec();
+    sorted.sort_unstable_by(|first, second| second.cmp(first));
+    let has_room = |k: usize| {
+        let needed: u32 = sorted[..k].iter().sum();
+        let from_others: u32 = sorted[k..].iter().map(|&degree| degree.min(k as u32)).sum();
+        needed <= (k * (k - 1)) as u32 + from_others
+    };
+    sorted.iter().sum::<u32>() % 2 == 0 && (1..=sorted.len()).all(has_room)
+}
+
+fn check_havel_hakimi(degrees: &[u32]) {
+    let result = havel_hakimi(degrees);
+    if is_graphical(degrees) {
+        let graph = result.unwrap();
+        assert!(is_simple(&graph), "{degrees:?}");
+        assert_eq!(degrees_of(&graph), degrees);
+        assert_eq!(graph, havel_hakimi(degrees).unwrap());
+    } else {
+        assert_eq!(result, Err(GeneratorError::NotGraphical), "{degrees:?}");
+    }
+}
+
+#[test]
+fn havel_hakimi_agrees_with_erdos_gallai_on_every_short_sequence() {
+    // Every sequence of up to five degrees from 0 to 5, so some reach the node count.
+    for length in 0..=5 {
+        for code in 0..6_u32.pow(length) {
+            let degrees: Vec<u32> = (0..length).map(|place| code / 6_u32.pow(place) % 6).collect();
+            check_havel_hakimi(&degrees);
+        }
+    }
+}
+
+#[test]
+fn havel_hakimi_joins_the_neediest_nodes_first() {
+    assert_eq!(
+        pairs_of(&havel_hakimi(&[1, 3, 2, 2, 0]).unwrap()),
+        [(1, 2), (1, 3), (1, 0), (2, 3)]
+    );
+    assert_eq!(
+        havel_hakimi(&[u32::MAX, u32::MAX]),
+        Err(GeneratorError::TooManyEdges {
+            requested: u64::from(u32::MAX),
+            limit: EDGE_LIMIT
+        })
+    );
+}
+
+proptest! {
+    #![proptest_config(property_config())]
+
+    #[test]
+    fn a_barabasi_albert_graph_joins_each_later_node_to_distinct_earlier_ones(
+        attachments in 1..8_u32,
+        later_nodes in 1..60_u32,
+        seed: u64,
+    ) {
+        let nodes = attachments + later_nodes;
+        let graph = barabasi_albert(nodes, attachments, seed).unwrap();
+
+        prop_assert_eq!((graph.node_count(), graph.edge_count()), (nodes, later_nodes * attachments));
+        prop_assert!(is_simple(&graph));
+        prop_assert!(is_connected(&graph));
+        for (index, (earlier, later)) in pairs_of(&graph).into_iter().enumerate() {
+            prop_assert!(earlier < later);
+            prop_assert_eq!(later, attachments + index as u32 / attachments);
+        }
+        prop_assert_eq!(&graph, &barabasi_albert(nodes, attachments, seed).unwrap());
+    }
+
+    #[test]
+    fn a_random_regular_graph_is_simple_with_every_degree_equal(
+        (nodes, degree) in (1..40_u32).prop_flat_map(|nodes| (Just(nodes), 0..nodes)),
+        seed: u64,
+    ) {
+        prop_assume!(nodes * degree % 2 == 0);
+        let graph = random_regular(nodes, degree, seed).unwrap();
+
+        prop_assert!(is_simple(&graph));
+        prop_assert_eq!(degrees_of(&graph), vec![degree; nodes as usize]);
+        prop_assert_eq!(&graph, &random_regular(nodes, degree, seed).unwrap());
+    }
+
+    #[test]
+    fn havel_hakimi_agrees_with_erdos_gallai(degrees in proptest::collection::vec(0..12_u32, 0..30)) {
+        check_havel_hakimi(&degrees);
     }
 }

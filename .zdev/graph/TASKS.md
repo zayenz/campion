@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 104
-- Ready: 5
+- Ready: 4
 - Blocked: 3
-- Done: 96
+- Done: 97
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -97,7 +97,7 @@
 | [graph-086](tasks/086-add-the-1-tree-and-wilson-s-random-spanning-tree.md) | Add the 1-tree and Wilson's random spanning tree | done | — |
 | [graph-087](tasks/087-add-lowest-common-ancestors-and-tree-isomorphism.md) | Add lowest common ancestors and tree isomorphism | done | — |
 | [graph-088](tasks/088-add-treewidth-lower-bounds.md) | Add the minor-min-width treewidth lower bound | done | graph-041, graph-044 |
-| [graph-089](tasks/089-add-barab-si-albert-random-regular-named-and-degree-sequence.md) | Add Barabási-Albert, random regular, named and degree-sequence generators | ready | — |
+| [graph-089](tasks/089-add-barab-si-albert-random-regular-named-and-degree-sequence.md) | Add Barabási-Albert, random regular, named and degree-sequence generators | done | — |
 | [graph-090](tasks/090-split-the-oracle-and-runner-files-by-problem-group.md) | Split the oracle and runner files by problem group | done | — |
 | [graph-091](tasks/091-decompose-under-a-view-without-allocating.md) | Decompose under a view without allocating | done | — |
 | [graph-092](tasks/092-return-a-hall-set-when-a-bipartite-matching-leaves-a-left-no.md) | Return a Hall set when a bipartite matching leaves a left node free | done | — |

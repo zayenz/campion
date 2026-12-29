@@ -12,14 +12,16 @@
 //! two nodes, but no parallel ones. A
 //! request that no graph can satisfy is a
 //! [`GeneratorError`]. Zero nodes give an empty graph, except for [`k_tree`],
-//! [`partial_k_tree`] and [`series_parallel`], which need more.
+//! [`partial_k_tree`], [`series_parallel`] and [`barabasi_albert`], which need more.
 //!
 //! [`k_tree`], [`partial_k_tree`], [`random_chordal`] and [`series_parallel`] give
 //! graphs of known treewidth, as oracles for elimination orders and tree
 //! decompositions. [`random_walk`] and [`directed_random_walk`] give graphs with a known
 //! Euler trail. [`planted_two_sat`] gives satisfiable 2-SAT formulas with an
 //! assignment that satisfies them, and [`planted_circulation`] feasible circulation
-//! instances with a flow that meets them.
+//! instances with a flow that meets them. [`petersen`], [`heawood`] and the five Platonic
+//! graphs from [`tetrahedron`] to [`icosahedron`] are fixed, as small cases with known
+//! invariants.
 //!
 //! ```
 //! use campion_graph::generators::{fill_weights, gnm};
@@ -34,7 +36,8 @@
 //! # Ok::<(), campion_graph::generators::GeneratorError>(())
 //! ```
 
-use std::collections::BTreeSet;
+use std::cmp::Reverse;
+use std::collections::{BTreeSet, BinaryHeap};
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::ops::RangeInclusive;
@@ -218,6 +221,107 @@ pub fn ring_of_cliques(cliques: u32, clique_size: u32, bridges: u32, seed: u64) 
     Ok(Graph::from_ends(nodes, ends))
 }
 
+/// Returns the Petersen graph, 10 nodes of degree 3 and girth 5.
+///
+/// Nodes 0 to 4 form the outer cycle, and node `i + 5` joins node `i` and the inner
+/// nodes two steps from it. For each `i`, the outer edge comes first, then the spoke,
+/// then the inner edge.
+pub fn petersen() -> Graph {
+    generalised_petersen(5, 2)
+}
+
+/// Returns the Heawood graph, 14 nodes of degree 3 and girth 6, the incidence graph of
+/// the Fano plane.
+///
+/// It is the cycle through the nodes in id order, with a chord from each even node to
+/// the node five further on. For each node, its cycle edge comes first, then its chord.
+pub fn heawood() -> Graph {
+    let mut ends = Vec::with_capacity(21);
+    for node in 0..14 {
+        ends.push(edge(node, (node + 1) % 14));
+        if node % 2 == 0 {
+            ends.push(edge(node, (node + 5) % 14));
+        }
+    }
+    Graph::from_ends(14, ends)
+}
+
+/// Returns the graph of the tetrahedron, 4 nodes of degree 3, with its edges in the
+/// order of [`complete`].
+pub fn tetrahedron() -> Graph {
+    Graph::from_ends(4, clique_ends(4))
+}
+
+/// Returns the graph of the cube, 8 nodes of degree 3.
+///
+/// Nodes 0 to 3 form one face, and node `i + 4` is opposite node `i` on the other face.
+/// For each `i`, the edge of the first face comes first, then the edge between the
+/// faces, then the edge of the second face.
+pub fn cube() -> Graph {
+    generalised_petersen(4, 1)
+}
+
+/// Returns the graph of the octahedron, 6 nodes of degree 4.
+///
+/// Nodes `i` and `i + 3` are opposite corners, and every other pair of nodes is an edge,
+/// in the order of [`complete`].
+pub fn octahedron() -> Graph {
+    let mut ends = clique_ends(6);
+    ends.retain(|[first, second]| first.index() + 3 != second.index());
+    Graph::from_ends(6, ends)
+}
+
+/// Returns the graph of the dodecahedron, 20 nodes of degree 3.
+///
+/// Nodes 0 to 9 form a cycle, and node `i + 10` joins node `i` and the nodes from 10 up
+/// that are two steps from it. For each `i`, the edge of the cycle comes first, then the
+/// edge from `i` to `i + 10`, then the edge from `i + 10`.
+pub fn dodecahedron() -> Graph {
+    generalised_petersen(10, 2)
+}
+
+/// Returns the graph of the icosahedron, 12 nodes of degree 5.
+///
+/// Node 0 joins the ring of nodes 1 to 5, node 11 the ring of nodes 6 to 10, and each
+/// node `i` of the first ring joins two neighbours on the second, node `i + 5` and the
+/// one after it. For each `i`, the edges are those from node 0 to `i`, along the first
+/// ring, the two between the rings, along the second ring and from `i + 5` to node 11.
+pub fn icosahedron() -> Graph {
+    let ends = (0..5)
+        .flat_map(|position| {
+            let next = (position + 1) % 5;
+            let (upper, next_upper) = (1 + position, 1 + next);
+            let (lower, next_lower) = (6 + position, 6 + next);
+            [
+                edge(0, upper),
+                edge(upper, next_upper),
+                edge(upper, lower),
+                edge(upper, next_lower),
+                edge(lower, next_lower),
+                edge(lower, 11),
+            ]
+        })
+        .collect();
+    Graph::from_ends(12, ends)
+}
+
+/// Returns a cycle of `rungs` nodes, each joined by a rung to its own inner node, with
+/// inner nodes `step` apart joined to each other. It is simple when `rungs` is at least 3
+/// and `step` lies strictly between zero and half of `rungs`.
+fn generalised_petersen(rungs: u32, step: u32) -> Graph {
+    let ends = (0..rungs)
+        .flat_map(|outer| {
+            let inner = rungs + outer;
+            [
+                edge(outer, (outer + 1) % rungs),
+                edge(outer, inner),
+                edge(inner, rungs + (outer + step) % rungs),
+            ]
+        })
+        .collect();
+    Graph::from_ends(2 * rungs, ends)
+}
+
 /// Generates a random recursive tree: each node after the first joins an
 /// earlier node chosen uniformly. Edge `e` is `[parent, e + 1]`.
 ///
@@ -229,6 +333,37 @@ pub fn random_tree(nodes: u32, seed: u64) -> Result<Graph, GeneratorError> {
     let ends = (1..nodes)
         .map(|node| edge(random.below(u64::from(node)) as u32, node))
         .collect();
+    Ok(Graph::from_ends(nodes, ends))
+}
+
+/// Generates a Barabási-Albert graph, which grows by preferential attachment: each node
+/// from node `attachments` on joins `attachments` distinct earlier nodes.
+///
+/// The first of them joins every earlier node, which makes a star. Each later node draws
+/// its neighbours one at a time, an earlier node with probability proportional to its
+/// degree before this node arrived, and draws again when it repeats one. The graph has
+/// `(nodes - attachments) * attachments` edges and is connected unless `attachments` is
+/// zero. Each edge has its lower end first, and edges are sorted by higher end, then
+/// lower.
+///
+/// Returns [`GeneratorError::TooFewNodes`] if `nodes` is at most `attachments`.
+pub fn barabasi_albert(nodes: u32, attachments: u32, seed: u64) -> Result<Graph, GeneratorError> {
+    check_node_count(nodes, u64::from(attachments) + 1)?;
+    let edges = u64::from(nodes - attachments) * u64::from(attachments);
+    check_edge_count(edges, EDGE_LIMIT)?;
+    let mut random = SplitMix64::new(seed);
+    let mut ends = Vec::with_capacity(edges as usize);
+    ends.extend((0..attachments).map(|neighbour| edge(neighbour, attachments)));
+    for node in attachments + 1..nodes {
+        let mut neighbours = BTreeSet::new();
+        while neighbours.len() < attachments as usize {
+            // A node is an end of as many edges as its degree, so a uniform end is a
+            // node drawn in proportion to its degree.
+            let end = random.below(2 * ends.len() as u64) as usize;
+            neighbours.insert(ends[end / 2][end % 2]);
+        }
+        ends.extend(neighbours.into_iter().map(|neighbour| [neighbour, NodeId::new(node)]));
+    }
     Ok(Graph::from_ends(nodes, ends))
 }
 
@@ -354,6 +489,175 @@ pub fn series_parallel(nodes: u32, seed: u64) -> Result<Graph, GeneratorError> {
 /// of pairs of nodes. A dense request costs no more per edge than a sparse one.
 pub fn gnm(nodes: u32, edges: u32, seed: u64) -> Result<Graph, GeneratorError> {
     Ok(Graph::from_ends(nodes, random_ascending_pairs(nodes, edges, seed)?))
+}
+
+/// Generates a random simple graph in which every node has degree `degree`.
+///
+/// It takes a fixed regular graph and proposes 20 random switches per edge. A switch
+/// replaces two edges `u-v` and `x-y` by `u-y` and `x-v`, and is made only if the graph
+/// stays simple. If `degree` is above half of `nodes - 1`, it does this to the graph of
+/// the missing edges, where more proposals succeed. The work is fixed by `nodes` and
+/// `degree`, so every valid request ends, up to the complete graph.
+///
+/// The distribution is not exactly uniform over the simple regular graphs. Uniform is the
+/// limit as the number of proposals grows, and nothing is proved here about how close this
+/// fixed number comes to it.
+///
+/// Each edge has its lower end first, and edges are sorted by lower end, then higher.
+/// With `s` the smaller of `degree` and `nodes - 1 - degree`, the time is
+/// O(`nodes * s * s`), and O(`nodes * nodes * log s`) more for a graph made from its
+/// missing edges.
+///
+/// Returns [`GeneratorError::NotGraphical`] if `degree` is not below a nonzero `nodes`,
+/// or if both are odd.
+pub fn random_regular(nodes: u32, degree: u32, seed: u64) -> Result<Graph, GeneratorError> {
+    if nodes == 0 {
+        return Ok(Graph::from_ends(0, Vec::new()));
+    }
+    if degree >= nodes || (nodes % 2 == 1 && degree % 2 == 1) {
+        return Err(GeneratorError::NotGraphical);
+    }
+    let edges = u64::from(nodes) * u64::from(degree) / 2;
+    check_edge_count(edges, EDGE_LIMIT)?;
+
+    let missing_degree = nodes - 1 - degree;
+    let is_complement = missing_degree < degree;
+    let mut adjacency = RegularAdjacency::circulant(nodes, degree.min(missing_degree));
+    adjacency.propose_switches(&mut SplitMix64::new(seed));
+
+    let mut ends = Vec::with_capacity(edges as usize);
+    for lower in 0..nodes {
+        let neighbours = adjacency.neighbours_mut(lower);
+        neighbours.sort_unstable();
+        if is_complement {
+            let is_missing = |higher: &u32| neighbours.binary_search(higher).is_ok();
+            ends.extend(
+                (lower + 1..nodes)
+                    .filter(|higher| !is_missing(higher))
+                    .map(|higher| edge(lower, higher)),
+            );
+        } else {
+            let first_higher = neighbours.partition_point(|&neighbour| neighbour < lower);
+            ends.extend(neighbours[first_higher..].iter().map(|&higher| edge(lower, higher)));
+        }
+    }
+    Ok(Graph::from_ends(nodes, ends))
+}
+
+/// The switches that [`random_regular`] proposes per edge.
+const SWITCHES_PER_EDGE: u64 = 20;
+
+/// A simple regular graph under random switches. Every edge has a slot at each of its ends.
+struct RegularAdjacency {
+    degree: usize,
+    /// The neighbours of each node in turn, `degree` slots per node.
+    neighbours: Vec<u32>,
+}
+
+impl RegularAdjacency {
+    /// Joins each node to the nodes at distance up to `degree / 2` around a ring, and to
+    /// the opposite node if `degree` is odd. This needs `degree` below `nodes`, and
+    /// `nodes` even if `degree` is odd.
+    fn circulant(nodes: u32, degree: u32) -> Self {
+        let reach = degree / 2;
+        let opposite = (degree % 2 == 1).then_some(nodes / 2);
+        let offsets: Vec<u32> = (1..=reach).chain(opposite).chain(nodes - reach..nodes).collect();
+        let neighbours = (0..nodes)
+            .flat_map(|node| {
+                offsets
+                    .iter()
+                    .map(move |&offset| ((u64::from(node) + u64::from(offset)) % u64::from(nodes)) as u32)
+            })
+            .collect();
+        Self {
+            degree: degree as usize,
+            neighbours,
+        }
+    }
+
+    /// Proposes [`SWITCHES_PER_EDGE`] switches per edge, each of two slots drawn uniformly.
+    ///
+    /// A switch and its reverse are equally likely, and switches connect all simple graphs
+    /// of the same degrees, so the limit distribution is uniform.
+    fn propose_switches(&mut self, random: &mut SplitMix64) {
+        let slots = self.neighbours.len() as u64;
+        for _ in 0..slots / 2 * SWITCHES_PER_EDGE {
+            let first_slot = random.below(slots) as usize;
+            let second_slot = random.below(slots) as usize;
+            self.switch_if_simple(first_slot, second_slot);
+        }
+    }
+
+    /// Swaps the neighbours in two slots, unless that gives a self-loop or a parallel edge.
+    fn switch_if_simple(&mut self, first_slot: usize, second_slot: usize) {
+        let (first, second) = ((first_slot / self.degree) as u32, (second_slot / self.degree) as u32);
+        let (first_neighbour, second_neighbour) = (self.neighbours[first_slot], self.neighbours[second_slot]);
+        let can_join = |node: u32, other: u32| node != other && !self.neighbours(node).contains(&other);
+        if !can_join(first, second_neighbour) || !can_join(second, first_neighbour) {
+            return;
+        }
+        self.neighbours[first_slot] = second_neighbour;
+        self.neighbours[second_slot] = first_neighbour;
+        self.replace_neighbour(first_neighbour, first, second);
+        self.replace_neighbour(second_neighbour, second, first);
+    }
+
+    fn replace_neighbour(&mut self, node: u32, old: u32, new: u32) {
+        let slot = self
+            .neighbours_mut(node)
+            .iter_mut()
+            .find(|neighbour| **neighbour == old)
+            .expect("every edge has a slot at both of its ends");
+        *slot = new;
+    }
+
+    fn neighbours(&self, node: u32) -> &[u32] {
+        let start = node as usize * self.degree;
+        &self.neighbours[start..start + self.degree]
+    }
+
+    fn neighbours_mut(&mut self, node: u32) -> &mut [u32] {
+        let start = node as usize * self.degree;
+        &mut self.neighbours[start..start + self.degree]
+    }
+}
+
+/// Generates a simple graph in which node `i` has degree `degrees[i]`, by the
+/// Havel-Hakimi construction.
+///
+/// It repeatedly takes the node that needs the most edges and joins it to the nodes that
+/// need the most after it, preferring lower ids on ties. Each edge has the node taken
+/// first, and edges come in the order they are made. The graph is fixed by `degrees` and
+/// is not a random one of those degrees.
+///
+/// Returns [`GeneratorError::NotGraphical`] if no simple graph has these degrees,
+/// [`GeneratorError::TooManyNodes`] if there are more degrees than a `u32` can count, and
+/// [`GeneratorError::TooManyEdges`] if they add up to more than twice the edge limit.
+pub fn havel_hakimi(degrees: &[u32]) -> Result<Graph, GeneratorError> {
+    let requested = degrees.len() as u64;
+    let nodes = u32::try_from(requested).map_err(|_| GeneratorError::TooManyNodes { requested })?;
+    let edges = degrees.iter().map(|&degree| u64::from(degree)).sum::<u64>() / 2;
+    check_edge_count(edges, EDGE_LIMIT)?;
+
+    let mut ends = Vec::new();
+    // The nodes that still need edges, each with how many, so the neediest is on top.
+    let mut unfinished: BinaryHeap<(u32, Reverse<u32>)> = (0..nodes)
+        .map(|node| (degrees[node as usize], Reverse(node)))
+        .filter(|&(needed, _)| needed > 0)
+        .collect();
+    while let Some((needed, Reverse(node))) = unfinished.pop() {
+        if unfinished.len() < needed as usize {
+            return Err(GeneratorError::NotGraphical);
+        }
+        let neighbours: Vec<_> = (0..needed).filter_map(|_| unfinished.pop()).collect();
+        for (neighbour_needed, Reverse(neighbour)) in neighbours {
+            ends.push(edge(node, neighbour));
+            if neighbour_needed > 1 {
+                unfinished.push((neighbour_needed - 1, Reverse(neighbour)));
+            }
+        }
+    }
+    Ok(Graph::from_ends(nodes, ends))
 }
 
 /// Generates a simple directed graph drawn uniformly from those with `nodes`
@@ -648,6 +952,8 @@ pub enum GeneratorError {
     TooFewNodes { requested: u64, minimum: u64 },
     /// The graph would need `requested` edges, and it can have at most `limit`.
     TooManyEdges { requested: u64, limit: u64 },
+    /// No simple graph has the degrees asked for.
+    NotGraphical,
     /// A weight range holds no values, because `min` is above `max`.
     EmptyRange { min: i64, max: i64 },
     /// A formula would need `clauses` clauses but has no variables.
@@ -670,6 +976,7 @@ impl Display for GeneratorError {
             Self::TooManyEdges { requested, limit } => {
                 write!(formatter, "{requested} edges exceed the limit of {limit}")
             }
+            Self::NotGraphical => write!(formatter, "no simple graph has the degrees asked for"),
             Self::EmptyRange { min, max } => write!(formatter, "the weight range {min}..={max} is empty"),
             Self::NoVariables { clauses } => write!(formatter, "{clauses} clauses need at least one variable"),
             Self::Formula(error) => write!(formatter, "{error}"),
