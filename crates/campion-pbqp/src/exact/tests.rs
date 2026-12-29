@@ -262,8 +262,8 @@ fn solve_default<C: ExactCost + Copy>(instance: &Instance<C>, config: Config) ->
 
 /// Returns the certificate of the root bound of `solved`, a solve of
 /// `instance` under `config`, and checks that the bound is the certificate's.
-/// A solve without one must run RII or RM, or have ended at a root that
-/// failed.
+/// A solve without one must run RII or RM, have ended at a root that failed,
+/// or have proved the instance infeasible, an outcome that holds no bound.
 fn root_certificate<'a>(
     instance: &Instance<i64>,
     solved: &'a Solved<i64>,
@@ -271,12 +271,16 @@ fn root_certificate<'a>(
 ) -> Result<Option<&'a Certificate>, TestCaseError> {
     let Some(root) = solved.root_bound() else {
         if config.rii == Rii::Off && !config.rm {
-            prop_assert_eq!(solved.report.statistics.nodes, 1, "{:?}", config);
-            let outcome = &solved.report.outcome;
+            let ended_at_root = solved.report.statistics.nodes == 1;
             prop_assert!(
-                matches!(outcome, Outcome::Optimal { .. } | Outcome::Infeasible),
-                "{:?}",
-                config
+                match solved.report.outcome {
+                    Outcome::Optimal { .. } => ended_at_root,
+                    Outcome::Infeasible => true,
+                    Outcome::Feasible { .. } | Outcome::Unknown { .. } => false,
+                },
+                "{:?}: {:?}",
+                config,
+                solved.report
             );
         }
         return Ok(None);
