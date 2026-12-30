@@ -22,7 +22,7 @@ pbqp-131 gave `pbqp.dfs_bab_wdeg_edac` the root split; its rules are under "Comp
 
 ## Boundaries
 
-- Root split only: LAP with decomposition during search (`dds`) stays refused.
+- Root split only: LAP accepts decomposition during search (`dds`), which then has no effect below the root.
 - No new id. Solves whose root does not fall apart keep their node counts.
 - Proof mode and the solves that pbqp-131 leaves unsplit stay as they are.
 
