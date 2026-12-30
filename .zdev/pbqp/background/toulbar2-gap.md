@@ -3015,3 +3015,332 @@ python3 $E/summarize.py "$PWD" $E
 
 The scripts hard-code the worktree and evidence paths at their top. Edit
 them to run elsewhere.
+
+## 13. The S5b contenders against the default and toulbar2 (pbqp-089)
+
+**Question.** Which exact configuration should pbqp-090 promote after S5b, by
+the brief's ranking rule (D17) on the pairwise, compiler and layout tracks,
+and how much of the gap to toulbar2 does it close?
+
+**Answer.** `pbqp.dfs_bab_wdeg_edac_lap` wins under the rule. It is the only
+contender that proves all 30 compiler instances; the others and toulbar2
+prove 25. Its win rests on the compiler track alone, and it does not run on
+lexicographic costs.
+
+### Contenders and settings
+
+All are sequential, use dom/wdeg and take RN's solution as their seed.
+
+| Configuration | Adds to the default | Option values |
+|---|---|---|
+| `pbqp.dfs_bab_wdeg_edac` | – (the default) | EDAC, at most 10,000 existential repairs per run |
+| `pbqp.dfs_bab_wdeg_edac_lap` | The LAP clique bound (§11) | – |
+| `pbqp.dfs_bab_wdeg_edac_rii_root` | RII in the root's first propagation (§12) | `rii=root` |
+| `pbqp.dfs_bab_wdeg_edac_rii` | RII at every node | `rii=on` |
+| `pbqp.dfs_bab_wdeg_vac` | VACε at the root and to a depth | `vac=depth:2:1000`: depth 2, costs scaled by 1000 |
+| `pbqp.dfs_bab_wdeg_edac_dds` | Splits components during search (pbqp-132) | – |
+
+toulbar2 is pytoulbar2 1.4.0.1 with `LcLevel = 4` and every other option at
+its default, as in [hard-track.md](hard-track.md) §1. It is a reference and
+is not ranked.
+
+### Provenance
+
+Measured on 29 December 2026, 18:50–22:58 local time (UTC+1), on the Apple M1
+Max with 64 GB and 10 cores, rustc 1.98.1, default release profile. Every
+record names commit `e8b6886d` with `dirty: false`; it is this task's change to
+the study script, which reached main as part of the pbqp-089 commit. The binary
+was built at `020a8b4a`; the commit between them changes no Rust code. The comparison rule
+was written down before the first timed run and did not change.
+
+Each solve was its own `campion-bench --solver` process on a one-entry
+manifest. The six contenders and toulbar2 ran back to back on each entry, one
+solve at a time, with the order rotated by one per entry, under the shared
+measurement lock. There was one round. The limit was 60 s: wall clock for
+Campion, CPU time for toulbar2, which has no other limit. Load therefore costs
+Campion search time and does not cost toulbar2 any, so their proved counts
+at the limit are not a like-for-like comparison.
+
+**Load.** Every figure below is **measured under load**. One-minute load
+averages of the sessions; the loads read before the individual Campion runs
+of the three tracks were 53–156:
+
+| Session | Local time | Load before | Load after |
+|---|---|---:|---:|
+| ranking tracks, first part | 18:50–19:15 | 97.19 | 103.71 |
+| ranking tracks, rest | 19:17–19:36 | 77.16 | 159.77 |
+| i128 and lexicographic layout | 19:37–19:38 | 161.89 | 170.03 |
+| CPU check of the misses, first part | 19:39–20:06 | 158.75 | 56.89 |
+| CPU check of the misses, rest | 20:06–20:16 | 57.40 | 30.77 |
+| hard track, first part | 20:59–21:24 | 159.74 | 130.50 |
+| hard track, second part | 21:24–21:52 | 139.49 | 130.92 |
+| hard track, third part | 21:52–22:19 | 142.21 | 197.39 |
+| hard track, fourth part | 22:20–22:45 | 199.73 | 180.51 |
+| hard track, last run | 22:57–22:58 | 158.33 | 156.46 |
+
+An earlier hard-track session was thrown away and the track rerun in full,
+because an edit to the brief during it made the records say `dirty: true`.
+
+### Per track
+
+Over every entry of each track. A refused entry counts as unproved at 120 s in
+PAR2 and has no nodes or root gap. The root gap is the mean of
+|best known − root bound| / max(|best known|, |root bound|). It leaves out the
+infeasible `uniform-32-2`. toulbar2's root bound is the one it reports after
+preprocessing. CPU is user and system time of the process, reading included.
+
+**Pairwise, 43 entries**
+
+| Configuration | Proved | PAR2 (s) | Root gap | Nodes | CPU (s) |
+|---|---:|---:|---:|---:|---:|
+| `pbqp.dfs_bab_wdeg_edac` | 43 | 1.13 | 25.34% | 357,222 | 27.8 |
+| `pbqp.dfs_bab_wdeg_edac_lap` | 43 | 1.22 | 24.94% | 357,193 | 27.4 |
+| `pbqp.dfs_bab_wdeg_edac_rii_root` | 42 | 3.09 | 22.29% | 356,833 | 27.3 |
+| `pbqp.dfs_bab_wdeg_edac_rii` | 43 | 1.17 | 22.29% | 293,635 | 32.3 |
+| `pbqp.dfs_bab_wdeg_vac` | 43 | 1.37 | 19.24% | 329,036 | 27.3 |
+| `pbqp.dfs_bab_wdeg_edac_dds` | 43 | 1.19 | 25.34% | 327,962 | 26.2 |
+| toulbar2 | 43 | 0.45 | 20.00% | 128,337 | 10.9 |
+
+**Compiler, 30 entries**
+
+| Configuration | Proved | PAR2 (s) | Root gap | Nodes | CPU (s) |
+|---|---:|---:|---:|---:|---:|
+| `pbqp.dfs_bab_wdeg_edac` | 25 | 20.17 | 8.88% | 7,305,642 | 190.3 |
+| `pbqp.dfs_bab_wdeg_edac_lap` | **30** | **0.74** | **0.01%** | 4,303 | 22.3 |
+| `pbqp.dfs_bab_wdeg_edac_rii_root` | 25 | 20.13 | 8.88% | 10,408,367 | 206.5 |
+| `pbqp.dfs_bab_wdeg_edac_rii` | 25 | 20.09 | 8.88% | 4,282,037 | 209.5 |
+| `pbqp.dfs_bab_wdeg_vac` | 25 | 20.16 | 8.88% | 4,687,115 | 175.6 |
+| `pbqp.dfs_bab_wdeg_edac_dds` | 25 | 20.22 | 8.88% | 7,963,344 | 163.7 |
+| toulbar2 | 25 | 20.09 | 8.88% | 6,243,863 | 313.1 |
+
+**Layout, 5 entries (i64)**
+
+| Configuration | Proved | PAR2 (s) | Root gap | Nodes | CPU (s) |
+|---|---:|---:|---:|---:|---:|
+| `pbqp.dfs_bab_wdeg_edac` | 5 | 0.52 | 0.00% | 164 | 1.6 |
+| `pbqp.dfs_bab_wdeg_edac_lap` | 5 | 0.45 | 0.00% | 216 | 1.6 |
+| `pbqp.dfs_bab_wdeg_edac_rii_root` | 5 | 0.76 | 0.00% | 5 | 2.1 |
+| `pbqp.dfs_bab_wdeg_edac_rii` | 5 | 0.69 | 0.00% | 5 | 2.0 |
+| `pbqp.dfs_bab_wdeg_vac` | 3, 2 refused | 48.16 | 0.00% | 3 | 0.9 |
+| `pbqp.dfs_bab_wdeg_edac_dds` | 5 | 0.48 | 0.00% | 151 | 1.6 |
+| toulbar2 | 3, 2 refused | 48.04 | 0.00% | 0 | 0.7 |
+
+VAC refuses `layout-3153-full` and `layout-17473-feasible`, because their costs
+times 1000 leave the finite i64 range. toulbar2 refuses the same two, because
+their bound overflows its costs.
+
+**The five original compiler failures.** Wall seconds and nodes of a proof, or
+the CPU seconds of a run stopped at 60 s of wall time. Every miss still had
+its root bound when it stopped (12, 24, 25, 151 and 23).
+
+| Instance | default | lap | rii_root | rii | vac | dds | toulbar2 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| ecjpake_zkp_write | miss, 37.1 | 0.00 s, 1 | miss, 55.1 | miss, 50.5 | miss, 15.3 | miss, 19.1 | miss, 60.4 |
+| mpi_miller_rabin | miss, 37.9 | 0.02 s, 1 | miss, 41.7 | miss, 44.1 | miss, 34.9 | miss, 35.4 | miss, 60.3 |
+| convertToWithoutRowidTable | miss, 27.8 | 0.04 s, 59 | miss, 30.9 | miss, 28.3 | miss, 35.7 | miss, 39.4 | miss, 60.4 |
+| sqlite3GenerateConstraintChecks | miss, 39.2 | 15.85 s, 3,809 | miss, 45.5 | miss, 35.0 | miss, 26.9 | miss, 20.2 | miss, 63.8 |
+| BZ2_compressBlock.2 | miss, 42.4 | 0.95 s, 408 | miss, 27.3 | miss, 45.7 | miss, 56.8 | miss, 43.7 | miss, 61.0 |
+
+The only other miss is CELAR6-SUB1 with RII at the root, at 18.7 CPU seconds.
+
+### Ranking
+
+Primary rule: the layout track is its three entries that every contender runs.
+
+| Rank | Configuration | Proved score | PAR2 score (s) |
+|---:|---|---:|---:|
+| 1 | `pbqp.dfs_bab_wdeg_edac_lap` | 1.0000 | 0.75 |
+| 2 | `pbqp.dfs_bab_wdeg_edac` | 0.9444 | 7.16 |
+| 3 | `pbqp.dfs_bab_wdeg_edac_rii` | 0.9444 | 7.17 |
+| 4 | `pbqp.dfs_bab_wdeg_edac_dds` | 0.9444 | 7.17 |
+| 5 | `pbqp.dfs_bab_wdeg_vac` | 0.9444 | 7.27 |
+| 6 | `pbqp.dfs_bab_wdeg_edac_rii_root` | 0.9367 | 7.81 |
+
+Sensitivity: all five layout entries, a refusal unproved at 120 s.
+
+| Rank | Configuration | Proved score | PAR2 score (s) |
+|---:|---|---:|---:|
+| 1 | `pbqp.dfs_bab_wdeg_edac_lap` | 1.0000 | 0.81 |
+| 2 | `pbqp.dfs_bab_wdeg_edac` | 0.9444 | 7.28 |
+| 3 | `pbqp.dfs_bab_wdeg_edac_dds` | 0.9444 | 7.30 |
+| 4 | `pbqp.dfs_bab_wdeg_edac_rii` | 0.9444 | 7.32 |
+| 5 | `pbqp.dfs_bab_wdeg_edac_rii_root` | 0.9367 | 7.99 |
+| 6 | `pbqp.dfs_bab_wdeg_vac` | 0.8111 | 23.23 |
+
+Both rules pick LAP, with no contender tied with it.
+
+### How much load and single tracks matter
+
+- **The misses.** The stopped Campion runs got only 15–57 CPU seconds, so by
+  the rule written beforehand all five compiler failures and CELAR6-SUB1 are
+  load-dependent. A check added after the ranking reran each of the 26 misses
+  once with 62 CPU seconds and no effective wall limit. All 25 compiler runs
+  still missed. RII at the root proved CELAR6-SUB1 in 18.6 CPU seconds, so
+  that miss is an artefact of load, and with it the last place of RII at the root
+  is too. The ranking keeps the miss, because the rule does not rerun.
+- **CELAR6-SUB1** took the other five 36–44 s of wall time for 18–24 CPU
+  seconds. Under a slightly higher load any of them could have missed it.
+  Had LAP alone missed it, LAP would still lead by proved score.
+- **LAP's own proofs.** Four of the five take at most 1.2 CPU seconds, so load
+  hardly threatens them. sqlite3GenerateConstraintChecks needs 15 and took
+  15.9 s of wall time. A later trial of the study script, not part of the
+  ranking, ran LAP under loads of 187–218 while tests were building. There it
+  missed sqlite3GenerateConstraintChecks after 8.1 CPU seconds and CELAR6-SUB1
+  after 6.7. A later rerun for the review, at loads of 151–168, stopped at the
+  60 s limit after 3,656 of the 3,809 nodes. So load can turn 30 of 30 into
+  29, which would still lead the others' 25.
+- **CPU seconds in place of wall seconds** keep LAP first, 0.52 s against
+  6.99 s for the next.
+- **Without the six load-dependent entries** all contenders prove
+  everything, five of them lie within 0.03 s of each other (0.22–0.25 s) and
+  the rule picks RII at the root over LAP. Those six include all five
+  compiler failures, so this shows that they carry the whole result.
+- **Without one track.** Without the pairwise or the layout track, LAP stays
+  first. Without the compiler track, all but RII at the root prove
+  everything and the default wins its tie; LAP is fourth, 0.10 s behind.
+
+The order from second place down is noise. The default, RII, DDS and VAC are
+within 1.6% under the primary rule, and §12's four configurations changed places.
+
+### Cost types and proofs
+
+The i128 and lexicographic layout manifests do not enter the ranking. Seconds
+are wall time under loads of 162–176, one run each:
+
+| Configuration | i128 proved | Seconds at 470, 3153 and 17473 variables | `Lex<8>` proved | Seconds |
+|---|---:|---|---:|---|
+| `pbqp.dfs_bab_wdeg_edac` | 3/3 | 0.02, 1.09, 1.43 | 3/3 | 0.08, 3.08, 6.98 |
+| `pbqp.dfs_bab_wdeg_edac_lap` | 3/3 | 0.03, 1.66, 1.93 | refused | – |
+| `pbqp.dfs_bab_wdeg_edac_rii_root` | 3/3 | 0.03, 2.82, 3.77 | 3/3 | 0.09, 6.74, 7.67 |
+| `pbqp.dfs_bab_wdeg_edac_rii` | 3/3 | 0.04, 2.48, 2.40 | 3/3 | 0.22, 8.43, 8.84 |
+| `pbqp.dfs_bab_wdeg_vac` | 3/3 | 0.05, 2.09, 1.36 | refused | – |
+| `pbqp.dfs_bab_wdeg_edac_dds` | 3/3 | 0.04, 0.93, 0.90 | 3/3 | 0.05, 2.19, 5.74 |
+
+All proved optima agree. VAC runs in i128 on the full encoding of
+`layout-3153`, which it refuses in i64.
+
+Whether each contender solves, and whether proof mode covers it. "Checked"
+means that VeriPB has accepted proofs of that configuration on that type.
+"Written" means that proof mode completes and writes a proof, which this task
+tried on the 470-variable layout instance without running VeriPB.
+
+| Configuration | i64 | i128 | `Lex<K>` |
+|---|---|---|---|
+| `pbqp.dfs_bab_wdeg_edac` | solves; checked (a) | solves; written (d) | solves; written (d) |
+| `pbqp.dfs_bab_wdeg_edac_lap` | solves; checked (b) | solves; written | refuses to solve (e) |
+| `pbqp.dfs_bab_wdeg_edac_rii_root` | solves; written (c) | solves; written | solves; written |
+| `pbqp.dfs_bab_wdeg_edac_rii` | solves; checked (a) | solves; written (d) | solves; written (d) |
+| `pbqp.dfs_bab_wdeg_vac` | solves unless the scaled costs leave i64; checked (a) | solves; written | refuses to solve (e) |
+| `pbqp.dfs_bab_wdeg_edac_dds` | solves; written, but the search does not split (f) | as i64 (f) | as i64 (f) |
+
+Sources. Solving is shown by the runs above. The rest:
+
+- (a) `just proof-check` on `benchmarks/pbqp-proof.toml`, 156 proofs accepted
+  (pbqp-138).
+- (b) pbqp-137: all five compiler failures (§11) and
+  `veripb_accepts_the_proofs_of_the_lap_clique_slot`.
+- (c) The tests in `tests/proof_logging.rs` cover it and `just proof-check` has
+  included it since `fa493f5c`, but no retained VeriPB run of it was found.
+- (d) `veripb_accepts_the_proofs_of_i128_solves` and
+  `veripb_accepts_the_proofs_of_lex_solves` check relatives on these types:
+  `pbqp.dfs_bab`, HBFS with EDAC, and RII with RM. Neither runs this exact
+  configuration.
+- (e) `SolveError::CliqueBoundNeedsScalarCosts` and
+  `SolveError::VacNeedsIntegerCosts`, tested in
+  `crates/campion-pbqp/tests/lex_costs.rs`.
+- (f) Proof mode ignores `dds` and writes the default's proof byte for byte
+  (`src/exact/tests/nested_components.rs`).
+
+RII's proofs are large: 167 MB in i64 and 301 MB in i128 on that instance,
+against 2.9 MB and 1.5 MB for the default. toulbar2 writes no VeriPB proof in
+this setup and was run on i64 instances only.
+
+### The hard track
+
+`benchmarks/pbqp-hard.toml` is a stress test that the ranking never reads. It
+also ran `pbqp.dfs_bab_wdeg_vac_root`. **Only 10 of its 20 entries ran.** The
+host of the other ten, `genoweb.toulouse.inrae.fr` (seven ProteinFolding, two
+ProteinDesign and grid20x20.f10), timed out on every attempt from 18:50 to
+23:10, and no local copy was found. The question that brought root VAC here, its
+root gap on ProteinFolding and 1UBI.13p.19aa, is therefore still open. The
+ten that ran are six CELAR subproblems, graph06, had14, chr15a and scr15.
+
+| Configuration | Proved of 10 | PAR2 (s) | Root gap | Nodes | CPU (s) |
+|---|---:|---:|---:|---:|---:|
+| `pbqp.dfs_bab_wdeg_edac` | 2 | 105.2 | 78.76% | 1,305,071 | 104.4 |
+| `pbqp.dfs_bab_wdeg_edac_lap` | 1 | 108.5 | 75.64% | 981,872 | 96.0 |
+| `pbqp.dfs_bab_wdeg_edac_rii_root` | 1 | 112.9 | 78.04% | 1,229,116 | 91.6 |
+| `pbqp.dfs_bab_wdeg_edac_rii` | 1 | 113.2 | 78.04% | 1,025,088 | 88.0 |
+| `pbqp.dfs_bab_wdeg_vac` | 1 | 110.9 | 78.74% | 926,291 | 84.3 |
+| `pbqp.dfs_bab_wdeg_edac_dds` | 1 | 111.1 | 78.76% | 1,062,660 | 82.4 |
+| `pbqp.dfs_bab_wdeg_vac_root` | 1 | 111.4 | 78.74% | 1,193,857 | 91.9 |
+| toulbar2 | 9 | 145.0 | 78.04% | 2,899,810 | 230.7 |
+
+These proved counts depend on load and say little. The loads before the runs
+were 105–247, and a Campion run that stopped at 60 s of wall time had received
+only 4–19 CPU seconds. toulbar2 always got its 60, over as much as 11 minutes
+of wall time, which is why its PAR2 passes 120 s. The one difference between
+contenders, CELAR6-SUB2, is load too: the default proved it after 43.6 s with
+18.5 CPU seconds, and LAP stopped at 60 s with 18.8 CPU seconds, on almost
+the same number of nodes.
+
+Two results do not depend on load. On chr15a LAP lowers the root gap from
+87.21% to 61.52% and proves the optimum in 3,705 nodes against 132,134. On
+graph06 VAC lowers the root gap from 0.29% to 0.02%. On the CELAR entries every contender's root gap is 96–100%.
+
+### Limits
+
+- **The layout track** has five entries from three generator settings, all
+  with seed 3. Hub degree varies (two hubs of 17, three of 64, one of 1,572),
+  but only together with the size and the number of hubs. Domain width does not
+  vary: every entry draws 2 to 64 options with median 8 and 10% singletons.
+  Matrix fill does not vary either: 36% violations and 6% for each priority.
+  The track cannot show how a contender responds to domain width or fill, and
+  it does not contain the chain component on which RII wins
+  ([decomposition-during-search.md](decomposition-during-search.md) §1).
+- **The compiler failures were LAP's design target.** §10 and §11 developed
+  the bound on the same five graphs, so 30 of 30 is not evidence on unseen
+  graphs. On the other 25 LAP changes nothing.
+- **One round under heavy load.** It settles first place, not the rest.
+
+### Conclusions
+
+- **The choice is `pbqp.dfs_bab_wdeg_edac_lap` as the new global default** for
+  i64 and i128 costs. LAP also runs on f64, where results carry no
+  certificate, but this study measured no f64 run, so the f64 default stays
+  until pbqp-090 compares the two there. Nothing here argues for only a compiler-specific
+  preview: where no clique gains, LAP searches almost the default's tree, with
+  27.4 against 27.8 CPU seconds on the pairwise track, and it proves every
+  layout entry.
+- **Lexicographic costs need a fallback.** LAP refuses `Lex<K>`, and
+  `HeapLex`, which landed after the runs. Making it the
+  default without one would turn a lexicographic solve that names no
+  algorithm from a proof into an error. On those costs the default should stay
+  `pbqp.dfs_bab_wdeg_edac`, which proves all three lexicographic entries.
+  pbqp-090 decides how to express that.
+- **The gap to toulbar2.** On the compiler track LAP turns a tie at 25 into
+  30 against 25. On the layout track Campion runs two entries that toulbar2
+  refuses. On the pairwise track no contender closes the gap: toulbar2 needs
+  10.9 CPU seconds, the contenders 26–32. VAC reaches toulbar2's mean root
+  gap there but saves no time.
+
+### Reproducing
+
+The rule, scripts, records, session log and tables are in `campion/pbqp-089/`
+of the evidence archive (`~/projects/campion-evidence`), which is not tracked.
+`session.sh PHASE [MINUTES]` takes the lock and resumes where it stopped;
+`report.py` prints every table here. From a checkout with the instances in
+`target/bench-cache`, the first step below gives the ranking without toulbar2
+and without interleaving:
+
+```sh
+just pbqp-study run target/release/campion-bench target/s5b \
+  pbqp.dfs_bab_wdeg_edac pbqp.dfs_bab_wdeg_edac_lap pbqp.dfs_bab_wdeg_edac_rii_root \
+  pbqp.dfs_bab_wdeg_edac_rii pbqp.dfs_bab_wdeg_vac pbqp.dfs_bab_wdeg_edac_dds
+just pbqp-study summarize target/s5b \
+  pbqp.dfs_bab_wdeg_edac pbqp.dfs_bab_wdeg_edac_lap pbqp.dfs_bab_wdeg_edac_rii_root \
+  pbqp.dfs_bab_wdeg_edac_rii pbqp.dfs_bab_wdeg_vac pbqp.dfs_bab_wdeg_edac_dds
+```
+
+`run --hard` and `stress` do the same for the hard track. The scripts name the
+worktree and evidence paths at their top; edit them to run elsewhere.

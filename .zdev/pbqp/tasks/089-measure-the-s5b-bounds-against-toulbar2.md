@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-089"
 key = "s5b-study"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -44,11 +44,21 @@ pbqp-132 (decomposition during search) and pbqp-134 (register symmetry during DF
 
 ## Done when
 
-- [ ] `pbqp_study.py` summarises every contender with its option values, and its ranking-key test covers them; the hard track is summarised in a separate report that the ranking does not read.
-- [ ] toulbar2-gap.md gains a section giving, per track and contender and for toulbar2, proved count, PAR2, root gap, nodes and proof-mode availability per cost type, with commit, machine, settings and load readings.
-- [ ] `brief.md` records the S5b result and the choice for promotion: a new global default, a compiler-specific preview, or no change.
+- [x] `pbqp_study.py` summarises every contender with its option values, and its ranking-key test covers them; the hard track is summarised in a separate report that the ranking does not read.
+- [x] toulbar2-gap.md gains a section giving, per track and contender and for toulbar2, proved count, PAR2, root gap, nodes and proof-mode availability per cost type, with commit, machine, settings and load readings.
+- [x] `brief.md` records the S5b result and the choice for promotion: a new global default, a compiler-specific preview, or no change.
 
 ## Validation
 
 - Run `just check` and the ranking-key test.
 - Run the study from a clean checkout, on the M1 Max with one run at a time and contenders back to back, recording the one-minute load as the brief's Evaluation section requires, and run `zdev check pbqp --format json`.
+
+## Result
+
+pbqp.dfs_bab_wdeg_edac_lap wins the ranking with and without refused entries: 30 of 30 compiler instances against 25 for every other contender and toulbar2, all of the pairwise and layout tracks. The win rests on the compiler track alone. It becomes the default for i64 and i128; f64 and lexicographic costs keep pbqp.dfs_bab_wdeg_edac, f64 until pbqp-090 measures it. Ten of the twenty hard-track entries did not run because their host was down; the hard track does not enter the ranking.
+
+Validation:
+
+- Independent review recomputed all figures and both rankings from the raw records; PASS after three corrections
+- just rust exit 0, just cpp exit 0 (implementer); just python exit 0 on the final commit; study tests 22 passed
+- zdev check ok

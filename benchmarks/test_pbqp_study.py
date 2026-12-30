@@ -1,18 +1,76 @@
-"""Tests the tie-break key and the derived manifests of benchmarks/pbqp_study.py."""
+"""Tests the tie-break key, the derived manifests and the ranking of benchmarks/pbqp_study.py."""
 
+import json
 import tomllib
 from pathlib import Path
 
 import pytest
 from pbqp_study import (
     CONFIGURATIONS,
+    HARD_MANIFESTS,
+    HARD_TRACK,
     HEURISTICS,
+    TRACKS,
     configuration,
     expected_run_configuration,
     features,
     primal_key,
+    stress,
+    summarize,
     with_threads,
 )
+
+DEFAULT, LAP, VAC = "pbqp.dfs_bab_wdeg_edac", "pbqp.dfs_bab_wdeg_edac_lap", "pbqp.dfs_bab_wdeg_vac"
+
+
+def write_runs(
+    out: Path, solver: str, seconds: dict[str, float], refused: tuple[str, ...] = (), unproved: tuple[str, ...] = ()
+) -> None:
+    """Writes a run of `solver` on every entry of the tracks in `seconds`, which gives each entry's
+    seconds; `refused` and `unproved` name entries that it refuses or does not prove."""
+    for track, elapsed in seconds.items():
+        for manifest in map(Path, (TRACKS | {HARD_TRACK: HARD_MANIFESTS})[track]):
+            records, usage = [], []
+            for entry in tomllib.loads(manifest.read_text())["instance"]:
+                name = entry["name"]
+                usage.append(
+                    {
+                        "name": name,
+                        "refusal": "VAC needs i64 or i128 costs" if name in refused else None,
+                        "cpu_seconds": elapsed,
+                        "peak_rss_bytes": 1,
+                        "load_before": 1.0,
+                    }
+                )
+                if name not in refused:
+                    records.append(record(name, solver, elapsed, proved=name not in unproved))
+            path = out / solver / f"{manifest.stem}.jsonl"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("".join(json.dumps(line) + "\n" for line in records))
+            path.with_suffix(".usage.jsonl").write_text("".join(json.dumps(line) + "\n" for line in usage))
+
+
+def record(name: str, solver: str, seconds: float, *, proved: bool) -> dict[str, object]:
+    """Returns the parts of a campion-bench record that the study reads: cost 10, root bound 8."""
+    return {
+        "name": name,
+        "commit": {"id": "c0"},
+        "known": {"optimum": "10"},
+        "run": {
+            "schema_version": 5,
+            "status": "optimal" if proved else "feasible",
+            "costs": {"digits": 0},
+            "solution": {"cost": 10},
+            "statistics": {"nodes": 1, "elapsed_seconds": seconds},
+            "limits": {"time_seconds": 60},
+            "solver": {"id": solver, "configuration": {}, "seed": None},
+            "trace": {
+                "solutions": [{"cost": 10, "elapsed_seconds": 0.0}],
+                "bounds": [{"cost": 8, "elapsed_seconds": 0.0}],
+            },
+        },
+    }
+
 
 # The keys that the id pattern of pbqp-045, pbqp-110 and pbqp-117 gave: consistency, dead-end
 # elimination, RII and ordering. Explicit metadata keeps their order and appends strategy, restart
@@ -88,6 +146,19 @@ def test_rii_at_the_root_ranks_between_rii_off_and_rii_during_search():
         "pbqp.dfs_bab_wdeg_edac_rii_root",
         "pbqp.dfs_bab_wdeg_edac_rii",
     ]
+
+
+def test_the_s5b_contenders_rank_by_their_added_features():
+    contenders = [
+        "pbqp.dfs_bab_wdeg_edac",
+        "pbqp.dfs_bab_wdeg_edac_dds",
+        "pbqp.dfs_bab_wdeg_edac_rii_root",
+        "pbqp.dfs_bab_wdeg_edac_rii",
+        "pbqp.dfs_bab_wdeg_vac",
+        "pbqp.dfs_bab_wdeg_edac_lap",
+    ]
+    keys = [features(solver) for solver in contenders]
+    assert keys == sorted(set(keys))
 
 
 def test_a_tie_goes_to_dfs_without_restarts_under_the_same_ordering():
@@ -180,6 +251,51 @@ def test_heuristics_are_ranked_by_primal_score_then_time_score():
         "untraced": {"primal_score": None, "time_score": None},
     }
     assert sorted(scores, key=lambda solver: primal_key(scores[solver])) == ["c", "b", "a", "untraced"]
+
+
+def test_the_layout_track_weighs_as_much_as_each_other_track(tmp_path: Path):
+    write_runs(tmp_path, DEFAULT, {"pairwise": 1.0, "compiler": 1.0, "layout": 7.0})
+    write_runs(tmp_path, LAP, {"pairwise": 1.0, "compiler": 2.0, "layout": 1.0})
+    summary = summarize(tmp_path, [DEFAULT, LAP])
+    assert summary["solvers"][DEFAULT]["par2_score"] == pytest.approx(3.0)
+    assert summary["solvers"][DEFAULT]["tracks"]["layout"]["root_gap"] == pytest.approx(0.2)
+    assert summary["chosen"] == LAP
+    assert summary["sensitivity"] is None
+
+
+def test_a_solver_that_proves_more_ranks_ahead_of_a_faster_one(tmp_path: Path):
+    times = {"pairwise": 1.0, "compiler": 1.0, "layout": 1.0}
+    write_runs(tmp_path, DEFAULT, times, unproved=("layout-3153-full.pbqp",))
+    write_runs(tmp_path, LAP, {track: 50.0 for track in times})
+    summary = summarize(tmp_path, [DEFAULT, LAP])
+    assert summary["ranking"] == [LAP, DEFAULT]
+    assert summary["chosen"] == LAP
+
+
+def test_a_refused_entry_leaves_the_ranking_and_counts_as_unproved_in_the_sensitivity_ranking(tmp_path: Path):
+    refused = ("layout-3153-full.pbqp",)
+    write_runs(tmp_path, DEFAULT, {"pairwise": 2.0, "compiler": 2.0, "layout": 2.0})
+    write_runs(tmp_path, VAC, {"pairwise": 1.0, "compiler": 1.0, "layout": 1.0}, refused=refused)
+    summary = summarize(tmp_path, [DEFAULT, VAC])
+    assert summary["refusals"]["layout"] == [("pbqp-layout/layout-3153-full.pbqp", VAC)]
+    assert summary["solvers"][DEFAULT]["tracks"]["layout"]["instances"] == 4
+    assert summary["chosen"] == VAC
+    sensitivity = summary["sensitivity"]
+    assert sensitivity["tracks"][VAC]["layout"]["par2"] == pytest.approx((4 * 1.0 + 120.0) / 5)
+    assert sensitivity["chosen"] == DEFAULT
+
+
+def test_the_hard_track_has_its_own_report_and_does_not_enter_the_ranking(tmp_path: Path):
+    tracks = {"pairwise": 1.0, "compiler": 1.0, "layout": 1.0}
+    write_runs(tmp_path, DEFAULT, tracks)
+    write_runs(tmp_path, LAP, {track: 2.0 for track in tracks})
+    without_hard = summarize(tmp_path, [DEFAULT, LAP])
+    hard_names = tuple(entry["name"] for entry in tomllib.loads(Path(HARD_MANIFESTS[0]).read_text())["instance"])
+    write_runs(tmp_path, DEFAULT, {HARD_TRACK: 60.0}, unproved=hard_names)
+    write_runs(tmp_path, LAP, {HARD_TRACK: 1.0})
+    assert summarize(tmp_path, [DEFAULT, LAP]) == without_hard
+    report = stress(tmp_path, [DEFAULT, LAP])
+    assert [report["solvers"][solver]["proved"] for solver in (DEFAULT, LAP)] == [0, len(hard_names)]
 
 
 def test_heuristics_have_no_tie_break_key():

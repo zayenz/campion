@@ -172,14 +172,16 @@ default ranks first. All four prove 43/43, 25/30 and every layout entry
 they run. VAC to depth 2 (0.2% behind) and RII at the root (0.5%) are
 ties, and RII at every node is 1.1% behind. These margins are inside
 pbqp-067's 7% load noise, and no task yet reruns them on a quiet
-machine; pbqp-089 ranks them again.
+machine; pbqp-089 ranked them again, also under load.
 VAC refuses two layout entries for its cost scaling, and counting those
 as unproved puts it last. RII at the root keeps the default's search and
 avoids RII's 24% pairwise slowdown, but it costs 0.01–0.44 s per layout
 entry and 1.2 s on `sqlite3VdbeExec.1`. On these tracks it proves
 nothing the default does not: the default proves every generated layout
 entry in under a second, so the track lacks the outside chain component.
-The default stays `pbqp.dfs_bab_wdeg_edac`; pbqp-089 decides.
+RII stays out of the default. pbqp-089 ranked both variants behind the LAP
+clique bound, its choice for the new default ([toulbar2-gap.md](toulbar2-gap.md)
+§13).
 
 ## Question 14: Deterministic parallel mode
 
