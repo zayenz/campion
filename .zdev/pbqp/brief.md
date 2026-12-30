@@ -318,10 +318,10 @@ this decision.
   pairwise UAI and QAPLIB `.dat`. Writers: `.pbqp`, `.wcsp` and `.cfn`, so
   toulbar2 can run the same instances.
 - The runner adapter reads every format the crate reads, not only `.pbqp`.
-- OpenGM hdf5 is deferred to S7. It is read directly by a Rust reader, which
-  makes libhdf5 a system build dependency of the library and the wheels
-  (user decision, 2026-11-10, kept on 2026-12-29 although the same sets are
-  also published as UAI; pbqp-093).
+- OpenGM hdf5 is deferred to S7. Campion reads it with a small reader of its
+  own for the part of HDF5 that OpenGM writes, and refuses the rest with a
+  typed error (pbqp-093). There is no libhdf5 dependency; until 2026-12-30
+  the plan was to link it ([plan-history.md](background/plan-history.md)).
 
 ### D9. Layered correctness, with VeriPB proofs
 

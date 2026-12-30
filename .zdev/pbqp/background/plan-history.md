@@ -197,6 +197,11 @@ tracks and parallel search multiplies an engine whose bound is the limiter.
   (pbqp-096) are parked behind it. Closing OpenGM HDF5 input (pbqp-093) is
   proposed and waits for the user, because it would reverse the decision of
   2026-11-10 in D8.
+- OpenGM HDF5 input: on 2026-11-10 the user chose to read `.h5` files
+  directly, with libhdf5 as a system build dependency of the library and the
+  wheels, and kept that on 2026-12-29. On 2026-12-30 they asked whether
+  Campion could reimplement what it needs. OpenGM writes only plain,
+  uncompressed arrays, so pbqp-093 now builds a small reader instead.
 - Outcome of pbqp-095 (2026-12-24, [hard-track.md](hard-track.md)
   §7). Root gaps dominate: of the 14 misses, 9 are root gaps (six
   ProteinFolding instances, 1UBI.13p.19aa, grid20x20.f10, had14), 3 late
