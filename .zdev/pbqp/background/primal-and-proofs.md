@@ -627,6 +627,116 @@ removal clauses (change B) were not built, although the hinted RUPs now
 take 59.1% of the check and G2's estimate, 0.59 × 59.1% = 35%, would
 have passed its gate.
 
+## Measured merging of parallel HBFS proofs (pbqp-092)
+
+**Answer.** Yes, for finished solves. A prototype merged the fragments of
+parallel HBFS workers into one proof, and VeriPB 3.0.2 accepted it with up to
+four workers' clauses in the derivation of the bound. The prototype is a
+patch on 70403622, a Python merger and a run script, kept outside git.
+Production proof mode is still sequential.
+
+**Method.**
+
+1. Each worker writes its own proof: the root section, then the leases it
+   explores, each replayed from its own root. It logs no `soli`. Where a step
+   needs objective ≤ u−1, it cites the reserved id m+1, m being the number of
+   model constraints.
+2. The worker also records, outside the proof, each closed path with its
+   clause ¬P, and each parked node with its own bound c₀, its region's bound,
+   its D, its exactly-one constraints and its children. The D of a parked node stays alive.
+3. A node pruned only by the bound of its region gets a `floor` record and no
+   clause, because the reason can lie at an ancestor that another worker
+   parked.
+4. The merger writes one `soli`, for the best solution, then each fragment in
+   any order with its ids shifted and m+1 mapped to that `soli`.
+5. It then walks the joint tree from the root. A parked node whose own
+   bound c₀ reaches the optimum u* closes through its C. Any other closes from its
+   children's clauses, and C covers the children pruned by their bound. A
+   region with neither a clause nor a sufficient bound is an error.
+
+**Why it is sound.** The optimum u* is at most every cutoff u that a worker
+used, so objective ≤ u*−1 is at least as strong as each constraint that
+m+1 stood for.
+
+- D, hard supports and the introductions of pair and RII variables do not use
+  the objective bound.
+- C = D + K·(objective bound) only gets stronger, with the same left side.
+- A hinted RUP (removal, failure, leaf, bound prune, close) still propagates
+  to a conflict from stronger constraints. A leaf costs at least u*.
+- Only clauses over the node variables cross between workers, so the order
+  of the fragments is free. Children come before parents only in the walk.
+
+**Results.** Four threads, release build; one-minute load 131 to 154 on 10 cores.
+"Workers" counts those with a region clause in the backward cone of the
+contradiction. `noseed` drops the RN seed, which gives larger trees. Every
+proof below was accepted at the solver's optimum, which brute force confirmed
+except on example.wcsp. The generated instances are dense (10 nodes, all
+pairs joined, at most 4 options), wide (16 nodes, 60% of the pairs, at most
+5) and regalloc (8 nodes); the number is the seed.
+
+| Instance | Configuration | Nodes | Workers | Merged bytes |
+| --- | --- | ---: | ---: | ---: |
+| dense:5 | noseed | 63 | 4 | 113,107 |
+| dense:5 | noseed, RII | 57 | 4 | 1,458,757 |
+| dense:5 | noseed, RM | 66 | 4 | 4,073,330 |
+| wide:5 | noseed, RM | 28 | 3 | 1,863,886 |
+| regalloc:79 | default | 21 | 3 | 50,431 |
+| regalloc:79 | noseed | 30 | 4 | 61,584 |
+| example.wcsp | default | 777 | 4 | 2,866,030 |
+| example.wcsp | noseed | 347 | 4 | 1,175,062 |
+
+The sequential HBFS proof of example.wcsp takes 763 nodes and 2,925,077
+bytes. The run merged 30 parallel proofs, and all were accepted: 14 with two or
+more workers in the cone, 16 with one. The one-worker cases include
+warehouse.wcsp, smallLibfirmGraph.json, problematic.json and both infeasible
+fixtures. In a debug build with the log's assertions on, all 23 solves of
+the generated fixtures gave accepted proofs. The author also reported 275 more
+accepted runs, 141 of them with two or more workers in the cone; their output
+was not kept, and they did not compare the bound with the solver's.
+
+Only the wide:5 run needed a `floor` record, so that path rests on one proof.
+Its fragments were kept from an earlier run and merged again, and no
+debug run of it was kept.
+
+**Controls**, on seven merged proofs:
+
+| Change | Result |
+| --- | --- |
+| Steps of one contributing worker emptied, each worker in turn | all rejected, by RUP in the walk |
+| A closed record dropped | the merger refuses; the forced proof is rejected, 7 of 7 |
+| A cited clause written without one literal | rejected, 27 of 27 |
+| A factor lowered in a cited `pol` | rejected, 11 of 28; the rest stay valid |
+| A worse solution claimed optimal | rejected, 7 of 7 |
+| All solutions first, in increasing cost | rejected at the second `soli`, 7 of 7 |
+| All solutions first, in decreasing cost, citing the last | accepted, 7 of 7 |
+
+Lowering a `pol` factor gives another valid inference, so its acceptance is no
+fault in the checker: the later steps did not need the lost strength.
+
+**Against the earlier sketch.** The best `soli` alone is enough. Renaming the
+extension variables per worker was not needed: four proofs with 53 to 2,773
+variables introduced by more than one worker were accepted without it. A
+separate check, whose output was not kept, compared all 4,784 repeated
+variables in the five retained sets that have any: each had the same
+definition in every worker. VeriPB does not require the variable of a `red` to be new, only
+that the witness works, so the repeats pass; a definition that differed
+would not be sure to.
+
+**Cost.** Every worker repeats the root section, which was byte for byte the
+same in all workers of each run that got past its root. On wide:5 it takes
+97 KB of each fragment. A
+production version would write it once. Merging does not shorten checking,
+because VeriPB checks the merged proof sequentially.
+
+**Not covered.** Stopped solves, whose guard variable `lb` replaces the
+objective bound; an infeasible instance with several workers in the cone;
+deterministic HBFS; assumptions; d-way branching; i128 and lexicographic
+costs; DEE, VAC, LAP, substitutions, symmetry and removals shared through the
+board. CELAR6-SUB0, and RII on example.wcsp, were left out for size.
+
+The patch, both scripts, the results and eight sets of fragments are in
+`campion-evidence/campion/pbqp-092/`.
+
 ## Q1. Encoding PBQP in pseudo-Boolean form
 
 **(a) Local-polytope encoding.** This is the tuple encoding with which CPLEX
@@ -947,15 +1057,15 @@ for the PBQP form.
   objective ≤ L−1, and the resulting unit gives objective ≥ L. Measured
   overhead is in the pbqp-060 section above.
 - **Parallel.** Each worker writes a fragment deriving ¬P for each closed
-  path P. A merger writes every `soli` first **in decreasing cost order**
-  (soli checks feasibility against earlier improving constraints, so a worse
-  solution after a better one fails), renumbers IDs or uses hint-free `rup`,
-  namespaces extension variables per worker, and orders fragments
-  children-before-parent, ending with the root combination. A `pol` citing
-  an older soli constraint stays sound if it cites the final, strongest one.
-  This mirrors DRAT cube-and-conquer concatenation (Heule et al., SAT 2016,
-  *from memory*). Unpublished for VeriPB: *Inference*, research.
-- **S6 v1:** sequential DFS only. Parallel proofs are a later research item.
+  path P. A merger writes the best `soli` first, shifts the ids of each
+  fragment, and closes the joint tree children-before-parent, ending with the
+  root. A `pol` or `rup` that cited an older soli constraint stays valid when
+  it cites the final, strongest one. *Prototyped in pbqp-092* on finished
+  HBFS solves; see its section above. This mirrors DRAT cube-and-conquer
+  concatenation (Heule et al., SAT 2016, *from memory*). Unpublished for
+  VeriPB.
+- **S6 v1:** sequential DFS only. Parallel HBFS proofs exist only as the
+  pbqp-092 prototype.
 
 ## Q3. What S1/S2 must record or expose so S6 needs no restructuring
 
@@ -2024,7 +2134,7 @@ archive, outside git.
 
 ## Unverified or open items
 
-The parallel merge scheme; the two absences above; the "from memory"
+Merged parallel proofs beyond what pbqp-092 checked; the two absences above; the "from memory"
 citations; how often a Δ lands on a 0/∞ pair, which decides the cost of
 the per-edge variant (Q1); RII when the (j,k) edge already exists; hint
 lists for the RII steps (pbqp-055); and the speed of VeriPB's BigInt path

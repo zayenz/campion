@@ -12,7 +12,8 @@ Separate items after S5b: DFS work stealing, merging parallel proofs, reading Op
 
 ## Boundaries
 
-- pbqp-095 runs without waiting for S5b. DFS work stealing, merging parallel proofs and structured matrices are parked behind it, and each also waits for S5b to finish (s5b-promote) (brief D14, decided 2026-12-12 after the external review).
+- pbqp-095 runs without waiting for S5b. DFS work stealing and structured matrices are parked behind it, and each also waits for S5b to finish (s5b-promote) (brief D14, decided 2026-12-12 after the external review).
+- Merging parallel proofs is answered by a prototype outside the tree (pbqp-092, brief D19).
 - Reuse across edits is answered (pbqp-094): it is not built, because no caller has asked for it and a warm start already saves most of a re-solve wherever the old optimum stays feasible (brief D7, which gives the condition to reopen it).
 - An item whose exit criterion is not yet defined starts as an investigation.
 - OpenGM input is read by a small HDF5 reader in campion-pbqp, without libhdf5 (brief D8).

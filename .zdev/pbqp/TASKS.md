@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 143
-- Ready: 5
+- Ready: 4
 - Blocked: 0
-- Done: 138
+- Done: 139
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -100,7 +100,7 @@
 | [pbqp-089](tasks/089-measure-the-s5b-bounds-against-toulbar2.md) | Measure the S5b contenders against the default and toulbar2 | search | done | pbqp-080, pbqp-083, pbqp-084, pbqp-085, pbqp-086, pbqp-088, pbqp-099, pbqp-100, pbqp-101, pbqp-102, pbqp-106, pbqp-133, pbqp-137 |
 | [pbqp-090](tasks/090-promote-the-s5b-configuration.md) | Promote the S5b configuration | search | done | pbqp-089 |
 | [pbqp-091](tasks/091-add-dfs-work-stealing-by-path-replay.md) | Add DFS work stealing by path replay | later | ready | pbqp-065, pbqp-090, pbqp-095 |
-| [pbqp-092](tasks/092-research-merging-parallel-veripb-proofs.md) | Research merging parallel VeriPB proofs | later | ready | pbqp-060, pbqp-065, pbqp-090, pbqp-095, pbqp-138 |
+| [pbqp-092](tasks/092-research-merging-parallel-veripb-proofs.md) | Research merging parallel VeriPB proofs | later | done | pbqp-060, pbqp-065, pbqp-090, pbqp-095, pbqp-138 |
 | [pbqp-093](tasks/093-read-opengm-order-2-hdf5-instances-in-rust.md) | Read OpenGM order-2 HDF5 instances in Rust | later | done | pbqp-049, pbqp-090 |
 | [pbqp-094](tasks/094-decide-whether-listener-based-reuse-across-edits-is-needed.md) | Decide whether listener-based reuse across edits is needed | later | done | pbqp-090, pbqp-095 |
 | [pbqp-095](tasks/095-measure-trw-s-or-lp-bounds-at-the-root.md) | Classify the hard-track misses, then try a root-only TRW-S bound if root gaps dominate | later | done | pbqp-081 |

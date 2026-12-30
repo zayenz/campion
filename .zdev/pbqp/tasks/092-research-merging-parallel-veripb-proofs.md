@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-092"
 key = "parallel-proof-merge"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "low"
@@ -28,9 +28,19 @@ D19 in `brief.md` says no published method merges parallel VeriPB proofs and mak
 
 ## Done when
 
-- [ ] A prototype merges fragments from parallel HBFS runs on brute-forceable fixtures and gap instances, and the record states which merged proofs VeriPB accepts.
-- [ ] primal-and-proofs.md and `brief.md` record the method or the obstacle, and the task result proposes the follow-up task if the method works.
+- [x] A prototype merges fragments from parallel HBFS runs on brute-forceable fixtures and gap instances, and the record states which merged proofs VeriPB accepts.
+- [x] primal-and-proofs.md and `brief.md` record the method or the obstacle, and the task result proposes the follow-up task if the method works.
 
 ## Validation
 
 - Run `git diff --check` and `zdev check pbqp --format json`.
+
+## Result
+
+Yes, for finished solves: a prototype outside the tree merges the fragments of parallel HBFS workers into one proof. VeriPB 3.0.2 accepted all 30 merged proofs of the retained run at the solver's optimum, 14 with two or more workers in the derivation of the bound, among them example.wcsp with 777 nodes. Method, soundness argument, controls and limits are in primal-and-proofs.md; proof mode stays sequential. Proposed follow-up, not created: 'Log parallel HBFS proofs', experimental, low priority: write the root section and each introduction once, free the D of parked nodes, support stopped solves through the guard variable, lift the refusal for phbfs and dhbfs, and test in tests/veripb.rs. Merging does not shorten checking.
+
+Validation:
+
+- git diff --check
+- zdev check pbqp --format json: ok
+- Independent review: result confirmed by re-merging and re-checking all eight retained sets and by fresh runs; REWORK on five record statements, corrected
