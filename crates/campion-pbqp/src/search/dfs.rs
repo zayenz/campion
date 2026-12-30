@@ -46,7 +46,9 @@
 //! ([`SearchState::evaluate_clique_slot`]). A node it fails counts as a failed
 //! branch that blames no edge. Otherwise c₀ plus the slot is the floor of the
 //! node's branches, and the root's certificate holds the slot's duals. A
-//! restart returns to the root's floor.
+//! restart returns to the root's floor. In the search of one of the root's
+//! components the slot covers the nodes of that component alone
+//! ([`components`]).
 //!
 //! **Bucket elimination.** With [`Setup::bucket_elimination`], a stable root
 //! that would branch first asks [`SearchState::solve_by_buckets`] to solve its
@@ -86,8 +88,8 @@
 //! run exhausts the tree.
 //!
 //! **Decomposition during search.** With [`Setup::dds`], which only a
-//! search that splits its root on one thread has, the AND-node step of the
-//! root ([`components`]) runs below the root too.
+//! search that splits its root on one thread, without the clique slot, has,
+//! the AND-node step of the root ([`components`]) runs below the root too.
 //!
 //! - **When a node splits.** Every search node that a branch's propagation
 //!   leaves stable is checked from scratch, the policy that pbqp-088
@@ -222,7 +224,8 @@ pub(crate) struct Setup {
     pub(crate) stop: Stop,
     /// Whether every stable search node below the root splits its region
     /// into components ([`Config::dds`](crate::exact::Config::dds)), which
-    /// only a search under [`Composition::Sequential`] may.
+    /// only a search under [`Composition::Sequential`] without the clique
+    /// slot may.
     pub(crate) dds: bool,
     /// Whether the search removes the options of interchangeable registers
     /// after a clean closure ([`Config::symmetry`](crate::exact::Config::symmetry)),
@@ -601,11 +604,13 @@ pub(super) struct Dfs<'s, 'a, C: ExactCost, S, O, K> {
     /// counted from the root, or from the open node that the current dive
     /// restored.
     discrepancies: u64,
-    /// c₀ plus the clique slot at the stable search node that propagated
-    /// last, or 0 without a slot: a lower bound of the node's region, which
-    /// its branches take.
+    /// A lower bound of the region of the search node that expands next, which
+    /// its branches take: c₀ plus the clique slot at the stable search node
+    /// that propagated last, or at the start of a component search, and 0
+    /// before either. Inside a component the slot covers its nodes alone.
     slot_floor: C,
-    /// The root's `slot_floor`, to which a restart returns.
+    /// The root's `slot_floor`, to which a restart returns and below which the
+    /// bound of a split root never falls.
     root_slot_floor: C,
     /// How many regions the search abandoned, which tells a closed region
     /// from one with an abandoned part.
@@ -645,11 +650,13 @@ pub(super) struct Dfs<'s, 'a, C: ExactCost, S, O, K> {
 
 /// The component that a search explores alone ([`components`]): its
 /// nodes, which solutions it offers, the length of the elimination stack at
-/// its AND node, and its best leaf so far.
+/// its AND node, the clique slot over the components still unsearched beside
+/// it, which adds to every bound of the search, and its best leaf so far.
 struct Focus<C> {
     component: Component,
     offers: Offers,
     first_elimination: usize,
+    rest: C,
     best: Option<ComponentLeaf<C>>,
 }
 
@@ -1075,21 +1082,29 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
 
     /// Searches `component` of the stable state alone under `budget`, the
     /// normalised strict bound of its AND node, offering what `offers` asks
-    /// for, and returns its outcome. `first_elimination` is the length of
-    /// the elimination stack at the AND node. The search keeps the pruning
-    /// scope at the component, and caps the upper bound at the budget and
-    /// then at each leaf's c₀. The regions open or abandoned around the AND
-    /// node join [`outside`](Self::outside) meanwhile. It leaves the state
-    /// where the search ended, for the caller to undo, and the cap, the
-    /// stack, the abandoned bound, the focus, the scope and `outside` as it
-    /// found them. It never stops the solve.
+    /// for, and returns its outcome, whose costs leave out `rest`. `rest` is
+    /// the clique slot over the components still unsearched beside it, which
+    /// the state's c₀ does not hold, so the component has only the budget less
+    /// `rest`. `first_elimination` is the length of the elimination stack at
+    /// the AND node. The search keeps the pruning scope at the component, and
+    /// caps the upper bound at what the component may cost and then at each
+    /// leaf's c₀. The regions open or abandoned around the AND node join
+    /// [`outside`](Self::outside) meanwhile. It leaves the state where the
+    /// search ended, for the caller to undo, and the cap, the stack, the
+    /// abandoned bound, the focus, the scope, the slot's floor and `outside`
+    /// as it found them. It never stops the solve.
     pub(super) fn search_component(
         &mut self,
         component: &Component,
         offers: Offers,
         budget: C,
+        rest: C,
         first_elimination: usize,
     ) -> ComponentOutcome<C> {
+        let budget = lower(budget, self.upper_bound()).minus(rest.clone());
+        let own_slot = self.slot_within(&component.members);
+        let floor = self.state.graph().constant().plus(own_slot);
+        let outer_slot_floor = std::mem::replace(&mut self.slot_floor, floor);
         let outer_stack = std::mem::take(&mut self.stack);
         let outer_abandoned = std::mem::replace(&mut self.abandoned, C::INFINITY);
         let around = outer_stack.last().map_or(outer_abandoned.clone(), |frame| {
@@ -1104,6 +1119,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             component: component.clone(),
             offers,
             first_elimination,
+            rest,
             best: None,
         });
         self.expand(false);
@@ -1131,10 +1147,23 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         self.stack = outer_stack;
         self.abandoned = outer_abandoned;
         self.outside = outer_outside;
+        self.slot_floor = outer_slot_floor;
         if let Some(scope) = self.state.set_pruning_scope(outer_scope) {
             self.release_scope(scope, &component.members);
         }
         outcome
+    }
+
+    /// Returns the clique slot of the stable state over `members` alone, a
+    /// lower bound of what they add to c₀, or 0 without [`Setup::lap`].
+    fn slot_within(&mut self, members: &[NodeId]) -> C {
+        if !self.setup.lap {
+            return C::ZERO;
+        }
+        let scope = self.take_scope(members);
+        let slot = self.state.clique_slot_within(&scope);
+        self.release_scope(scope, members);
+        slot
     }
 
     /// Returns the set of `members` over every node of the graph, taking
@@ -1173,7 +1202,8 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     /// the next budget. Any other outcome ends the step: infeasible, cutoff,
     /// or a failed fixing close it, and an interrupted component interrupts
     /// it with its bound, as a limit or a request to stop before a fixing
-    /// does with the leaf's c₀.
+    /// does with the leaf's c₀, each with the clique slot over the later
+    /// components added.
     ///
     /// At the root the components offer completed solutions and count among
     /// the proved ones. Below it they offer nothing: once every component
@@ -1190,16 +1220,19 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         let mut end = AndEnd::Closed;
         for (index, component) in components.iter().enumerate() {
             let is_last = index + 1 == components.len();
+            let later: Vec<NodeId> = components[index + 1..]
+                .iter()
+                .flat_map(|later| later.members.iter().copied())
+                .collect();
+            // The last fixing may have moved cost of the later components
+            // into c₀, so their slot is taken anew.
+            let rest = self.slot_within(&later);
             let offers = if is_root {
-                let later = components[index + 1..]
-                    .iter()
-                    .flat_map(|later| later.members.iter().copied())
-                    .collect();
                 Offers::Completed { later }
             } else {
                 Offers::Never
             };
-            let outcome = self.search_component(component, offers, budget.clone(), first_elimination);
+            let outcome = self.search_component(component, offers, budget.clone(), rest.clone(), first_elimination);
             if is_root {
                 self.count_proved(&outcome);
             }
@@ -1215,7 +1248,9 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                     {
                         self.end_at_composed_leaf(component, &leaf);
                     }
-                    end = AndEnd::Interrupted { bound };
+                    end = AndEnd::Interrupted {
+                        bound: bound.plus(rest),
+                    };
                     break;
                 }
                 ComponentOutcome::Optimal { leaf } if is_last => {
@@ -1226,7 +1261,9 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                 // Fixing the component propagates, which counts a search
                 // node, so the limits are checked first.
                 ComponentOutcome::Optimal { leaf } if self.must_stop() => {
-                    end = AndEnd::Interrupted { bound: leaf.constant };
+                    end = AndEnd::Interrupted {
+                        bound: leaf.constant.plus(rest),
+                    };
                     break;
                 }
                 ComponentOutcome::Optimal { leaf } => {
@@ -1239,7 +1276,9 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                         // Only a range fault ends propagation to the
                         // fixpoint early.
                         Outcome::Partial => {
-                            end = AndEnd::Interrupted { bound: leaf.constant };
+                            end = AndEnd::Interrupted {
+                                bound: leaf.constant.plus(rest),
+                            };
                             break;
                         }
                     }
@@ -2052,10 +2091,11 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
 
     /// Returns the frontier bound of the whole problem: the lower of
     /// [`frontier_bound`](Self::frontier_bound), which inside a component
-    /// bounds only the region of its AND node, and the bound of the regions
-    /// outside it.
+    /// bounds only the region of its AND node once the clique slot over the
+    /// components beside it joins in, and the bound of the regions outside it.
     fn global_bound(&self) -> C {
-        lower(self.frontier_bound(), self.outside.clone())
+        let rest = self.focus.as_ref().map_or(C::ZERO, |focus| focus.rest.clone());
+        lower(self.frontier_bound().plus(rest), self.outside.clone())
     }
 
     /// Returns whether the incumbent's bound, adopted now, prunes a region
@@ -2228,10 +2268,10 @@ impl<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K: Obs
     /// elimination does not solve is split into its components: one is
     /// branched on as the whole root would be, and more go to the AND-node
     /// step ([`solve_components`](Self::solve_components)), which closes the
-    /// root's region or abandons it with its bound. Returns whether the step
-    /// was interrupted, which ends the search as stopped. One component is
-    /// the region that the search nodes below an unsplit root split under
-    /// [`Setup::dds`].
+    /// root's region or abandons it with its bound, at least the root's floor.
+    /// Returns whether the step was interrupted, which ends the search as
+    /// stopped. One component is the region that the search nodes below an
+    /// unsplit root split under [`Setup::dds`].
     pub(super) fn branch_root_composed(&mut self, root: &Root, composition: Composition) -> bool {
         if composition == Composition::Unsplit || root.outcome != RootOutcome::Stable {
             self.branch_root(root);
@@ -2269,7 +2309,9 @@ impl<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K: Obs
             match self.solve_components(&components, budget, composition) {
                 AndEnd::Closed => false,
                 AndEnd::Interrupted { bound } => {
-                    self.abandon(bound);
+                    // Propagation in a component can lower the slot by more
+                    // than it raises c₀, but the root's bound still holds.
+                    self.abandon(higher(bound, self.root_slot_floor.clone()));
                     true
                 }
             }
@@ -2313,6 +2355,12 @@ impl<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K: Obs
         budget: C,
         threads: std::num::NonZeroUsize,
     ) -> AndEnd<C> {
+        let slots: Vec<C> = components
+            .iter()
+            .map(|component| self.slot_within(&component.members))
+            .collect();
+        let total = slots.iter().cloned().fold(C::ZERO, C::plus);
+        let rests = slots.into_iter().map(|slot| total.clone().minus(slot)).collect();
         let workers = components::workers(&self.state, &self.order, self.setup.worker, threads, components.len());
         self.view.refresh();
         let shared = Shared {
@@ -2324,6 +2372,7 @@ impl<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K: Obs
             nodes_left: self.control.nodes_left(),
             cancel_signal: self.control.cancel_signal(),
             components,
+            rests,
         };
         let finished = components::search_in_parallel(workers, &shared);
         let nodes = finished.iter().map(|finished| finished.nodes).sum();
@@ -2392,7 +2441,8 @@ impl<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K: Obs
     /// Returns the lower bound of the AND node's region from `outcomes`,
     /// none of them infeasible or cutoff, normalised: c₀ plus what each
     /// component's best leaf or bound adds to it, or the highest of those
-    /// if the sum leaves the cost type's range.
+    /// if the sum leaves the cost type's range. Each bound holds the clique
+    /// slot over its own component alone, so no slot counts twice.
     fn summed_bound(&self, outcomes: &[&ComponentOutcome<C>]) -> C {
         let constant = self.state.graph().constant();
         let bounds = outcomes.iter().map(|outcome| match outcome {

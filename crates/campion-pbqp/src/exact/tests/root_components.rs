@@ -1,18 +1,25 @@
 //! Tests of the root split into independent components: generated
 //! disconnected instances against brute force, with and without warm starts
-//! and node limits, at one and several threads; budget stops, cutoffs and
-//! infeasible components; and the configurations that never split.
+//! and node limits, at one and several threads; interference parts under the
+//! LAP clique bound, whose cliques can span components; budget stops, cutoffs
+//! and infeasible components; and the configurations that never split.
 
 use campion_core::{Lex, Limits, StopReason};
 
 use super::portfolios::threads;
 use super::*;
 
+const UNSEEDED_LAP: Config = Config {
+    seed: None,
+    ..Config::DFS_BAB_WDEG_EDAC_LAP
+};
+
 /// Configurations whose DFS splits a stable root into components: both
 /// branching modes and several orderings, with the RN seed and without, and
 /// with RII, dead-end elimination, the alternating DAC root, improving
-/// substitutions, bucket elimination and a local-search seed.
-const SPLITTING: [Config; 11] = [
+/// substitutions, bucket elimination, a local-search seed and the LAP clique
+/// bound.
+const SPLITTING: [Config; 13] = [
     Config::DFS_BAB,
     UNSEEDED[0],
     UNSEEDED[1],
@@ -24,6 +31,23 @@ const SPLITTING: [Config; 11] = [
     Config::DFS_BAB_WDEG_EDAC_SUBST,
     Config::DFS_BAB_WDEG_EDAC_BE,
     Config::DFS_BAB_WDEG_EDAC_LS,
+    Config::DFS_BAB_WDEG_EDAC_LAP,
+    UNSEEDED_LAP,
+];
+
+/// The LAP clique bound seeded and unseeded, in both branching modes, and on
+/// AC*, which leaves the slot the most to add.
+const CLIQUE_BOUNDS: [Config; 4] = [
+    Config::DFS_BAB_WDEG_EDAC_LAP,
+    UNSEEDED_LAP,
+    Config {
+        branching: Branching::DWay,
+        ..UNSEEDED_LAP
+    },
+    Config {
+        consistency: Consistency::AcStar,
+        ..UNSEEDED_LAP
+    },
 ];
 
 /// The draw of one generated disconnected instance: each node's component
@@ -180,6 +204,272 @@ proptest! {
     }
 }
 
+/// Nodes that share registers: per node, the cost of spilling, option 0, and
+/// then of each register, and per pair of nodes, what sharing a register
+/// costs them.
+#[derive(Debug, Clone)]
+struct RegisterPart {
+    costs: Vec<Vec<i64>>,
+    sharing: Vec<i64>,
+}
+
+/// Three or four nodes with one or two registers. Most pairs interfere, so
+/// that the part holds cliques, and a cost on the others opens a gap that no
+/// bound sees at the root.
+fn register_part() -> impl Strategy<Value = RegisterPart> {
+    let spill = prop_oneof![9 => 1..=12_i64, 1 => Just(INF)];
+    let sharing = prop_oneof![2 => Just(INF), 1 => 0..=9_i64];
+    (3..=4_usize, 1..=2_usize)
+        .prop_flat_map(move |(nodes, registers)| {
+            let costs = (spill.clone(), prop::collection::vec(0..=2_i64, registers))
+                .prop_map(|(spill, registers)| std::iter::once(spill).chain(registers).collect());
+            (
+                prop::collection::vec(costs, nodes),
+                prop::collection::vec(sharing.clone(), nodes * (nodes - 1) / 2),
+            )
+        })
+        .prop_map(|(costs, sharing)| RegisterPart { costs, sharing })
+}
+
+/// The instance of `parts`, with their nodes numbered part after part. If
+/// `spans`, every node has one more option, which costs it ∞, and every two
+/// nodes forbid each other's: the parts still fall apart, but their nodes
+/// form cliques together.
+fn register_parts(parts: &[RegisterPart], spans: bool) -> Instance<i64> {
+    let mut builder = Instance::builder();
+    let mut nodes: Vec<(usize, NodeId, usize)> = Vec::new();
+    for (index, part) in parts.iter().enumerate() {
+        for costs in &part.costs {
+            let mut costs = costs.clone();
+            costs.extend(spans.then_some(INF));
+            let size = costs.len();
+            nodes.push((index, builder.add_node(costs).unwrap(), size));
+        }
+    }
+    let mut sharing: Vec<_> = parts.iter().map(|part| part.sharing.iter()).collect();
+    for (position, &(part, first, rows)) in nodes.iter().enumerate() {
+        for &(other_part, second, cols) in &nodes[position + 1..] {
+            let shared = (part == other_part).then(|| *sharing[part].next().unwrap());
+            if shared.is_none() && !spans {
+                continue;
+            }
+            let costs = (0..rows * cols)
+                .map(|entry| match (entry / cols, entry % cols) {
+                    (row, col) if spans && row + 1 == rows && col + 1 == cols => INF,
+                    (row, col) if row == col && row > 0 => shared.unwrap_or(0),
+                    _ => 0,
+                })
+                .collect();
+            let matrix = builder.add_matrix(rows, cols, costs).unwrap();
+            builder.add_edge(first, second, matrix).unwrap();
+        }
+    }
+    builder.build().unwrap()
+}
+
+/// The brute-force optimum of `parts` and an assignment that attains it, or
+/// `None` if one of them is infeasible. No live option of a part conflicts
+/// with another part, so each is solved on its own.
+fn parts_optimum(parts: &[RegisterPart]) -> Option<(i64, Assignment)> {
+    let mut optimum = (0, Vec::new());
+    for part in parts {
+        let instance = register_parts(std::slice::from_ref(part), false);
+        let report = brute_force::solve(&instance, Limits::default()).unwrap();
+        let solution = report.outcome.solution()?;
+        optimum.0 += solution.cost();
+        optimum.1.extend(solution.assignment());
+    }
+    Some(optimum)
+}
+
+/// The warm start of a generated solve of register parts.
+#[derive(Debug, Clone)]
+enum Start {
+    Cold,
+    Optimal,
+    /// The optimum but for one node that spills, which costs little more and
+    /// so leaves a tight cutoff.
+    OneSpilled(Index),
+}
+
+fn start() -> impl Strategy<Value = Start> {
+    prop_oneof![
+        1 => Just(Start::Cold),
+        1 => Just(Start::Optimal),
+        2 => any::<Index>().prop_map(Start::OneSpilled),
+    ]
+}
+
+proptest! {
+    #![proptest_config(property_config())]
+
+    /// The LAP clique bound agrees with brute force on parts that each hold
+    /// cliques, and on cliques that span the parts, sequentially and in
+    /// parallel, with and without an assumption, a warm start and a node
+    /// limit. An interrupted solve claims no more than the optimum and no less
+    /// than the root alone, and an observer hears no bound above the optimum.
+    #[test]
+    fn clique_bounds_of_disconnected_parts_agree_with_brute_force(
+        parts in prop::collection::vec(register_part(), 2..=4),
+        spans in any::<bool>(),
+        assumed in prop::option::of((any::<Index>(), any::<Index>(), any::<Index>())),
+        start in start(),
+        node_limit in prop::option::of(1..=30_u64),
+        thread_count in 1..=3_usize,
+    ) {
+        let instance = register_parts(&parts, spans);
+        let mut restricted = parts.clone();
+        let assumptions: Vec<Decision> = assumed
+            .map(|(part, node, option)| {
+                let part = part.index(parts.len());
+                let node = node.index(parts[part].costs.len());
+                let costs = &mut restricted[part].costs[node];
+                let option = option.index(costs.len());
+                for (_, cost) in costs.iter_mut().enumerate().filter(|&(other, _)| other != option) {
+                    *cost = INF;
+                }
+                let earlier: usize = parts[..part].iter().map(|part| part.costs.len()).sum();
+                Decision::Assign { node: NodeId::new(earlier + node), option }
+            })
+            .into_iter()
+            .collect();
+        let best = parts_optimum(&restricted);
+        let optimum = best.as_ref().map(|&(cost, _)| cost);
+        let warm_start = match (best, start) {
+            (None, _) | (_, Start::Cold) => None,
+            (Some((_, assignment)), Start::Optimal) => Some(assignment),
+            (Some((_, mut assignment)), Start::OneSpilled(node)) => {
+                *node.get_mut(&mut assignment) = 0;
+                let restricted = register_parts(&restricted, spans);
+                Some(assignment).filter(|assignment| restricted.recompute_cost(assignment).is_ok())
+            }
+        };
+        let inputs = Inputs {
+            warm_start,
+            assumptions,
+            limits: Limits { time: None, nodes: node_limit },
+            threads: threads(thread_count),
+            ..Inputs::default()
+        };
+        let root_only = Inputs {
+            limits: Limits { time: None, nodes: Some(1) },
+            ..inputs.clone()
+        };
+        for config in CLIQUE_BOUNDS {
+            check_against_brute_force(&instance, config, &inputs, optimum)?;
+            let mut progress = Progress::default();
+            let solved = solve_observed(&instance, config, &inputs, &mut progress).unwrap();
+            for bound in progress.bounds {
+                prop_assert!(optimum.is_none_or(|optimum| bound <= optimum), "{} under {:?}", bound, config);
+            }
+            let root = solve(&instance, config, &root_only).unwrap();
+            let bounds = (root.report.outcome.bound(), solved.report.outcome.bound());
+            if let (Some(root), Some(bound)) = bounds {
+                prop_assert!(root <= bound, "{} falls to {} under {:?}", root, bound, config);
+            }
+        }
+    }
+}
+
+/// Fixing a component can move cost of the later ones into c₀, which the
+/// clique slot over them then no longer holds. The last part here gives up
+/// its slot so under a cutoff one spill above the optimum, and counting the
+/// old slot on top would lift a bound above the optimum.
+#[test]
+fn a_fixing_moves_the_slot_of_later_components_into_the_constant() {
+    let part = |costs: [[i64; 2]; 3], sharing: [i64; 3]| RegisterPart {
+        costs: costs.map(Vec::from).into(),
+        sharing: sharing.into(),
+    };
+    let parts = [
+        part([[1, 0], [1, 0], [1, 0]], [INF, INF, 1]),
+        part([[1, 1], [2, 0], [1, 0]], [1, 1, INF]),
+        part([[1, 0], [1, 0], [INF, 0]], [INF, INF, INF]),
+        part([[1, 1], [8, 0], [1, 0]], [INF, INF, INF]),
+    ];
+    let instance = register_parts(&parts, false);
+    let (optimum, assignment) = parts_optimum(&parts).unwrap();
+    for spilled in 0..assignment.len() {
+        let mut warm_start = assignment.clone();
+        warm_start[spilled] = 0;
+        if instance.recompute_cost(&warm_start).is_err() {
+            continue;
+        }
+        let inputs = Inputs {
+            warm_start: Some(warm_start),
+            ..Inputs::default()
+        };
+        for config in CLIQUE_BOUNDS {
+            let mut progress = Progress::default();
+            let solved = solve_observed(&instance, config, &inputs, &mut progress).unwrap();
+            assert_eq!(proven_optimum(&instance, &solved.report.outcome), Some(optimum));
+            assert!(
+                progress.bounds.iter().all(|&bound| bound <= optimum),
+                "{:?} above {optimum} with node {spilled} spilled under {config:?}",
+                progress.bounds
+            );
+        }
+    }
+}
+
+/// On several threads each component's search leaves room for the slots of
+/// the others but not for its own, which would close it before its optimum.
+#[test]
+fn parallel_components_keep_their_own_slot_in_the_budget() {
+    let clique = |spills: [i64; 3]| RegisterPart {
+        costs: spills.map(|spill| vec![spill, 0]).into(),
+        sharing: vec![INF; 3],
+    };
+    let parts = [clique([4, 5, 1]), clique([1; 3]), clique([1; 3])];
+    let instance = register_parts(&parts, false);
+    for config in CLIQUE_BOUNDS {
+        for count in 1..=3 {
+            let inputs = Inputs {
+                threads: threads(count),
+                ..Inputs::default()
+            };
+            let solved = solve(&instance, config, &inputs).unwrap();
+            assert_eq!(
+                proven_optimum(&instance, &solved.report.outcome),
+                Some(9),
+                "{config:?} on {count} threads"
+            );
+        }
+    }
+}
+
+/// Propagation inside a component can lower the clique slot by more than it
+/// raises c₀. The root's bound still holds, so no node limit reports less.
+#[test]
+fn no_node_limit_reports_a_bound_below_the_root() {
+    let part = |costs: &[&[i64]], sharing: &[i64]| RegisterPart {
+        costs: costs.iter().map(|&costs| costs.to_vec()).collect(),
+        sharing: sharing.to_vec(),
+    };
+    let parts = [
+        part(&[&[1, 0], &[1, 0], &[1, 0]], &[INF; 3]),
+        part(&[&[8, 1, 0], &[9, 1, 1], &[12, 1, 0], &[8, 0, 0]], &[INF; 6]),
+        part(&[&[2, 1], &[3, 0], &[4, 1], &[7, 2]], &[INF, INF, INF, 4, INF, INF]),
+    ];
+    let instance = register_parts(&parts, true);
+    for config in CLIQUE_BOUNDS {
+        for count in 1..=3 {
+            let bound = |nodes| {
+                let inputs = Inputs {
+                    threads: threads(count),
+                    ..limited(None, nodes)
+                };
+                solve(&instance, config, &inputs).unwrap().report.outcome.bound()
+            };
+            let root = bound(1);
+            assert!(root.is_some());
+            for nodes in 2..=40 {
+                assert!(bound(nodes) >= root, "{config:?} on {count} threads at {nodes} nodes");
+            }
+        }
+    }
+}
+
 /// One component of an instance: the unary costs of its nodes, and its edges
 /// as pairs of its own node indices with row-major cost matrices.
 struct Part<C> {
@@ -319,20 +609,150 @@ fn a_cutoff_under_the_incumbent_proves_it_optimal() {
 /// Returns a triangle of `options`-option nodes with costs from 0 to 9 that
 /// `seed` picks.
 fn seeded_triangle(options: usize, seed: u64) -> Part<i64> {
-    let mut state = seed
-        .wrapping_mul(6_364_136_223_846_793_005)
-        .wrapping_add(1_442_695_040_888_963_407);
-    let mut next = move || {
-        state = state
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        i64::try_from((state >> 33) % 10).unwrap()
-    };
-    let unary = (0..3).map(|_| (0..options).map(|_| next()).collect()).collect();
+    let mut next = seeded_costs(seed);
+    let unary = (0..3).map(|_| (0..options).map(|_| next(10)).collect()).collect();
     let edges = [(0, 1), (1, 2), (0, 2)]
-        .map(|(first, second)| (first, second, (0..options * options).map(|_| next()).collect()))
+        .map(|(first, second)| (first, second, (0..options * options).map(|_| next(10)).collect()))
         .to_vec();
     Part { unary, edges }
+}
+
+/// Returns a generator of the costs that `seed` picks, each from 0 to below
+/// the count it is called with.
+fn seeded_costs(seed: u64) -> impl FnMut(u64) -> i64 {
+    let step = |state: u64| {
+        state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407)
+    };
+    let mut state = step(seed);
+    move |count| {
+        state = step(state);
+        i64::try_from((state >> 33) % count).unwrap()
+    }
+}
+
+/// Returns a clique of four nodes with three registers that forbid each other
+/// and an expensive spill, and two nodes beside it that dislike sharing a
+/// register with it and with each other, with costs that `seed` picks: a part
+/// that the LAP clique bound does not prove at its root.
+fn seeded_clique(seed: u64) -> Part<i64> {
+    const NODES: usize = 6;
+    const OPTIONS: usize = 4;
+    let mut next = seeded_costs(seed);
+    let unary = (0..NODES)
+        .map(|_| {
+            let mut costs: Vec<i64> = (0..OPTIONS).map(|_| next(3)).collect();
+            costs[0] = 6 + next(6);
+            costs
+        })
+        .collect();
+    let mut edges = Vec::new();
+    for first in 0..NODES {
+        for second in first + 1..NODES {
+            let shared = if second < 4 { INF } else { 2 };
+            let costs = (0..OPTIONS * OPTIONS)
+                .map(|entry| match (entry / OPTIONS, entry % OPTIONS) {
+                    (row, col) if row == col && row > 0 => shared,
+                    _ => next(4),
+                })
+                .collect();
+            edges.push((first, second, costs));
+        }
+    }
+    Part { unary, edges }
+}
+
+/// Under the LAP clique bound, a union of parts that each need search takes at
+/// most the nodes of the parts alone and one per fixing, not their product,
+/// on one thread, and no more than the parts alone on several, with the same
+/// result at every thread count above one.
+#[test]
+fn clique_bound_nodes_add_up_over_the_components() {
+    let run = |instance: &Instance<i64>, count| {
+        let inputs = Inputs {
+            threads: threads(count),
+            ..Inputs::default()
+        };
+        let solved = solve(instance, UNSEEDED_LAP, &inputs).unwrap();
+        let found = proven_optimum(instance, &solved.report.outcome).unwrap();
+        (found, solved.report.statistics.nodes, solved.components)
+    };
+    let parts: Vec<_> = [1, 4, 11, 27].map(seeded_clique).into();
+    let alone: Vec<(i64, u64)> = parts
+        .iter()
+        .map(|part| {
+            let instance = part.instance();
+            let (found, nodes, _) = run(&instance, 1);
+            assert_eq!(Some(found), optimum(&instance));
+            assert!(nodes >= 15, "each part needs search: {nodes} nodes");
+            (found, nodes)
+        })
+        .collect();
+    for count in 2..=parts.len() {
+        let instance = disjoint(&parts[..count]);
+        let optimum: i64 = alone[..count].iter().map(|&(found, _)| found).sum();
+        let sum: u64 = alone[..count].iter().map(|&(_, nodes)| nodes).sum();
+        let split = Some(ComponentCounts {
+            count: count as u32,
+            proved: count as u32,
+        });
+
+        let (found, nodes, components) = run(&instance, 1);
+        assert_eq!((found, components), (optimum, split));
+        let fixings = count as u64 - 1;
+        assert!(nodes <= sum + fixings, "{count} parts: {nodes} nodes against {sum}");
+        let unsplit = Inputs {
+            discrepancy_limit: Some(u64::MAX),
+            ..Inputs::default()
+        };
+        let whole = solve(&instance, UNSEEDED_LAP, &unsplit).unwrap();
+        assert_eq!(proven_optimum(&instance, &whole.report.outcome), Some(optimum));
+        assert!(whole.report.statistics.nodes > 2 * (sum + fixings), "{count} parts");
+
+        let parallel = run(&instance, 2);
+        assert_eq!((parallel.0, parallel.2), (optimum, split));
+        assert!(parallel.1 <= sum, "{count} parts: {} nodes against {sum}", parallel.1);
+        for threads in [3, 8] {
+            assert_eq!(run(&instance, threads), parallel, "{count} parts on {threads} threads");
+        }
+    }
+}
+
+/// A node limit inside a component leaves the LAP clique bound with a lower
+/// bound between the optimum and the sum of the optima of the proved
+/// components and the root bounds of the others.
+#[test]
+fn an_interrupted_clique_bound_covers_the_unsearched_components() {
+    let parts = [1, 4, 11].map(seeded_clique);
+    let instance = disjoint(&parts);
+    let floors = [0, 1, 2, 3].map(|proved| {
+        let bounds = parts.iter().enumerate().map(|(index, part)| {
+            let part = part.instance();
+            if index < proved {
+                return optimum(&part).unwrap();
+            }
+            let root = solve(&part, UNSEEDED_LAP, &limited(None, 1)).unwrap();
+            root.report.outcome.bound().unwrap()
+        });
+        bounds.sum::<i64>()
+    });
+    assert!(floors.is_sorted_by(|lower, higher| lower < higher), "{floors:?}");
+    let mut stopped = [0; 3];
+    for nodes in 1..=60 {
+        let solved = solve(&instance, UNSEEDED_LAP, &limited(None, nodes)).unwrap();
+        let Some(counts) = solved.components.filter(|_| solved.stop == StopReason::NodeLimit) else {
+            continue;
+        };
+        let proved = counts.proved as usize;
+        let bound = solved.report.outcome.bound().unwrap();
+        assert!(
+            (floors[proved]..=floors[3]).contains(&bound),
+            "{bound} outside {floors:?} at {nodes} nodes"
+        );
+        stopped[proved] += 1;
+    }
+    assert!(stopped.iter().all(|&count| count > 0), "{stopped:?}");
 }
 
 /// Sixteen triangles of four-option nodes, 2⁹⁶ assignments in all, are each
@@ -586,7 +1006,18 @@ fn unsplit_solves_report_no_components() {
         Config::HBFS_WDEG_EDAC,
         Config::DFS_BAB_WDEG_EDAC_LUBY,
         Config::DFS_BAB_WDEG_VAC,
-        Config::DFS_BAB_WDEG_EDAC_LAP,
+        Config {
+            vac: Config::DFS_BAB_WDEG_VAC.vac,
+            ..Config::DFS_BAB_WDEG_EDAC_LAP
+        },
+        Config {
+            strategy: Config::DFS_BAB_WDEG_EDAC_LUBY.strategy,
+            ..Config::DFS_BAB_WDEG_EDAC_LAP
+        },
+        Config {
+            symmetry: true,
+            ..Config::DFS_BAB_WDEG_EDAC_LAP
+        },
     ] {
         assert_eq!(solve_default(&instance, config).components, None, "{config:?}");
     }
@@ -594,7 +1025,9 @@ fn unsplit_solves_report_no_components() {
         discrepancy_limit: Some(100),
         ..Inputs::default()
     };
-    assert_eq!(solve(&instance, Config::DFS_BAB, &limited).unwrap().components, None);
+    for config in [Config::DFS_BAB, Config::DFS_BAB_WDEG_EDAC_LAP] {
+        assert_eq!(solve(&instance, config, &limited).unwrap().components, None);
+    }
     let several = Inputs {
         threads: threads(4),
         ..Inputs::default()

@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 143
-- Ready: 7
+- Ready: 6
 - Blocked: 0
-- Done: 136
+- Done: 137
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -151,4 +151,4 @@
 | [pbqp-140](tasks/140-rerun-pbqp-promotion-comparisons-on-a-quiet-machine.md) | Rerun the close PBQP promotion calls on a quiet machine | — | ready | — |
 | [pbqp-141](tasks/141-refuse-lex-solves-whose-trailing-components-leave-i64-instea.md) | Refuse `Lex` solves whose trailing components leave i64 instead of clamping them | — | done | — |
 | [pbqp-142](tasks/142-revisit-parked-pbqp-tasks.md) | Revisit parked pbqp tasks | — | done | — |
-| [pbqp-143](tasks/143-split-lap-solves-into-the-root-s-independent-components.md) | Split LAP solves into the root's independent components | search | ready | pbqp-090 |
+| [pbqp-143](tasks/143-split-lap-solves-into-the-root-s-independent-components.md) | Split LAP solves into the root's independent components | search | done | pbqp-090 |

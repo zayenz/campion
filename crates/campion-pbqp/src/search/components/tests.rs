@@ -70,6 +70,7 @@ fn a_cancelled_solve_stops_every_parallel_component_search() {
         nodes_left: None,
         cancel_signal: cancellation.signal(),
         components: &components,
+        rests: vec![0; components.len()],
     };
     for finished in search_in_parallel(workers, &shared) {
         assert_eq!(finished.stop, Some(StopReason::External));

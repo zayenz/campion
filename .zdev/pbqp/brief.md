@@ -556,7 +556,7 @@ i128 costs, `pbqp.dfs_bab_wdeg_edac` on lexicographic and f64 costs
 | S6: proof logging | OPB encoding with pure-constraint pairs as clauses (pbqp-105); VeriPB steps for Δ-certificates, UB pruning, backtracking, RI, RII and RM; then HBFS, DEE, VAC, the LAP slot, LNS, fusion, i128 and `Lex<K>` as each landed; Python and C++ proof logging (pbqp-057) | Overhead and check cost ([primal-and-proofs.md](background/primal-and-proofs.md): pbqp-054, pbqp-060, pbqp-080, pbqp-083, pbqp-109, pbqp-138); `just proof-check` accepted all 156 proofs of `benchmarks/pbqp-proof.toml` at 4241eb36 (pbqp-138); root-only RII has since joined its solvers | Proof mode refuses f64, more than one thread, parallel HBFS, improving substitutions and bucket elimination, and some combinations of DEE, VAC and LAP with restarts, HBFS, RII or RM (`ProofError`) |
 | S3: HBFS and parallelism | Sequential HBFS; Luby restarts; portfolio with the shared incumbent and shared root regions (pbqp-120); parallel HBFS; deterministic parallel HBFS | Restoration rerun (pbqp-058); HBFS and restarts across orderings (pbqp-062); speedup curves (pbqp-067) and sharing (pbqp-120), under load ([parallel-speedup.md](background/parallel-speedup.md)) | `pbqp.phbfs_wdeg_edac` preview; `pbqp.dhbfs_wdeg_edac` experimental; `pbqp.portfolio` and `pbqp.hbfs_wdeg_edac` benchmark ids; sequential default unchanged by S3 |
 | S4: primal side | Anytime traces and primal integrals; min-fill decomposition; descent; tabu; discrepancy limit; LNS; beam RN; primal workers in portfolios; fusion (pbqp-098); interruptible setup (pbqp-136) | Primal side on two tracks, under load (pbqp-077, primal-and-proofs.md) | `pbqp.fusion`, `pbqp.dfs_bab_wdeg_edac_ls` preview; `pbqp.ls_descent`, `pbqp.ls_tabu`, `pbqp.lns`, `pbqp.rn_beam`, `pbqp.portfolio_primal` experimental |
-| S5b: further bounds and search | Restricted DEE with proofs; VACε at the root and to a depth with proofs; the LAP clique slot with proofs (pbqp-100, pbqp-137); improving substitutions; bucket elimination; root component split in DFS solves (pbqp-131), but not yet under LAP (pbqp-143); decomposition during search (pbqp-132); RII at the root only (pbqp-133). Evaluated and not built: VAC branching and RASPS (pbqp-084), QPBO (pbqp-099), CABS/DP (pbqp-087) | toulbar2-gap.md §8–12, [persistency-measure.md](background/persistency-measure.md), [decomposition-during-search.md](background/decomposition-during-search.md) §6–7, primal-and-proofs.md (bucket elimination); the study pbqp-089 chose LAP (toulbar2-gap.md §13), and pbqp-090 compared it with the old default on f64 (§14) | `pbqp.dfs_bab_wdeg_edac_lap` preview, the default on i64 and i128 costs; `pbqp.dfs_bab_wdeg_vac_root`, `pbqp.dfs_bab_wdeg_vac`, `pbqp.dfs_bab_wdeg_edac_subst`, `_be`, `_dds`, `_sym` experimental; `_dee`, `_dee_sns`, `_rii_root` benchmark ids |
+| S5b: further bounds and search | Restricted DEE with proofs; VACε at the root and to a depth with proofs; the LAP clique slot with proofs (pbqp-100, pbqp-137); improving substitutions; bucket elimination; root component split in DFS solves (pbqp-131), under LAP too (pbqp-143); decomposition during search (pbqp-132); RII at the root only (pbqp-133). Evaluated and not built: VAC branching and RASPS (pbqp-084), QPBO (pbqp-099), CABS/DP (pbqp-087) | toulbar2-gap.md §8–12, [persistency-measure.md](background/persistency-measure.md), [decomposition-during-search.md](background/decomposition-during-search.md) §6–7, primal-and-proofs.md (bucket elimination); the study pbqp-089 chose LAP (toulbar2-gap.md §13), and pbqp-090 compared it with the old default on f64 (§14) | `pbqp.dfs_bab_wdeg_edac_lap` preview, the default on i64 and i128 costs; `pbqp.dfs_bab_wdeg_vac_root`, `pbqp.dfs_bab_wdeg_vac`, `pbqp.dfs_bab_wdeg_edac_subst`, `_be`, `_dds`, `_sym` experimental; `_dee`, `_dee_sns`, `_rii_root` benchmark ids |
 | S7: later | Hard-track diagnosis (pbqp-095): no root TRW-S step. Parked: pbqp-091, pbqp-092, pbqp-094, pbqp-096; OpenGM HDF5 input is built (pbqp-093) | [hard-track.md](background/hard-track.md) §7 | — |
 
 ### D15. Views: adapt at compile time, materialise the rest
@@ -653,7 +653,8 @@ The engine design that follows:
   that reaches the top, and floors the node's branches. The LAP clique slot
   (`pbqp.dfs_bab_wdeg_edac_lap`) is the first: a node-disjoint clique family
   chosen once at the stable root by gain, re-solved at every stable search
-  node after VAC, with forced-pair removals; the root certificate carries
+  node after VAC, with forced-pair removals, and inside a root component over
+  that component's nodes alone (pbqp-143); the root certificate carries
   each clique's integral duals, which `Certificate::check` confirms (D9).
   HBFS and its parallel forms refuse it (`SolveError::UnsupportedCliqueBound`),
   and so do `Lex` solves (`SolveError::CliqueBoundNeedsScalarCosts`). Proof
@@ -721,10 +722,13 @@ Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
 - **Independent components.** A DFS solve whose stable root splits into
   components solves them as one AND node under shared budgets (pbqp-131);
   `Config::dds` splits stable nodes below the root as well (pbqp-132). LAP,
-  the default on i64 and i128 costs, searches the instance whole until
-  pbqp-143 splits it: on two copies of `regalloc-20-2` it takes 45,035 nodes
-  against 360 for `pbqp.dfs_bab_wdeg_edac`. The rules are in the Components
-  section of `exact.rs`'s module documentation.
+  the default on i64 and i128 costs, splits its root too (pbqp-143): each
+  component's search evaluates the clique slot over its own nodes. On two
+  copies of `regalloc-20-2` it takes 360 nodes, as `pbqp.dfs_bab_wdeg_edac`
+  does, where the unsplit search took 45,035. With `dds` LAP splits its root
+  alone. Symmetry, VAC, Luby restarts, a discrepancy limit, portfolios of more
+  than one worker, f64 costs and proof mode keep the root whole. The rules are
+  in the Components section of `exact.rs`'s module documentation.
 - **BAB integration.**
   - The RN heuristic, a local-search seed or a warm start seeds UB before
     search.

@@ -28,10 +28,24 @@
 //! component's bound that propagation moved into c₀, so the cutoff of the
 //! state is the budget U − c₀ − Σ_{j≠i} LB_j of the component's own cost.
 //! Once a leaf of the component is found, the search caps its cutoff at the
-//! leaf's c₀, so that it looks only for cheaper leaves. Since the bounds are
+//! leaf's c₀, so that it looks only for cheaper leaves. Since these bounds are
 //! never subtracted, the budget always lies within the cost type's range.
 //! Each proved component tightens the budget of the next one through the
 //! decisions that fix it.
+//!
+//! **Clique slot.** With the LAP clique bound, a component search evaluates
+//! the [clique slot](super::clique_slot) over its own nodes, whose value adds
+//! to c₀ in every bound of the search. The slot over the components that are
+//! still unsearched, the *rest*, moves nothing into c₀, so the search takes it
+//! off the budget and adds it to every bound that it reports: an assignment
+//! beats U only if the component's leaf has a c₀ below U − rest. The
+//! subtraction stays within range, because c₀ plus the slot over all nodes is
+//! below U in the stable state where the search starts. The rest holds while
+//! the component is searched, since nothing outside it changes. Fixing the
+//! component may move cost of the later ones from their residuals into c₀, so
+//! the step takes the rest anew before each component. The fixing itself
+//! evaluates the slot over all nodes. A fixed component adds nothing, as its
+//! cost is in c₀. Without the bound the rest is 0.
 //!
 //! **Propagation is not local.** Within a component the cutoff is the
 //! component's best cost so far, which does not bound the other components.
@@ -228,7 +242,8 @@ pub(crate) struct ComponentLeaf<C> {
 }
 
 /// How the search of one component ended. Its costs are c₀ in the state's
-/// normalised scale, so they include c₀ of the state it started from.
+/// normalised scale, so they include c₀ of the state it started from, but not
+/// the clique slot over the other components.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ComponentOutcome<C> {
     /// The search was exhausted under an infinite budget without a leaf:
@@ -306,7 +321,8 @@ pub(super) struct Finished<C> {
 
 /// What every parallel component search shares: the instance, the setup,
 /// the solve's incumbent, the budget, the time and nodes left, the solve's
-/// cancellation signal, and the components.
+/// cancellation signal, the components, and for each of them the clique slot
+/// over the others at the AND node.
 pub(super) struct Shared<'s, 'a, C: ExactCost> {
     pub(super) instance: &'a Instance<C>,
     pub(super) setup: Setup,
@@ -316,6 +332,7 @@ pub(super) struct Shared<'s, 'a, C: ExactCost> {
     pub(super) nodes_left: Option<u64>,
     pub(super) cancel_signal: CancelSignal<'s>,
     pub(super) components: &'s [Component],
+    pub(super) rests: Vec<C>,
 }
 
 /// Returns the workers for searching `count` components on up to `threads`
@@ -422,7 +439,13 @@ fn search<'a, C: ExactCost, S: NodeOrder>(
     let first_elimination = state.graph().eliminations().len();
     let mut search = Dfs::with_state(state, shared.setup, order, &control, &mut view, &mut quiet);
     let component = &shared.components[index];
-    let outcome = search.search_component(component, Offers::Never, shared.budget.clone(), first_elimination);
+    let outcome = search.search_component(
+        component,
+        Offers::Never,
+        shared.budget.clone(),
+        shared.rests[index].clone(),
+        first_elimination,
+    );
     let finished = Finished {
         outcome,
         nodes: search.nodes(),

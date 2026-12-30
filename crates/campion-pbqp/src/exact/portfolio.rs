@@ -468,17 +468,17 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
 
 /// Returns how the search of `workers` composes its root's components
 /// under `inputs` ([Components](super#components)): one exact worker under
-/// [`Strategy::Dfs`], without a discrepancy limit, VAC, the LAP clique
-/// bound or register symmetry, on a cost type that splits, composes them on
-/// one thread, or on several if `inputs` allows more than one. Every other
-/// solve is unsplit.
+/// [`Strategy::Dfs`], without a discrepancy limit, VAC or register symmetry,
+/// on a cost type that splits, composes them on one thread, or on several if
+/// `inputs` allows more than one. Every other solve is unsplit.
 fn composition<C: ExactCost>(workers: &[Worker], inputs: &Inputs) -> Composition {
     let [worker] = workers else {
         return Composition::Unsplit;
     };
-    let splits = worker.kind.exact().is_some_and(|config| {
-        config.strategy == Strategy::Dfs && config.vac.is_none() && !config.lap && !config.symmetry
-    });
+    let splits = worker
+        .kind
+        .exact()
+        .is_some_and(|config| config.strategy == Strategy::Dfs && config.vac.is_none() && !config.symmetry);
     if !splits || inputs.discrepancy_limit.is_some() || !<C as super::sealed::Sealed>::SPLITS {
         Composition::Unsplit
     } else if inputs.threads.get() > 1 {

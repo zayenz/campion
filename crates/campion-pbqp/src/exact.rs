@@ -139,8 +139,12 @@
 //!   ones. On one thread the components run one after the other, and each
 //!   proved component is fixed at its optimum before the next starts, which
 //!   takes its cost off the budgets of the rest. The search applies budgets
-//!   as cutoffs on its own state and never subtracts them, so they always
-//!   lie within the cost type's range and no solve stays unsplit for that.
+//!   as cutoffs on its own state and never subtracts those lower bounds, so
+//!   the budgets always lie within the cost type's range and no solve stays
+//!   unsplit for that. Under the LAP clique bound ([`Config::lap`]) a
+//!   component search counts the clique values of its own nodes alone. It
+//!   subtracts those of the components still to search from its budget,
+//!   which is larger than they are, and adds them to its reported bounds.
 //! - **Outcomes.** Each component ends infeasible, optimal, in a cutoff,
 //!   which bounds the result but claims nothing about feasibility, or
 //!   interrupted. The solve is `Infeasible` only if a component is proved
@@ -165,21 +169,22 @@
 //!   for every thread count above 1, without a time limit, and differ from
 //!   one thread's, whose budgets are tighter.
 //! - **Below the root.** With [`Config::dds`], a solve that splits its
-//!   root on one thread also splits every stable search node below it
-//!   whose region, the component it lies in, falls apart, and solves the
-//!   node as an AND node in the same way: the components in the same
-//!   order, each under the node's budget, the incumbent's bound under the
-//!   cap of the component search around it. Components below the root
-//!   offer nothing on their own; the leaf that they make up goes to the
-//!   search around them, which offers it, checked, once it completes a
-//!   solution. [`Solved::nested_splits`] counts these AND nodes and their
-//!   components. With [`Inputs::threads`] above 1 only the root splits, as
-//!   under **Threads**, so such a result is not one of decomposition during
-//!   search; neither is any unsplit solve's, which ignores the flag. It is
-//!   sound for the reason the root's split is: normalisation and every
-//!   reduction keep each live cost non-negative, so with no live edge
-//!   between the components, a node's completions cost c₀ plus one
-//!   non-negative part per component, each chosen on its own.
+//!   root on one thread, without the LAP clique bound, also splits every
+//!   stable search node below it whose region, the component it lies in,
+//!   falls apart, and solves the node as an AND node in the same way: the
+//!   components in the same order, each under the node's budget, the
+//!   incumbent's bound under the cap of the component search around it.
+//!   Components below the root offer nothing on their own; the leaf that
+//!   they make up goes to the search around them, which offers it, checked,
+//!   once it completes a solution. [`Solved::nested_splits`] counts these
+//!   AND nodes and their components. With [`Inputs::threads`] above 1 only
+//!   the root splits, as under **Threads**, so such a result is not one of
+//!   decomposition during search. The same holds with the LAP clique bound and in any unsplit
+//!   solve, which ignore the flag. Splitting below the root is sound for
+//!   the reason the root's split is: normalisation and every reduction keep
+//!   each live cost non-negative, so with no live edge between the
+//!   components, a node's completions cost c₀ plus one non-negative part per
+//!   component, each chosen on its own.
 //! - **Ids, assumptions and warm starts.** The search splits the
 //!   instance's own working graph, so nodes and options keep their ids:
 //!   assumptions and the warm start are checked against the instance as for
@@ -198,11 +203,11 @@
 //!   them; portfolios of more than one worker, whose workers share closed
 //!   regions of the whole tree; a [discrepancy
 //!   limit](Inputs::discrepancy_limit), which counts over whole paths;
-//!   [`Config::vac`] and [`Config::lap`], whose bounds cover the whole graph
-//!   at every stable search node; [`Config::symmetry`], whose removals rest
-//!   on closures of branches of the whole problem; f64 costs, which keep the
-//!   order of addition that their rounding depends on; and proof mode, whose
-//!   log follows one search tree, as do the repairs of LNS and fusion.
+//!   [`Config::vac`], whose bound covers the whole graph at every stable
+//!   search node; [`Config::symmetry`], whose removals rest on closures of
+//!   branches of the whole problem; f64 costs, which keep the order of
+//!   addition that their rounding depends on; and proof mode, whose log
+//!   follows one search tree, as do the repairs of LNS and fusion.
 //!
 //! # Configuration text
 //!
@@ -1379,7 +1384,9 @@ pub struct Config {
     ///   that the bound prices at the top.
     /// - **When.** At the root and at every search node whose propagation
     ///   ends stable, after VAC; a Luby restart returns to the root's slot.
-    ///   Each evaluation re-solves each clique from its last result.
+    ///   Each evaluation re-solves each clique from its last result. In the
+    ///   search of one of the root's [components](self#components) it covers
+    ///   the nodes of that component alone.
     /// - **Refusals.** HBFS and its parallel forms refuse it with
     ///   [`SolveError::UnsupportedCliqueBound`], [`Lex`] solves with
     ///   [`SolveError::CliqueBoundNeedsScalarCosts`], since a LAP sums
@@ -1474,8 +1481,9 @@ pub struct Config {
     ///
     /// Only a search that splits its root on one thread splits below it.
     /// With [`Inputs::threads`] above 1 the components of the root are
-    /// searched in parallel, and none of them splits again. Every unsplit
-    /// solve ignores it, f64 among them.
+    /// searched in parallel, and none of them splits again. A solve with
+    /// [`lap`](Self::lap) splits its root alone and ignores it, as does every
+    /// unsplit solve, f64 among them.
     pub dds: bool,
     /// Whether depth-first search breaks the symmetry of interchangeable
     /// registers, under DFS with binary branching.
@@ -2610,7 +2618,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
         subst: config.subst,
         bucket_elimination: config.bucket_elimination,
         stop,
-        dds: config.dds && composition == Composition::Sequential,
+        dds: config.dds && !config.lap && composition == Composition::Sequential,
         symmetry: config.symmetry,
         worker,
     };

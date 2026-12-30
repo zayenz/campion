@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-143"
 key = "lap-root-components"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -28,12 +28,26 @@ pbqp-131 gave `pbqp.dfs_bab_wdeg_edac` the root split; its rules are under "Comp
 
 ## Done when
 
-- [ ] Property tests on disconnected instances with cliques, ∞ entries, assumptions, warm starts and node limits show that LAP's status, optimum and interrupted lower bounds agree with brute force, on one thread and on more.
-- [ ] A test on a disjoint union of instances that each need search shows that LAP's node count grows with the sum over the components, not with their product, and that `Solved::components` reports them.
-- [ ] The compiler, pairwise and layout manifests give the same optima as before, with the same node counts on every instance whose root does not fall apart; the task result lists the instances whose root does, with node counts before and after.
-- [ ] The module documentation, the algorithm page, the exact-techniques page and `brief.md` no longer say that LAP searches the instance as a whole, and state any combination that still does.
+- [x] Property tests on disconnected instances with cliques, ∞ entries, assumptions, warm starts and node limits show that LAP's status, optimum and interrupted lower bounds agree with brute force, on one thread and on more.
+- [x] A test on a disjoint union of instances that each need search shows that LAP's node count grows with the sum over the components, not with their product, and that `Solved::components` reports them.
+- [x] The compiler, pairwise and layout manifests give the same optima as before, with the same node counts on every instance whose root does not fall apart; the task result lists the instances whose root does, with node counts before and after.
+- [x] The module documentation, the algorithm page, the exact-techniques page and `brief.md` no longer say that LAP searches the instance as a whole, and state any combination that still does.
 
 ## Validation
 
 - Run `just check`.
 - Run `just bench` on the compiler, gap and layout manifests from a clean checkout and compare node counts with the commit before the change.
+
+## Result
+
+pbqp.dfs_bab_wdeg_edac_lap, the default on i64 and i128, searches the root's independent components separately, on one thread and on more, each with the clique slot of its own nodes. Of 81 manifest entries, three have a root that falls apart, with nodes before and after: sqlite3GenerateConstraintChecks 3,809 to 3,626 (3 components), BZ2_compressBlock.2 408 to 227 (8), layout-3153-full 212 to 160 (20, the same on i64 and i128). Two copies of regalloc-20-2 take 360 nodes instead of 45,035. Every optimum and every other node count is unchanged. An interrupted split solve no longer reports a bound below the root's. Symmetry, VAC, Luby restarts, a discrepancy limit, portfolios of more than one worker, f64 and proof mode keep the root whole; dds has no effect below the root under LAP. The independent review passed without required corrections.
+
+Validation:
+
+- just rust: exit 0, 0 failed
+- just python: 954 passed
+- just cpp: 21/21, archive consumer included
+- Independent differential test: 3,223,005 solves, 396,706 of them split, no wrong status, optimum, cost or bound
+- Eight mutations, all caught by committed tests
+- campion-bench on the compiler, gap, layout, layout-i128, dfs-bab and mid manifests, under load: same optima, sqlite3GenerateConstraintChecks and CELAR6-SUB1 proved in the second run after a timeout in the first
+- 48 proof solves byte-identical to the base; VeriPB not run

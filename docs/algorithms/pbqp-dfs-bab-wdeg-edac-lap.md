@@ -38,20 +38,26 @@ the construction and the proof steps.
 
 Ordering, the RN seed, the reductions R0, RE and RI, `i64` certificates,
 assumptions, warm starts and observers are as in `pbqp.dfs_bab_wdeg_edac`.
-One thing is not: on exact costs that configuration searches the independent
-components of the root separately, and this one searches the instance as a
-whole.
+Like that configuration, this one searches the independent components of the
+root separately on exact costs, and each component's search counts the cliques
+over its own nodes alone. It still searches the instance as a whole on `f64`
+costs, in proof mode, under a discrepancy limit, and with `sym=on`, VAC or Luby
+restarts, and so does each worker of a portfolio of more than one. With `dds=on`
+it splits the root but no node below it.
 
 ## When to use it
 
 Use it when the optimum is needed, above all on register-allocation
-instances. Name `pbqp.dfs_bab_wdeg_edac` instead for an instance that falls
-apart into two or more components that each need search, or to repeat a run
-recorded under the earlier default. On two disjoint copies of `regalloc-20-2`
-this configuration takes 45,035 nodes and that one 360, against 167 for both on
-one copy. Lexicographic costs need `pbqp.dfs_bab_wdeg_edac`: this
+instances. Name `pbqp.dfs_bab_wdeg_edac` instead to repeat a run recorded under
+the earlier default. Lexicographic costs need `pbqp.dfs_bab_wdeg_edac`: this
 configuration refuses them, with `SolveError::CliqueBoundNeedsScalarCosts`,
 because the assignment solver bounds scalar sums only.
+
+An instance that falls apart into components needs no other configuration. On
+two disjoint copies of `regalloc-20-2` this one takes 360 nodes, as
+`pbqp.dfs_bab_wdeg_edac` does, against 167 on one copy. Up to
+commit `1dd71c7a` it kept the root whole and took 45,035. In proof mode it still
+searches both copies as one problem.
 
 ## Command line
 
@@ -139,6 +145,24 @@ not even with 62 CPU seconds each:
 | `convertToWithoutRowidTable` | 0.04 | 59 |
 | `BZ2_compressBlock.2` | 0.95 | 408 |
 | `sqlite3GenerateConstraintChecks` | 15.85 | 3,809 |
+
+In these runs the configuration still searched the instance as a whole. Since
+30 December 2026 it searches the root's independent components separately. That
+changes the node count of the three entries whose root falls apart, and of no
+other on these tracks:
+
+| Instance | Components | Nodes before | Nodes since |
+|---|---:|---:|---:|
+| `sqlite3GenerateConstraintChecks` | 3 | 3,809 | 3,626 |
+| `BZ2_compressBlock.2` | 8 | 408 | 227 |
+| `layout-3153-full` | 20 | 212 | 160 |
+
+The counts were taken on 30 December 2026 **under load**, those before with the
+solver of commit `1dd71c7a`, and every optimum stayed the same.
+`sqlite3GenerateConstraintChecks` missed the 60-second limit once at load
+averages of 200–220, and took 19.7 s in a second run at 157–169. `CELAR6-SUB1`,
+whose root does not fall apart, also missed the limit in the first run, and took
+its earlier 171,171 nodes in the second.
 
 With `i128` costs both configurations proved the three entries of
 `benchmarks/pbqp-layout-i128.toml`, this one in 0.03, 1.66 and 1.93 s and

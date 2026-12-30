@@ -1729,7 +1729,8 @@ const LAP_CONFIGS: [Config; 2] = [
 
 /// Checks that the proof of each solve of `configs` from `inputs` proves the
 /// brute-force optimum, names its hints, and that the logged solve explores
-/// as many nodes as the plain one.
+/// as many nodes as the plain one, unless the plain one split its root, which
+/// proof mode never does.
 fn check_lap(instance: &Instance<i64>, inputs: &Inputs, configs: &[Config]) -> Result<(), TestCaseError> {
     let optimum = optimum(instance, &[]).map(i128::from);
     for &config in configs {
@@ -1740,12 +1741,15 @@ fn check_lap(instance: &Instance<i64>, inputs: &Inputs, configs: &[Config]) -> R
         check_full_solutions_and_hinted_clauses(instance, &[], &opb, &proof)
             .map_err(|error| TestCaseError::fail(format!("{config:?}: {error}\n{proof}")))?;
         let plain = exact::solve(instance, config, inputs).unwrap();
-        prop_assert_eq!(
-            solved.report.statistics.nodes,
-            plain.report.statistics.nodes,
-            "{:?}",
-            config
-        );
+        prop_assert_eq!(solved.components, None);
+        if plain.components.is_none_or(|counts| counts.count < 2) {
+            prop_assert_eq!(
+                solved.report.statistics.nodes,
+                plain.report.statistics.nodes,
+                "{:?}",
+                config
+            );
+        }
     }
     Ok(())
 }

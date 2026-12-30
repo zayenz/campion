@@ -871,8 +871,11 @@ impl From<FoldRange> for ProofError {
 /// assumptions to `opb`, and a VeriPB proof of the result's bounds to
 /// `proof`, as the [module documentation](self) describes.
 ///
-/// The solve itself is the one [`exact::solve`] runs: the same search, nodes
-/// and result.
+/// The solve is the one [`exact::solve`] runs, with the same nodes and
+/// result, unless that one splits its root into
+/// [components](exact#components). A proof follows one search tree, so this
+/// solve then searches the instance whole: it proves the same optimum, but
+/// takes another number of nodes, usually more.
 ///
 /// # Errors
 ///

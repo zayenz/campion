@@ -575,14 +575,23 @@ fn a_solve_that_its_root_decides_finds_no_classes() {
 #[test]
 fn symmetry_leaves_the_root_unsplit() {
     let instance = two_cliques(2);
-    let split = solve_default(&instance, Config::DFS_BAB_WDEG_EDAC);
-    assert!(split.components.is_some_and(|counts| counts.count == 2));
-    let symmetric = solve_default(&instance, SYM);
-    assert_eq!(symmetric.components, None);
-    assert_eq!(
-        proven_optimum(&instance, &symmetric.report.outcome),
-        proven_optimum(&instance, &split.report.outcome)
-    );
+    for config in [Config::DFS_BAB_WDEG_EDAC, Config::DFS_BAB_WDEG_EDAC_LAP] {
+        let split = solve_default(&instance, Config { seed: None, ..config });
+        assert!(split.components.is_some_and(|counts| counts.count == 2), "{config:?}");
+        let symmetric = solve_default(
+            &instance,
+            Config {
+                seed: None,
+                symmetry: true,
+                ..config
+            },
+        );
+        assert_eq!(symmetric.components, None, "{config:?}");
+        assert_eq!(
+            proven_optimum(&instance, &symmetric.report.outcome),
+            proven_optimum(&instance, &split.report.outcome)
+        );
+    }
 }
 
 #[test]

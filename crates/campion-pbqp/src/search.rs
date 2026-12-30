@@ -803,16 +803,31 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
         self.slot.as_ref()
     }
 
+    /// Returns the clique slot of the stable state over the nodes of `scope`
+    /// alone, without pruning: a lower bound of what those nodes add to c₀.
+    /// It is 0 without a slot, and where the nodes of a clique have no
+    /// assignment, which their own search then finds.
+    pub(crate) fn clique_slot_within(&mut self, scope: &Bitset) -> C {
+        let value = self.slot.as_mut().map(|slot| slot.evaluate(&self.graph, Some(scope)));
+        match value {
+            Some(SlotValue::Bound(value)) => value,
+            // The matrix of a whole clique can leave the workspace's range,
+            // which hides that some of its nodes have no assignment.
+            Some(SlotValue::Infeasible) | None => C::ZERO,
+        }
+    }
+
     /// Evaluates the clique slot on the stable state, pruning with
     /// `upper_bound` as [`propagate`](Self::propagate) does. The state fails
     /// if c₀ plus the slot reaches the pruning top. Otherwise each option
     /// that the slot's forced-pair costs price at the top is removed, with
     /// [`Reason::CliqueBound`], the state propagates under `stop` and the
     /// slot is evaluated again, until no option is removed. Each round
-    /// removes an option, so the loop ends. Without a slot the floor is c₀.
-    /// If that propagation fails or stops, the slot's duals are reset to 0,
-    /// which the state's non-negative residuals prove, since they no longer
-    /// match the moved costs.
+    /// removes an option, so the loop ends. If that propagation fails or
+    /// stops, the slot's duals are reset to 0, which the state's non-negative
+    /// residuals prove, since they no longer match the moved costs. Without a
+    /// slot the floor is c₀. Under a pruning scope the slot covers the nodes
+    /// in scope alone, and only they lose options.
     ///
     /// Refuses unless the state is stable, and an upper bound above the
     /// cutoff or the least adopted guard, leaving the state unchanged.
@@ -827,7 +842,8 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
                     floor: self.graph.constant(),
                 });
             };
-            let floor = match slot.evaluate(&self.graph) {
+            let scope = self.engine.pruning_scope();
+            let floor = match slot.evaluate(&self.graph, scope) {
                 SlotValue::Bound(value) => self.graph.constant().plus(value),
                 SlotValue::Infeasible => C::INFINITY,
             };
@@ -838,7 +854,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
                 self.status = Status::Failed;
                 return Ok(SlotOutcome::Failed { blamed: None });
             }
-            slot.record_forced_prunes(&self.graph, floor.clone(), top.clone());
+            slot.record_forced_prunes(&self.graph, scope, floor.clone(), top.clone());
             if slot.pruned().is_empty() {
                 return Ok(SlotOutcome::Stable { floor });
             }

@@ -563,15 +563,27 @@ dead-end elimination, VAC, RII or RM.
 (`SolveError::CliqueBoundNeedsScalarCosts`): a clique's LAP sums many costs,
 and the assignment solver's range check bounds scalar costs only.
 
+**Components.** A solve on exact costs searches the independent components of
+the root separately, as `pbqp.dfs_bab_wdeg_edac` does. A component's search
+evaluates the slot over its own nodes and treats every other node of a clique
+as eliminated, so a clique that spans components counts in each only for the
+nodes it has there. The slot over the components still to search comes off the
+component's budget and joins every bound that it reports, and is taken again
+after each component is fixed. The solve still searches the instance as a
+whole on f64 costs, in proof mode, under a discrepancy limit, with VAC, Luby
+restarts or [register symmetry](#register-symmetry), and in a portfolio of more
+than one worker. Below the root it never splits, `dds=on` included.
+
 **Measured.** On the compiler track at 60 s (24 November 2026,
 measured under load), the bound proves all 30 instances,
 where `pbqp.dfs_bab_wdeg_edac` proves 25. It raises the roots of the other
 five from 12, 24, 25, 151 and 23 to 21.00157, 78.00062, 59.04024, 1006.33942
 and 26 (`pbqp-roots.toml`), and proves them in 1, 1, 59, 3,809 and 408
-nodes. The largest, `sqlite3GenerateConstraintChecks`, takes 9.6 s; there an
-evaluation of its three cliques averages 23 µs, a forced-pair pass 112 µs,
-the slot 5% of the run and the root selection 0.66 s. Where no clique gains,
-as on all eight instances of `pbqp-gap.toml`, the slot is empty and the
+nodes. With the root split, the last two take 3,626 and 227 (30 December 2026,
+under load). Without it, the largest, `sqlite3GenerateConstraintChecks`, takes
+9.6 s; there an evaluation of its three cliques averages 23 µs, a forced-pair
+pass 112 µs, the slot 5% of the run and the root selection 0.66 s. Where no
+clique gains, as on all eight instances of `pbqp-gap.toml`, the slot is empty and the
 search is node for node that of `pbqp.dfs_bab_wdeg_edac`.
 
 ## Improving substitutions
@@ -809,10 +821,12 @@ incumbent, which tightens every budget.
 
 **Where it does not split below the root.** With more than one thread the
 root's components are searched in parallel and none splits again, so such a
-run is not decomposition during search. HBFS and its parallel forms, Luby
-restarts, portfolios of more than one worker, a discrepancy limit, VAC, the
-LAP clique bound, f64 costs, proof mode, LNS and fusion keep the whole tree,
-as they do for the root's split, and ignore the flag.
+run is not decomposition during search. Nor does a solve with the LAP clique
+bound split below the root: it splits the root alone and ignores the flag. HBFS
+and its parallel forms, Luby restarts, portfolios of more than one worker, a
+discrepancy limit, VAC, register symmetry, f64 costs, proof mode, LNS and
+fusion keep the whole tree, as they do for the root's split, and ignore the
+flag too.
 
 **Statistics.** `Solved::nested_splits` counts the AND nodes below the root
 and the components they had, summed; `Solved::components` still counts the
@@ -920,7 +934,9 @@ clique bound proves both at the root. Beside that bound the rule saves work on
 two instances: `convertToWithoutRowidTable` takes 5 nodes instead of 59, and
 `sqlite3GenerateConstraintChecks` 3,377 nodes and 6.4 s of CPU time instead of
 3,809 nodes and 15.5 s. Under this load the bound alone proved the latter
-within the limit in one round of three. On the pairwise track the rule removes
+within the limit in one round of three. These runs predate the root split, with
+which the bound alone takes 3,626 nodes there; the rule keeps the root whole, so
+its count stands. On the pairwise track the rule removes
 options only on the 12-node `regalloc-12-1`, and the four configurations
 differ by less than the rounds do. Finding the classes takes 0.31 s on
 `sqlite3GenerateConstraintChecks` beside the bound and 0.73 s without it, at

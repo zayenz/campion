@@ -443,6 +443,12 @@ impl<C: Cost> Engine<C> {
             .and_then(|unary_projection| unary_projection.set_scope(scope))
     }
 
+    /// Returns the scope that [`set_pruning_scope`](Self::set_pruning_scope)
+    /// set, or `None` if the nodes to prune have no limit.
+    pub(crate) fn pruning_scope(&self) -> Option<&Bitset> {
+        self.unary_projection.as_ref().and_then(UnaryProjection::scope)
+    }
+
     /// Stops RII in later runs, if the elimination class runs. The nodes that
     /// RII eliminated stay eliminated. A fork keeps the change.
     pub(crate) fn stop_degree_two(&mut self) {

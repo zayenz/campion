@@ -54,6 +54,12 @@ impl<C: Cost> UnaryProjection<C> {
         std::mem::replace(&mut self.scope, scope)
     }
 
+    /// Returns the nodes that the buckets' reads may prune, or `None` for
+    /// every node.
+    pub(super) fn scope(&self) -> Option<&Bitset> {
+        self.scope.as_ref()
+    }
+
     /// Runs the propagator of `node`, unless it is eliminated: prunes it,
     /// moves its least cost into c₀ and files it in the bucket of its largest
     /// cost.

@@ -251,6 +251,55 @@ proptest! {
     }
 }
 
+/// The shrunk instance on which a component search left its lower bound
+/// behind: after the first hub option's AND node closed, that bound floored the
+/// hub's other option, which holds the optimum, and the solve reported 16.
+#[test]
+fn an_and_node_leaves_no_floor_to_the_hubs_other_option() {
+    let mut matrices = vec![vec![Some(0); 9]; EDGES.len()];
+    for (edge, entry, cost) in [
+        (0, 2, Some(-1)),
+        (0, 4, None),
+        (1, 4, Some(1)),
+        (1, 5, Some(2)),
+        (4, 4, Some(5)),
+        (5, 0, Some(4)),
+        (6, 0, Some(4)),
+        (7, 0, Some(3)),
+        (7, 2, Some(3)),
+        (7, 5, Some(-1)),
+        (8, 0, Some(3)),
+    ] {
+        matrices[edge][entry] = cost;
+    }
+    let unary = [
+        [3, 5, 0],
+        [2, 0, 0],
+        [0, 0, 0],
+        [0, 0, 0],
+        [0, 3, 0],
+        [4, -2, 0],
+        [7, 7, 0],
+    ];
+    let draw = Hubbed {
+        sizes: vec![2, 2, 3, 2, 2, 3, 2],
+        unary: unary.map(|costs| costs.map(Some).to_vec()).to_vec(),
+        links: vec![false, false, true],
+        matrices,
+        beside: None,
+    };
+    let instance = draw.instance();
+    assert_eq!(optimum(&instance), Some(13));
+    for config in DDS {
+        let solved = solve_default(&instance, config);
+        assert_eq!(
+            proven_optimum(&instance, &solved.report.outcome),
+            Some(13),
+            "{config:?}"
+        );
+    }
+}
+
 /// An instance from the unary costs of its nodes and its edges, each a
 /// pair of nodes with a row-major cost matrix.
 fn build<C: Cost + Copy + 'static>(unary: &[Vec<C>], edges: &[(usize, usize, Vec<C>)]) -> Instance<C> {

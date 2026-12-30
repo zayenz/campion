@@ -47,10 +47,21 @@
 //! whose costs leave the workspace's range contributes 0, which the
 //! non-negative residuals allow.
 //!
+//! **Scope.** A search of one component evaluates the slot within a scope,
+//! the component's nodes. A clique reads each node outside the scope as an
+//! eliminated one, and a clique without a node in scope adds nothing, so the
+//! value bounds what the nodes in scope add to c₀. Nodes, not cliques, are
+//! scoped, because one clique can span components: it comes from the
+//! instance's ∞ entries, and those between two of its nodes may lie on options
+//! that are dead. Nor does the slot keep anything from one scope to the next:
+//! each evaluation refills the matrices it reads, and a clique that it skips
+//! still holds the last matrix it solved.
+//!
 //! **Forced pairs.** With the clique's value and the others', option a of
 //! clique node i is pruned when c₀ plus the other cliques' values plus the
 //! least LAP cost of the clique with i on a's column, plus a's excess over
-//! that column's entry, reaches the pruning top.
+//! that column's entry, reaches the pruning top. Within a scope only options of
+//! its nodes are pruned.
 //!
 //! **Evidence.** A proof log reads what each step rests on through
 //! [`evidence`](CliqueSlot::evidence) and
@@ -68,6 +79,7 @@ use campion_graph::NodeId as MatrixNode;
 use campion_graph::assignment::{AssignmentStatus, DenseAssignmentWorkspace, DenseInstance};
 
 use super::fragments::{self, Fragments, Infinities};
+use crate::bitset::Bitset;
 use crate::model::{Instance, NodeId};
 use crate::propagation::PruningTop;
 use crate::working::{Observer, WorkingGraph};
@@ -92,12 +104,20 @@ pub(crate) trait Slot<C>: Clone + std::fmt::Debug + Send {
     /// Selects the slot's cliques on the stable root `graph`.
     fn select<O: Observer<C>>(graph: &WorkingGraph<'_, C, O>) -> Self;
 
-    /// Returns the slot on `graph`'s residual unary costs.
-    fn evaluate<O: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, O>) -> SlotValue<C>;
+    /// Returns the slot on `graph`'s residual unary costs over the nodes of
+    /// `scope`, or over every node with `None`.
+    fn evaluate<O: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, O>, scope: Option<&Bitset>) -> SlotValue<C>;
 
-    /// Records the options that forced-pair costs price at `top` or above,
-    /// given `slot_bound`, c₀ plus the slot of the last evaluation.
-    fn record_forced_prunes<O: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, O>, slot_bound: C, top: C);
+    /// Records the options of nodes in `scope` that forced-pair costs price at
+    /// `top` or above, given `slot_bound`, c₀ plus the slot of the last
+    /// evaluation, which had the same scope.
+    fn record_forced_prunes<O: Observer<C>>(
+        &mut self,
+        graph: &WorkingGraph<'_, C, O>,
+        scope: Option<&Bitset>,
+        slot_bound: C,
+        top: C,
+    );
 
     /// Returns the options that the last forced-pair pass pruned.
     fn pruned(&self) -> &[(NodeId, usize)];
@@ -125,11 +145,17 @@ impl<C> Slot<C> for NoSlot {
         unreachable!("the solver refuses the LAP clique bound for costs without a clique slot")
     }
 
-    fn evaluate<O: Observer<C>>(&mut self, _graph: &WorkingGraph<'_, C, O>) -> SlotValue<C> {
+    fn evaluate<O: Observer<C>>(&mut self, _graph: &WorkingGraph<'_, C, O>, _scope: Option<&Bitset>) -> SlotValue<C> {
         match *self {}
     }
 
-    fn record_forced_prunes<O: Observer<C>>(&mut self, _graph: &WorkingGraph<'_, C, O>, _slot_bound: C, _top: C) {
+    fn record_forced_prunes<O: Observer<C>>(
+        &mut self,
+        _graph: &WorkingGraph<'_, C, O>,
+        _scope: Option<&Bitset>,
+        _slot_bound: C,
+        _top: C,
+    ) {
         match *self {}
     }
 
@@ -253,13 +279,17 @@ impl<C: PruningTop + Copy + Send> Slot<C> for CliqueSlot<C> {
         }
     }
 
-    /// Returns the slot on `graph`'s residual unary costs, and keeps each
-    /// clique's duals for [`duals`](Self::duals).
-    fn evaluate<O: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, O>) -> SlotValue<C> {
+    /// Returns the slot on `graph`'s residual unary costs over `scope`, and
+    /// keeps the duals of each clique with a node in scope for
+    /// [`duals`](Self::duals).
+    fn evaluate<O: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, O>, scope: Option<&Bitset>) -> SlotValue<C> {
         let mut total = C::ZERO;
         self.infeasible = None;
         for (index, clique) in self.cliques.iter_mut().enumerate() {
-            match clique.evaluate(graph, Solve::Warm) {
+            if !clique.meets(scope) {
+                continue;
+            }
+            match clique.evaluate(graph, scope, Solve::Warm) {
                 SlotValue::Bound(value) => total = total.plus(value),
                 SlotValue::Infeasible => {
                     self.infeasible = Some(index);
@@ -271,13 +301,21 @@ impl<C: PruningTop + Copy + Send> Slot<C> for CliqueSlot<C> {
     }
 
     /// Records, for [`pruned`](Self::pruned), the options of the cliques' live
-    /// nodes that forced-pair costs price at `top` or above, given
+    /// nodes in `scope` that forced-pair costs price at `top` or above, given
     /// `slot_bound`, c₀ plus the slot of the last [`evaluate`](Self::evaluate)
-    /// on the same `graph`.
-    fn record_forced_prunes<O: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, O>, slot_bound: C, top: C) {
+    /// on the same `graph` and scope.
+    fn record_forced_prunes<O: Observer<C>>(
+        &mut self,
+        graph: &WorkingGraph<'_, C, O>,
+        scope: Option<&Bitset>,
+        slot_bound: C,
+        top: C,
+    ) {
         self.pruned.clear();
         for clique in &mut self.cliques {
-            clique.append_forced_prunes(graph, slot_bound, top, &mut self.pruned);
+            if clique.meets(scope) {
+                clique.append_forced_prunes(graph, scope, slot_bound, top, &mut self.pruned);
+            }
         }
     }
 
@@ -421,10 +459,15 @@ impl<C: PruningTop + Copy> Clique<C> {
         self.resources.len() + self.nodes.len()
     }
 
+    /// Returns whether a node of the clique lies in `scope`.
+    fn meets(&self, scope: Option<&Bitset>) -> bool {
+        self.nodes.iter().any(|&node| is_in_scope(scope, node))
+    }
+
     /// Returns the clique's LAP value less its nodes' least live residuals,
     /// solved from scratch.
     fn gain<O: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, O>) -> C {
-        let value = match self.evaluate(graph, Solve::Cold) {
+        let value = match self.evaluate(graph, None, Solve::Cold) {
             SlotValue::Bound(value) => value,
             SlotValue::Infeasible => C::INFINITY,
         };
@@ -443,11 +486,16 @@ impl<C: PruningTop + Copy> Clique<C> {
         value.minus(least)
     }
 
-    /// Returns the clique's dual value on `graph`, solved as `solve` says,
-    /// and keeps the normalised duals.
-    fn evaluate<O: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, O>, solve: Solve) -> SlotValue<C> {
+    /// Returns the clique's dual value on `graph` over `scope`, solved as
+    /// `solve` says, and keeps the normalised duals.
+    fn evaluate<O: Observer<C>>(
+        &mut self,
+        graph: &WorkingGraph<'_, C, O>,
+        scope: Option<&Bitset>,
+        solve: Solve,
+    ) -> SlotValue<C> {
         std::mem::swap(&mut self.costs, &mut self.previous);
-        self.fill(graph);
+        self.fill(graph, scope);
         let (rows, columns) = (self.nodes.len() as u32, self.width() as u32);
         let Ok(instance) = DenseInstance::new(rows, columns, &self.costs) else {
             self.is_warm = false;
@@ -477,16 +525,17 @@ impl<C: PruningTop + Copy> Clique<C> {
         SlotValue::Bound(value)
     }
 
-    /// Refills `costs` from `graph` and lists in `fallen` the rows with an
-    /// entry below the same entry of `previous`, which a re-solve declares.
-    fn fill<O: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, O>) {
+    /// Refills `costs` from `graph`, with the rows outside `scope` as those of
+    /// eliminated nodes, and lists in `fallen` the rows with an entry below the
+    /// same entry of `previous`, which a re-solve declares.
+    fn fill<O: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, O>, scope: Option<&Bitset>) {
         let width = self.width();
         let spill = self.resources.len();
         self.costs.clear();
         self.costs.resize(self.nodes.len() * width, C::INFINITY);
         for (row, &node) in self.nodes.iter().enumerate() {
             let entries = &mut self.costs[row * width..(row + 1) * width];
-            if graph.is_eliminated(node) {
+            if graph.is_eliminated(node) || !is_in_scope(scope, node) {
                 entries[spill + row] = C::ZERO;
                 continue;
             }
@@ -536,12 +585,13 @@ impl<C: PruningTop + Copy> Clique<C> {
         );
     }
 
-    /// Appends to `pruned` the options of the clique's live nodes whose
-    /// forced-pair cost, with c₀ and the other cliques' values, reaches `top`,
-    /// given `slot_bound`, c₀ plus every clique's value.
+    /// Appends to `pruned` the options of the clique's live nodes in `scope`
+    /// whose forced-pair cost, with c₀ and the other cliques' values, reaches
+    /// `top`, given `slot_bound`, c₀ plus every clique's value.
     fn append_forced_prunes<O: Observer<C>>(
         &mut self,
         graph: &WorkingGraph<'_, C, O>,
+        scope: Option<&Bitset>,
         slot_bound: C,
         top: C,
         pruned: &mut Vec<(NodeId, usize)>,
@@ -557,7 +607,7 @@ impl<C: PruningTop + Copy> Clique<C> {
         let width = self.width();
         let forced_costs = self.workspace.forced_costs();
         for (row, &node) in self.nodes.iter().enumerate() {
-            if graph.is_eliminated(node) {
+            if graph.is_eliminated(node) || !is_in_scope(scope, node) {
                 continue;
             }
             for option in graph.domain(node).iter() {
@@ -765,6 +815,11 @@ fn is_resource(conflicts: &Conflicts, nodes: &[NodeId], options: &[(usize, usize
                 .iter()
                 .all(|&(other_row, other)| conflicts.is_infinite(nodes[row], option, nodes[other_row], other))
         })
+}
+
+/// Returns whether `node` lies in `scope`, which holds every node if `None`.
+fn is_in_scope(scope: Option<&Bitset>, node: NodeId) -> bool {
+    scope.is_none_or(|scope| scope.contains(node.index()))
 }
 
 fn lower<C: Cost>(first: C, second: C) -> C {
