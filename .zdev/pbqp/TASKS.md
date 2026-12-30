@@ -2,8 +2,8 @@
 
 # Tasks: pbqp
 
-- Total: 143
-- Ready: 3
+- Total: 146
+- Ready: 6
 - Blocked: 0
 - Done: 140
 
@@ -152,3 +152,6 @@
 | [pbqp-141](tasks/141-refuse-lex-solves-whose-trailing-components-leave-i64-instea.md) | Refuse `Lex` solves whose trailing components leave i64 instead of clamping them | — | done | — |
 | [pbqp-142](tasks/142-revisit-parked-pbqp-tasks.md) | Revisit parked pbqp tasks | — | done | — |
 | [pbqp-143](tasks/143-split-lap-solves-into-the-root-s-independent-components.md) | Split LAP solves into the root's independent components | search | done | pbqp-090 |
+| [pbqp-144](tasks/144-look-up-an-edge-s-matrix-once-per-scan-not-once-per-entry.md) | Look up an edge's matrix once per scan, not once per entry | perf | ready | — |
+| [pbqp-145](tasks/145-cut-the-peak-memory-of-reading-a-pbqpgraph-file.md) | Cut the peak memory of reading a .pbqpgraph file | — | ready | — |
+| [pbqp-146](tasks/146-make-the-rn-seed-respect-the-solve-s-assumptions.md) | Make the RN seed respect the solve's assumptions | — | ready | — |
