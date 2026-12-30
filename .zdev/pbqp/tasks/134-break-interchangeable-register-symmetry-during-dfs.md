@@ -28,12 +28,13 @@ pbqp-085 chose this candidate (A) by the D17 rule: on the compiler track it prov
 - Fragments that an assumption mentions are left out of their classes.
 - DFS with binary branching and DEE off only; other strategies and DEE are refused with a typed error.
 - No change to defaults; promotion is a later task's decision.
+- Not in the Python and C++ bindings, which never expose experimental algorithms (ADR 0006 and "Bindings" in `docs/architecture.md`). This task first asked for both; the coordinator corrected that on 2026-12-30. The binding commit, e2a37b78 of the source branch, is kept as a patch in the task's evidence directory for a later promotion.
 - One new id only. Symmetry with the LAP clique bound is reached through the configuration text (pbqp-106), not through a second id.
 - Unsplit DFS only: component-local symmetry and decomposition during search stay with pbqp-132 and later work; a component's completion or budget cutoff must not count as a clean closure of a whole branch.
 
 ## Done when
 
-- [ ] `pbqp.dfs_bab_wdeg_edac_sym` exists in the runner, the CLI, the bench tool and both bindings, with an experimental entry in `algorithms.toml`, and its documentation states the fragment and swap rules, the clean-closure condition and the refusals.
+- [ ] `pbqp.dfs_bab_wdeg_edac_sym` exists in the runner, the CLI and the bench tool, with an experimental entry in `algorithms.toml`, and its documentation states the fragment and swap rules, the clean-closure condition and the refusals.
 - [ ] Property tests show that the configuration's optimum equals brute force on every instance generator and on flat register-allocation instances with random assumptions and warm starts, that a focused example removes symmetric registers after a clean closure and none after a limit cut, and that other strategies and DEE are refused.
 - [ ] Proof mode refuses the configuration with a typed `ProofError` variant, and a test shows the refusal.
 - [ ] The class finder runs only when search branches below the root, so instances the root decides pay nothing for it.
