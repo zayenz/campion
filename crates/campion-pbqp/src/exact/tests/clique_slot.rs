@@ -6,6 +6,7 @@
 
 use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroU64};
+use std::ops::RangeInclusive;
 
 use super::*;
 use crate::certificate::Rejection;
@@ -46,7 +47,17 @@ const LAPS: [Config; 5] = [
 /// each at its register's cost of 0 or 1 unless the node perturbs it, and an
 /// edge forbidding equal registers between interfering nodes.
 fn flat() -> impl Strategy<Value = Instance<i64>> {
-    (2..=7_usize, 1..=4_usize)
+    flat_sized(2..=7, 1..=4, 60)
+}
+
+/// [`flat`] instances with `nodes` nodes and `registers` registers, where
+/// each pair of nodes interferes with probability `density` percent.
+pub(super) fn flat_sized(
+    nodes: RangeInclusive<usize>,
+    registers: RangeInclusive<usize>,
+    density: u32,
+) -> impl Strategy<Value = Instance<i64>> {
+    (nodes, registers)
         .prop_flat_map(|(nodes, registers)| {
             (
                 Just(registers),
@@ -55,7 +66,7 @@ fn flat() -> impl Strategy<Value = Instance<i64>> {
                 proptest::collection::vec(0..100_u32, nodes * nodes),
             )
         })
-        .prop_map(|(registers, nodes, register_costs, edges)| {
+        .prop_map(move |(registers, nodes, register_costs, edges)| {
             let available: Vec<Vec<usize>> = nodes
                 .iter()
                 .map(|&(spill, mask, _)| {
@@ -78,7 +89,7 @@ fn flat() -> impl Strategy<Value = Instance<i64>> {
             let count = unary.len();
             let edges = (0..count)
                 .flat_map(|first| (first + 1..count).map(move |second| (first, second)))
-                .filter(|&(first, second)| edges[first * count + second] < 60);
+                .filter(|&(first, second)| edges[first * count + second] < density);
             interference(&unary, &available, edges)
         })
 }
@@ -86,7 +97,7 @@ fn flat() -> impl Strategy<Value = Instance<i64>> {
 /// An instance with the unary costs `unary`, whose option 0 spills and
 /// whose options from 1 take the registers that `registers` lists per node,
 /// and an edge forbidding equal registers between each pair in `edges`.
-fn interference(
+pub(super) fn interference(
     unary: &[Vec<i64>],
     registers: &[Vec<usize>],
     edges: impl IntoIterator<Item = (usize, usize)>,
@@ -114,7 +125,7 @@ fn interference(
 
 /// K_{k+1} with k registers of cost 0 and a spill of cost 3 at every node:
 /// one node must spill, which no soft consistency sees.
-fn pigeonhole(registers: usize) -> Instance<i64> {
+pub(super) fn pigeonhole(registers: usize) -> Instance<i64> {
     let nodes = registers + 1;
     let mut unary = vec![0; registers + 1];
     unary[0] = 3;

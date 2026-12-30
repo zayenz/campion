@@ -335,6 +335,7 @@ impl<'m, 'a, C: ExactCost, S: NodeOrder + Clone, O: SearchObserver<C>> Rounds<'m
             certificate,
             components: None,
             nested_splits: None,
+            symmetry: None,
         }
     }
 }

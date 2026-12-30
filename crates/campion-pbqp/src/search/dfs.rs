@@ -146,6 +146,20 @@
 //! - **Counts.** The search counts the AND nodes below the root and their
 //!   components ([`NestedSplits`]); the fixing propagations count as search
 //!   nodes, and the checks do not.
+//!
+//! **Register symmetry.** With [`Setup::symmetry`], every frame tracks the
+//! closure of its last `Assign` branch as a spine frame does: the region
+//! closes cleanly when the search abandoned nothing since it opened. When
+//! the `Remove` sibling of a cleanly closed `Assign(n, r)` is explored, the
+//! search also removes from n each live option whose fragment shares a
+//! class with r's, unless an `Assign` on the path uses that fragment or r's
+//! ([`RegisterClasses`]). Each is a decision of the path, applied before the
+//! branch propagates. The classes are found at the first such branch. The
+//! search runs unsplit, so every closure is one of a branch of the whole
+//! problem, and it publishes nothing, since its `Remove` decisions are not
+//! all closures of their siblings.
+//! [`Config::symmetry`](crate::exact::Config::symmetry) gives the soundness
+//! argument.
 
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
@@ -163,10 +177,11 @@ use super::events::{RootOutcome, SearchEvent, SearchEventKind, SearchObserver};
 use super::frontier::Opened;
 use super::incumbent::{Incumbent, Solution};
 use super::ordering::{Failure, NodeOrder};
+use super::symmetry::RegisterClasses;
 use super::{Checkpoint, Control, Decision, Outcome, Restriction, SearchState, Settings, SlotOutcome};
 use crate::bitset::Bitset;
 use crate::certificate::Certificate;
-use crate::exact::{Branching, ComponentCounts, ExactCost, NestedSplits, RootDac, Searched, Vac};
+use crate::exact::{Branching, ComponentCounts, ExactCost, NestedSplits, RootDac, Searched, SymmetryCounts, Vac};
 use crate::model::{Assignment, Instance, NodeId};
 use crate::propagation::{DacOrder, Stop};
 use crate::working::{GraphEdge, Observer, Scope, WorkerId};
@@ -209,6 +224,10 @@ pub(crate) struct Setup {
     /// into components ([`Config::dds`](crate::exact::Config::dds)), which
     /// only a search under [`Composition::Sequential`] may.
     pub(crate) dds: bool,
+    /// Whether the search removes the options of interchangeable registers
+    /// after a clean closure ([`Config::symmetry`](crate::exact::Config::symmetry)),
+    /// which only an unsplit DFS with binary branching may.
+    pub(crate) symmetry: bool,
     /// The worker that runs the search, which tags its events.
     pub(crate) worker: WorkerId,
 }
@@ -237,10 +256,10 @@ pub(crate) const DFS_BUCKET_LIMITS: BucketLimits = BucketLimits {
 /// failed search nodes. With `discrepancy_limit`, every run cuts the branches
 /// whose paths have more discrepancies than that. With `board`, the search
 /// shares closed regions with the other workers of its solve, publishing
-/// unless it runs dead-end elimination or improving substitutions. Under a
-/// `composition` other than [`Composition::Unsplit`], a stable root that
-/// bucket elimination does not solve is split into its components
-/// ([`components`]), and the result reports their counts. With
+/// unless it runs dead-end elimination, improving substitutions or register
+/// symmetry. Under a `composition` other than [`Composition::Unsplit`], a
+/// stable root that bucket elimination does not solve is split into its
+/// components ([`components`]), and the result reports their counts. With
 /// [`Setup::dds`], every stable search node below the root splits too, and
 /// the result reports how often.
 #[expect(
@@ -265,17 +284,21 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserv
     if let Some(board) = board {
         // Dead-end elimination and improving substitutions remove options
         // that some assignments of least cost take, so their regions close
-        // without covering every such assignment.
-        let publishes = !setup.settings.classes.dead_end_elimination && !setup.subst;
+        // without covering every such assignment. Under register symmetry
+        // a spine's `Remove` decisions need not be closures of their
+        // siblings.
+        let publishes = !setup.settings.classes.dead_end_elimination && !setup.subst && !setup.symmetry;
         search.share(board, publishes);
     }
     let upper_bound = search.upper_bound();
     let Some(root) = search.propagate_root(upper_bound) else {
+        let symmetry = search.symmetry_counts();
         return Searched {
             report: search.finish(End::BeforeRoot),
             certificate: None,
             components: None,
             nested_splits: None,
+            symmetry,
         };
     };
     let end = if search.branch_root_composed(&root, composition) {
@@ -295,6 +318,7 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserv
     };
     let components = search.components;
     let nested_splits = setup.dds.then_some(search.nested_splits);
+    let symmetry = search.symmetry_counts();
     let report = search.finish(end);
     // A root of one component searches it unsplit, so its proof is the
     // component's.
@@ -313,6 +337,7 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserv
         certificate: root.certificate,
         components,
         nested_splits,
+        symmetry,
     }
 }
 
@@ -611,6 +636,11 @@ pub(super) struct Dfs<'s, 'a, C: ExactCost, S, O, K> {
     root_region: Vec<NodeId>,
     /// The AND nodes below the root and their components.
     nested_splits: NestedSplits,
+    /// The classes of interchangeable registers, once [`Setup::symmetry`]
+    /// first needs them.
+    register_classes: Option<RegisterClasses>,
+    /// The options that [`Setup::symmetry`] removed.
+    symmetric_removals: u64,
 }
 
 /// The component that a search explores alone ([`components`]): its
@@ -732,8 +762,9 @@ struct Frame<C> {
     /// a node whose path holds only `Remove` decisions whose `Assign` sibling
     /// closed in this run.
     is_spine: bool,
-    /// The `Assign` branch of a spine node that left last, whose region
-    /// closes when the node's next branch leaves.
+    /// The `Assign` branch that left last, on a spine node or under
+    /// [`Setup::symmetry`], whose region closes when the node's next branch
+    /// leaves.
     closing: Option<Closing>,
 }
 
@@ -826,6 +857,8 @@ impl<'s, 'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> D
             nesting: 0,
             root_region: Vec::new(),
             nested_splits: NestedSplits::default(),
+            register_classes: None,
+            symmetric_removals: 0,
         }
     }
 
@@ -1323,7 +1356,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             }
             let frame = self.stack.last_mut().expect("a frame remains");
             let branch = frame.branches.pop().expect("the top frame has a branch left");
-            let is_child_spine = self.open_region(branch.clone());
+            let has_closed_sibling = self.open_region(branch.clone());
             if self.is_pruned(branch.bound.clone()) || self.is_covered(branch.decision) {
                 self.emit_prune(branch);
             } else if branch.discrepancies > limit.discrepancies {
@@ -1341,7 +1374,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                     backtracks += 1;
                 }
                 frame.has_explored = true;
-                self.explore(branch, is_child_spine);
+                self.explore(branch, has_closed_sibling);
             }
             self.report_lower_bound();
         }
@@ -1584,12 +1617,15 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         );
     }
 
-    /// Explores `branch` of the top frame, whose search node is on the spine
-    /// if `is_spine`. A failed branch is reported to the ordering; an
-    /// abandoned one is not.
-    fn explore(&mut self, branch: Branch<C>, is_spine: bool) {
+    /// Explores `branch` of the top frame, a `Remove` whose `Assign` sibling
+    /// closed cleanly if `has_closed_sibling`. Its search node is then on
+    /// the spine if the frame is, and under [`Setup::symmetry`] it removes
+    /// the options interchangeable with the sibling's too. A failed branch
+    /// is reported to the ordering; an abandoned one is not.
+    fn explore(&mut self, branch: Branch<C>, has_closed_sibling: bool) {
         self.discrepancies = branch.discrepancies;
         let frame = self.stack.last().expect("a frame remains");
+        let is_spine = frame.is_spine && has_closed_sibling;
         self.state
             .undo_to(&frame.checkpoint)
             .expect("the checkpoint of a frame on the stack is valid");
@@ -1611,11 +1647,47 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         self.state
             .apply(decision)
             .expect("a stable state takes a decision on a live node");
+        if has_closed_sibling
+            && self.setup.symmetry
+            && let Decision::Remove { node, option } = decision
+        {
+            self.remove_symmetric(node, option);
+        }
         match self.propagate(self.setup.stop) {
             Outcome::Stable => self.split_or_expand(is_spine),
             Outcome::Failed { blamed } => self.record_failure(decision, blamed),
             Outcome::Partial => self.abandon(branch.bound),
         }
+    }
+
+    /// Removes from `node` every live partner of `option` that no `Assign`
+    /// on the path uses ([`RegisterClasses::unassigned_partners`]), after the
+    /// path removed `option` and its `Assign` closed cleanly. Each removal is
+    /// a decision of the path, left for the next propagation. Finds the
+    /// fragments on the first call.
+    fn remove_symmetric(&mut self, node: NodeId, option: usize) {
+        let instance = self.view.instance();
+        let partners = self
+            .register_classes
+            .get_or_insert_with(|| RegisterClasses::find(instance, self.state.assumptions()))
+            .unassigned_partners(instance, self.state.path(), node, option);
+        for partner in partners {
+            if !self.state.graph().domain(node).contains(partner) {
+                continue;
+            }
+            self.state
+                .apply(Decision::Remove { node, option: partner })
+                .expect("the node of a decision just applied is live");
+            self.symmetric_removals += 1;
+        }
+    }
+
+    /// Returns what register symmetry did, under [`Setup::symmetry`].
+    fn symmetry_counts(&self) -> Option<SymmetryCounts> {
+        self.setup.symmetry.then(|| SymmetryCounts {
+            removals: self.symmetric_removals,
+            classes: self.register_classes.as_ref().map(RegisterClasses::summary),
+        })
     }
 
     /// Abandons a region with lower bound `bound`, which then joins the
@@ -1994,14 +2066,15 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     }
 
     /// Settles the region of the top frame's last branch as `branch` leaves
-    /// the frame, and opens `branch`'s region. On a spine node, the last
-    /// branch's region is published if it closed, and the region of
-    /// `branch`, if it assigns, starts closing. Returns whether `branch`
-    /// leads to a spine node: whether its node is on the spine, it removes
-    /// and its `Assign` sibling closed.
+    /// the frame, and opens `branch`'s region. On a spine node or under
+    /// [`Setup::symmetry`], the last branch's region closes unless the
+    /// search abandoned a region since it opened, a spine node publishes it
+    /// then, and the region of `branch`, if it assigns, starts closing.
+    /// Returns whether `branch` removes and its `Assign` sibling closed.
     fn open_region(&mut self, branch: Branch<C>) -> bool {
         let frame = self.stack.last_mut().expect("a frame remains");
-        if !frame.is_spine {
+        let is_spine = frame.is_spine;
+        if !is_spine && !self.setup.symmetry {
             return false;
         }
         let closing = frame.closing.take();
@@ -2013,31 +2086,32 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             }),
             Decision::Remove { .. } => None,
         };
-        let has_closed_sibling = closing.is_some_and(|closing| self.publish_closure(closing));
-        has_closed_sibling && matches!(branch.decision, Decision::Remove { .. })
+        let Some(closed) = closing.filter(|closing| closing.abandonments == self.abandonments) else {
+            return false;
+        };
+        if is_spine {
+            self.publish_closure(closed);
+        }
+        matches!(branch.decision, Decision::Remove { .. })
     }
 
-    /// Publishes the region of `closing` unless the search abandoned a region
-    /// since it opened, and returns whether it closed. Its guard is the
-    /// incumbent's cost now: every prune inside used a bound at least as
-    /// high, and every solution inside was offered first. A region that an
-    /// adopted restriction covers is closed already, and not published again.
-    fn publish_closure(&mut self, closing: Closing) -> bool {
-        if closing.abandonments != self.abandonments {
-            return false;
-        }
-        if self.state.is_restricted(closing.node, closing.option) {
-            return true;
+    /// Publishes the region of `closed`, an `Assign` branch whose region
+    /// closed. Its guard is the incumbent's cost now: every prune inside used
+    /// a bound at least as high, and every solution inside was offered first.
+    /// A region that an adopted restriction covers is closed already, and
+    /// not published again.
+    fn publish_closure(&mut self, closed: Closing) {
+        if self.state.is_restricted(closed.node, closed.option) {
+            return;
         }
         self.view.refresh();
         let sharing = self.sharing.as_ref().expect("only a publishing search has spine nodes");
         let removal = SharedRemoval {
-            node: closing.node,
-            option: closing.option,
+            node: closed.node,
+            option: closed.option,
             guard: self.view.cost(),
         };
         sharing.board.publish(self.setup.worker.0, removal);
-        true
     }
 
     /// Refreshes the incumbent, then adopts each board item that other

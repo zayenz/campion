@@ -780,6 +780,11 @@ pub enum ProofError {
     /// programming from a triangle to a bag, which no derivation covers yet.
     /// Nothing was written.
     BucketElimination,
+    /// The configuration breaks register symmetry ([`Config::symmetry`]),
+    /// whose removals no VeriPB step derives: they rest on an automorphism
+    /// of the costs and on the closure of a sibling branch. Nothing was
+    /// written.
+    Symmetry,
     /// [`exact::solve`] refused the inputs. Nothing was written.
     Solve(SolveError),
     /// A proof step needs a number outside the supported range: an `i128`
@@ -814,6 +819,7 @@ impl Display for ProofError {
             ),
             Self::Substitution => write!(formatter, "proofs do not cover improving-substitution pruning"),
             Self::BucketElimination => write!(formatter, "proofs do not cover bucket elimination"),
+            Self::Symmetry => write!(formatter, "proofs do not cover register symmetry"),
             Self::Solve(error) => write!(formatter, "{error}"),
             Self::CoefficientRange => write!(
                 formatter,
@@ -842,6 +848,7 @@ impl Error for ProofError {
             | Self::CliqueBound
             | Self::Substitution
             | Self::BucketElimination
+            | Self::Symmetry
             | Self::CoefficientRange
             | Self::FoldReach => None,
         }
@@ -953,6 +960,9 @@ fn check_proof_config(config: Config, inputs: &Inputs) -> Result<(), ProofError>
     }
     if config.bucket_elimination {
         return Err(ProofError::BucketElimination);
+    }
+    if config.symmetry {
+        return Err(ProofError::Symmetry);
     }
     Ok(())
 }

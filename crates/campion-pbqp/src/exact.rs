@@ -199,9 +199,10 @@
 //!   regions of the whole tree; a [discrepancy
 //!   limit](Inputs::discrepancy_limit), which counts over whole paths;
 //!   [`Config::vac`] and [`Config::lap`], whose bounds cover the whole graph
-//!   at every stable search node; f64 costs, which keep the order of
-//!   addition that their rounding depends on; and proof mode, whose log
-//!   follows one search tree, as do the repairs of LNS and fusion.
+//!   at every stable search node; [`Config::symmetry`], whose removals rest
+//!   on closures of branches of the whole problem; f64 costs, which keep the
+//!   order of addition that their rounding depends on; and proof mode, whose
+//!   log follows one search tree, as do the repairs of LNS and fusion.
 //!
 //! # Configuration text
 //!
@@ -230,6 +231,7 @@
 //! | `subst` | `on`, `off` for [`Config::subst`] |
 //! | `be` | `on`, `off` for [`Config::bucket_elimination`] |
 //! | `dds` | `on`, `off` for [`Config::dds`] |
+//! | `sym` | `on`, `off` for [`Config::symmetry`] |
 //! | `ls` | `none`, `descent:MOVES`, `tabu:MOVES` for [`LocalSearchSeed`] |
 //!
 //! For example, `pbqp.dfs_bab_wdeg_edac(seed=none,vac=root:1000)`.
@@ -295,7 +297,8 @@
 //!   thread count would select a primal worker first, and the solve stops
 //!   once every exact worker has finished.
 //! - **Sharing.** In [`Portfolio::default`], or with
-//!   [`Portfolio::with_shared_regions`], DFS and Luby workers without DEE or improving substitutions publish
+//!   [`Portfolio::with_shared_regions`], DFS and Luby workers without DEE,
+//!   improving substitutions or register symmetry publish
 //!   each region of their root's right spine that they closed without
 //!   abandoning anything: an option of a node, with the incumbent's cost
 //!   when it closed as its guard. Every exact worker of those strategies and
@@ -342,6 +345,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::ops::ControlFlow;
+use std::time::Duration;
 
 use campion_core::{
     Bound, CancelSignal, Cancellation, Cost, HeapLex, Lex, Limits, Outcome, Report, SolutionChecker, StopReason,
@@ -1450,6 +1454,87 @@ pub struct Config {
     /// searched in parallel, and none of them splits again. Every unsplit
     /// solve ignores it, f64 among them.
     pub dds: bool,
+    /// Whether depth-first search breaks the symmetry of interchangeable
+    /// registers, under DFS with binary branching.
+    ///
+    /// - **Fragments.** Options join when an ∞ entry of their node pair's
+    ///   summed matrices is the only ∞ in its row and in its column, as for
+    ///   [`lap`](Self::lap). A fragment is a union-find component of this
+    ///   relation that holds at most one option per node; an option in no
+    ///   such entry is a fragment of its own.
+    /// - **Classes.** Two fragments over the same nodes swap when exchanging
+    ///   their options at every one of those nodes keeps each unary cost and
+    ///   each edge entry in a moved row or column: an exact automorphism of
+    ///   the normalised costs. A class is a set of fragments every two of
+    ///   which swap. A fragment that holds an option that an assumption
+    ///   assigns or removes is in no class.
+    /// - **The rule.** After the branch that assigns option r of node n
+    ///   closes cleanly, the branch that removes r also removes from n each
+    ///   live option of a fragment in the class of r's, unless an assignment
+    ///   on the path takes an option of r's fragment or of the other one. A
+    ///   closure is clean when the search abandoned nothing in the assigning
+    ///   branch: no discrepancy cut, and no propagation that a budget or a
+    ///   range fault stopped. Each removal is a decision of the path, but not
+    ///   a discrepancy.
+    /// - **Why it is sound.** Let B be the least of the incumbent's cost and
+    ///   the bounds of the regions that the search abandoned; B never rises.
+    ///   Every assignment that costs less than B and satisfies the
+    ///   assumptions and the path's `Assign` decisions also satisfies its
+    ///   `Remove` decisions. For the branch's own removal of r, that is
+    ///   because the closed branch holds nothing below B. For a partner r',
+    ///   take such an assignment with r' at n. The swap of the two fragments
+    ///   fixes the assumptions and the path's `Assign` decisions, since
+    ///   neither names an option of the two, and keeps the cost, so it gives
+    ///   one with r at n, which the closed branch rules out. A search that
+    ///   ends without abandoning a region has therefore proved its
+    ///   incumbent, and any other reports a lower bound of at most B.
+    /// - **Why only after a clean closure.** The argument holds after any
+    ///   closure. But after a cut or a stopped propagation, r's branch was
+    ///   not searched to the end, so a limited search still looks for a
+    ///   solution under r'.
+    /// - **Beside the bounds and reductions.** Pruning, soft arc
+    ///   consistency, [`vac`](Self::vac), whose scale multiplies every cost
+    ///   alike, [`lap`](Self::lap), [`rii`](Self::rii), [`rm`](Self::rm) and
+    ///   [`bucket_elimination`](Self::bucket_elimination) each claim
+    ///   something about every assignment within the live options that is
+    ///   cheaper than the incumbent: a bound on its cost, or that it avoids
+    ///   an option. None relies on how an option left the domain, so a
+    ///   symmetric removal is to them a branch decision like any other. The
+    ///   LAP clique bound in particular matches the live options at their
+    ///   residual costs. It may prune the branch of r that the rule then
+    ///   counts as closed, since its bound covers every assignment there.
+    /// - **Beside the inputs.** A warm start or a local-search seed only
+    ///   lowers the incumbent's cost. A time or node limit, a cancellation
+    ///   and a cost range fault end the search before another branch leaves
+    ///   its search node. A discrepancy limit abandons what it cuts. In a
+    ///   [portfolio](self#portfolios), a region that another worker closed
+    ///   holds nothing cheaper than the shared incumbent, whatever the path,
+    ///   so a symmetric worker adopts it and publishes none.
+    /// - **When.** The fragments are found when the rule first applies, and
+    ///   the fragments over one node set are classified when the rule first
+    ///   reaches them, so a solve that its root decides pays nothing.
+    ///   [`Solved::symmetry`] reports the removals and the classes.
+    /// - **Unsplit.** The solve never splits into components
+    ///   ([Components](self#components)), since a component's completion is
+    ///   no clean closure of a whole branch.
+    /// - **Refusals.** Strategies other than [`Strategy::Dfs`] refuse it with
+    ///   [`SolveError::UnsupportedSymmetry`]: a restart or an open list
+    ///   leaves branches before their siblings close. D-way branching has no
+    ///   branch that removes, and refuses it with
+    ///   [`SolveError::SymmetryNeedsBinaryBranching`]. Dead-end elimination
+    ///   removes options that some optima take, and improving substitutions
+    ///   options that assignments cheaper than the incumbent take, so a
+    ///   closed branch no longer rules out the images of what it lost; they
+    ///   refuse it with [`SolveError::SymmetryNeedsDeeOff`] and
+    ///   [`SolveError::SymmetryNeedsSubstitutionOff`]. Decomposition during
+    ///   search closes components, not branches, and refuses it with
+    ///   [`SolveError::SymmetryNeedsDdsOff`]. Proof mode has no step for the
+    ///   removals, and refuses it with
+    ///   [`ProofError::Symmetry`](crate::proof::ProofError::Symmetry).
+    /// - **f64.** The swap check compares costs exactly, and a swapped
+    ///   assignment's sum can round differently, as with dead-end
+    ///   elimination.
+    pub symmetry: bool,
     /// How the search explores the tree.
     pub strategy: Strategy,
 }
@@ -1471,6 +1556,7 @@ impl Config {
         subst: false,
         bucket_elimination: false,
         dds: false,
+        symmetry: false,
         strategy: Strategy::Dfs,
     };
 
@@ -1755,6 +1841,14 @@ impl Config {
         ..Self::DFS_BAB_WDEG_EDAC
     };
 
+    /// [`DFS_BAB_WDEG_EDAC`](Self::DFS_BAB_WDEG_EDAC) breaking the symmetry
+    /// of interchangeable registers ([`symmetry`](Self::symmetry)):
+    /// `pbqp.dfs_bab_wdeg_edac_sym`. It is registered at experimental.
+    pub const DFS_BAB_WDEG_EDAC_SYM: Self = Self {
+        symmetry: true,
+        ..Self::DFS_BAB_WDEG_EDAC
+    };
+
     /// Returns the id that run records show for a named configuration, or
     /// `None` for any other combination. `algorithms.toml` registers
     /// `pbqp.dfs_bab`, `pbqp.dfs_bab_wdeg_edac`,
@@ -1762,15 +1856,16 @@ impl Config {
     /// `pbqp.dhbfs_wdeg_edac`, `pbqp.dfs_bab_wdeg_vac_root`,
     /// `pbqp.dfs_bab_wdeg_vac`, `pbqp.dfs_bab_wdeg_edac_ls`,
     /// `pbqp.dfs_bab_wdeg_edac_lap`,
-    /// `pbqp.dfs_bab_wdeg_edac_subst`, `pbqp.dfs_bab_wdeg_edac_be` and
-    /// `pbqp.dfs_bab_wdeg_edac_dds`; the others are benchmark ids.
+    /// `pbqp.dfs_bab_wdeg_edac_subst`, `pbqp.dfs_bab_wdeg_edac_be`,
+    /// `pbqp.dfs_bab_wdeg_edac_dds` and `pbqp.dfs_bab_wdeg_edac_sym`; the
+    /// others are benchmark ids.
     ///
     /// `pbqp.dfs_bab_wdeg_vac_root` is `pbqp.dfs_bab_wdeg_edac` with
     /// [`Vac::ROOT`]; its `vac_root` part stands in for `edac`.
     /// `pbqp.dfs_bab_wdeg_vac` is `pbqp.dfs_bab_wdeg_edac` with
     /// [`Vac::DEFAULT`]; its `vac` part stands in for `edac`. The
     /// benchmark ids follow
-    /// `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_dee|_dee_sns][_rii|_rii_root][_luby][_ls][_lap][_subst][_be][_dds]`, each part naming a
+    /// `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_dee|_dee_sns][_rii|_rii_root][_luby][_ls][_lap][_subst][_be][_dds][_sym]`, each part naming a
     /// change from [`DFS_BAB`](Self::DFS_BAB): `STRATEGY` is `dfs_bab`,
     /// `hbfs` for [`Strategy::Hbfs`], `phbfs` for
     /// [`Strategy::ParallelHbfs`] or `dhbfs` for
@@ -1784,8 +1879,9 @@ impl Config {
     /// failures, `_ls` improves the seed by 10,000 moves of descent,
     /// `_lap` keeps the LAP clique bound, `_subst` runs
     /// improving-substitution pruning at the root, `_be` solves a narrow
-    /// residual problem at the root by bucket elimination, and `_dds` splits
-    /// every stable search node into its components.
+    /// residual problem at the root by bucket elimination, `_dds` splits
+    /// every stable search node into its components, and `_sym` breaks the
+    /// symmetry of interchangeable registers.
     /// Binary branching and the `pbqp.rn_llvm` seed are the same in all.
     pub fn id(self) -> Option<&'static str> {
         Self::NAMED
@@ -1807,7 +1903,7 @@ impl Config {
     /// that the [text form](self#configuration-text) prefers them. New
     /// entries go at the end, so that printed configurations keep their text
     /// where they can.
-    pub(crate) const NAMED: [(Self, &'static str); 32] = [
+    pub(crate) const NAMED: [(Self, &'static str); 33] = [
         (Self::DFS_BAB, "pbqp.dfs_bab"),
         (Self::DFS_BAB_RII, "pbqp.dfs_bab_rii"),
         (Self::DFS_BAB_WDEG, "pbqp.dfs_bab_wdeg"),
@@ -1840,6 +1936,7 @@ impl Config {
         (Self::DFS_BAB_WDEG_EDAC_BE, "pbqp.dfs_bab_wdeg_edac_be"),
         (Self::DFS_BAB_WDEG_EDAC_RII_ROOT, "pbqp.dfs_bab_wdeg_edac_rii_root"),
         (Self::DFS_BAB_WDEG_EDAC_DDS, "pbqp.dfs_bab_wdeg_edac_dds"),
+        (Self::DFS_BAB_WDEG_EDAC_SYM, "pbqp.dfs_bab_wdeg_edac_sym"),
     ];
 }
 
@@ -1966,13 +2063,17 @@ pub struct Solved<C> {
     /// configuration and in a solve that splits only its root, and zero
     /// counts when no search node below the root fell apart.
     pub nested_splits: Option<NestedSplits>,
+    /// What register symmetry removed and found ([`Config::symmetry`]),
+    /// summed over the workers that break it: `None` if none does.
+    pub symmetry: Option<SymmetryCounts>,
 }
 
 impl<C: ExactCost> Solved<C> {
     /// Returns the result of a solve of `instance` that ended with `report`,
     /// whose witness is the root bound that `certificate` proves, if the
     /// solve has one, after `stopped_by` stopped it, if anything did, with
-    /// the counts of its root's `components` and its `nested_splits`.
+    /// the counts of its root's `components`, its `nested_splits` and its
+    /// `symmetry`.
     pub(crate) fn new(
         report: Report<C, Assignment>,
         certificate: Option<Certificate>,
@@ -1980,6 +2081,7 @@ impl<C: ExactCost> Solved<C> {
         stopped_by: Option<StopReason>,
         components: Option<ComponentCounts>,
         nested_splits: Option<NestedSplits>,
+        symmetry: Option<SymmetryCounts>,
     ) -> Self {
         let root = certificate.map(|certificate| C::certified_bound(certificate, instance.offset()));
         let Report { outcome, statistics } = report;
@@ -1996,6 +2098,7 @@ impl<C: ExactCost> Solved<C> {
             stop,
             components,
             nested_splits,
+            symmetry,
         }
     }
 
@@ -2008,14 +2111,15 @@ impl<C: ExactCost> Solved<C> {
 
 /// What one worker's search returns: its report, the certificate of its
 /// root if the root ended stable and has one, the counts of the root's
-/// components if it split its root, and its splits below the root if it
-/// split there.
+/// components if it split its root, its splits below the root if it split
+/// there, and its symmetry counts if it breaks register symmetry.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Searched<C> {
     pub(crate) report: Report<C, Assignment>,
     pub(crate) certificate: Option<Certificate>,
     pub(crate) components: Option<ComponentCounts>,
     pub(crate) nested_splits: Option<NestedSplits>,
+    pub(crate) symmetry: Option<SymmetryCounts>,
 }
 
 /// How many components a solve split its root into, and how many of them
@@ -2043,6 +2147,49 @@ pub struct NestedSplits {
     /// The components of those nodes, summed over the nodes; each node has
     /// at least two.
     pub components: u64,
+}
+
+/// What a search that breaks register symmetry ([`Config::symmetry`]) did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SymmetryCounts {
+    /// The options that the rule removed.
+    pub removals: u64,
+    /// The classes found, or `None` if the rule never applied, as when the
+    /// root decides the solve.
+    pub classes: Option<ClassSummary>,
+}
+
+impl SymmetryCounts {
+    /// Returns the counts of two searches together: their sums.
+    pub(crate) fn plus(self, other: Self) -> Self {
+        let classes = match (self.classes, other.classes) {
+            (Some(first), Some(second)) => Some(ClassSummary {
+                classes: first.classes + second.classes,
+                fragments: first.fragments + second.fragments,
+                largest: first.largest.max(second.largest),
+                elapsed: first.elapsed + second.elapsed,
+            }),
+            (first, second) => first.or(second),
+        };
+        Self {
+            removals: self.removals + other.removals,
+            classes,
+        }
+    }
+}
+
+/// The classes of interchangeable registers that a search found, over the
+/// node sets that its rule reached ([`Config::symmetry`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ClassSummary {
+    /// The classes, each of two fragments or more.
+    pub classes: usize,
+    /// The fragments in those classes.
+    pub fragments: usize,
+    /// The fragments of the largest class.
+    pub largest: usize,
+    /// The time spent finding the fragments and classifying them.
+    pub elapsed: Duration,
 }
 
 /// Why [`solve`] refused its inputs or ended without a result.
@@ -2078,6 +2225,24 @@ pub enum SolveError {
     /// ([`Config::bucket_elimination`]) under this strategy, which does not
     /// run it.
     UnsupportedBucketElimination(Strategy),
+    /// The configuration asks for register symmetry ([`Config::symmetry`])
+    /// under this strategy, which does not run it.
+    UnsupportedSymmetry(Strategy),
+    /// The configuration asks for register symmetry ([`Config::symmetry`])
+    /// with d-way branching, which has no branch that removes an option.
+    SymmetryNeedsBinaryBranching,
+    /// The configuration asks for register symmetry ([`Config::symmetry`])
+    /// with dead-end elimination, which removes options that some optima
+    /// take.
+    SymmetryNeedsDeeOff,
+    /// The configuration asks for register symmetry ([`Config::symmetry`])
+    /// with improving substitutions, which remove options that assignments
+    /// cheaper than the incumbent take.
+    SymmetryNeedsSubstitutionOff,
+    /// The configuration asks for register symmetry ([`Config::symmetry`])
+    /// with decomposition during search ([`Config::dds`]), whose component
+    /// searches close no branch of the whole problem.
+    SymmetryNeedsDdsOff,
     /// Trailing component `component` of a [`Lex`] cost that the search
     /// formed would have left the range that it keeps exact, ±2⁵⁹, so the
     /// search stopped; component 0 is the leading one. The instance builder
@@ -2121,6 +2286,19 @@ impl Display for SolveError {
             }
             Self::UnsupportedBucketElimination(strategy) => {
                 write!(formatter, "the strategy {strategy:?} does not run bucket elimination")
+            }
+            Self::UnsupportedSymmetry(strategy) => {
+                write!(formatter, "the strategy {strategy:?} does not break register symmetry")
+            }
+            Self::SymmetryNeedsBinaryBranching => {
+                write!(formatter, "register symmetry needs binary branching")
+            }
+            Self::SymmetryNeedsDeeOff => write!(formatter, "register symmetry needs dead-end elimination off"),
+            Self::SymmetryNeedsSubstitutionOff => {
+                write!(formatter, "register symmetry needs improving substitutions off")
+            }
+            Self::SymmetryNeedsDdsOff => {
+                write!(formatter, "register symmetry needs decomposition during search off")
             }
             Self::ComponentRange { component } => {
                 write!(
@@ -2354,6 +2532,7 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, P: Observer<C> + 
         control.reason(),
         searched.components,
         searched.nested_splits,
+        searched.symmetry,
     ))
 }
 
@@ -2408,6 +2587,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
         bucket_elimination: config.bucket_elimination,
         stop,
         dds: config.dds && composition == Composition::Sequential,
+        symmetry: config.symmetry,
         worker,
     };
     let instance = scaled.unwrap_or(instance);
@@ -2565,13 +2745,15 @@ fn search<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K
 /// Returns the instance that the search of `config` runs on in place of
 /// `instance`, scaled for [`Vac`], or `None` if it runs on `instance`.
 /// Refuses VAC under a strategy that does not run it, on f64 and when
-/// the scaled costs leave the range; the LAP clique bound on [`Lex`]; and
-/// the LAP clique bound, improving substitutions and bucket elimination
-/// under a strategy that does not run them.
+/// the scaled costs leave the range; the LAP clique bound on [`Lex`]; the
+/// LAP clique bound, improving substitutions and bucket elimination under a
+/// strategy that does not run them; and register symmetry outside DFS with
+/// binary branching or beside a feature it excludes.
 pub(crate) fn scaled_instance<C: ExactCost>(
     instance: &Instance<C>,
     config: Config,
 ) -> Result<Option<Instance<C>>, SolveError> {
+    check_symmetry(config)?;
     if config.lap && config.strategy.is_frontier() {
         return Err(SolveError::UnsupportedCliqueBound(config.strategy));
     }
@@ -2591,6 +2773,31 @@ pub(crate) fn scaled_instance<C: ExactCost>(
         return Err(SolveError::UnsupportedVac(config.strategy));
     }
     C::scaled(instance, vac.scale).map(Some)
+}
+
+/// Refuses register symmetry ([`Config::symmetry`]) under a strategy other
+/// than DFS, d-way branching, dead-end elimination, improving substitutions
+/// and decomposition during search, in that order.
+fn check_symmetry(config: Config) -> Result<(), SolveError> {
+    if !config.symmetry {
+        return Ok(());
+    }
+    if config.strategy != Strategy::Dfs {
+        return Err(SolveError::UnsupportedSymmetry(config.strategy));
+    }
+    if config.branching != Branching::Binary {
+        return Err(SolveError::SymmetryNeedsBinaryBranching);
+    }
+    if config.dee != Dee::Off {
+        return Err(SolveError::SymmetryNeedsDeeOff);
+    }
+    if config.subst {
+        return Err(SolveError::SymmetryNeedsSubstitutionOff);
+    }
+    if config.dds {
+        return Err(SolveError::SymmetryNeedsDdsOff);
+    }
+    Ok(())
 }
 
 /// Returns the cutoff that a search on an instance scaled by `scale` prunes

@@ -129,6 +129,13 @@ maturity = "experimental"
 source = "Decomposition during search: Mann, Tack and Will, Decomposition during search for propagation-based constraint solvers, 2007; budgets and the four component outcomes after AND/OR branch and bound: Marinescu and Dechter, AND/OR branch-and-bound for graphical models, 2005; the AND step of the root split of pbqp.dfs_bab_wdeg_edac, rerun on one thread at every stable search node whose component falls apart, written for Campion"
 
 [[algorithm]]
+id = "pbqp.dfs_bab_wdeg_edac_sym"
+family = "pbqp"
+module = "campion_pbqp::exact"
+maturity = "experimental"
+source = "Symmetry breaking during search: I. P. Gent and B. M. Smith, Symmetry breaking in constraint programming, ECAI 2000; interchangeable values: E. C. Freuder, Eliminating interchangeable values in constraint satisfaction problems, AAAI 1991; classes of register fragments whose swaps are checked as exact automorphisms of the costs, broken after each clean closure of a binary branch of pbqp.dfs_bab_wdeg_edac, written for Campion"
+
+[[algorithm]]
 id = "pbqp.ls_descent"
 family = "pbqp"
 module = "campion_pbqp::local_search"

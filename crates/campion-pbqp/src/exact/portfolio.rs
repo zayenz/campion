@@ -16,8 +16,8 @@ use std::thread;
 use campion_core::{Bound, Direction, Outcome, Report, Solution as CoreSolution, SolutionChecker, Statistics};
 
 use super::{
-    Branching, Certificate, Config, ExactCost, Inputs, Observer, Searched, SolveError, Solved, Strategy, heuristic,
-    offer_warm_start, run_worker, scaled_instance, validate,
+    Branching, Certificate, Config, ExactCost, Inputs, Observer, Searched, SolveError, Solved, Strategy,
+    SymmetryCounts, heuristic, offer_warm_start, run_worker, scaled_instance, validate,
 };
 use crate::model::Instance;
 use crate::propagation::Stop;
@@ -469,17 +469,17 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
 
 /// Returns how the search of `workers` composes its root's components
 /// under `inputs` ([Components](super#components)): one exact worker under
-/// [`Strategy::Dfs`], without a discrepancy limit, VAC or the LAP clique
-/// bound, on a cost type that splits, composes them on one thread, or on
-/// several if `inputs` allows more than one. Every other solve is unsplit.
+/// [`Strategy::Dfs`], without a discrepancy limit, VAC, the LAP clique
+/// bound or register symmetry, on a cost type that splits, composes them on
+/// one thread, or on several if `inputs` allows more than one. Every other
+/// solve is unsplit.
 fn composition<C: ExactCost>(workers: &[Worker], inputs: &Inputs) -> Composition {
     let [worker] = workers else {
         return Composition::Unsplit;
     };
-    let splits = worker
-        .kind
-        .exact()
-        .is_some_and(|config| config.strategy == Strategy::Dfs && config.vac.is_none() && !config.lap);
+    let splits = worker.kind.exact().is_some_and(|config| {
+        config.strategy == Strategy::Dfs && config.vac.is_none() && !config.lap && !config.symmetry
+    });
     if !splits || inputs.discrepancy_limit.is_some() || !<C as super::sealed::Sealed>::SPLITS {
         Composition::Unsplit
     } else if inputs.threads.get() > 1 {
@@ -737,6 +737,10 @@ fn combine<C: ExactCost>(
     // Only a lone worker splits its root, or below it.
     let components = reports.iter().find_map(|solved| solved.components);
     let nested_splits = reports.iter().find_map(|solved| solved.nested_splits);
+    let symmetry = reports
+        .iter()
+        .filter_map(|solved| solved.symmetry)
+        .reduce(SymmetryCounts::plus);
     let mut certificate = None;
     for solved in reports {
         let Some(candidate) = solved.certificate else {
@@ -763,5 +767,6 @@ fn combine<C: ExactCost>(
         control.reason(),
         components,
         nested_splits,
+        symmetry,
     )
 }

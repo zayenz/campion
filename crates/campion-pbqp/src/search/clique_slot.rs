@@ -67,6 +67,7 @@ use campion_core::Cost;
 use campion_graph::NodeId as MatrixNode;
 use campion_graph::assignment::{AssignmentStatus, DenseAssignmentWorkspace, DenseInstance};
 
+use super::fragments::{self, Fragments, Infinities};
 use crate::model::{Instance, NodeId};
 use crate::propagation::PruningTop;
 use crate::working::{Observer, WorkingGraph};
@@ -770,75 +771,34 @@ fn lower<C: Cost>(first: C, second: C) -> C {
 }
 
 /// The ∞ structure of an instance, from the sum of each node pair's
-/// matrices: each option's fragment, the ∞ neighbours of each node and the ∞
-/// entries of each pair.
+/// matrices: each option's fragment set, the ∞ neighbours of each node and
+/// the ∞ entries of each pair.
 struct Conflicts {
-    /// Per node, the index of its first option in the flat option numbering,
-    /// and the option count last.
-    first_option: Vec<usize>,
-    /// Per option in the flat numbering, its fragment's representative.
-    fragments: Vec<usize>,
+    fragments: Fragments,
     /// Per node, its ∞ neighbours, ascending.
     neighbours: Vec<Vec<NodeId>>,
-    /// Per node pair, the lower first, the ∞ entries of its summed matrix,
-    /// row-major with rows the lower node's options.
-    infinities: BTreeMap<(NodeId, NodeId), Vec<bool>>,
+    infinities: Infinities,
 }
 
 impl Conflicts {
     fn new<C: Cost>(instance: &Instance<C>) -> Self {
-        let mut first_option = Vec::with_capacity(instance.node_count() + 1);
-        let mut total = 0;
-        for node in 0..instance.node_count() {
-            first_option.push(total);
-            total += instance.domain_size(NodeId::new(node));
-        }
-        first_option.push(total);
-        let mut infinities: BTreeMap<(NodeId, NodeId), Vec<bool>> = BTreeMap::new();
-        for edge in instance.edges() {
-            let matrix = instance.matrix(edge.matrix());
-            let entries = infinities
-                .entry((edge.first(), edge.second()))
-                .or_insert_with(|| vec![false; matrix.costs().len()]);
-            for (entry, cost) in entries.iter_mut().zip(matrix.costs()) {
-                *entry |= cost.is_infinite();
-            }
-        }
-        let mut parents: Vec<usize> = (0..total).collect();
+        let infinities = fragments::infinities(instance);
         let mut neighbours: Vec<BTreeSet<NodeId>> = vec![BTreeSet::new(); instance.node_count()];
         for (&(first, second), entries) in &infinities {
-            let cols = instance.domain_size(second);
-            let rows = instance.domain_size(first);
-            if !entries.contains(&true) {
-                continue;
-            }
-            neighbours[first.index()].insert(second);
-            neighbours[second.index()].insert(first);
-            let row_count = |row: usize| entries[row * cols..(row + 1) * cols].iter().filter(|&&is| is).count();
-            let col_count = |col: usize| (0..rows).filter(|&row| entries[row * cols + col]).count();
-            for row in 0..rows {
-                for col in 0..cols {
-                    if entries[row * cols + col] && row_count(row) == 1 && col_count(col) == 1 {
-                        union(
-                            &mut parents,
-                            first_option[first.index()] + row,
-                            first_option[second.index()] + col,
-                        );
-                    }
-                }
+            if entries.contains(&true) {
+                neighbours[first.index()].insert(second);
+                neighbours[second.index()].insert(first);
             }
         }
-        let fragments = (0..total).map(|option| find(&mut parents, option)).collect();
         Self {
-            first_option,
-            fragments,
+            fragments: Fragments::new(instance, &infinities),
             neighbours: neighbours.into_iter().map(|set| set.into_iter().collect()).collect(),
             infinities,
         }
     }
 
     fn fragment(&self, node: NodeId, option: usize) -> usize {
-        self.fragments[self.first_option[node.index()] + option]
+        self.fragments.set(node, option)
     }
 
     fn is_adjacent(&self, first: NodeId, second: NodeId) -> bool {
@@ -853,7 +813,7 @@ impl Conflicts {
         } else {
             (second, other, first, option)
         };
-        let cols = self.first_option[high.index() + 1] - self.first_option[high.index()];
+        let cols = self.fragments.domain_size(high);
         self.infinities
             .get(&(low, high))
             .is_some_and(|entries| entries[low_option * cols + high_option])
@@ -891,20 +851,5 @@ impl Conflicts {
             }
         }
         cliques
-    }
-}
-
-fn find(parents: &mut [usize], mut element: usize) -> usize {
-    while parents[element] != element {
-        parents[element] = parents[parents[element]];
-        element = parents[element];
-    }
-    element
-}
-
-fn union(parents: &mut [usize], first: usize, second: usize) {
-    let (first, second) = (find(parents, first), find(parents, second));
-    if first != second {
-        parents[first.max(second)] = first.min(second);
     }
 }

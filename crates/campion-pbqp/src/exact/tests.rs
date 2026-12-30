@@ -37,6 +37,7 @@ const fn unseeded(branching: Branching, order: Order) -> Config {
         subst: false,
         bucket_elimination: false,
         dds: false,
+        symmetry: false,
         strategy: super::Strategy::Dfs,
     }
 }
@@ -91,7 +92,7 @@ const fn with_luby(config: Config) -> Config {
 /// EDAC, with DFS and HBFS, with RII, and with the root's check of every
 /// pair, improving substitutions at the root, bucket elimination at the
 /// root, RII at the root only, and decomposition during search.
-const CONFIGS: [Config; 43] = [
+const CONFIGS: [Config; 44] = [
     unseeded(Branching::Binary, Order::Rule(Selection::Llvm)),
     unseeded(Branching::Binary, Order::Rule(Selection::Ratio)),
     unseeded(Branching::Binary, Order::Rule(Selection::MaxDegree)),
@@ -135,6 +136,7 @@ const CONFIGS: [Config; 43] = [
     Config::DFS_BAB_WDEG_EDAC_BE,
     Config::DFS_BAB_WDEG_EDAC_RII_ROOT,
     Config::DFS_BAB_WDEG_EDAC_DDS,
+    Config::DFS_BAB_WDEG_EDAC_SYM,
 ];
 
 /// The configurations with dead-end elimination.
@@ -1419,6 +1421,7 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
         bucket_elimination: false,
         stop: Stop::AtFixpoint,
         dds: false,
+        symmetry: false,
         worker: WorkerId(0),
     };
     let control = Control::new(Limits::default(), CancelSignal::default());
@@ -1556,4 +1559,5 @@ mod primal_workers;
 mod range_faults;
 mod root_components;
 mod substitution;
+mod symmetry;
 mod vac;

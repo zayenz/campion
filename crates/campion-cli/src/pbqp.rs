@@ -84,7 +84,9 @@ pub(crate) struct SolveArgs {
     /// `dfs-bab-wdeg-edac-be` solves a narrow residual problem at the root
     /// by bucket elimination, which writes no proof either,
     /// `dfs-bab-wdeg-edac-dds` also splits independent components at search
-    /// nodes below the root, and
+    /// nodes below the root,
+    /// `dfs-bab-wdeg-edac-sym` tries only one of several interchangeable
+    /// registers, which writes no proof, and
     /// brute force
     /// prove optimality, and the RN heuristics find a solution fast without
     /// proving it optimal, as do `ls-descent`, which improves RN's solution
@@ -229,6 +231,7 @@ enum PbqpAlgorithm {
     DfsBabWdegEdacSubst,
     DfsBabWdegEdacBe,
     DfsBabWdegEdacDds,
+    DfsBabWdegEdacSym,
     LsDescent,
     Fusion,
 }
@@ -420,6 +423,7 @@ fn sequential_exact(algorithm: PbqpAlgorithm) -> Option<Config> {
         PbqpAlgorithm::DfsBabWdegEdacSubst => Config::DFS_BAB_WDEG_EDAC_SUBST,
         PbqpAlgorithm::DfsBabWdegEdacBe => Config::DFS_BAB_WDEG_EDAC_BE,
         PbqpAlgorithm::DfsBabWdegEdacDds => Config::DFS_BAB_WDEG_EDAC_DDS,
+        PbqpAlgorithm::DfsBabWdegEdacSym => Config::DFS_BAB_WDEG_EDAC_SYM,
         PbqpAlgorithm::BruteForce
         | PbqpAlgorithm::RnLlvm
         | PbqpAlgorithm::RnEarlyLlvm

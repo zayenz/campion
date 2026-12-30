@@ -139,11 +139,12 @@ enum Setting {
     Subst,
     BucketElimination,
     Dds,
+    Symmetry,
     LocalSearch,
 }
 
 impl Setting {
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 15] = [
         Self::Seed,
         Self::Strategy,
         Self::Order,
@@ -157,6 +158,7 @@ impl Setting {
         Self::Subst,
         Self::BucketElimination,
         Self::Dds,
+        Self::Symmetry,
         Self::LocalSearch,
     ];
 
@@ -175,6 +177,7 @@ impl Setting {
             Self::Subst => "subst",
             Self::BucketElimination => "be",
             Self::Dds => "dds",
+            Self::Symmetry => "sym",
             Self::LocalSearch => "ls",
         }
     }
@@ -242,6 +245,7 @@ impl Setting {
             Self::Subst => switch(config.subst).to_owned(),
             Self::BucketElimination => switch(config.bucket_elimination).to_owned(),
             Self::Dds => switch(config.dds).to_owned(),
+            Self::Symmetry => switch(config.symmetry).to_owned(),
             Self::LocalSearch => match config.local_search {
                 None => "none".to_owned(),
                 Some(LocalSearchSeed {
@@ -376,6 +380,10 @@ impl Setting {
             },
             Self::Dds => Config {
                 dds: switch(value)?,
+                ..config
+            },
+            Self::Symmetry => Config {
+                symmetry: switch(value)?,
                 ..config
             },
             Self::LocalSearch => Config {

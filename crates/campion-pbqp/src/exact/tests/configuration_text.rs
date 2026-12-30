@@ -120,6 +120,15 @@ fn an_unnamed_configuration_prints_its_changes_to_the_nearest_named_one() {
                 ..edac
             },
         ),
+        ("pbqp.dfs_bab_wdeg_edac_sym", Config { symmetry: true, ..edac }),
+        (
+            "pbqp.dfs_bab_wdeg_edac_lap(sym=on)",
+            Config {
+                lap: true,
+                symmetry: true,
+                ..edac
+            },
+        ),
         (
             "pbqp.dfs_bab_wdeg_edac(ls=tabu:100)",
             Config {

@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-134"
 key = "register-symmetry-dfs"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "low"
@@ -34,13 +34,24 @@ pbqp-085 chose this candidate (A) by the D17 rule: on the compiler track it prov
 
 ## Done when
 
-- [ ] `pbqp.dfs_bab_wdeg_edac_sym` exists in the runner, the CLI and the bench tool, with an experimental entry in `algorithms.toml`, and its documentation states the fragment and swap rules, the clean-closure condition and the refusals.
-- [ ] Property tests show that the configuration's optimum equals brute force on every instance generator and on flat register-allocation instances with random assumptions and warm starts, that a focused example removes symmetric registers after a clean closure and none after a limit cut, and that other strategies and DEE are refused.
-- [ ] Proof mode refuses the configuration with a typed `ProofError` variant, and a test shows the refusal.
-- [ ] The class finder runs only when search branches below the root, so instances the root decides pay nothing for it.
-- [ ] Its bench runs through `--solver` on the pairwise and compiler manifests from a clean checkout, one run at a time under the load rule, and the task result reports proved counts, PAR2 and the finder time against `pbqp.dfs_bab_wdeg_edac`, `pbqp.dfs_bab_wdeg_edac_lap` and LAP with symmetry over the full tracks. Every instance it proves has the default's optimum, and the toulbar2 cross-check passes on the instances that both solvers prove.
+- [x] `pbqp.dfs_bab_wdeg_edac_sym` exists in the runner, the CLI and the bench tool, with an experimental entry in `algorithms.toml`, and its documentation states the fragment and swap rules, the clean-closure condition and the refusals.
+- [x] Property tests show that the configuration's optimum equals brute force on every instance generator and on flat register-allocation instances with random assumptions and warm starts, that a focused example removes symmetric registers after a clean closure and none after a limit cut, and that other strategies and DEE are refused.
+- [x] Proof mode refuses the configuration with a typed `ProofError` variant, and a test shows the refusal.
+- [x] The class finder runs only when search branches below the root, so instances the root decides pay nothing for it.
+- [x] Its bench runs through `--solver` on the pairwise and compiler manifests from a clean checkout, one run at a time under the load rule, and the task result reports proved counts, PAR2 and the finder time against `pbqp.dfs_bab_wdeg_edac`, `pbqp.dfs_bab_wdeg_edac_lap` and LAP with symmetry over the full tracks. Every instance it proves has the default's optimum, and the toulbar2 cross-check passes on the instances that both solvers prove.
 
 ## Validation
 
 - Run `just check`.
 - Run `just bench` with `--solver` on the pairwise and compiler manifests from a clean checkout, on the M1 Max with one run at a time, and `just crosscheck-toulbar2` on manifests restricted to the instances that both solvers prove.
+
+## Result
+
+pbqp.dfs_bab_wdeg_edac_sym removes interchangeable registers after a cleanly closed branch. Over three interleaved rounds under load 110 to 194 it proves 27 of 30 compiler instances against the default's 25, and LAP with symmetry, reached as pbqp.dfs_bab_wdeg_edac_lap(sym=on), proves 30 in a median 14.0 s of CPU against LAP's 29 to 30 in 21.9 s; the pairwise track shows no difference beyond the spread. It is not in the bindings, because ADR 0006 keeps experimental algorithms out of them.
+
+Validation:
+
+- Independent review PASS: about 4 million solves against brute force without a failure, unchanged searches elsewhere on 6,000 instances, table recomputed from the raw records
+- just rust 4,713 passed, just python 934 passed, just cpp 19 of 19, on the reviewed head
+- toulbar2 agrees on all 68 instances that both solvers prove
+- After small naming and prose edits: clippy and the symmetry tests

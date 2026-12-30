@@ -2320,6 +2320,27 @@ would have to leave B1's fragments out of its classes. That combination
 was not measured. Whether symmetry breaking joins the default is pbqp-089's
 decision, after pbqp-100's bound lands.
 
+### As built (pbqp-134)
+
+The search runs A as `pbqp.dfs_bab_wdeg_edac_sym`, with the classes found
+when the rule first applies, so `sqlite3VdbeExec.1` and every other
+root-decided instance pay nothing. It repeats the prototype's node counts: 19
+on ecjpake and 18,835 on mpi_miller_rabin. The LAP clique bound (pbqp-100)
+proves these two and the other three open instances too, so beside it the rule
+only saves CPU time. Three interleaved rounds at 60 s on 30 December 2026,
+under a load of 110 to 194, gave these medians on the compiler track:
+
+| Configuration | Proved | PAR2 | CPU | sqlite3GenerateConstraintChecks |
+|---|---:|---:|---:|---|
+| default | 25 | 20.5 | 77 s | open |
+| A | 27 | 13.0 | 45 s | open |
+| LAP clique bound | 29–30 | 4.9 | 22 s | 3,809 nodes, 15.5 s CPU |
+| LAP clique bound and A | 30 | 1.2 | 14 s | 3,377 nodes, 6.4 s CPU |
+
+LAP's 15.5 s on sqlite3GenerateConstraintChecks is from the one round of
+three in which it finished. The pairwise track shows no difference beyond the
+spread of the rounds. The records are kept outside git, in the evidence directory of pbqp-134.
+
 ### Reproducing
 
 The code is `target/pbqp-085/symmetry.patch` in the task checkout

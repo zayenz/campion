@@ -36,6 +36,7 @@ fn setup() -> Setup {
         bucket_elimination: false,
         stop: Stop::AtFixpoint,
         dds: false,
+        symmetry: false,
         worker: WorkerId(0),
     }
 }

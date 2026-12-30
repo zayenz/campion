@@ -283,7 +283,8 @@ fn proof_error(error: ProofError) -> PyErr {
         | ProofError::VirtualArcConsistency
         | ProofError::CliqueBound
         | ProofError::Substitution
-        | ProofError::BucketElimination => PyValueError::new_err(error.to_string()),
+        | ProofError::BucketElimination
+        | ProofError::Symmetry => PyValueError::new_err(error.to_string()),
         ProofError::Solve(error) => exact_solve_error(error),
         ProofError::Io(error) if error.kind() == io::ErrorKind::InvalidInput => {
             PyValueError::new_err(error.to_string())

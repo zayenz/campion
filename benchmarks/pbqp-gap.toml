@@ -30,8 +30,8 @@
 # algorithms.toml lists the ids that are registered algorithms; the others are ids for
 # benchmarks. These hold on every PBQP track:
 #
-# - Exact configurations. Compare pbqp.dfs_bab_wdeg_edac_be, _dds and _ls with their
-#   baseline, pbqp.dfs_bab_wdeg_edac, and pbqp.dfs_bab_wdeg_edac_subst with
+# - Exact configurations. Compare pbqp.dfs_bab_wdeg_edac_be, _dds, _ls and _sym with
+#   their baseline, pbqp.dfs_bab_wdeg_edac, and pbqp.dfs_bab_wdeg_edac_subst with
 #   pbqp.dfs_bab_wdeg_edac_dee as well. _ls improves its RN seed by descent within
 #   10,000 moves. pbqp.dfs_bab_wdeg_vac_root runs VAC-epsilon at the root, and
 #   pbqp.dfs_bab_wdeg_vac also down to depth 2.

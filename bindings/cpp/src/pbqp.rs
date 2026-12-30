@@ -68,6 +68,13 @@ impl From<exact::SolveError> for ffi::SolveError {
             exact::SolveError::UnsupportedBucketElimination(_) => {
                 unreachable!("the C++ bridge offers no configuration with bucket elimination")
             }
+            exact::SolveError::UnsupportedSymmetry(_)
+            | exact::SolveError::SymmetryNeedsBinaryBranching
+            | exact::SolveError::SymmetryNeedsDeeOff
+            | exact::SolveError::SymmetryNeedsSubstitutionOff
+            | exact::SolveError::SymmetryNeedsDdsOff => {
+                unreachable!("the C++ bridge offers no configuration that register symmetry refuses")
+            }
             exact::SolveError::CliqueBoundNeedsScalarCosts | exact::SolveError::ComponentRange { .. } => {
                 unreachable!("the C++ bridge has no lexicographic costs")
             }
@@ -103,6 +110,9 @@ impl From<ProofError> for ffi::SolveError {
             }
             ProofError::BucketElimination => {
                 unreachable!("the C++ bridge offers no configuration with bucket elimination")
+            }
+            ProofError::Symmetry => {
+                unreachable!("the C++ bridge writes no proof under register symmetry")
             }
             ProofError::Solve(error) => error.into(),
             ProofError::Io(error) if error.kind() == io::ErrorKind::InvalidInput => Self::SameProofFile,

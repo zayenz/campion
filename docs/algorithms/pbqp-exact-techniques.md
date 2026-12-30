@@ -29,6 +29,7 @@ experimental or benchmark-only configurations built from them:
 - [Improving substitutions](#improving-substitutions)
 - [Bucket elimination at the root](#bucket-elimination-at-the-root)
 - [Decomposition during search](#decomposition-during-search)
+- [Register symmetry](#register-symmetry)
 - [Local-search seed and primal workers](#local-search-seed-and-primal-workers)
 - [Shared closed regions](#shared-closed-regions)
 
@@ -838,6 +839,99 @@ just bench benchmarks/pbqp-gap.toml --solver pbqp.dfs_bab_wdeg_edac_dds > target
 just bench benchmarks/pbqp-compiler.toml --solver pbqp.dfs_bab_wdeg_edac_dds > target/pbqp-compiler-dds.jsonl
 just bench benchmarks/pbqp-layout.toml --solver pbqp.dfs_bab_wdeg_edac_dds > target/pbqp-layout-dds.jsonl
 just crosscheck-toulbar2 --solver pbqp.dfs_bab_wdeg_edac_dds benchmarks/pbqp-gap.toml benchmarks/pbqp-compiler.toml
+```
+
+## Register symmetry
+
+`exact::Config::DFS_BAB_WDEG_EDAC_SYM`, with the id
+`pbqp.dfs_bab_wdeg_edac_sym` in run records, is `pbqp.dfs_bab_wdeg_edac`
+that breaks the symmetry of interchangeable registers during search
+(`Config::symmetry`, `sym=on` in configuration text; Gent and Smith 2000,
+with the interchangeable values of Freuder 1991). When nothing in the costs
+tells two registers apart, a search that has tried one of them at a node
+would find only mirror images under the other. The command line runs it with
+`--algorithm dfs-bab-wdeg-edac-sym`; the bindings do not offer it. The setting
+also runs beside others: `pbqp.dfs_bab_wdeg_edac_lap(sym=on)` adds it to the
+[LAP clique bound](#lap-clique-bound).
+
+**Fragments.** The options that one register stands for are joined as for the
+LAP clique bound: two options of neighbouring nodes join when their ∞ entry is
+the only ∞ in its row and in its column. A fragment is a set of options that
+such entries connect and that holds at most one option per node. An option in
+no such entry is a fragment of its own.
+
+**Swaps.** Two fragments over the same nodes swap when exchanging their
+options at every one of those nodes keeps each unary cost and each entry of
+every edge in a moved row or column. The check compares the instance's
+normalised costs exactly, so a swap maps every assignment to one of the same
+cost. A class is a set of fragments every two of which swap. A fragment that
+holds an option that an assumption assigns or removes is in no class.
+
+**The rule.** The search branches on a node n and option r by assigning r and
+then by removing it. After the assigning branch closes cleanly, the other
+branch also removes from n every live option whose fragment shares a class
+with r's. It leaves out a fragment that an assignment on the path uses, and
+removes nothing if the path uses r's own. A closure is clean when the search
+abandoned nothing in the branch: no discrepancy cut and no stopped
+propagation.
+
+**Why it is sound.** Let B be the least of the incumbent's cost and the bounds
+of the regions that the search abandoned. Suppose an assignment cheaper than B
+satisfies the assumptions and the path's assignments and takes a removed
+option r' at n. Swapping r' and r keeps its cost, the assumptions and the
+path's assignments, and gives r at n. But the closed branch holds nothing
+cheaper than B. The bounds and reductions of the search only make claims about
+assignments cheaper than the incumbent, so they stay valid beside the rule,
+the LAP clique bound included. The rustdoc of `exact::Config::symmetry` gives
+the argument in full, for each other setting and input.
+
+**Refusals.** `solve` refuses the setting under every strategy but depth-first
+search (`SolveError::UnsupportedSymmetry`), with d-way branching
+(`SymmetryNeedsBinaryBranching`), with dead-end elimination
+(`SymmetryNeedsDeeOff`) and improving substitutions
+(`SymmetryNeedsSubstitutionOff`), which remove options that a closed branch
+would have to cover, and with decomposition during search
+(`SymmetryNeedsDdsOff`). Proof mode refuses it (`ProofError::Symmetry`): no
+VeriPB step derives its removals. The solve does not split into components,
+at the root either.
+
+**Statistics.** `Solved::symmetry` counts the options that the rule removed
+and the classes that it found, with the time spent finding them. The classes
+are found when the rule first applies, so a solve that its root decides
+reports none and pays nothing.
+
+**Measured.** On 30 December 2026 (three interleaved rounds at 60 s on an M1
+Max, measured under load between 110 and 194, which stretches the times and so
+PAR2), on the 43 pairwise and 30 compiler instances. The table gives medians
+of the rounds; CPU time is the track's total, unproved runs included:
+
+| Track | Configuration | Proved | PAR2 | CPU |
+|---|---|---:|---:|---:|
+| compiler | `pbqp.dfs_bab_wdeg_edac` | 25 | 20.5 | 77 s |
+| compiler | `pbqp.dfs_bab_wdeg_edac_sym` | 27 | 13.0 | 45 s |
+| compiler | `pbqp.dfs_bab_wdeg_edac_lap` | 29–30 | 4.9 | 22 s |
+| compiler | `pbqp.dfs_bab_wdeg_edac_lap(sym=on)` | 30 | 1.2 | 14 s |
+| pairwise | each of the four | 42 | 3.4–3.6 | 18–21 s |
+
+Alone, the rule proves two compiler instances that the default leaves open,
+`ecjpake_zkp_write` in 19 nodes and `mpi_miller_rabin` in 18,835; the LAP
+clique bound proves both at the root. Beside that bound the rule saves work on
+two instances: `convertToWithoutRowidTable` takes 5 nodes instead of 59, and
+`sqlite3GenerateConstraintChecks` 3,377 nodes and 6.4 s of CPU time instead of
+3,809 nodes and 15.5 s. Under this load the bound alone proved the latter
+within the limit in one round of three. On the pairwise track the rule removes
+options only on the 12-node `regalloc-12-1`, and the four configurations
+differ by less than the rounds do. Finding the classes takes 0.31 s on
+`sqlite3GenerateConstraintChecks` beside the bound and 0.73 s without it, at
+most 0.28 s on every other compiler instance and under 1 ms on each pairwise
+one. toulbar2 confirms the optimum of every instance that both solvers prove:
+the 43 pairwise ones, given 300 s, and 25 compiler ones.
+
+```sh
+just bench benchmarks/pbqp-compiler.toml --solver pbqp.dfs_bab_wdeg_edac_sym > target/pbqp-compiler-sym.jsonl
+just bench benchmarks/pbqp-compiler.toml --solver 'pbqp.dfs_bab_wdeg_edac_lap(sym=on)' > target/pbqp-compiler-lap-sym.jsonl
+just bench benchmarks/pbqp-gap.toml --solver pbqp.dfs_bab_wdeg_edac_sym > target/pbqp-gap-sym.jsonl
+just crosscheck-toulbar2 --solver pbqp.dfs_bab_wdeg_edac_sym benchmarks/pbqp-gap.toml benchmarks/pbqp-dfs-bab.toml benchmarks/pbqp-mid.toml
 ```
 
 ## Local-search seed and primal workers

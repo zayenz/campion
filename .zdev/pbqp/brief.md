@@ -500,9 +500,8 @@ Each stage ends with something measurable. Stage labels name content, not
 order, and keep their meaning in earlier records.
 
 **Order now.** S0, S0b, S0c, S1, S2, S5a, S6, S3 and S4 are built. Every
-S5b bound and search task has landed or closed, except the optional
-register-symmetry experiment (pbqp-134), which runs beside the order; what
-remains, in order:
+S5b bound and search task has landed or closed, the optional
+register-symmetry experiment (pbqp-134) last; what remains, in order:
 
 1. The S5b study (pbqp-089) is done. `pbqp.dfs_bab_wdeg_edac_lap` wins the
    ranking (D17) and is the choice for the new global default.
@@ -521,8 +520,13 @@ remains, in order:
 Beside the order: pbqp-140 reruns the close promotion calls on a quiet
 machine, when the user finds a time for it. Register symmetry (pbqp-134)
 missed its early gate, but the user chose on 2026-12-29 to finish it, for the
-CPU time it saves together with the LAP clique bound; fusion label alignment
-(pbqp-135) is parked behind it. CABS/DP (pbqp-087) is not built; D17 keeps the idea.
+CPU time it saves together with the LAP clique bound. It is built, at
+experimental, as `pbqp.dfs_bab_wdeg_edac_sym`; beside the LAP clique bound it
+runs as `pbqp.dfs_bab_wdeg_edac_lap(sym=on)`, which has no id of its own.
+Together they prove all 30 compiler instances in 14 s of CPU time; the bound
+alone takes 22 s and, under the load of that measurement, left one open in two
+rounds of three ([toulbar2-gap.md](background/toulbar2-gap.md) §9). Fusion
+label alignment (pbqp-135) is parked behind it. CABS/DP (pbqp-087) is not built; D17 keeps the idea.
 How the order and its amendments came about is in
 [plan-history.md](background/plan-history.md#d14-stage-order-amendments-and-the-old-stage-table).
 
@@ -551,7 +555,7 @@ named: `pbqp.dfs_bab_wdeg_edac`.
 | S6: proof logging | OPB encoding with pure-constraint pairs as clauses (pbqp-105); VeriPB steps for Δ-certificates, UB pruning, backtracking, RI, RII and RM; then HBFS, DEE, VAC, the LAP slot, LNS, fusion, i128 and `Lex<K>` as each landed; Python and C++ proof logging (pbqp-057) | Overhead and check cost ([primal-and-proofs.md](background/primal-and-proofs.md): pbqp-054, pbqp-060, pbqp-080, pbqp-083, pbqp-109, pbqp-138); `just proof-check` accepted all 156 proofs of `benchmarks/pbqp-proof.toml` at 4241eb36 (pbqp-138); root-only RII has since joined its solvers | Proof mode refuses f64, more than one thread, parallel HBFS, improving substitutions and bucket elimination, and some combinations of DEE, VAC and LAP with restarts, HBFS, RII or RM (`ProofError`) |
 | S3: HBFS and parallelism | Sequential HBFS; Luby restarts; portfolio with the shared incumbent and shared root regions (pbqp-120); parallel HBFS; deterministic parallel HBFS | Restoration rerun (pbqp-058); HBFS and restarts across orderings (pbqp-062); speedup curves (pbqp-067) and sharing (pbqp-120), under load ([parallel-speedup.md](background/parallel-speedup.md)) | `pbqp.phbfs_wdeg_edac` preview; `pbqp.dhbfs_wdeg_edac` experimental; `pbqp.portfolio` and `pbqp.hbfs_wdeg_edac` benchmark ids; sequential default unchanged |
 | S4: primal side | Anytime traces and primal integrals; min-fill decomposition; descent; tabu; discrepancy limit; LNS; beam RN; primal workers in portfolios; fusion (pbqp-098); interruptible setup (pbqp-136) | Primal side on two tracks, under load (pbqp-077, primal-and-proofs.md) | `pbqp.fusion`, `pbqp.dfs_bab_wdeg_edac_ls` preview; `pbqp.ls_descent`, `pbqp.ls_tabu`, `pbqp.lns`, `pbqp.rn_beam`, `pbqp.portfolio_primal` experimental |
-| S5b: further bounds and search | Restricted DEE with proofs; VACε at the root and to a depth with proofs; the LAP clique slot with proofs (pbqp-100, pbqp-137); improving substitutions; bucket elimination; root component split in every DFS solve (pbqp-131); decomposition during search (pbqp-132); RII at the root only (pbqp-133). Evaluated and not built: VAC branching and RASPS (pbqp-084), QPBO (pbqp-099), CABS/DP (pbqp-087) | toulbar2-gap.md §8–12, [persistency-measure.md](background/persistency-measure.md), [decomposition-during-search.md](background/decomposition-during-search.md) §6–7, primal-and-proofs.md (bucket elimination); the study pbqp-089 chose LAP (toulbar2-gap.md §13) | `pbqp.dfs_bab_wdeg_vac_root`, `pbqp.dfs_bab_wdeg_vac`, `pbqp.dfs_bab_wdeg_edac_lap`, `_subst`, `_be`, `_dds` experimental; `_dee`, `_dee_sns`, `_rii_root` benchmark ids; default unchanged until pbqp-090 |
+| S5b: further bounds and search | Restricted DEE with proofs; VACε at the root and to a depth with proofs; the LAP clique slot with proofs (pbqp-100, pbqp-137); improving substitutions; bucket elimination; root component split in every DFS solve (pbqp-131); decomposition during search (pbqp-132); RII at the root only (pbqp-133). Evaluated and not built: VAC branching and RASPS (pbqp-084), QPBO (pbqp-099), CABS/DP (pbqp-087) | toulbar2-gap.md §8–12, [persistency-measure.md](background/persistency-measure.md), [decomposition-during-search.md](background/decomposition-during-search.md) §6–7, primal-and-proofs.md (bucket elimination); the study pbqp-089 chose LAP (toulbar2-gap.md §13) | `pbqp.dfs_bab_wdeg_vac_root`, `pbqp.dfs_bab_wdeg_vac`, `pbqp.dfs_bab_wdeg_edac_lap`, `_subst`, `_be`, `_dds`, `_sym` experimental; `_dee`, `_dee_sns`, `_rii_root` benchmark ids; default unchanged until pbqp-090 |
 | S7: later | Hard-track diagnosis (pbqp-095): no root TRW-S step. Parked: pbqp-091, pbqp-092, pbqp-094, pbqp-096; OpenGM HDF5 (pbqp-093) follows S5b | [hard-track.md](background/hard-track.md) §7 | — |
 
 ### D15. Views: adapt at compile time, materialise the rest
@@ -1031,7 +1035,7 @@ Questions 1–8, 10, 11 and 13–16 are settled; each keeps its number in
 - 13 RII during search: off by default; pbqp-133 re-evaluated it, and
   pbqp-089 ranked it behind LAP (D17);
 - 15 flat-cost register allocation: interchangeable registers (pbqp-085,
-  with pbqp-134 to finish the search rule) and the LAP clique bound (pbqp-086, pbqp-100);
+  with the search rule finished by pbqp-134) and the LAP clique bound (pbqp-086, pbqp-100);
 - 16 shared removals in a live state: D12 (pbqp-064, pbqp-120).
 
 Still open:

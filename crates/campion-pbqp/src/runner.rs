@@ -86,6 +86,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "pbqp.dfs_bab_wdeg_edac_subst",
     "pbqp.dfs_bab_wdeg_edac_be",
     "pbqp.dfs_bab_wdeg_edac_dds",
+    "pbqp.dfs_bab_wdeg_edac_sym",
     "pbqp.portfolio_primal",
     local_search::Method::Descent.id(),
     local_search::Method::Tabu.id(),

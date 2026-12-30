@@ -145,6 +145,7 @@ mod decision;
 pub(crate) mod dfs;
 pub(crate) mod dhbfs;
 pub(crate) mod events;
+mod fragments;
 mod frontier;
 pub(crate) mod hbfs;
 mod incumbent;
@@ -154,6 +155,7 @@ mod pool;
 mod replay;
 pub(crate) mod residual;
 pub(crate) mod substitution;
+mod symmetry;
 
 use std::sync::Arc;
 

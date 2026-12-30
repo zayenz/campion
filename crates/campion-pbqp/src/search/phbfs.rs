@@ -289,6 +289,7 @@ impl<'m, 'a, C: ExactCost, O: SearchObserver<C>> Master<'m, 'a, C, O> {
             certificate: explored.into_iter().find_map(|worker| worker.certificate),
             components: None,
             nested_splits: None,
+            symmetry: None,
         }
     }
 
