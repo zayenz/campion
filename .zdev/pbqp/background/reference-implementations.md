@@ -93,7 +93,10 @@ survey. **Unverified** marks claims that could not be checked.
 - `handleRemoveEdge`
 - `handleRemoveNode`
 
-This listener design is the model for later in-solver incrementality (S7).
+The listeners keep the solver's metadata current within one solve. The
+allocator builds a new graph for every allocation round
+(`RegAllocPBQP.cpp`), so nothing is reused across edits. Campion does not reuse state
+across edits either ([reuse-across-edits.md](reuse-across-edits.md)).
 
 ### Reductions
 

@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-094"
 key = "incremental-question"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -28,9 +28,19 @@ D7 in `brief.md` defers a change journal and LLVM-style listeners to S7; today c
 
 ## Done when
 
-- [ ] The record names the consumers and measures re-solve time after single-node and single-edge edits on the compiler track.
-- [ ] `brief.md` records whether to build reuse, and the task result proposes a task if so.
+- [x] The record names the consumers and measures re-solve time after single-node and single-edge edits on the compiler track.
+- [x] `brief.md` records whether to build reuse, and the task result proposes a task if so.
 
 ## Validation
 
 - Run `git diff --check` and `zdev check pbqp --format json`.
+
+## Result
+
+Measured re-solve cost after 230 seeded single-node and single-edge edits on 16 compiler graphs: a cold re-solve costs as much as the first solve, 0.93 ms in the median, and passing the old optimum as warm start leaves 0.30 of it on the 169 edits that keep it feasible. No caller has asked for reuse, so it is not built; brief D7 and background/reuse-across-edits.md give the measurement and the condition to reopen.
+
+Validation:
+
+- git diff --check
+- zdev check pbqp --format json: ok
+- Independent review: REWORK on wording only, corrected; analysis recomputed from the raw records
