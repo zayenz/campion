@@ -1,7 +1,7 @@
 //! Every instance reader returns, with a value or an error, whatever file it
 //! is given.
 
-use campion_pbqp::formats::{cfn, papa, pbqp, pbqpgraph, qaplib, uai, wcsp};
+use campion_pbqp::formats::{cfn, opengm, papa, pbqp, pbqpgraph, qaplib, uai, wcsp};
 use campion_testkit::{property_config, reader_inputs};
 use proptest::prelude::*;
 
@@ -37,6 +37,18 @@ proptest! {
         let _ = uai::read::<i64>(&input);
         let _ = uai::read::<f64>(&input);
         let _ = uai::read_with_digits::<i64>(&input, digits);
+    }
+
+    #[test]
+    fn opengm_returns(input in reader_inputs(include_bytes!("fixtures/tiny.h5")), digits in DIGITS) {
+        let _ = opengm::read::<f64>(&input);
+        let _ = opengm::read_with_digits::<i64>(&input, digits);
+    }
+
+    #[test]
+    fn opengm_returns_on_the_latest_hdf5(input in reader_inputs(include_bytes!("fixtures/tiny-latest.h5"))) {
+        let _ = opengm::read::<f64>(&input);
+        let _ = opengm::read::<i64>(&input);
     }
 
     #[test]

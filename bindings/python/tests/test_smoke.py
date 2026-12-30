@@ -11,7 +11,9 @@ import numpy as np
 import pytest
 from campion import pbqp
 
-TINY_FIXTURE = Path(__file__).parents[3] / "crates/campion-pbqp/tests/fixtures/tiny.pbqp"
+FIXTURES = Path(__file__).parents[3] / "crates/campion-pbqp/tests/fixtures"
+TINY_FIXTURE = FIXTURES / "tiny.pbqp"
+OPENGM_FIXTURE = FIXTURES / "tiny.h5"
 
 FORBIDDEN_COSTS = [(pbqp.INF, np.int64), (math.inf, np.float64)]
 
@@ -566,3 +568,22 @@ def test_empty_graph_has_an_empty_optimal_assignment():
     assert result.status == pbqp.Status.Optimal
     assert result.cost == 0
     assert result.assignment == []
+
+
+def test_reads_an_opengm_file():
+    # The lowest of the 24 costs that crates/campion-pbqp/src/formats/opengm/tests.rs checks.
+    kept = pbqp.solve(pbqp.read_opengm(OPENGM_FIXTURE))
+    assert (kept.status, kept.cost, kept.assignment) == (pbqp.Status.Optimal, 2.125, [1, 0, 0])
+
+    scaled = pbqp.solve(pbqp.read_opengm(OPENGM_FIXTURE, np.int64))
+    assert (scaled.status, scaled.cost, scaled.assignment) == (pbqp.Status.Optimal, 2_125_000, [1, 0, 0])
+
+
+def test_refused_opengm_files_raise(tmp_path: Path):
+    with pytest.raises(ValueError, match="not HDF5"):
+        pbqp.read_opengm(TINY_FIXTURE)
+    with pytest.raises(FileNotFoundError):
+        pbqp.read_opengm(tmp_path / "missing.h5")
+    unsupported: Any = np.float32
+    with pytest.raises(TypeError, match="dtype"):
+        pbqp.read_opengm(OPENGM_FIXTURE, unsupported)

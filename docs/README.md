@@ -23,9 +23,10 @@ then follow the guide for what you are doing:
 Campion reads standard text formats through [Gecode Iris](https://github.com/Gecode/iris),
 with `.iris` reader specs in each family crate's `formats/` directory. The
 native formats defined by Campion have their own specifications beside their
-reader specs:
+reader specs, as does OpenGM's binary format:
 
 - [`.pbqp`](../crates/campion-pbqp/formats/pbqp.md) — Partitioned Boolean Quadratic Programming
+- [`.h5`](../crates/campion-pbqp/formats/opengm.md) — OpenGM models of order 2 in HDF5, read as PBQP
 - [`.project`](../crates/campion-project-scheduling/formats/project.md) — project scheduling (CPM, STN, RCPSP)
 - [`.machine`](../crates/campion-machine-scheduling/formats/machine.md) — machine scheduling
 - [`.intervals`](../crates/campion-machine-scheduling/formats/intervals.md) — fixed-interval scheduling

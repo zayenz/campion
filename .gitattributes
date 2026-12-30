@@ -1,5 +1,6 @@
 bindings/cpp/include/campion/** linguist-generated=true
 *.gz binary
+*.h5 binary
 *.xz binary
 *.zst binary
 *.fvecs binary

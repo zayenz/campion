@@ -159,7 +159,10 @@ Campion reads text instance files with [Gecode Iris](https://github.com/Gecode/i
   to its model.
 - Existing specs from Iris's format library are reused, and general formats
   (such as DIMACS graph formats) are contributed upstream.
-- Writers and binary formats are hand-written in the family crate.
+- Writers and binary formats are hand-written in the family crate. The binary
+  formats are the vector files of `campion-clustering` and OpenGM's HDF5 models
+  (`.h5`), for which `campion-pbqp` has a small reader of the part of HDF5 that
+  they use ([`formats/opengm.md`](../crates/campion-pbqp/formats/opengm.md)).
 - Python and C++ callers can read the same files with Iris's Python and C++
   libraries using the same specs.
 

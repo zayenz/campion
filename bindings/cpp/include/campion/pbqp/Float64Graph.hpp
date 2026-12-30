@@ -12,11 +12,15 @@
 #include <optional>
 #include <cstdlib>
 #include "../diplomat_runtime.hpp"
+#include "ReadError.hpp"
 
 
 namespace campion::pbqp {
 namespace capi {
     extern "C" {
+
+    typedef struct campion_pbqp_Float64Graph_read_opengm_result {union {campion::pbqp::capi::Float64Graph* ok; campion::pbqp::capi::ReadError err;}; bool is_ok;} campion_pbqp_Float64Graph_read_opengm_result;
+    campion_pbqp_Float64Graph_read_opengm_result campion_pbqp_Float64Graph_read_opengm(campion::diplomat::capi::DiplomatU8View input);
 
     size_t campion_pbqp_Float64Graph_node_count(const campion::pbqp::capi::Float64Graph* self);
 
@@ -31,6 +35,11 @@ namespace capi {
     } // extern "C"
 } // namespace capi
 } // namespace
+
+inline campion::diplomat::result<std::unique_ptr<campion::pbqp::Float64Graph>, campion::pbqp::ReadError> campion::pbqp::Float64Graph::read_opengm(campion::diplomat::span<const uint8_t> input) {
+    auto result = campion::pbqp::capi::campion_pbqp_Float64Graph_read_opengm({input.data(), input.size()});
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::pbqp::Float64Graph>, campion::pbqp::ReadError>(campion::diplomat::Ok<std::unique_ptr<campion::pbqp::Float64Graph>>(std::unique_ptr<campion::pbqp::Float64Graph>(campion::pbqp::Float64Graph::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::pbqp::Float64Graph>, campion::pbqp::ReadError>(campion::diplomat::Err<campion::pbqp::ReadError>(campion::pbqp::ReadError::FromFFI(result.err)));
+}
 
 inline size_t campion::pbqp::Float64Graph::node_count() const {
     auto result = campion::pbqp::capi::campion_pbqp_Float64Graph_node_count(this->AsFFI());

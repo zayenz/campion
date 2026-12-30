@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 143
-- Ready: 8
+- Ready: 7
 - Blocked: 0
-- Done: 135
+- Done: 136
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -101,7 +101,7 @@
 | [pbqp-090](tasks/090-promote-the-s5b-configuration.md) | Promote the S5b configuration | search | done | pbqp-089 |
 | [pbqp-091](tasks/091-add-dfs-work-stealing-by-path-replay.md) | Add DFS work stealing by path replay | later | ready | pbqp-065, pbqp-090, pbqp-095 |
 | [pbqp-092](tasks/092-research-merging-parallel-veripb-proofs.md) | Research merging parallel VeriPB proofs | later | ready | pbqp-060, pbqp-065, pbqp-090, pbqp-095, pbqp-138 |
-| [pbqp-093](tasks/093-read-opengm-order-2-hdf5-instances-in-rust.md) | Read OpenGM order-2 HDF5 instances in Rust | later | ready | pbqp-049, pbqp-090 |
+| [pbqp-093](tasks/093-read-opengm-order-2-hdf5-instances-in-rust.md) | Read OpenGM order-2 HDF5 instances in Rust | later | done | pbqp-049, pbqp-090 |
 | [pbqp-094](tasks/094-decide-whether-listener-based-reuse-across-edits-is-needed.md) | Decide whether listener-based reuse across edits is needed | later | ready | pbqp-090, pbqp-095 |
 | [pbqp-095](tasks/095-measure-trw-s-or-lp-bounds-at-the-root.md) | Classify the hard-track misses, then try a root-only TRW-S bound if root gaps dominate | later | done | pbqp-081 |
 | [pbqp-096](tasks/096-measure-whether-sparse-or-structured-matrices-pay.md) | Measure whether sparse or structured matrices pay | later | ready | pbqp-049, pbqp-090, pbqp-095 |

@@ -1,7 +1,9 @@
 #include <campion/Cancellation.hpp>
 #include <campion/free_functions.hpp>
 #include <campion/pbqp/Direction.hpp>
+#include <campion/pbqp/Float64Graph.hpp>
 #include <campion/pbqp/Float64GraphBuilder.hpp>
+#include <campion/pbqp/Int64Graph.hpp>
 #include <campion/pbqp/Int64GraphBuilder.hpp>
 #include <campion/pbqp/free_functions.hpp>
 
@@ -16,6 +18,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -489,6 +492,23 @@ void empty_graph_has_an_empty_optimal_assignment() {
     expect(has_assignment(*result, {}));
 }
 
+void opengm_files_are_read() {
+    std::ifstream file(CAMPION_OPENGM_FIXTURE, std::ios::binary);
+    expect(file.is_open());
+    const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+
+    // The lowest of the 24 costs that crates/campion-pbqp/src/formats/opengm/tests.rs checks.
+    const auto kept = solve(*value_of(pbqp::Float64Graph::read_opengm(bytes)));
+    expect(kept->cost() == 2.125);
+    expect(has_assignment(*kept, {1, 0, 0}));
+    const auto scaled = solve(*value_of(pbqp::Int64Graph::read_opengm(bytes)));
+    expect(scaled->cost() == 2'125'000);
+    expect(has_assignment(*scaled, {1, 0, 0}));
+
+    const std::array<uint8_t, 4> text{'g', 'r', 'i', 'd'};
+    expect(pbqp::Int64Graph::read_opengm(text).err() == pbqp::ReadError::Layout);
+}
+
 void builder_panic_is_returned_as_an_error() {
     auto builder = pbqp::Int64GraphBuilder::create();
     const std::array<int64_t, 1> costs{1};
@@ -598,6 +618,7 @@ int main() try {
     build_refuses_costs_that_could_reach_infinity();
     build_empties_the_builder();
     solver_refuses_too_many_assignments();
+    opengm_files_are_read();
     reaching_the_time_limit_is_a_result();
     invalid_time_limits_are_refused();
     labels_reach_the_graph();

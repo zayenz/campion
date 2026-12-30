@@ -10,6 +10,14 @@
 #include <optional>
 #include <cstdlib>
 #include "../diplomat_runtime.hpp"
+namespace campion {
+namespace pbqp {
+namespace capi { struct Int64Graph; }
+class Int64Graph;
+class ReadError;
+} // namespace pbqp
+} // namespace campion
+
 
 
 namespace campion::pbqp {
@@ -24,6 +32,15 @@ namespace campion::pbqp {
  */
 class Int64Graph {
 public:
+
+  /**
+   * Reads an OpenGM model of order 2 from the bytes of its HDF5 file, which
+   * may not be compressed. Variable `i` becomes node `i`, and an infinite
+   * energy forbids its options. `double` costs keep each energy.
+   * `int64_t` costs count in millionths: each energy is multiplied by
+   * 10^6 and rounded to the nearest integer.
+   */
+  inline static campion::diplomat::result<std::unique_ptr<campion::pbqp::Int64Graph>, campion::pbqp::ReadError> read_opengm(campion::diplomat::span<const uint8_t> input);
 
   inline size_t node_count() const;
 

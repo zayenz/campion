@@ -50,7 +50,8 @@
 //! [`formats::pbqpgraph`] (LLVM dumps) and [`formats::papa`] (pbqp-papa JSON),
 //! [`formats::wcsp`] and [`formats::cfn`], which read and write toulbar2's
 //! pairwise `.wcsp` and `.cfn` files, and [`formats::uai`], which reads pairwise
-//! UAI files and converts their probabilities to costs, and
+//! UAI files and converts their probabilities to costs,
+//! [`formats::opengm`], which reads OpenGM's HDF5 models of order 2, and
 //! [`formats::qaplib`], which reads QAPLIB quadratic assignment instances as
 //! dense PBQP.
 //!

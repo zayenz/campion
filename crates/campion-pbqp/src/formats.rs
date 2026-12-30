@@ -4,10 +4,12 @@
 //! the cost types of [`FileCost`]. Readers take the bytes of a file, because
 //! `campion-runner` opens and decompresses files before they get here.
 //!
-//! A `.wcsp`, `.cfn` or `.uai` file can declare a domain, or a table with a
-//! default cost, far larger than itself. The readers refuse a domain or such a
-//! table of more than 2^24 costs with a [`Layout`](ReadErrorKind::Layout) error,
-//! rather than an allocation that could exhaust memory.
+//! A `.wcsp`, `.cfn`, `.uai` or `.h5` file can declare a domain, or a table with
+//! a default cost or a closed form, far larger than itself. The readers refuse a
+//! domain or such a table of more than 2^24 costs with a
+//! [`Layout`](ReadErrorKind::Layout) error, rather than an allocation that could
+//! exhaust memory. The [`opengm`] reader also refuses more than 2^28 such costs in
+//! one file.
 //!
 //! # Integer targets
 //!
@@ -50,6 +52,8 @@ use crate::{BuildError, NodeId};
 mod bound;
 pub mod cfn;
 mod cost;
+mod hdf5;
+pub mod opengm;
 pub mod papa;
 pub mod pbqp;
 pub mod pbqpgraph;
@@ -106,6 +110,11 @@ pub enum ReadErrorKind {
     NonPairwise { arity: usize },
     /// A cost function is defined by a keyword rather than by a table of costs.
     IntensionalFunction { keyword: String },
+    /// An OpenGM file uses a function type that the reader does not support,
+    /// given by its number in the file.
+    UnsupportedFunctionType { id: u64 },
+    /// An OpenGM file uses a part of HDF5 that the reader does not support.
+    UnsupportedHdf5Feature { feature: String },
     /// The costs of a file can add up to its upper bound, which limits the total
     /// cost of an assignment. The model has no such limit. A `.cfn` file with
     /// fractions counts both numbers in units of its finest decimal place.
@@ -154,6 +163,12 @@ impl Display for ReadErrorKind {
             Self::NonPairwise { arity } => write!(formatter, "a cost function of arity {arity} is not pairwise"),
             Self::IntensionalFunction { keyword } => {
                 write!(formatter, "the cost function '{keyword}' has no table of costs")
+            }
+            Self::UnsupportedFunctionType { id } => {
+                write!(formatter, "the OpenGM function type {id} is not supported")
+            }
+            Self::UnsupportedHdf5Feature { feature } => {
+                write!(formatter, "the HDF5 file uses {feature}, which is not supported")
             }
             Self::TotalReachesBound { bound, total } => {
                 write!(

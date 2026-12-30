@@ -87,6 +87,7 @@ fn writes_each_format_with_the_same_costs() {
         ("tiny.pbqp.gz", "tiny-pbqp.cfn"),
         ("tiny-papa.json", "tiny-papa.cfn"),
         ("tiny.uai", "tiny-uai.cfn"),
+        ("tiny.h5", "tiny-h5.cfn"),
         ("tiny.dat", "tiny-dat.cfn"),
     ];
     for (source, target) in cases {
@@ -113,6 +114,7 @@ fn writes_the_opb_encoding_of_every_format_it_reads() {
         "tiny.pbqp.gz",
         "tiny-papa.json",
         "tiny.uai",
+        "tiny.h5",
         "tiny.pbqpgraph",
         "tiny.dat",
     ];

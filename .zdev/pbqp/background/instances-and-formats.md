@@ -33,7 +33,7 @@ that could not be checked.
   - Costs can be decimal, negative or `inf`.
 - **UAI `MARKOV`.** Factor tables hold probabilities. Converting them gives
   costs −log p, so imported UAI instances are float-cost.
-- **OpenGM2 hdf5.** This format is deferred to S7.
+- **OpenGM2 hdf5.** `crates/campion-pbqp/formats/opengm.md` describes it.
 
 ## Benchmark sources
 

@@ -59,7 +59,8 @@ pub(crate) fn run(command: Command) -> ExitCode {
 #[derive(Args)]
 pub(crate) struct SolveArgs {
     /// The instance file (`.pbqp`, `.pbqpgraph`, pbqp-papa `.json`, `.wcsp`,
-    /// `.cfn`, `.uai` or QAPLIB `.dat`), which may be compressed as `.gz`, `.xz` or `.zst`
+    /// `.cfn`, `.uai`, OpenGM `.h5` or QAPLIB `.dat`), which may be compressed
+    /// as `.gz`, `.xz` or `.zst`
     instance: PathBuf,
 
     /// The algorithm to run. The default depends on `--cost-type`:

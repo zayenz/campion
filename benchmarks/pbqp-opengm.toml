@@ -1,0 +1,48 @@
+# Public OpenGM models of order 2 in their own HDF5 format, for the reader that
+# crates/campion-pbqp/formats/opengm.md describes, and to compare Campion with
+# toulbar2 on them:
+#
+#   just crosscheck-toulbar2 benchmarks/pbqp-opengm.toml
+#
+# campion-bench fetches each file into target/bench-cache, which is ignored, and checks
+# its sha256 there; the files are never committed (D11 in the brief of .zdev/pbqp).
+# Both come from the examples of two Apache-2.0 repositories, at a fixed revision:
+#
+# - triplepoint4-plain-ring: 14,400 variables with 4 options, from
+#   https://github.com/euro-hpc-pl/SpinGlassPEPS.jl. The OpenGM benchmark has it among
+#   its InPainting-4 instances.
+# - penguin-small: 76,800 variables with 8 options, from
+#   https://github.com/euro-hpc-pl/SpinGlassNetworks.jl.
+#
+# There are only two because the hosts of the OpenGM benchmark itself did not answer on
+# 30 December 2026.
+#
+# Known values and their sources:
+#
+# - triplepoint4-plain-ring: proved by toulbar2 1.4.0.1 on this file, as converted by
+#   Campion, and on the UAI copy of the instance, which did not go through this reader
+#   (.zdev/pbqp/background/persistency-measure.md).
+# - penguin-small: a best_bound, the lowest cost that toulbar2 1.4.0.1 found with a
+#   limit of 300 s.
+#
+# The solver is the configuration whose root bound is the optimum of
+# triplepoint4-plain-ring. It does not find an assignment of that cost in 1200 s, so
+# the cross-check calls the instance UNPROVEN. pbqp.fusion does find one in 60 s, and
+# the two results together prove the optimum. No solver has proved penguin-small. The
+# cross-check therefore reports both instances as UNPROVEN and fails, although no
+# result contradicts another.
+
+solver = "pbqp.dfs_bab_wdeg_vac"
+time_limit_seconds = 60
+
+[[instance]]
+name = "triplepoint4-plain-ring.h5"
+sha256 = "4dffe865e94b02c37cdb1e5ede0f4d4376f3fc5404385f049a1224f9d6c6694b"
+source = { url = "https://raw.githubusercontent.com/euro-hpc-pl/SpinGlassPEPS.jl/c6e577bedeea67235fe7c31962a6571aac5ca74e/examples/instances/triplepoint4-plain-ring.h5" }
+known = { optimum = "484.590566" }
+
+[[instance]]
+name = "penguin-small.h5"
+sha256 = "b3148887b9a984871eba5f1214cae6b9c56cecdc44f07ea66b684f1dea4e0ce5"
+source = { url = "https://raw.githubusercontent.com/euro-hpc-pl/SpinGlassNetworks.jl/5ea8c035c494587613d941d8cde6b01393999c90/examples/penguin-small.h5" }
+known = { best_bound = "8241.283274" }

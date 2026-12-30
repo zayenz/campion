@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-093"
 key = "opengm-input"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -36,12 +36,25 @@ The reader goes through the existing formats module (`crates/campion-pbqp/src/fo
 
 ## Done when
 
-- [ ] `campion pbqp solve` and `convert` open order-2 OpenGM `.h5` files, and the Python and C++ instance readers accept them, with tests on small fixtures in the old and the new HDF5 format comparing against a hand-built instance and covering the typed rejections.
-- [ ] The reader's arrays equal those of libhdf5 on the real files and on generated models, checked once outside the repository.
-- [ ] Damaged and truncated files give typed errors under the existing never-panic property test.
-- [ ] `crates/campion-pbqp/formats/opengm.md` states the supported HDF5 subset, and `docs/architecture.md` (Instance formats) lists OpenGM among the hand-written binary formats.
-- [ ] A manifest of OpenGM order-2 instances exists, and the toulbar2 cross-check agrees on every proven optimum.
+- [x] `campion pbqp solve` and `convert` open order-2 OpenGM `.h5` files, and the Python and C++ instance readers accept them, with tests on small fixtures in the old and the new HDF5 format comparing against a hand-built instance and covering the typed rejections.
+- [x] The reader's arrays equal those of libhdf5 on the real files and on generated models, checked once outside the repository.
+- [x] Damaged and truncated files give typed errors under the existing never-panic property test.
+- [x] `crates/campion-pbqp/formats/opengm.md` states the supported HDF5 subset, and `docs/architecture.md` (Instance formats) lists OpenGM among the hand-written binary formats.
+- [x] A manifest of OpenGM order-2 instances exists, and the toulbar2 cross-check agrees on every proven optimum.
 
 ## Validation
 
 - Run `just check`, and `just crosscheck-toulbar2` on the new manifest.
+
+## Result
+
+campion-pbqp reads order-2 OpenGM .h5 models with its own small HDF5 reader, without libhdf5 or another new dependency. Rust, the command line, Python (read_opengm) and C++ (read_opengm with ReadError) open them. The arrays of the two public files and 178 of 180 generated ones equal libhdf5's bit for bit; the other two use dense link storage and are refused by name. The independent review found no misread file and asked for four fixes, made without a second review: a limit of 2^28 declared costs for a whole file, linear duplicate detection in the header, user blocks refused by name, and a manifest note that the cross-check exits 1. benchmarks/pbqp-opengm.toml has only two instances, because the hosts of the OpenGM benchmark did not answer; the toulbar2 cross-check has 0 mismatches and 2 unproven.
+
+Validation:
+
+- just rust: 4,734 passed, 0 failed, 36 ignored
+- just python: 954 passed
+- just cpp: 21/21, archive consumer included
+- Independent evaluation of 317 of 320 generated files over 9,908 assignments agrees, 3 refused as documented
+- just crosscheck-toulbar2 benchmarks/pbqp-opengm.toml: 0 MISMATCH, 2 UNPROVEN, exit 1 as the manifest states
+- cargo +1.88.0 check -p campion-pbqp: ok, before the review fixes; CI not run

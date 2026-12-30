@@ -10,6 +10,7 @@ use std::time::Duration;
 use campion_core::{Cost, Limits, Report, SolutionChecker};
 use campion_pbqp::brute_force::{self, TooManyAssignments};
 use campion_pbqp::exact::{self, Decision, ExactCost, Inputs, LocalSearchSeed};
+use campion_pbqp::formats::{ReadError, ReadErrorKind, opengm};
 use campion_pbqp::fusion;
 use campion_pbqp::heuristic::{self, Config};
 use campion_pbqp::proof::{self, ProofError};
@@ -85,6 +86,15 @@ fn build_error(error: campion_pbqp::BuildError) -> PyErr {
         | Refusal::Digits(_)
         | Refusal::ComponentRange { .. }
         | Refusal::MixedWidths { .. } => BuildError::new_err(message),
+    }
+}
+
+/// A graph that the model refuses raises as it does from the builder, and any
+/// other refusal of a file is a `ValueError`.
+fn read_error(error: ReadError) -> PyErr {
+    match error.kind {
+        ReadErrorKind::Build(error) => build_error(error),
+        _ => PyValueError::new_err(error.to_string()),
     }
 }
 
@@ -411,6 +421,12 @@ macro_rules! bind_cost_type {
 
         #[pymethods]
         impl $graph {
+            /// Reads an OpenGM file from its bytes.
+            #[staticmethod]
+            fn read_opengm(input: &[u8]) -> PyResult<Self> {
+                opengm::read(input).map(Self).map_err(read_error)
+            }
+
             #[getter]
             fn node_labels(&self) -> Vec<Option<&str>> {
                 self.0.nodes().iter().map(Node::label).collect()

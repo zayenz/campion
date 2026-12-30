@@ -121,8 +121,8 @@ pub const CONFIGURATION_IDS: &[&str] = &[
 ];
 
 /// Runs [`brute_force::solve`] with cost type `C` on every format the crate
-/// reads: `pbqp`, `pbqpgraph`, pbqp-papa `json`, `wcsp`, `cfn`, `uai` and
-/// QAPLIB `dat`. Each reader keeps its default digits.
+/// reads: `pbqp`, `pbqpgraph`, pbqp-papa `json`, `wcsp`, `cfn`, `uai`,
+/// OpenGM `h5` and QAPLIB `dat`. Each reader keeps its default digits.
 #[derive(Debug, Clone, Copy)]
 pub struct BruteForce<C>(PhantomData<C>);
 
@@ -969,6 +969,7 @@ fn read<C: FileCost + RecordedCost>(format: &str, bytes: &[u8]) -> Result<Instan
         "wcsp" => formats::wcsp::read(bytes),
         "cfn" => formats::cfn::read(bytes),
         "uai" => formats::uai::read(bytes),
+        "h5" => formats::opengm::read(bytes),
         "dat" => formats::qaplib::read(bytes),
         other => return Err(format!("the PBQP adapter cannot read the format '{other}'").into()),
     };

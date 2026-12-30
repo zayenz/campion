@@ -52,6 +52,7 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
     campion_smoke PRIVATE
     CAMPION_EXPECTED_VERSION="${PROJECT_VERSION}"
     CAMPION_TINY_FIXTURE="${CAMPION_FIXTURES}/campion-pbqp/tests/fixtures/tiny.pbqp"
+    CAMPION_OPENGM_FIXTURE="${CAMPION_FIXTURES}/campion-pbqp/tests/fixtures/tiny.h5"
   )
   foreach(test graph flows matching assignments directed classics orders measures maximal_cliques planarity edge_colouring)
     target_compile_definitions(

@@ -318,7 +318,7 @@ this decision.
   pairwise UAI and QAPLIB `.dat`. Writers: `.pbqp`, `.wcsp` and `.cfn`, so
   toulbar2 can run the same instances.
 - The runner adapter reads every format the crate reads, not only `.pbqp`.
-- OpenGM hdf5 is deferred to S7. Campion reads it with a small reader of its
+- Campion reads OpenGM hdf5 with a small reader of its
   own for the part of HDF5 that OpenGM writes, and refuses the rest with a
   typed error (pbqp-093). There is no libhdf5 dependency; until 2026-12-30
   the plan was to link it ([plan-history.md](background/plan-history.md)).
@@ -514,7 +514,7 @@ where the two tie (D17). What remains, in order:
    (pbqp-091), merging parallel proofs (pbqp-092), reuse across edits
    (pbqp-094) and structured matrices (pbqp-096) are parked behind it and
    behind S5b; pbqp-095's result gives no reason to unpark them. Reading
-   OpenGM HDF5 (pbqp-093) follows S5b; the user kept it on 2026-12-29 (D8).
+   OpenGM HDF5 (pbqp-093) is done (D8).
 
 Beside the order: pbqp-140 reruns the close promotion calls on a quiet
 machine, when the user finds a time for it. Register symmetry (pbqp-134)
@@ -557,7 +557,7 @@ i128 costs, `pbqp.dfs_bab_wdeg_edac` on lexicographic and f64 costs
 | S3: HBFS and parallelism | Sequential HBFS; Luby restarts; portfolio with the shared incumbent and shared root regions (pbqp-120); parallel HBFS; deterministic parallel HBFS | Restoration rerun (pbqp-058); HBFS and restarts across orderings (pbqp-062); speedup curves (pbqp-067) and sharing (pbqp-120), under load ([parallel-speedup.md](background/parallel-speedup.md)) | `pbqp.phbfs_wdeg_edac` preview; `pbqp.dhbfs_wdeg_edac` experimental; `pbqp.portfolio` and `pbqp.hbfs_wdeg_edac` benchmark ids; sequential default unchanged by S3 |
 | S4: primal side | Anytime traces and primal integrals; min-fill decomposition; descent; tabu; discrepancy limit; LNS; beam RN; primal workers in portfolios; fusion (pbqp-098); interruptible setup (pbqp-136) | Primal side on two tracks, under load (pbqp-077, primal-and-proofs.md) | `pbqp.fusion`, `pbqp.dfs_bab_wdeg_edac_ls` preview; `pbqp.ls_descent`, `pbqp.ls_tabu`, `pbqp.lns`, `pbqp.rn_beam`, `pbqp.portfolio_primal` experimental |
 | S5b: further bounds and search | Restricted DEE with proofs; VACε at the root and to a depth with proofs; the LAP clique slot with proofs (pbqp-100, pbqp-137); improving substitutions; bucket elimination; root component split in DFS solves (pbqp-131), but not yet under LAP (pbqp-143); decomposition during search (pbqp-132); RII at the root only (pbqp-133). Evaluated and not built: VAC branching and RASPS (pbqp-084), QPBO (pbqp-099), CABS/DP (pbqp-087) | toulbar2-gap.md §8–12, [persistency-measure.md](background/persistency-measure.md), [decomposition-during-search.md](background/decomposition-during-search.md) §6–7, primal-and-proofs.md (bucket elimination); the study pbqp-089 chose LAP (toulbar2-gap.md §13), and pbqp-090 compared it with the old default on f64 (§14) | `pbqp.dfs_bab_wdeg_edac_lap` preview, the default on i64 and i128 costs; `pbqp.dfs_bab_wdeg_vac_root`, `pbqp.dfs_bab_wdeg_vac`, `pbqp.dfs_bab_wdeg_edac_subst`, `_be`, `_dds`, `_sym` experimental; `_dee`, `_dee_sns`, `_rii_root` benchmark ids |
-| S7: later | Hard-track diagnosis (pbqp-095): no root TRW-S step. Parked: pbqp-091, pbqp-092, pbqp-094, pbqp-096; OpenGM HDF5 (pbqp-093) follows S5b | [hard-track.md](background/hard-track.md) §7 | — |
+| S7: later | Hard-track diagnosis (pbqp-095): no root TRW-S step. Parked: pbqp-091, pbqp-092, pbqp-094, pbqp-096; OpenGM HDF5 input is built (pbqp-093) | [hard-track.md](background/hard-track.md) §7 | — |
 
 ### D15. Views: adapt at compile time, materialise the rest
 

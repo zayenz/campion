@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use campion_core::{Limits, Report};
 use campion_pbqp::exact::{self, Decision, ExactCost, Inputs, LocalSearchSeed};
+use campion_pbqp::formats::{ReadError, ReadErrorKind};
 use campion_pbqp::heuristic::{self, Config};
 use campion_pbqp::proof::{self, ProofCost, ProofError};
 use campion_pbqp::{Assignment, Instance, NodeId, brute_force, fusion};
@@ -32,6 +33,21 @@ impl From<campion_pbqp::BuildError> for ffi::BuildError {
             Refusal::ComponentRange { .. } | Refusal::MixedWidths { .. } => {
                 unreachable!("the C++ bridge has no lexicographic costs")
             }
+        }
+    }
+}
+
+impl From<ReadError> for ffi::ReadError {
+    fn from(error: ReadError) -> Self {
+        match error.kind {
+            ReadErrorKind::Layout { .. } => Self::Layout,
+            ReadErrorKind::NonPairwise { .. } => Self::NonPairwise,
+            ReadErrorKind::UnsupportedFunctionType { .. } => Self::UnsupportedFunctionType,
+            ReadErrorKind::UnsupportedHdf5Feature { .. } => Self::UnsupportedHdf5Feature,
+            ReadErrorKind::InvalidCost { .. } => Self::InvalidCost,
+            ReadErrorKind::CostOutOfRange { .. } => Self::CostOutOfRange,
+            ReadErrorKind::Build(_) => Self::Model,
+            kind => unreachable!("the OpenGM reader never refuses a file with {kind:?}"),
         }
     }
 }
@@ -348,6 +364,7 @@ pub mod ffi {
 
     use campion_core::{Report, Solution, SolutionChecker};
     use campion_pbqp::exact::Inputs;
+    use campion_pbqp::formats::opengm;
     use campion_pbqp::{Assignment, Instance, InstanceBuilder, NodeId};
     use diplomat_runtime::{DiplomatStr, DiplomatStrSlice};
 
@@ -417,6 +434,26 @@ pub mod ffi {
         /// A label is not valid UTF-8.
         InvalidLabel,
         /// Campion panicked, which is a bug. Discard this builder.
+        Panic,
+    }
+
+    /// Why a reader refused a file.
+    pub enum ReadError {
+        /// The file is not HDF5, is damaged, or does not hold one model in the layout of the format.
+        Layout,
+        /// The model has a factor of three or more variables.
+        NonPairwise,
+        /// The model uses a function type that the reader does not support.
+        UnsupportedFunctionType,
+        /// The file uses a part of HDF5 that the reader does not support, such as compression.
+        UnsupportedHdf5Feature,
+        /// A cost is NaN or negative infinity.
+        InvalidCost,
+        /// A cost does not fit the graph's cost type.
+        CostOutOfRange,
+        /// The graph refused the file's values, for a reason that `BuildError` names.
+        Model,
+        /// Campion panicked, which is a bug.
         Panic,
     }
 
@@ -648,6 +685,15 @@ pub mod ffi {
             pub struct $graph(Instance<$cost>);
 
             impl $graph {
+                /// Reads an OpenGM model of order 2 from the bytes of its HDF5 file, which
+                /// may not be compressed. Variable `i` becomes node `i`, and an infinite
+                /// energy forbids its options. `double` costs keep each energy.
+                /// `int64_t` costs count in millionths: each energy is multiplied by
+                /// 10^6 and rounded to the nearest integer.
+                pub fn read_opengm(input: &[u8]) -> Result<Box<$graph>, ReadError> {
+                    guarded(ReadError::Panic, || Ok(Box::new($graph(opengm::read(input)?))))
+                }
+
                 pub fn node_count(&self) -> usize {
                     self.0.node_count()
                 }

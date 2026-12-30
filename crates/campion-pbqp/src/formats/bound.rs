@@ -26,15 +26,21 @@ pub(super) struct Table<C> {
 /// domain or in one table with a default cost.
 const MAX_DECLARED_COSTS: usize = 1 << 24;
 
-/// Returns a table of `cells` costs. A file can declare a table far larger
-/// than itself, and an allocation that the system grants may still exhaust
-/// memory when it is filled, so more than [`MAX_DECLARED_COSTS`] is an error.
-pub(super) fn filled<T: Clone>(cells: usize, cost: T) -> Result<Vec<T>, ReadErrorKind> {
+/// Refuses a table of more than [`MAX_DECLARED_COSTS`]. A file can declare a
+/// table far larger than itself, and an allocation that the system grants may
+/// still exhaust memory when it is filled.
+pub(super) fn check_declared(cells: usize) -> Result<(), ReadErrorKind> {
     if cells > MAX_DECLARED_COSTS {
         return Err(ReadErrorKind::Layout {
             message: format!("{cells} costs are more than the {MAX_DECLARED_COSTS} that a domain or table may have"),
         });
     }
+    Ok(())
+}
+
+/// Returns a table of `cells` costs, if [`check_declared`] allows that many.
+pub(super) fn filled<T: Clone>(cells: usize, cost: T) -> Result<Vec<T>, ReadErrorKind> {
+    check_declared(cells)?;
     Ok(vec![cost; cells])
 }
 

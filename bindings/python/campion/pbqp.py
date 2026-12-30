@@ -13,6 +13,8 @@ An infinite cost forbids a choice. In an `int64` array it is `INF`, and in a
 `float64` array it is `math.inf`. `INF` inside a `float64` array is an ordinary
 large number.
 
+Or read a graph with `read_opengm` from an HDF5 file of an OpenGM model.
+
 `solve` runs exact branch and bound unless another config is named:
 `"dfs_bab_wdeg_edac_lap"` for an `int64` graph and `"dfs_bab_wdeg_edac"` for a
 `float64` one. The brute-force solver, the RN heuristic configurations,
@@ -27,6 +29,7 @@ result's bounds, with `solve(graph, proof=ProofFiles(opb, proof))`.
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from os import PathLike
+from pathlib import Path
 from typing import Any, Literal, TypeAlias, overload
 
 import numpy as np
@@ -114,6 +117,7 @@ __all__ = [
     "Status",
     "TooManyAssignmentsError",
     "UnknownNodeError",
+    "read_opengm",
     "solve",
 ]
 
@@ -196,6 +200,33 @@ class GraphBuilder:
     def _native_or_empty(self) -> _NativeBuilder:
         """Returns the native builder, or an empty one that leaves the cost type open."""
         return _native.Int64GraphBuilder() if self._native is None else self._native
+
+
+@overload
+def read_opengm(path: _StrPath) -> Float64Graph: ...
+@overload
+def read_opengm(path: _StrPath, dtype: type[np.float64]) -> Float64Graph: ...
+@overload
+def read_opengm(path: _StrPath, dtype: type[np.int64]) -> Int64Graph: ...
+def read_opengm(path: _StrPath, dtype: type[np.float64] | type[np.int64] = np.float64) -> Graph:
+    """Reads an OpenGM model of order 2 from its HDF5 file, usually named `.h5`.
+
+    Variable `i` of the model becomes node `i`, and its energies become costs.
+    A `float64` graph keeps each energy. An `int64` graph counts in millionths:
+    each energy is multiplied by 10^6 and rounded to the nearest integer, so a
+    result's cost divided by 10^6 is the energy. An infinite energy forbids its
+    options under both.
+
+    The file is read as it is, so unlike the command line it may not be
+    compressed. Raises `ValueError` for a file that is damaged or not an OpenGM
+    model, has a factor of three or more variables, or uses an unsupported
+    function type or part of HDF5, and `OSError` if the file cannot be read.
+    """
+    if dtype is np.int64:
+        return Int64Graph.read_opengm(Path(path).read_bytes())
+    if dtype is np.float64:
+        return Float64Graph.read_opengm(Path(path).read_bytes())
+    raise TypeError(f"dtype must be numpy.int64 or numpy.float64, not {dtype!r}")
 
 
 @overload
