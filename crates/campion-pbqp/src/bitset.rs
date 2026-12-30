@@ -149,6 +149,14 @@ impl Bitset {
         }
     }
 
+    /// Removes every index of `other`, which must have the same length.
+    pub(crate) fn subtract(&mut self, other: &Bitset) {
+        assert_eq!(self.len, other.len, "bitsets of different lengths");
+        for (word, other) in self.words.iter_mut().zip(&other.words) {
+            *word &= !other;
+        }
+    }
+
     #[inline]
     fn position(&self, index: usize) -> (usize, u64) {
         assert!(index < self.len, "bitset index out of range");

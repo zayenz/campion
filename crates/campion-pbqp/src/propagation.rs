@@ -1259,14 +1259,13 @@ mod tests {
             if graph.is_eliminated(node) {
                 continue;
             }
-            let is_full_support = |entry: &Adjacent, own, other| {
-                graph.reparametrised_cost(*entry, own, other) == 0 && graph.unary_cost(entry.neighbour, other) == 0
-            };
             let is_supported = |own| {
                 graph.unary_cost(node, own) == 0
                     && graph.adjacent(node).iter().all(|entry| {
-                        let partner = graph.domain(entry.neighbour);
-                        partner.iter().any(|other| is_full_support(entry, own, other))
+                        let matrix = graph.entry_matrix(*entry);
+                        let is_full_support =
+                            |other| matrix.cost(own, other) == 0 && graph.unary_cost(entry.neighbour, other) == 0;
+                        graph.domain(entry.neighbour).iter().any(is_full_support)
                     })
             };
             prop_assert!(graph.domain(node).iter().any(is_supported), "at {:?}", node);
@@ -1279,14 +1278,15 @@ mod tests {
     /// every such option.
     fn is_fully_supported_by_scan(graph: &WorkingGraph<'_, i64>, edge: GraphEdge, side: Side, own: usize) -> bool {
         let partner = graph.endpoint(edge, side.other());
-        let edge_cost = |other| match side {
-            Side::First => graph.reparametrised::<AtFirst>(edge).cost(own, other),
-            Side::Second => graph.reparametrised::<AtSecond>(edge).cost(own, other),
-        };
+        let matrix = graph.entry_matrix(Adjacent {
+            neighbour: partner,
+            edge,
+            side,
+        });
         let full_costs = graph
             .domain(partner)
             .iter()
-            .map(|other| edge_cost(other).plus(graph.unary_cost(partner, other)));
+            .map(|other| matrix.cost(own, other).plus(graph.unary_cost(partner, other)));
         lowest(full_costs) <= 0
     }
 

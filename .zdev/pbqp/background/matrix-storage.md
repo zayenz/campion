@@ -145,7 +145,9 @@ memory. Of the rest, entry reads are about 85%.
 
 Layout reads 22 million entries in one node, most of them in RII. Its largest
 share is still lookup, because `reparametrised_cost` finds the edge's matrix
-again for every entry. Another form would not remove that.
+again for every entry. Another form would not remove that. Since pbqp-144 a
+scan finds the matrix once: lookup is at most 0.3% of the samples on layout and
+18–19% on VdbeExec.
 
 ## 4. Columns
 

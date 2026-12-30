@@ -322,11 +322,14 @@ impl<'g, C: GainCost> State<'g, C> {
             score.add(live_unary_cost(graph, node, assignment[node.index()]));
             for &entry in graph.adjacent(node) {
                 let other = assignment[entry.neighbour.index()];
+                // No cost has moved in `graph`, so these are the normalised
+                // costs.
+                let matrix = graph.entry_matrix(entry);
                 for (option, gain) in own.iter_mut().enumerate() {
-                    gain.add(edge_cost(graph, entry, option, other));
+                    gain.add(matrix.cost(option, other));
                 }
                 if entry.side == Side::First {
-                    score.add(edge_cost(graph, entry, assignment[node.index()], other));
+                    score.add(matrix.cost(assignment[node.index()], other));
                 }
             }
         }
@@ -397,15 +400,6 @@ pub(super) fn live_unary_cost<C: Cost>(graph: &WorkingGraph<'_, C>, node: NodeId
         graph.unary_cost(node, option)
     } else {
         C::INFINITY
-    }
-}
-
-/// Returns the normalised cost of the edge of `entry` when the entry's node
-/// chooses `own` and its neighbour `other`.
-fn edge_cost<C: Cost>(graph: &WorkingGraph<'_, C>, entry: Adjacent, own: usize, other: usize) -> C {
-    match entry.side {
-        Side::First => graph.matrix::<AtFirst>(entry.edge).cost(own, other),
-        Side::Second => graph.matrix::<AtSecond>(entry.edge).cost(own, other),
     }
 }
 

@@ -342,16 +342,18 @@ fn zero_closure_of<C: Cost>(graph: &WorkingGraph<'_, C, NoObserver>) -> Vec<Bits
             zeros
         })
         .collect();
-    let edges: Vec<_> = (0..count)
+    let (pairs, matrices): (Vec<(usize, usize)>, Vec<_>) = (0..count)
         .map(NodeId::new)
         .flat_map(|node| {
             let entries = graph.adjacent(node).iter().filter(|entry| entry.side == Side::First);
-            entries.map(move |entry| (node.index(), entry.neighbour.index(), entry.edge))
+            entries.map(move |entry| {
+                let matrix = graph.reparametrised::<AtFirst>(entry.edge);
+                ((node.index(), entry.neighbour.index()), matrix)
+            })
         })
-        .collect();
-    let pairs: Vec<(usize, usize)> = edges.iter().map(|&(first, second, _)| (first, second)).collect();
+        .unzip();
     zero_closure(zeros, &pairs, |index, row, col| {
-        graph.reparametrised::<AtFirst>(edges[index].2).cost(row, col) == C::ZERO
+        matrices[index].cost(row, col) == C::ZERO
     })
 }
 

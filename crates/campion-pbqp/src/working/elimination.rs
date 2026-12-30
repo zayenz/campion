@@ -148,14 +148,15 @@ impl<C: Cost, Obs: Observer<C>> WorkingGraph<'_, C, Obs> {
     /// for an eliminated node, given the options of its neighbours.
     fn best_option(&self, elimination: &Elimination, assignment: &[usize]) -> usize {
         let node = elimination.node;
+        let used: Vec<_> = elimination
+            .used()
+            .iter()
+            .map(|&used| (self.entry_matrix(used), assignment[used.neighbour.index()]))
+            .collect();
         let cost = |option| {
-            elimination
-                .used()
-                .iter()
-                .fold(self.unary_cost(node, option), |sum, &used| {
-                    let other = assignment[used.neighbour.index()];
-                    sum.plus(self.reparametrised_cost(used, option, other))
-                })
+            used.iter().fold(self.unary_cost(node, option), |sum, (matrix, other)| {
+                sum.plus(matrix.cost(option, *other))
+            })
         };
         let mut options = self.domain(node).iter();
         let first = options.next().expect("an eliminated node has a live option");

@@ -8,7 +8,6 @@ use std::cmp::Ordering;
 
 use campion_core::Cost;
 
-use crate::bitset::Bitset;
 use crate::model::NodeId;
 use crate::working::{Observer, WorkingGraph};
 
@@ -199,26 +198,33 @@ fn spill_cost<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>, node:
 /// [`unsafe_options`]. Only live options count, so the test stays sound after
 /// options are removed, and it is LLVM's while none are.
 ///
+/// Each part stops at the edge that settles it, because finding the metadata
+/// of the remaining edges is most of the cost of the test on large graphs.
+///
 /// [`denied_options`]: WorkingGraph::denied_options
 /// [`unsafe_options`]: WorkingGraph::unsafe_options
 fn is_conservatively_allocatable<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>, node: NodeId) -> bool {
-    let mut options = graph.domain(node).clone();
-    if options.len() > 0 {
-        options.remove(0);
+    let mut safe_options = graph.domain(node).clone();
+    if safe_options.len() > 0 {
+        safe_options.remove(0);
     }
-    let denied: usize = graph
-        .adjacent(node)
-        .iter()
-        .map(|&entry| graph.denied_options(entry))
-        .sum();
-    if denied < options.count() {
+    let mut undenied = safe_options.count();
+    for &entry in graph.adjacent(node) {
+        if undenied == 0 {
+            break;
+        }
+        undenied = undenied.saturating_sub(graph.denied_options(entry));
+    }
+    if undenied > 0 {
         return true;
     }
-    let mut unsafe_options = Bitset::new(options.len());
     for &entry in graph.adjacent(node) {
-        unsafe_options.union_with(graph.unsafe_options(entry));
+        if safe_options.count() == 0 {
+            return false;
+        }
+        safe_options.subtract(graph.unsafe_options(entry));
     }
-    options.iter().any(|option| !unsafe_options.contains(option))
+    safe_options.count() > 0
 }
 
 #[cfg(test)]

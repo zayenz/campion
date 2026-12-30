@@ -218,18 +218,20 @@ fn degree_two_matrix<C: Cost, Obs: Observer<C>>(
     let [to_first, to_second] = used;
     let (first, second) = (to_first.neighbour, to_second.neighbour);
     let (rows, cols) = (graph.domain(first).len(), graph.domain(second).len());
+    let (first_matrix, second_matrix) = (graph.entry_matrix(to_first), graph.entry_matrix(to_second));
+    // `replaced` joins the neighbours in id order, so `first` is its first
+    // endpoint.
+    let replaced_matrix = replaced.map(|edge| graph.reparametrised::<AtFirst>(edge));
     let mut costs = vec![C::INFINITY; rows * cols];
     for row in graph.domain(first).iter() {
         for col in graph.domain(second).iter() {
             let through = lowest(graph.domain(node).iter().map(|own| {
                 graph
                     .unary_cost(node, own)
-                    .plus(graph.reparametrised_cost(to_first, own, row))
-                    .plus(graph.reparametrised_cost(to_second, own, col))
+                    .plus(first_matrix.cost(own, row))
+                    .plus(second_matrix.cost(own, col))
             }));
-            // `replaced` joins the neighbours in id order, so `first` is its
-            // first endpoint.
-            let direct = replaced.map_or(C::ZERO, |edge| graph.reparametrised::<AtFirst>(edge).cost(row, col));
+            let direct = replaced_matrix.as_ref().map_or(C::ZERO, |matrix| matrix.cost(row, col));
             costs[row * cols + col] = through.plus(direct);
         }
     }
@@ -256,19 +258,19 @@ pub(crate) fn determining_edge<C: Cost, Obs: Observer<C>>(
 /// options count, so the rule can apply although the matrix is not
 /// functional.
 fn is_determined_by<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>, node: NodeId, used: Adjacent) -> bool {
-    let from_neighbour = Adjacent {
+    let matrix = graph.entry_matrix(Adjacent {
         neighbour: node,
         edge: used.edge,
         side: used.side.other(),
-    };
-    if graph.is_functional(from_neighbour) {
+    });
+    if matrix.is_functional {
         return true;
     }
     graph.domain(used.neighbour).iter().all(|other| {
         let mut finite = graph
             .domain(node)
             .iter()
-            .filter(|&own| !graph.reparametrised_cost(from_neighbour, other, own).is_infinite());
+            .filter(|&own| !matrix.cost(other, own).is_infinite());
         finite.nth(1).is_none()
     })
 }
@@ -331,13 +333,14 @@ fn determined_options<C: Cost, Obs: Observer<C>>(
     used: Adjacent,
 ) -> Vec<Option<usize>> {
     let target = used.neighbour;
+    let matrix = graph.entry_matrix(used);
     (0..graph.domain(target).len())
         .map(|other| {
             graph.domain(target).contains(other).then(|| {
                 let mut finite = graph
                     .domain(node)
                     .iter()
-                    .filter(|&own| !graph.reparametrised_cost(used, own, other).is_infinite());
+                    .filter(|&own| !matrix.cost(own, other).is_infinite());
                 finite.next().expect("a folded edge supports every live option")
             })
         })
@@ -364,11 +367,14 @@ fn merged_matrix<C: Cost, Obs: Observer<C>>(
     let other = moved.neighbour;
     // An edge's first endpoint is the lower node.
     let side = if target < other { Side::First } else { Side::Second };
-    let replaced = replaced.map(|edge| Adjacent {
-        neighbour: other,
-        edge,
-        side,
+    let replaced_matrix = replaced.map(|edge| {
+        graph.entry_matrix(Adjacent {
+            neighbour: other,
+            edge,
+            side,
+        })
     });
+    let moved_matrix = graph.entry_matrix(moved);
     let (rows, cols) = (graph.domain(target).len(), graph.domain(other).len());
     let mut costs = vec![C::INFINITY; rows * cols];
     for (own, merged) in determined.iter().enumerate() {
@@ -376,8 +382,8 @@ fn merged_matrix<C: Cost, Obs: Observer<C>>(
             continue;
         };
         for far in graph.domain(other).iter() {
-            let direct = replaced.map_or(C::ZERO, |entry| graph.reparametrised_cost(entry, own, far));
-            costs[own * cols + far] = graph.reparametrised_cost(moved, merged, far).plus(direct);
+            let direct = replaced_matrix.as_ref().map_or(C::ZERO, |matrix| matrix.cost(own, far));
+            costs[own * cols + far] = moved_matrix.cost(merged, far).plus(direct);
         }
     }
     let matrix = Matrix::new(rows, cols, costs);
@@ -1263,7 +1269,7 @@ mod tests {
         // option 0.
         let instance = determined_clique(vec![0, 1, INF, 0]);
         let mut graph = WorkingGraph::new(&instance);
-        assert!(!graph.is_functional(entry(0, 0, Side::Second)));
+        assert!(!graph.entry_matrix(entry(0, 0, Side::Second)).is_functional);
         graph.remove_option(NodeId::new(0), 0, Reason::ANY_DECISION);
         let start = graph.mark();
 

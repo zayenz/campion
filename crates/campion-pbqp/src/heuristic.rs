@@ -414,17 +414,19 @@ fn early_choice<C: Cost>(graph: &WorkingGraph<'_, C>, node: NodeId) -> usize {
 /// Removing options of `node` moves no cost, so the scores are the same
 /// before and after [`remove_infinite_unary`].
 fn early_scores<'g, C: Cost>(graph: &'g WorkingGraph<'_, C>, node: NodeId) -> impl Iterator<Item = (usize, C)> + 'g {
-    let used = adjacent_by_neighbour(graph, node);
+    let used: Box<[_]> = adjacent_by_neighbour(graph, node)
+        .iter()
+        .map(|&entry| (entry.neighbour, graph.entry_matrix(entry)))
+        .collect();
     let score = move |own| {
-        used.iter().fold(graph.unary_cost(node, own), |sum, &entry| {
-            let neighbour = entry.neighbour;
-            let through = graph.domain(neighbour).iter().map(|other| {
-                graph
-                    .reparametrised_cost(entry, own, other)
-                    .plus(graph.unary_cost(neighbour, other))
-            });
-            sum.plus(lowest(through))
-        })
+        used.iter()
+            .fold(graph.unary_cost(node, own), |sum, (neighbour, matrix)| {
+                let through = graph
+                    .domain(*neighbour)
+                    .iter()
+                    .map(|other| matrix.cost(own, other).plus(graph.unary_cost(*neighbour, other)));
+                sum.plus(lowest(through))
+            })
     };
     graph
         .domain(node)

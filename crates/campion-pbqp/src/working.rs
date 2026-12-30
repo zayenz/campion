@@ -293,6 +293,37 @@ impl<'g, C: Cost, O: Orientation> ReparametrisedMatrix<'g, C, O> {
     }
 }
 
+/// The reparametrised matrix of the edge of an [`Adjacent`] entry, with the
+/// options of the entry's node first.
+///
+/// It is [`ReparametrisedMatrix`] for a side that is known only at run time.
+/// The side sets two strides, so a read does not branch on it.
+#[derive(Debug)]
+pub(crate) struct EntryMatrix<'g, C> {
+    /// The base costs, row by row.
+    costs: &'g [C],
+    /// The distance in `costs` between consecutive options of the node.
+    own_stride: usize,
+    /// The distance in `costs` between consecutive options of the neighbour.
+    other_stride: usize,
+    own_delta: &'g [C],
+    other_delta: &'g [C],
+    /// Whether the normalised matrix is functional from the node: whether
+    /// each option of the node, live or not, has at most one option of the
+    /// neighbour at finite cost.
+    pub(crate) is_functional: bool,
+}
+
+impl<C: Cost> EntryMatrix<'_, C> {
+    /// Returns the reparametrised cost when the entry's node chooses `own`
+    /// and its neighbour `other`, as [`ReparametrisedLine::cost`] computes it.
+    #[inline]
+    pub(crate) fn cost(&self, own: usize, other: usize) -> C {
+        let index = own * self.own_stride + other * self.other_stride;
+        reparametrised_entry(&self.costs[index], &self.own_delta[own], &self.other_delta[other])
+    }
+}
+
 /// The reparametrised costs of one option a at one endpoint of an edge,
 /// C(a, b) − Δ(a) − Δ(b) for each option b of the other endpoint. The
 /// orientation fixes where the cost with b lies: a row (at the first
@@ -864,23 +895,22 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         }
     }
 
-    /// Returns the reparametrised cost of the edge of `entry` when the
-    /// entry's node chooses `own` and its neighbour `other`.
-    pub(crate) fn reparametrised_cost(&self, entry: Adjacent, own: usize, other: usize) -> C {
-        match entry.side {
-            Side::First => self.reparametrised::<AtFirst>(entry.edge).cost(own, other),
-            Side::Second => self.reparametrised::<AtSecond>(entry.edge).cost(own, other),
-        }
-    }
-
-    /// Returns whether the normalised matrix of the edge of `entry` is
-    /// functional from the entry's node: whether each option of the node,
-    /// live or not, has at most one option of the neighbour at finite cost.
-    pub(crate) fn is_functional(&self, entry: Adjacent) -> bool {
-        let metadata = self.view(entry.edge).metadata;
-        match entry.side {
-            Side::First => metadata.is_row_functional,
-            Side::Second => metadata.is_col_functional,
+    /// Returns the reparametrised matrix of the edge of `entry`, read from
+    /// the entry's node. A scan takes it once, before its loops.
+    #[inline]
+    pub(crate) fn entry_matrix(&self, entry: Adjacent) -> EntryMatrix<'_, C> {
+        let view = self.view(entry.edge);
+        let (own_stride, other_stride, is_functional) = match entry.side {
+            Side::First => (view.matrix.cols(), 1, view.metadata.is_row_functional),
+            Side::Second => (1, view.matrix.cols(), view.metadata.is_col_functional),
+        };
+        EntryMatrix {
+            costs: view.matrix.costs(),
+            own_stride,
+            other_stride,
+            own_delta: self.delta(entry.edge, entry.side),
+            other_delta: self.delta(entry.edge, entry.side.other()),
+            is_functional,
         }
     }
 

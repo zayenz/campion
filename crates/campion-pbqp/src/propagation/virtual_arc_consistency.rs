@@ -271,6 +271,7 @@ fn kill<C: IntegerCost, Obs: Observer<C>>(
                 edge: entry.edge,
                 side: entry.side.other(),
             };
+            let matrix = graph.entry_matrix(at_revised);
             let mut removed = false;
             for option in graph.domain(revised).iter() {
                 if !domains[revised.index()].contains(option) {
@@ -278,7 +279,7 @@ fn kill<C: IntegerCost, Obs: Observer<C>>(
                 }
                 let supported = domains[node.index()]
                     .iter()
-                    .any(|other| graph.reparametrised_cost(at_revised, option, other) < threshold);
+                    .any(|other| matrix.cost(option, other) < threshold);
                 if !supported {
                     domains[revised.index()].remove(option);
                     deletions.push(Deletion {
@@ -338,9 +339,10 @@ fn trace_back<C: IntegerCost, Obs: Observer<C>>(
                 lambda = lambda.min(share(graph.unary_cost(deletion.node, deletion.option), count));
             }
             Killer::Edge(entry) => {
+                let matrix = graph.entry_matrix(entry);
                 let mut extended = Vec::new();
                 for other in graph.domain(entry.neighbour).iter() {
-                    let cost = graph.reparametrised_cost(entry, deletion.option, other);
+                    let cost = matrix.cost(deletion.option, other);
                     if cost >= threshold {
                         let key = match entry.side {
                             Side::First => (entry.edge.index(), deletion.option, other),
