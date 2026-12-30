@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-103"
 key = "python-planarity-edge-colouring"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -21,9 +21,18 @@ Follow `python-g12` (`graph-077`): `bindings/python/src/graph.rs`, `bindings/pyt
 
 ## Done when
 
-- [ ] Each algorithm has a pytest on a committed fixture, and a CLI test asserts the same expected result.
-- [ ] The pytests cover a planar graph, a non-planar graph and the refused multigraph.
+- [x] Each algorithm has a pytest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] The pytests cover a planar graph, a non-planar graph and the refused multigraph.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+campion.graph has planarity, which returns an Embedding or a KuratowskiSubdivision, is_planar for the verdict alone, and colour_edges. A non-bipartite graph with parallel edges raises ParallelEdgesError.
+
+Validation:
+
+- Independent review PASS with no findings: 500 random multigraphs match the CLI and NetworkX's planarity verdicts, and 325 subdivisions of 400 denser graphs are valid
+- just python 943 passed, just rust 4,713 passed; just cpp not run, because the change touches nothing it builds

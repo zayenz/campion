@@ -2,7 +2,7 @@
 
 Maturity: preview. The module is `campion_graph::planarity`, reached through the
 facade as `campion::graph::planarity`, and its id in run records is `graph.planarity`.
-It has no Python or C++ binding yet.
+Python reaches it as `campion.graph.planarity`. It has no C++ binding yet.
 
 ## What it does
 
@@ -130,6 +130,39 @@ let PlanarityOutcome::NonPlanar(witness) = solve(&graph) else {
 assert_eq!(witness.graph, KuratowskiGraph::K33);
 assert_eq!(Instance::new(&graph).check_subdivision(&witness), Ok(()));
 ```
+
+## Python
+
+`campion.graph.planarity` returns the outcome of `solve`, and `campion.graph.is_planar` the
+verdict alone. These are the instances of the Rust example:
+
+```python
+from campion import graph
+
+# A square with both its diagonals: one of them can go round the outside.
+square = graph.Graph(4, [0, 1, 2, 3, 0, 1], [1, 2, 3, 0, 2, 3])
+embedding = graph.planarity(square)
+print(type(embedding).__name__, embedding.face_count, embedding.rotation)
+
+# Three houses, 0 to 2, each joined to three utilities, 3 to 5.
+houses = graph.Graph(6, [0, 0, 0, 1, 1, 1, 2, 2, 2], [3, 4, 5, 3, 4, 5, 3, 4, 5])
+subdivision = graph.planarity(houses)
+print(type(subdivision).__name__, subdivision.graph, subdivision.edges)
+print(graph.is_planar(houses))
+```
+
+```text
+Embedding 4 [ 0  7  8  1  2 10  9  4  3  6 11  5]
+KuratowskiSubdivision K3,3 [0 1 2 3 4 5 6 7 8]
+False
+```
+
+On a planar graph it returns an `Embedding`, whose `rotation` is a read-only `int64` array of
+arcs, and otherwise a `KuratowskiSubdivision`, whose `graph` is `"K5"` or `"K3,3"` and whose
+`edges` are a read-only `int64` array of the input's edge ids in ascending order. Use
+`isinstance` to tell them apart. The results match Rust's exactly. Python has no checker, so
+to check a result, use the Rust one. A `Digraph` raises `TypeError`. The solve releases the
+GIL and runs to completion, so Ctrl-C has no effect until it returns.
 
 ## Benchmarks
 

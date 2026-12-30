@@ -72,6 +72,10 @@ Colouring = _native.Colouring
 PerfectEliminationOrder = _native.PerfectEliminationOrder
 ChordlessCycle = _native.ChordlessCycle
 TreeDecomposition = _native.TreeDecomposition
+ParallelEdgesError = _native.ParallelEdgesError
+EdgeColouring = _native.EdgeColouring
+Embedding = _native.Embedding
+KuratowskiSubdivision = _native.KuratowskiSubdivision
 TriangleCounts = _native.TriangleCounts
 Clustering = _native.Clustering
 TrussDecomposition = _native.TrussDecomposition
@@ -108,7 +112,9 @@ __all__ = [
     "Disconnected",
     "DominatorTree",
     "Duals",
+    "EdgeColouring",
     "EliminationAlgorithm",
+    "Embedding",
     "EulerTrail",
     "FlowAlgorithm",
     "Forest",
@@ -120,8 +126,10 @@ __all__ = [
     "ImplicationCycle",
     "InfiniteEdges",
     "InfinitePath",
+    "KuratowskiSubdivision",
     "LargestWeightedMatching",
     "MaximumFlow",
+    "ParallelEdgesError",
     "PerfectEliminationOrder",
     "StrongComponents",
     "TreeDecomposition",
@@ -132,6 +140,7 @@ __all__ = [
     "WeightedMatching",
     "bottleneck_assignment",
     "clustering",
+    "colour_edges",
     "condensation",
     "core_decomposition",
     "dense_forced_pair_costs",
@@ -141,6 +150,7 @@ __all__ = [
     "forced_pair_costs",
     "global_minimum_cut",
     "greedy_colouring",
+    "is_planar",
     "k_best_assignments",
     "maximal_cliques",
     "maximum_bipartite_matching",
@@ -153,6 +163,7 @@ __all__ = [
     "minimum_cut_tree",
     "minimum_spanning_forest",
     "minimum_weight_perfect_matching",
+    "planarity",
     "recognise_chordal",
     "strongly_connected_components",
     "topological_order",
@@ -745,6 +756,67 @@ def maximal_cliques(graph: Graph, limit: int | None = None) -> list[npt.NDArray[
     `Digraph`.
     """
     return _native.maximal_cliques(graph, limit)
+
+
+def colour_edges(graph: Graph) -> EdgeColouring:
+    """Returns an edge colouring of `graph`, from preview alternating paths on a
+    bipartite graph and preview Misra-Gries on any other.
+
+    Edges that share a node have different colours. A bipartite graph, parallel
+    edges included, gets as many colours as its largest degree, which is the
+    fewest, and any other graph at most one more. A self-loop has no colour and
+    adds nothing to a degree.
+
+    `EdgeColouring.colours` holds each edge's colour as a read-only `int64`
+    array, or -1 for a self-loop. `colour_count` is the number of colours, each
+    from 0 up to it used, and `maximum_degree` the most edges other than
+    self-loops at one node. Every edge colouring needs at least
+    `maximum_degree` colours, so when the two are equal the colouring is
+    optimal. Otherwise it may have one colour more than the fewest.
+
+    Raises `ParallelEdgesError`, a `ValueError` that names two parallel edges,
+    if `graph` has parallel edges and is not bipartite, and `TypeError` if
+    `graph` is a `Digraph`.
+    """
+    return _native.colour_edges(graph)
+
+
+def planarity(graph: Graph) -> Embedding | KuratowskiSubdivision:
+    """Decides whether `graph` can be drawn in the plane without crossings, from
+    the preview left-right test, and returns such a drawing or a proof that none
+    exists.
+
+    On a planar graph the result is an `Embedding`. Its `rotation` holds every
+    arc once, as a read-only `int64` array: those that leave node 0 in clockwise
+    order, then those that leave node 1, and so on. Arc `2e` runs along edge `e`
+    from its first end to its second, and arc `2e + 1` runs back. `face_count`
+    is the number of faces of the drawing, the outer one included.
+
+    Otherwise the result is a `KuratowskiSubdivision`, whose `edges` are the ids
+    of edges of `graph`, in ascending order as a read-only `int64` array. They
+    form the graph that its `graph` names, `"K5"` or `"K3,3"`, with each edge
+    replaced by a path. No edge can be left out, though `graph` may hold a
+    smaller subdivision elsewhere.
+
+    Self-loops and parallel edges do not change the verdict, but the rotation
+    includes them. Finding the subdivision can take quadratic time, so call
+    `is_planar` when only the verdict matters.
+
+    Raises `TypeError` if `graph` is a `Digraph`.
+    """
+    return _native.planarity(graph)
+
+
+def is_planar(graph: Graph) -> bool:
+    """Returns whether `graph` can be drawn in the plane without crossings, from
+    the preview left-right test.
+
+    The verdict is that of `planarity`, without the drawing or the subdivision
+    that proves it.
+
+    Raises `TypeError` if `graph` is a `Digraph`.
+    """
+    return _native.is_planar(graph)
 
 
 def triangle_counts(graph: Graph | Digraph) -> TriangleCounts:

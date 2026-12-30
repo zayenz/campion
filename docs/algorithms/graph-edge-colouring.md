@@ -2,7 +2,8 @@
 
 Maturity: preview. The function is `campion_graph::edge_colouring::colour_edges`,
 reached through the facade as `campion::graph::edge_colouring::colour_edges`, and its id in
-run records is `graph.edge_colouring`. It has no Python or C++ binding yet.
+run records is `graph.edge_colouring`. Python reaches it as
+`campion.graph.colour_edges`. It has no C++ binding yet.
 
 ## What it does
 
@@ -120,6 +121,39 @@ assert_eq!((found.colour_count, found.maximum_degree), (3, 3));
 let instance = Instance::new(&graph);
 assert_eq!(instance.check_colouring(&found.colours, found.colour_count), Ok(()));
 ```
+
+## Python
+
+`campion.graph.colour_edges` returns the colouring of `colour_edges`. This is the instance of
+the Rust example:
+
+```python
+from campion import graph
+
+# A triangle with a pendant node 3 on node 0.
+triangle = graph.Graph(4, [0, 1, 2, 0], [1, 2, 0, 3])
+found = graph.colour_edges(triangle)
+print(found.colours, found.colour_count, found.maximum_degree)
+
+# A second edge between nodes 0 and 1.
+try:
+    graph.colour_edges(graph.Graph(3, [0, 1, 2, 1], [1, 2, 0, 0]))
+except graph.ParallelEdgesError as error:
+    print(error)
+```
+
+```text
+[2 0 1 0] 3 3
+edges 0 and 3 are parallel, and the graph is not bipartite
+```
+
+It returns an `EdgeColouring`, whose `colours` are a read-only `int64` array with -1 for a
+self-loop, where Rust has `None`. As in Rust, the colouring is optimal if `colour_count`
+equals `maximum_degree`, and otherwise may have one colour more than the fewest. The results
+match Rust's exactly. A graph with parallel edges that is not bipartite raises
+`ParallelEdgesError`, a `ValueError` whose message names two parallel edges by id. Python has
+no checker, so to check a result, use the Rust one. A `Digraph` raises `TypeError`. The solve
+releases the GIL and runs to completion, so Ctrl-C has no effect until it returns.
 
 ## Benchmarks
 

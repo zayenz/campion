@@ -24,8 +24,10 @@ mod assignments;
 mod circulation;
 mod classics;
 mod cliques;
+mod edge_colouring;
 mod measures;
 mod parameters;
+mod planarity;
 
 const ID_RANGE: &str = "node ids and counts must fit in 32 bits";
 
@@ -986,6 +988,9 @@ pub mod graph {
     use super::cliques::maximal_cliques;
 
     #[pymodule_export]
+    use super::edge_colouring::{EdgeColouring, ParallelEdgesError, colour_edges};
+
+    #[pymodule_export]
     use super::measures::{
         Clustering, TriangleCounts, TrussDecomposition, clustering, triangle_counts, truss_decomposition,
     };
@@ -995,4 +1000,7 @@ pub mod graph {
         ChordlessCycle, Colouring, CoreDecomposition, PerfectEliminationOrder, TreeDecomposition, core_decomposition,
         greedy_colouring, recognise_chordal, tree_decomposition,
     };
+
+    #[pymodule_export]
+    use super::planarity::{Embedding, KuratowskiSubdivision, is_planar, planarity};
 }

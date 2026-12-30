@@ -1302,6 +1302,73 @@ def test_maximal_cliques_refuse_a_negative_limit():
         graph.maximal_cliques(graph.Graph(1, [], []), -1)
 
 
+# The command-line tests of `campion graph edge-colouring` and `campion graph planarity`
+# assert the same results for these fixtures.
+
+
+def test_edge_colouring_of_a_bipartite_graph_is_optimal():
+    found = graph.colour_edges(read_edge_fixture("tiny-bipartite.dimacs"))
+
+    # Edge 3 is a self-loop.
+    assert found.colours.dtype == np.int64
+    assert found.colours.tolist() == [0, 2, 0, -1, 1]
+    assert (found.colour_count, found.maximum_degree) == (3, 3)
+    with pytest.raises(ValueError):
+        found.colours[0] = 0
+
+
+def test_edge_colouring_may_take_one_colour_more_than_the_maximum_degree():
+    found = graph.colour_edges(read_edge_fixture("cut-edge.dimacs"))
+
+    assert found.colours.tolist() == [2, 0, 1, 3, 0, 4, 0, 1, 0, 1, 2, 3]
+    assert (found.colour_count, found.maximum_degree) == (5, 4)
+
+
+def test_edge_colouring_refuses_parallel_edges_beside_an_odd_cycle():
+    with pytest.raises(graph.ParallelEdgesError, match="edges 0 and 1 are parallel") as refusal:
+        graph.colour_edges(read_edge_fixture("tiny-edge.dimacs"))
+    assert isinstance(refusal.value, ValueError)
+
+
+def test_a_planar_graph_returns_an_embedding():
+    tiny = read_edge_fixture("tiny-edge.dimacs")
+
+    found = graph.planarity(tiny)
+
+    assert isinstance(found, graph.Embedding)
+    assert found.rotation.dtype == np.int64
+    assert found.rotation.tolist() == [0, 3, 8, 2, 1, 7, 4, 5, 9, 6]
+    assert found.face_count == 4
+    assert graph.is_planar(tiny) is True
+    with pytest.raises(ValueError):
+        found.rotation[0] = 0
+
+
+def test_a_graph_that_is_not_planar_returns_a_kuratowski_subdivision():
+    kuratowski = read_edge_fixture("kuratowski-edge.dimacs")
+
+    found = graph.planarity(kuratowski)
+
+    # Edges 10 and 11 are a parallel edge and a pendant edge.
+    assert isinstance(found, graph.KuratowskiSubdivision)
+    assert found.graph == "K3,3"
+    assert found.edges.dtype == np.int64
+    assert found.edges.tolist() == list(range(10))
+    assert graph.is_planar(kuratowski) is False
+    with pytest.raises(ValueError):
+        found.edges[0] = 0
+
+
+def test_a_complete_graph_of_five_nodes_is_its_own_kuratowski_subdivision():
+    sources, targets = np.triu_indices(5, k=1)
+
+    found = graph.planarity(graph.Graph(5, sources, targets))
+
+    assert isinstance(found, graph.KuratowskiSubdivision)
+    assert found.graph == "K5"
+    assert found.edges.tolist() == list(range(10))
+
+
 @pytest.mark.parametrize("solve", [graph.greedy_colouring, graph.tree_decomposition])
 def test_an_unknown_algorithm_is_refused(solve: Any):
     with pytest.raises(ValueError, match="unknown"):
@@ -1316,6 +1383,9 @@ def test_an_unknown_algorithm_is_refused(solve: Any):
         graph.recognise_chordal,
         graph.tree_decomposition,
         graph.maximal_cliques,
+        graph.colour_edges,
+        graph.planarity,
+        graph.is_planar,
     ],
 )
 def test_orders_and_decompositions_refuse_digraphs(solve: Any):

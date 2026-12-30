@@ -1033,7 +1033,7 @@ fn edge_colouring_reports_the_colours() {
     );
 }
 
-/// Stoer and Wagner's graph has maximum degree 4.
+/// Stoer and Wagner's graph has maximum degree 4, and its colouring takes one colour more.
 #[test]
 fn an_edge_colouring_json_option_prints_the_run_record() {
     let output = edge_colouring(&cut_graph(), &["--json"]);
@@ -1041,8 +1041,13 @@ fn an_edge_colouring_json_option_prints_the_run_record() {
     assert_eq!(output.status.code(), Some(0));
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(record["solver"]["id"], "graph.edge_colouring");
+    assert_eq!(record["status"], "feasible");
     assert_eq!(record["bound"], 4);
-    assert_eq!(record["solution"]["certificate"].as_array().unwrap().len(), 12);
+    assert_eq!(record["solution"]["cost"], 5);
+    assert_eq!(
+        record["solution"]["certificate"],
+        json!([2, 0, 1, 3, 0, 4, 0, 1, 0, 1, 2, 3])
+    );
 }
 
 /// `tiny-edge.dimacs` has a triangle with a parallel edge.
