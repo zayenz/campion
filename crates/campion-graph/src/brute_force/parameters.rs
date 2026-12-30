@@ -79,7 +79,7 @@ pub fn chromatic_number(graph: &Graph) -> Result<u32, BruteForceError> {
     }
     let mut fewest = vec![0_u32; sets];
     for set in 1..sets {
-        let lowest = set & set.wrapping_neg();
+        let lowest = set.isolate_lowest_one();
         let rest = set ^ lowest;
         let mut best = u32::MAX;
         // Every subset of `rest`, from `rest` itself down to the empty set.
@@ -311,7 +311,7 @@ fn largest_set(adjacent: &[u32], fits: impl Fn(usize, u32) -> bool) -> u32 {
 /// Returns whether the nodes of `set`, which is not empty, are connected among
 /// themselves.
 fn is_connected(adjacent: &[u32], set: u32) -> bool {
-    let mut reached = set & set.wrapping_neg();
+    let mut reached = set.isolate_lowest_one();
     loop {
         let grown = (0..adjacent.len())
             .filter(|&node| reached >> node & 1 == 1)

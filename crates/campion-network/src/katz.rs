@@ -169,7 +169,7 @@ impl KatzWorkspace {
                 let result = &mut self.result;
                 result.iterations = iterations;
                 result.residual = residual;
-                result.error_bound = (attenuation < 1.0).then(|| residual / (1.0 - attenuation));
+                result.error_bound = (attenuation < 1.0).then_some(residual / (1.0 - attenuation));
                 return Ok(&self.result);
             }
             if iterations == options.max_iterations {

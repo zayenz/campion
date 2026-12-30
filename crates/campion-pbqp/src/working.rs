@@ -1193,10 +1193,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     /// point.
     #[cfg_attr(
         not(test),
-        allow(
-            dead_code,
-            reason = "only SearchState::moves_since uses it until S6; rustc 1.88 counts that use and newer rustc does not, so `expect` fails on one of them"
-        )
+        expect(dead_code, reason = "only SearchState::moves_since uses it, which only tests call")
     )]
     pub(crate) fn moves_since(&self, mark: Mark) -> Option<&[CostMove<C>]> {
         self.check_mark(mark);

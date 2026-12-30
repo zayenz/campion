@@ -6,7 +6,7 @@ diplomat_tool := justfile_directory() / "target/tools/bin/diplomat-tool"
 # Keep in step with the VeriPB version the proof tests are written for.
 veripb_version := "3.0.2"
 veripb := justfile_directory() / "target/tools/bin/veripb"
-msrv := "1.88.0"
+msrv := "1.100.0"
 cmake_build := "target/cmake"
 version := `sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml`
 archive_name := "campion-" + version + "-" + `rustc --print host-tuple`

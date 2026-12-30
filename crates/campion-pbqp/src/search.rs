@@ -266,9 +266,9 @@ pub(crate) enum StateError<C> {
     /// The state keeps no move journal.
     #[cfg_attr(
         not(test),
-        allow(
+        expect(
             dead_code,
-            reason = "only SearchState::moves_since returns it until S6; rustc 1.88 counts that use and newer rustc does not, so `expect` fails on one of them"
+            reason = "only SearchState::moves_since returns it, which only tests call"
         )
     )]
     NoMoveJournal,

@@ -112,7 +112,7 @@ reference landing page at [zayenz.se/campion](https://zayenz.se/campion/);
 
 ## Development
 
-Development requires Rust 1.88 or newer, [uv](https://docs.astral.sh/uv/),
+Development requires Rust 1.100 or newer, [uv](https://docs.astral.sh/uv/),
 [just](https://just.systems/), CMake 3.22 or newer, and a C++23 compiler. `uv`
 installs the pinned Python tools, including `clang-format` and `clang-tidy`.
 

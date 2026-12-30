@@ -59,7 +59,7 @@ impl CoordinateHeuristic {
             .zip(weights)
             .filter_map(|(&[tail, head], &weight)| {
                 let length = heuristic.length(tail, head);
-                (length > 0.0).then(|| weight as f64 / length)
+                (length > 0.0).then_some(weight as f64 / length)
             })
             .fold(f64::INFINITY, f64::min);
         heuristic.scale = least_ratio * (1.0 - 1e-6);
