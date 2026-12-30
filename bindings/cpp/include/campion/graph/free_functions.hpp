@@ -27,6 +27,8 @@
 #include "Digraph.hpp"
 #include "DominatorError.hpp"
 #include "DominatorTree.hpp"
+#include "EdgeColouring.hpp"
+#include "EdgeColouringError.hpp"
 #include "EulerError.hpp"
 #include "EulerTrail.hpp"
 #include "Float64ArborescenceOutcome.hpp"
@@ -51,6 +53,8 @@
 #include "MaximalCliques.hpp"
 #include "MeasureError.hpp"
 #include "OrderError.hpp"
+#include "PlanarityError.hpp"
+#include "PlanarityOutcome.hpp"
 #include "SccError.hpp"
 #include "TreeDecomposition.hpp"
 #include "TriangleCounts.hpp"
@@ -93,6 +97,9 @@ namespace capi {
 
     typedef struct campion_graph_maximal_cliques_result {union {campion::graph::capi::MaximalCliques* ok; campion::graph::capi::CliqueError err;}; bool is_ok;} campion_graph_maximal_cliques_result;
     campion_graph_maximal_cliques_result campion_graph_maximal_cliques(const campion::graph::capi::Graph* graph, campion::diplomat::capi::OptionUsize limit);
+
+    typedef struct campion_graph_colour_edges_result {union {campion::graph::capi::EdgeColouring* ok; campion::graph::capi::EdgeColouringError err;}; bool is_ok;} campion_graph_colour_edges_result;
+    campion_graph_colour_edges_result campion_graph_colour_edges(const campion::graph::capi::Graph* graph);
 
     typedef struct campion_graph_condensation_result {union {campion::graph::capi::Condensation* ok; campion::graph::capi::SccError err;}; bool is_ok;} campion_graph_condensation_result;
     campion_graph_condensation_result campion_graph_condensation(const campion::graph::capi::Digraph* graph);
@@ -169,6 +176,12 @@ namespace capi {
     typedef struct campion_graph_tree_decomposition_result {union {campion::graph::capi::TreeDecomposition* ok; campion::graph::capi::OrderError err;}; bool is_ok;} campion_graph_tree_decomposition_result;
     campion_graph_tree_decomposition_result campion_graph_tree_decomposition(const campion::graph::capi::Graph* graph, campion::graph::capi::DecompositionAlgorithm algorithm);
 
+    typedef struct campion_graph_is_planar_result {union {bool ok; campion::graph::capi::PlanarityError err;}; bool is_ok;} campion_graph_is_planar_result;
+    campion_graph_is_planar_result campion_graph_is_planar(const campion::graph::capi::Graph* graph);
+
+    typedef struct campion_graph_planarity_result {union {campion::graph::capi::PlanarityOutcome* ok; campion::graph::capi::PlanarityError err;}; bool is_ok;} campion_graph_planarity_result;
+    campion_graph_planarity_result campion_graph_planarity(const campion::graph::capi::Graph* graph);
+
     } // extern "C"
 } // namespace capi
 } // namespace
@@ -229,6 +242,10 @@ inline campion::diplomat::result<std::unique_ptr<campion::graph::MaximalCliques>
     auto result = campion::graph::capi::campion_graph_maximal_cliques(graph.AsFFI(),
         limit.has_value() ? (campion::diplomat::capi::OptionUsize{ { limit.value() }, true }) : (campion::diplomat::capi::OptionUsize{ {}, false }));
     return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::MaximalCliques>, campion::graph::CliqueError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::MaximalCliques>>(std::unique_ptr<campion::graph::MaximalCliques>(campion::graph::MaximalCliques::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::MaximalCliques>, campion::graph::CliqueError>(campion::diplomat::Err<campion::graph::CliqueError>(campion::graph::CliqueError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::EdgeColouring>, campion::graph::EdgeColouringError> colour_edges(const campion::graph::Graph& graph) {
+    auto result = campion::graph::capi::campion_graph_colour_edges(graph.AsFFI());
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::EdgeColouring>, campion::graph::EdgeColouringError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::EdgeColouring>>(std::unique_ptr<campion::graph::EdgeColouring>(campion::graph::EdgeColouring::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::EdgeColouring>, campion::graph::EdgeColouringError>(campion::diplomat::Err<campion::graph::EdgeColouringError>(campion::graph::EdgeColouringError::FromFFI(result.err)));
 }
 inline campion::diplomat::result<std::unique_ptr<campion::graph::Condensation>, campion::graph::SccError> condensation(const campion::graph::Digraph& graph) {
     auto result = campion::graph::capi::campion_graph_condensation(graph.AsFFI());
@@ -349,6 +366,14 @@ inline campion::diplomat::result<std::unique_ptr<campion::graph::TreeDecompositi
     auto result = campion::graph::capi::campion_graph_tree_decomposition(graph.AsFFI(),
         algorithm.AsFFI());
     return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::TreeDecomposition>, campion::graph::OrderError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::TreeDecomposition>>(std::unique_ptr<campion::graph::TreeDecomposition>(campion::graph::TreeDecomposition::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::TreeDecomposition>, campion::graph::OrderError>(campion::diplomat::Err<campion::graph::OrderError>(campion::graph::OrderError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<bool, campion::graph::PlanarityError> is_planar(const campion::graph::Graph& graph) {
+    auto result = campion::graph::capi::campion_graph_is_planar(graph.AsFFI());
+    return result.is_ok ? campion::diplomat::result<bool, campion::graph::PlanarityError>(campion::diplomat::Ok<bool>(result.ok)) : campion::diplomat::result<bool, campion::graph::PlanarityError>(campion::diplomat::Err<campion::graph::PlanarityError>(campion::graph::PlanarityError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::PlanarityOutcome>, campion::graph::PlanarityError> planarity(const campion::graph::Graph& graph) {
+    auto result = campion::graph::capi::campion_graph_planarity(graph.AsFFI());
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::PlanarityOutcome>, campion::graph::PlanarityError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::PlanarityOutcome>>(std::unique_ptr<campion::graph::PlanarityOutcome>(campion::graph::PlanarityOutcome::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::PlanarityOutcome>, campion::graph::PlanarityError>(campion::diplomat::Err<campion::graph::PlanarityError>(campion::graph::PlanarityError::FromFFI(result.err)));
 }
 
 } // namespace

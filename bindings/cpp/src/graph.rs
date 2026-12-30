@@ -18,8 +18,10 @@ pub mod assignments;
 pub mod circulation;
 pub mod classics;
 pub mod cliques;
+pub mod edge_colouring;
 pub mod measures;
 pub mod orders;
+pub mod planarity;
 
 impl From<campion_graph::GraphError> for ffi::GraphError {
     fn from(error: campion_graph::GraphError) -> Self {

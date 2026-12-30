@@ -2,8 +2,8 @@
 
 Maturity: preview. The function is `campion_graph::edge_colouring::colour_edges`,
 reached through the facade as `campion::graph::edge_colouring::colour_edges`, and its id in
-run records is `graph.edge_colouring`. Python reaches it as
-`campion.graph.colour_edges`. It has no C++ binding yet.
+run records is `graph.edge_colouring`. Python and C++ reach it as
+`campion.graph.colour_edges` and `campion::graph::colour_edges`.
 
 ## What it does
 
@@ -154,6 +154,40 @@ match Rust's exactly. A graph with parallel edges that is not bipartite raises
 `ParallelEdgesError`, a `ValueError` whose message names two parallel edges by id. Python has
 no checker, so to check a result, use the Rust one. A `Digraph` raises `TypeError`. The solve
 releases the GIL and runs to completion, so Ctrl-C has no effect until it returns.
+
+## C++
+
+`campion::graph::colour_edges` takes a `Graph` and returns an `EdgeColouring`. This is the
+instance of the Rust example:
+
+```cpp
+#include <campion/graph/EdgeColouring.hpp>
+#include <campion/graph/Graph.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+// A triangle with a pendant node 3 on node 0.
+const std::array<uint32_t, 4> sources{0, 1, 2, 0};
+const std::array<uint32_t, 4> targets{1, 2, 0, 3};
+
+auto triangle = graph::Graph::create(4, sources, targets).ok().value();
+auto found = graph::colour_edges(*triangle).ok().value();
+// found->colours() is 2, 0, 1, 0, and found->colour_count() and
+// found->maximum_degree() are both 3, so the colouring is optimal.
+```
+
+`colours()` holds an `int64_t` per edge, in the order of the input edges, with -1 for a
+self-loop where Rust gives `None`. The span lives as long as the result. As in Rust, the
+colouring is proven optimal when `colour_count()` equals `maximum_degree()`, and otherwise
+uses one colour more, which may or may not be the fewest. The results match Rust's exactly.
+C++ has no checker, so to check a result, use the Rust one.
+
+A graph with parallel edges that is not bipartite returns
+`EdgeColouringError::ParallelEdges`, which does not name the two edges as Rust's error does.
+`EdgeColouringError::Panic` means that Campion panicked, which is a bug. Only an undirected
+`Graph` is accepted, and `Graph::create` refuses its input with the `GraphError` values that
+[Kruskal's page](graph-kruskal.md#c) lists. The solve runs to completion.
 
 ## Benchmarks
 

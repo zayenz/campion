@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-104"
 key = "cpp-planarity-edge-colouring"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -21,9 +21,18 @@ Follow `cpp-g12` (`graph-078`): the Diplomat bridge in `bindings/cpp/src/graph.r
 
 ## Done when
 
-- [ ] Each algorithm has a ctest on a committed fixture, and a CLI test asserts the same expected result.
-- [ ] The ctests cover a planar graph, a non-planar graph and the refused multigraph.
+- [x] Each algorithm has a ctest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] The ctests cover a planar graph, a non-planar graph and the refused multigraph.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+campion::graph has planarity, whose outcome holds an Embedding or a KuratowskiSubdivision and gives a null pointer for the other, is_planar for the verdict alone, and colour_edges. A non-bipartite graph with parallel edges returns EdgeColouringError::ParallelEdges.
+
+Validation:
+
+- Independent review PASS with no findings: 400 random graphs match the CLI, with a sanitised C++ program
+- just cpp 21 of 21 after the reviewer's suggested rename of test_planarity to planarity; just rust exit 0 before the rebase; just python not run, because the change touches nothing it builds

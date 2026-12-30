@@ -2,7 +2,7 @@
 
 Maturity: preview. The module is `campion_graph::planarity`, reached through the
 facade as `campion::graph::planarity`, and its id in run records is `graph.planarity`.
-Python reaches it as `campion.graph.planarity`. It has no C++ binding yet.
+Python reaches it as `campion.graph.planarity`, and C++ as `campion::graph::planarity`.
 
 ## What it does
 
@@ -163,6 +163,47 @@ arcs, and otherwise a `KuratowskiSubdivision`, whose `graph` is `"K5"` or `"K3,3
 `isinstance` to tell them apart. The results match Rust's exactly. Python has no checker, so
 to check a result, use the Rust one. A `Digraph` raises `TypeError`. The solve releases the
 GIL and runs to completion, so Ctrl-C has no effect until it returns.
+
+## C++
+
+`campion::graph::planarity` takes a `Graph` and returns a `PlanarityOutcome`. These are
+the instances of the Rust example:
+
+```cpp
+#include <campion/graph/Embedding.hpp>
+#include <campion/graph/Graph.hpp>
+#include <campion/graph/KuratowskiSubdivision.hpp>
+#include <campion/graph/PlanarityOutcome.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+// A square with both its diagonals: one of them can go round the outside.
+const std::array<uint32_t, 6> square_sources{0, 1, 2, 3, 0, 1};
+const std::array<uint32_t, 6> square_targets{1, 2, 3, 0, 2, 3};
+auto square = graph::Graph::create(4, square_sources, square_targets).ok().value();
+auto drawn = graph::planarity(*square).ok().value();
+// drawn->embedding()->face_count() is 4, and drawn->subdivision() is null.
+
+// Three houses, 0 to 2, each joined to three utilities, 3 to 5.
+const std::array<uint32_t, 9> house_ends{0, 0, 0, 1, 1, 1, 2, 2, 2};
+const std::array<uint32_t, 9> utility_ends{3, 4, 5, 3, 4, 5, 3, 4, 5};
+auto houses = graph::Graph::create(6, house_ends, utility_ends).ok().value();
+auto refuted = graph::planarity(*houses).ok().value();
+// refuted->subdivision()->graph() is KuratowskiGraph::K33, and refuted->embedding() is null.
+```
+
+`is_planar()` on the outcome gives the verdict. `embedding()` returns a null pointer if the
+graph is not planar, and `subdivision()` returns one if it is, so exactly one of them is set.
+Both pointers, and the spans read through them, live as long as the outcome. `rotation()` and
+`edges()` hold `uint32_t` arc and edge ids of the input graph, equal to those Rust returns.
+`campion::graph::is_planar` returns the verdict alone and does not extract a subdivision.
+C++ has no checker, so to check a result, use the Rust one.
+
+Only an undirected `Graph` is accepted. Both functions return an error result only as
+`PlanarityError::Panic`, when Campion panicked, which is a bug. `Graph::create` refuses its
+input with the `GraphError` values that [Kruskal's page](graph-kruskal.md#c) lists. The solve
+runs to completion.
 
 ## Benchmarks
 
