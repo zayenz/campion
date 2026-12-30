@@ -21,7 +21,7 @@
 //! [`AspvallPlassTarjan`] reads `p cnf` files of clauses of one or two literals, and
 //! [`Circulation`] reads `p min` files, ignoring their costs. The
 //! runner still needs an extension to exist, so generated instances use `.dimacs`.
-//! [`EdgeIterator`], [`WangCheng`], [`BronKerbosch`] and [`GreedyElimination`] read `p edge` files, PACE `.gr` files, edge
+//! [`EdgeIterator`], [`WangCheng`], [`BronKerbosch`], [`MisraGries`] and [`GreedyElimination`] read `p edge` files, PACE `.gr` files, edge
 //! lists, Matrix Market and METIS files, choosing the layout by the
 //! [table](crate::formats#graph-layouts) of [`read_graph`](crate::formats::read_graph),
 //! which goes by the extension where the content does not decide. Each certificate is the
@@ -45,6 +45,7 @@
 //! peeling order as two numbers for each pair, its lower and its higher node, counting
 //! nodes from zero, [`BronKerbosch`], whose certificate is the number of maximal cliques
 //! of each size, from size zero, so the cliques 0 1 2, 0 3 and 4 give 0 1 1 1,
+//! [`MisraGries`], whose certificate is each edge's colour, -1 for a self-loop,
 //! [`AspvallPlassTarjan`], whose certificate is each variable's value, counting variables
 //! from zero, [`Hierholzer`], whose certificate is the trail's arcs in order, arc `2e`
 //! traversing edge `e` from its first end to its second and arc `2e + 1` back, counting
@@ -91,7 +92,10 @@
 //! number as a summary, which a `u32` holds, so it always fits the cost, and ignores
 //! weights too. [`BronKerbosch`] reports the number of maximal cliques, as a summary,
 //! and ignores weights too. A count too large for a finite `i64` cost is an error, which
-//! the runner reports as a failed solve. [`MaximumCardinalitySearch`] reports the
+//! the runner reports as a failed solve. [`MisraGries`] reports the number of colours,
+//! which the problem minimises, and ignores weights too. A graph with parallel edges that
+//! is not bipartite is an error, which the runner reports as a failed solve.
+//! [`MaximumCardinalitySearch`] reports the
 //! size of the largest clique of a chordal graph, which the problem maximises, and
 //! ignores weights too. [`GreedyElimination`] reports the width of its tree
 //! decomposition, which the problem minimises, and ignores weights too.
@@ -114,14 +118,16 @@
 //! reads.
 //!
 //! These algorithms run to completion: a time limit does not stop them, and the runner
-//! refuses a node limit. Their outcome is optimal or infeasible, except for [`GreedyColouring`] and [`GreedyElimination`].
-//! Their results are a heuristic's, so [`GreedyColouring`] reports feasible with the
+//! refuses a node limit. Their outcome is optimal or infeasible, except for [`GreedyColouring`], [`MisraGries`] and [`GreedyElimination`].
+//! Their results need not be optimal, so [`GreedyColouring`] reports feasible with the
 //! clique's size as the bound, a lower bound because the problem minimises, or optimal when the colouring uses no more colours
-//! than the clique has nodes, and [`GreedyElimination`] reports feasible with the
+//! than the clique has nodes, [`MisraGries`] reports feasible with the maximum degree as
+//! the lower bound, or optimal when the colours are no more, as they are on every bipartite
+//! graph, and [`GreedyElimination`] reports feasible with the
 //! larger of the degeneracy and the minor-min-width bound as the lower bound on the
 //! treewidth, or optimal when the width meets it. A
 //! spanning forest, an empty matching, a cut tree, strongly connected components, core
-//! numbers, colourings, triangle counts, truss numbers, maximal cliques, tree
+//! numbers, node colourings, triangle counts, truss numbers, maximal cliques, tree
 //! decompositions and dominator trees always exist, so they
 //! never report infeasible. [`ShortestAugmentingPath`], [`BottleneckThreshold`] and
 //! [`Murty`] do when no assignment covers the smaller side, [`WeightedBlossom::MinimumPerfect`] when no perfect matching
@@ -196,6 +202,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "graph.triangles",
     "graph.k_truss",
     "graph.maximal_cliques",
+    "graph.edge_colouring",
     "graph.chordal",
     "graph.min_fill",
     "graph.min_degree",

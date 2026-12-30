@@ -6,7 +6,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 | Family | Crate | Pages | CLI subcommand | Python & C++ |
 |---|---|---:|---|---|
 | [PBQP](#pbqp) | `campion-pbqp` | 8 | `campion pbqp` | yes |
-| [Graphs](#graphs) | `campion-graph` | 26 | `campion graph` | yes |
+| [Graphs](#graphs) | `campion-graph` | 28 | `campion graph` | yes |
 | [Path search](#path-search) | `campion-path-search` | 11 | `campion path-search` | yes |
 | [Clique, independent set and vertex cover](#clique-independent-set-and-vertex-cover) | `campion-clique` | 3 | `campion clique` | yes |
 | [Minimum-cost flow](#minimum-cost-flow) | `campion-flow` | 3 | `campion flow` | yes |
@@ -37,6 +37,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [Core decomposition and degeneracy](graph-degeneracy.md)
 - [Dinic maximum flow and minimum s-t cuts](graph-dinic.md)
 - [Dominator trees](graph-dominators.md)
+- [Edge colouring](graph-edge-colouring.md)
 - [Edmonds' maximum matching on general graphs](graph-edmonds.md)
 - [Euler trails and circuits](graph-euler.md)
 - [Feasible circulations and b-flows](graph-circulation.md)

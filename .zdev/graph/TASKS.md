@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 104
-- Ready: 3
+- Ready: 2
 - Blocked: 3
-- Done: 98
+- Done: 99
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -83,7 +83,7 @@
 | [graph-072](tasks/072-test-planarity-with-an-embedding-or-a-kuratowski-witness.md) | Test planarity with an embedding or a Kuratowski witness | ready | graph-037 |
 | [graph-073](tasks/073-enumerate-maximal-cliques.md) | Enumerate maximal cliques | done | graph-041 |
 | [graph-074](tasks/074-add-colour-refinement.md) | Add colour refinement | done | — |
-| [graph-075](tasks/075-add-edge-colouring.md) | Add edge colouring | ready | — |
+| [graph-075](tasks/075-add-edge-colouring.md) | Add edge colouring | done | — |
 | [graph-076](tasks/076-promote-planarity-maximal-cliques-and-edge-colouring-to-prev.md) | Promote maximal clique enumeration to preview | done | graph-073 |
 | [graph-077](tasks/077-reach-planarity-maximal-cliques-and-edge-colouring-from-pyth.md) | Reach maximal clique enumeration from Python | done | graph-076 |
 | [graph-078](tasks/078-reach-planarity-maximal-cliques-and-edge-colouring-from-c.md) | Reach maximal clique enumeration from C++ | done | graph-076 |

@@ -1,0 +1,126 @@
+# Generated graphs for edge colouring, by alternating paths on the bipartite ones and by
+# Misra and Gries's algorithm on the others.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The recorded cost is the number of colours, which the problem minimises. The optima come
+# from two sources:
+#
+# - complete-5 and gnm-10-1 have their chromatic index from the oracle,
+#   campion_graph::brute_force::chromatic_index. The complete graph of five nodes needs one
+#   colour more than its maximum degree, so its run is feasible, not optimal.
+# - A bipartite graph needs exactly its maximum degree of colours, by Kőnig's theorem.
+#
+# The last two graphs are not bipartite and are too large for the oracle, so they have no
+# known optimum. Their regression values are the solver's own results and catch changes.
+#
+# The manifest test checks every certificate and optimum. bipartite-200-1 joins half of its
+# 40,000 pairs, so it is the one that measures the alternating paths, and gnm-200-1 joins
+# 8,000 of its 19,900 pairs and measures the fans. The other large graphs are sparse.
+# Five entries share their files with the Hopcroft-Karp and maximal cliques manifests.
+#
+# Weights are ignored. Each sha256 pins its generator and the output of the `p edge` writer.
+# A change to either must update this file in the same commit, and earlier results are then
+# not comparable.
+#
+# Every instance is feasible. The recorded run belongs to the task that promotes the solver.
+
+solver = "graph.edge_colouring"
+time_limit_seconds = 60
+
+[[instance]]
+name = "complete-5.dimacs"
+sha256 = "a4efd202643d6a14bbcf3815e68f6240008820a4893333032278652643fa2a91"
+known = { optimum = "5" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 5
+edges = 10
+min_weight = 0
+max_weight = 0
+
+[[instance]]
+name = "gnm-10-1.dimacs"
+sha256 = "c38dfafc51bca6d87a52355993f54a271886ec44c8c28c33966a299d859df474"
+known = { optimum = "6" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 10
+edges = 16
+min_weight = 0
+max_weight = 0
+
+[[instance]]
+name = "bipartite-8-1.dimacs"
+sha256 = "5a71292cc32909e5c73a0eae82a86dd82a8a00fe31a69960e44010d9144f3133"
+known = { optimum = "4" }
+
+[instance.source.random_bipartite]
+seed = 1
+left = 8
+right = 8
+edges = 20
+
+[[instance]]
+name = "bipartite-1000-1.dimacs"
+sha256 = "5a6e88ff38af284a3c0e0045775ada3642ebb798b61035fa98b959409006b639"
+known = { optimum = "14" }
+
+[instance.source.random_bipartite]
+seed = 1
+left = 1000
+right = 1000
+edges = 4000
+
+[[instance]]
+name = "bipartite-200-1.dimacs"
+sha256 = "24465e7f1674ad5b22ba5aaa11f75cbead2e9b6ee9f463571040a20868ad67f6"
+known = { optimum = "123" }
+
+[instance.source.random_bipartite]
+seed = 1
+left = 200
+right = 200
+edges = 20000
+
+[[instance]]
+name = "bipartite-50000-1.dimacs"
+sha256 = "e9e3a90a76cb13d2dd8fda644cf42fd051a62b70e62741b31d988c730fb0a6aa"
+known = { optimum = "13" }
+
+[instance.source.random_bipartite]
+seed = 1
+left = 50000
+right = 50000
+edges = 150000
+
+[[instance]]
+name = "gnm-200-1.dimacs"
+sha256 = "cd9dd4ce0e2bcf0da8efdb6907b87d1ea8d2d3bbd04a256cf7d90dc07ac3fdc0"
+known = { regression = "99" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 200
+edges = 8000
+min_weight = 0
+max_weight = 0
+
+[[instance]]
+name = "gnm-1000-1.dimacs"
+sha256 = "f02e65fc0f648a6133c8e00a10bbae3b11399678264c66d7542f52ea8909cff5"
+known = { regression = "34" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 1000
+edges = 8000
+min_weight = 0
+max_weight = 0

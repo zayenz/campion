@@ -7,7 +7,7 @@
 //! `campion graph euler`, `campion graph circulation`, `campion graph statistics`,
 //! `campion graph degeneracy`,
 //! `campion graph colouring`, `campion graph triangles`, `campion graph k-truss`,
-//! `campion graph maximal-cliques`, `campion graph chordal` and `campion graph tree-decomposition` on instance files.
+//! `campion graph maximal-cliques`, `campion graph edge-colouring`, `campion graph chordal` and `campion graph tree-decomposition` on instance files.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -124,6 +124,10 @@ fn k_truss(instance: &Path, options: &[&str]) -> Output {
 
 fn maximal_cliques(instance: &Path, options: &[&str]) -> Output {
     graph_command("maximal-cliques", instance, options)
+}
+
+fn edge_colouring(instance: &Path, options: &[&str]) -> Output {
+    graph_command("edge-colouring", instance, options)
 }
 
 fn chordal(instance: &Path, options: &[&str]) -> Output {
@@ -1005,6 +1009,44 @@ fn a_maximal_cliques_json_option_prints_the_run_record() {
     assert_eq!(record["status"], "feasible");
     assert_eq!(record["solution"]["cost"], 6);
     assert_eq!(record["solution"]["certificate"], json!([0, 0, 2, 4]));
+}
+
+/// The edges of `tiny-bipartite.dimacs`, whose infinite one counts here, have maximum degree
+/// 3, and the fourth is a self-loop, which has no colour.
+#[test]
+fn edge_colouring_reports_the_colours() {
+    let output = edge_colouring(&fixture("../campion-graph/tests/fixtures/tiny-bipartite.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 3\nassignment: 0 2 0 -1 1\n"
+    );
+}
+
+/// Stoer and Wagner's graph has maximum degree 4.
+#[test]
+fn an_edge_colouring_json_option_prints_the_run_record() {
+    let output = edge_colouring(&cut_graph(), &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.edge_colouring");
+    assert_eq!(record["bound"], 4);
+    assert_eq!(record["solution"]["certificate"].as_array().unwrap().len(), 12);
+}
+
+/// `tiny-edge.dimacs` has a triangle with a parallel edge.
+#[test]
+fn edge_colouring_refuses_parallel_edges_beside_an_odd_cycle() {
+    let output = edge_colouring(&tiny(), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(
+        error.contains("edges 0 and 1 are parallel, and the graph is not bipartite"),
+        "{error}"
+    );
 }
 
 /// `tiny-edge.dimacs` is a triangle of nodes 0, 1 and 3, through a parallel edge, and node

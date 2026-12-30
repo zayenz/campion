@@ -59,8 +59,8 @@ use campion_graph::formats::edge;
 use campion_graph::runner::{
     AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, BronKerbosch, BruteForce, Circulation, Dinic,
     EdgeIterator, Edmonds, FilterKruskal, GlobalCutFile, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin,
-    Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Murty, Prim,
-    PushRelabel, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
+    Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, MisraGries,
+    Murty, Prim, PushRelabel, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_graph::spanning::Instance;
 use campion_graph::{
@@ -1215,6 +1215,42 @@ fn bron_kerbosch_reports_the_number_of_maximal_cliques_of_each_size() {
     let solution = record.solution.unwrap();
     assert_eq!(solution.cost, CostValue::Integer(2));
     assert_eq!(solution.certificate, [0, 1, 0, 1]);
+}
+
+/// The path 0 - 1 - 2 - 3 of `tiny-bipartite.dimacs` with its self-loop and with its infinite
+/// edge, which is an edge like any other here and closes a triangle.
+#[test]
+fn misra_gries_reports_each_edge_s_colour_and_none_for_a_self_loop() {
+    let record = run(&MisraGries, &bipartite_fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.edge_colouring");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.bound, Some(CostValue::Integer(3)));
+    assert_eq!(record.statistics.nodes, 0);
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(3));
+    assert_eq!(solution.certificate, [0, 2, 0, -1, 1]);
+}
+
+#[test]
+fn misra_gries_reports_feasible_with_the_degree_as_the_bound() {
+    let graph = generators::cycle(5).unwrap();
+
+    let report = MisraGries.solve(&graph, Limits::default()).unwrap();
+
+    let Outcome::Feasible { solution, bound } = report.outcome else {
+        panic!("a degree of two cannot prove three colours optimal");
+    };
+    assert_eq!(solution.cost(), 3);
+    assert_eq!(bound, Some(Bound::from(2)));
+}
+
+/// The triangle of `tiny-edge.dimacs` has a parallel edge.
+#[test]
+fn misra_gries_fails_on_parallel_edges_beside_an_odd_cycle() {
+    let error = run(&MisraGries, &fixture(), Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Solve { .. }), "{error}");
 }
 
 #[test]

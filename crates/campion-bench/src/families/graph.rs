@@ -528,13 +528,13 @@ mod tests {
     use campion_graph::runner::{
         AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, BronKerbosch, Circulation, Dinic, EdgeIterator,
         Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp,
-        Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Murty, Prim, PushRelabel,
+        Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, MisraGries, Murty, Prim, PushRelabel,
         ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
     };
     use campion_graph::spanning::Instance;
     use campion_graph::{
-        ArcId, EdgeId, Graph, NodeId, SimpleGraph, UnionFind, chordal, colouring, degeneracy, dominators, scc,
-        tree_decomposition, triangles, truss,
+        ArcId, EdgeId, Graph, NodeId, SimpleGraph, UnionFind, chordal, colouring, degeneracy, dominators,
+        edge_colouring, scc, tree_decomposition, triangles, truss, two_colour,
     };
     use campion_runner::{Adapter, CostValue, run};
 
@@ -1860,6 +1860,72 @@ mod tests {
             if graph.node_count() <= 16 {
                 assert_eq!(truss_numbers, brute_force::truss_numbers(&graph), "{}", entry.name);
                 oracle_checks += 1;
+            }
+        }
+        assert!(oracle_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Each optimum in the manifest must be the maximum degree of a bipartite graph or come
+    /// from the oracle. Every certificate must be a proper colouring, with the maximum degree
+    /// as the bound.
+    #[test]
+    fn the_edge_colouring_manifest_holds_checked_results() {
+        let name = "graph-edge-colouring";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, MisraGries.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&MisraGries, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.disagreement(&record), None, "{}", entry.name);
+
+            // The checksum ties this graph to the file, and it saves reading a large file a
+            // second time, which takes seconds in a debug build.
+            let graph = match &entry.source {
+                Source::Gnm(generator) => generator.weighted_graph().unwrap().graph,
+                Source::RandomBipartite(generator) => generator.random_bipartite().unwrap().graph,
+                _ => panic!("{} has no generator here", entry.name),
+            };
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // These generators give no self-loops, so every edge has a colour.
+            let colours: Vec<Option<u32>> = solution
+                .certificate
+                .iter()
+                .map(|&colour| Some(u32::try_from(colour).unwrap()))
+                .collect();
+            let instance = edge_colouring::Instance::new(&graph);
+            assert_eq!(instance.check_colouring(&colours, u32::try_from(cost).unwrap()), Ok(()));
+            let nodes = (0..graph.node_count()).map(NodeId::new);
+            let maximum_degree = nodes.map(|node| graph.neighbours(node).len()).max().unwrap();
+            assert_eq!(record.bound, Some(CostValue::Integer(maximum_degree as i128)));
+
+            if two_colour(&graph).is_ok() {
+                assert_eq!(known.to_string(), format!("optimum {maximum_degree}"), "{}", entry.name);
+                continue;
+            }
+            match brute_force::chromatic_index(&graph) {
+                Ok(chromatic_index) => {
+                    assert_eq!(
+                        known.to_string(),
+                        format!("optimum {chromatic_index}"),
+                        "{}",
+                        entry.name
+                    );
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyChromaticIndexEdges { .. }) => {
+                    assert_eq!(known.to_string(), format!("regression value {cost}"), "{}", entry.name);
+                }
+                Err(error) => panic!("{}: {error}", entry.name),
             }
         }
         assert!(oracle_checks > 0);

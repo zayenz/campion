@@ -10,7 +10,7 @@ use super::{bounded_report, infeasible_report, optimal_report, solver_info};
 use crate::chordal;
 use crate::formats;
 use crate::formats::edge;
-use crate::{Graph, colouring, degeneracy, tree_decomposition};
+use crate::{Graph, colouring, degeneracy, edge_colouring, tree_decomposition};
 
 /// Runs [`degeneracy::core_decomposition`] on `p edge` files.
 #[derive(Debug, Clone, Copy, Default)]
@@ -115,6 +115,49 @@ impl Adapter for GreedyColouring {
         let colour_count = i64::from(found.colour_count);
         let clique_nodes = clique.iter().map(|node| node.index() as u32);
         let certificate = found.colours.into_iter().chain(clique_nodes).collect();
+        Ok(bounded_report(certificate, colour_count, lower_bound, elapsed))
+    }
+}
+
+/// Runs [`edge_colouring::colour_edges`], Misra and Gries's algorithm or, on a bipartite
+/// graph, alternating paths, on the graph layouts that [`formats::read_graph`] reads.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MisraGries;
+
+impl Adapter for MisraGries {
+    type Instance = Graph;
+    type Cost = i64;
+    type Assignment = Vec<i64>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("graph.edge_colouring")
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Graph, FamilyError> {
+        Ok(formats::read_graph(format, bytes)?)
+    }
+
+    fn digits(&self, _instance: &Graph) -> u32 {
+        0
+    }
+
+    fn solve(&self, graph: &Graph, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
+        let start = Instant::now();
+        let found = edge_colouring::colour_edges(graph)?;
+        let elapsed = start.elapsed();
+
+        // A self-loop has no colour.
+        let certificate = found
+            .colours
+            .iter()
+            .map(|colour| colour.map_or(-1, i64::from))
+            .collect();
+        let (colour_count, lower_bound) = (i64::from(found.colour_count), i64::from(found.maximum_degree));
         Ok(bounded_report(certificate, colour_count, lower_bound, elapsed))
     }
 }

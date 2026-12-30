@@ -447,6 +447,10 @@
 //! # Ok::<(), campion_graph::GraphError>(())
 //! ```
 //!
+//! [`edge_colouring::colour_edges`] colours the edges of a [`Graph`] so that no two of one
+//! colour share a node, with exactly the maximum degree of colours if the graph is bipartite,
+//! and with at most one more by Misra and Gries's algorithm if it is simple.
+//!
 //! [`chordal::recognise`] decides whether a [`Graph`] is chordal, with a perfect elimination
 //! order or a chordless cycle as proof. On a chordal graph the order gives a maximum clique,
 //! an optimal colouring and a maximum independent set:
@@ -513,6 +517,7 @@ pub mod degree;
 mod digraph;
 pub mod dominators;
 pub mod dulmage_mendelsohn;
+pub mod edge_colouring;
 mod elimination_graph;
 pub mod euler;
 pub mod feedback_arc_set;

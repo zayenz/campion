@@ -106,6 +106,12 @@ For `graph.maximal_cliques` it runs `campion graph maximal-cliques` and compares
 of maximal cliques of each size, the certificate, and their total, the recorded cost, with
 those of NetworkX's `find_cliques` on the simple graph.
 
+For `graph.edge_colouring` it runs `campion graph edge-colouring`. NetworkX has no edge
+colouring, so it checks Campion's: every edge but a self-loop has a colour, no node has two
+edges of one colour, the recorded cost is the number of colours, and the recorded bound is
+the largest degree in NetworkX's multigraph of the file. The cost must equal that degree
+where NetworkX's `is_bipartite` holds, and be at most one more elsewhere.
+
 For `graph.dominators` it runs `campion graph dominators` from node 1, reads the `p sp`
 file with Iris, and compares each node's immediate dominator with NetworkX's
 `immediate_dominators`, and the depth sum of the dominator tree with the recorded cost.
@@ -634,6 +640,28 @@ def maximal_clique_sizes(path: Path) -> list[int]:
         counts.extend([0] * (len(clique) + 1 - len(counts)))
         counts[len(clique)] += 1
     return counts
+
+
+def edge_colouring_checks(record: dict[str, Any], path: Path) -> Iterator[tuple[str, Any, Any]]:
+    """Yields what NetworkX confirms of an edge colouring record: the colouring is proper,
+    uses the reported number of colours, and stays within the bound that the maximum degree
+    sets, which is the degree itself on a bipartite graph."""
+    nodes, edges = read_unweighted(path)
+    # Campion gives a self-loop the colour -1.
+    certificate = record["solution"]["certificate"]
+    coloured = [((u, v), colour) for (u, v), colour in zip(edges, certificate, strict=True) if u != v]
+    colours = [colour for _, colour in coloured]
+    coloured_ends = {(node, colour) for ends, colour in coloured for node in ends}
+    graph = nx.MultiGraph()
+    graph.add_nodes_from(range(1, nodes + 1))
+    graph.add_edges_from(ends for ends, _ in coloured)
+    maximum_degree = max((degree for _, degree in graph.degree), default=0)
+    yield "coloured", all(colour >= 0 for colour in colours), True
+    yield "proper", len(coloured_ends), 2 * len(colours)
+    yield "colour count", cost(record), len(set(colours))
+    yield "degree bound", record["bound"], maximum_degree
+    allowed = maximum_degree if nx.is_bipartite(graph) else maximum_degree + 1
+    yield "within the allowed colours", maximum_degree <= cost(record) <= allowed, True
 
 
 @cache
@@ -1483,6 +1511,8 @@ def checks(binary: str, solver: str, path: Path, options: dict[str, Any]) -> Ite
             expected = maximal_clique_sizes(path)
             yield "maximal cliques", cost(record), sum(expected)
             yield "maximal cliques by size", record["solution"]["certificate"], expected
+        case "graph.edge_colouring":
+            yield from edge_colouring_checks(campion(binary, "edge-colouring", path), path)
         case "graph.chordal":
             record = campion(binary, "chordal", path)
             is_chordal, clique_number = chordal(path)

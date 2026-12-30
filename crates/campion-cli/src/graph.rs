@@ -9,8 +9,8 @@ use campion_graph::formats::pace_td::{self, GraphDecomposition};
 use campion_graph::runner::{
     AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, BronKerbosch, Circulation, Dinic, EdgeIterator,
     Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp, Kruskal,
-    LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Murty, Prim, PushRelabel, ShortestAugmentingPath,
-    StoerWagner, Tarjan, WangCheng, WeightedBlossom,
+    LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, MisraGries, Murty, Prim, PushRelabel,
+    ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_graph::{NodeId, Ratio, SimpleGraph, triangles};
 use campion_runner::read;
@@ -92,6 +92,10 @@ pub(crate) enum Command {
     /// them by size
     #[command(after_help = EXIT_CODES)]
     MaximalCliques(GraphFileArgs),
+    /// Colour the edges of a graph so that no two of one colour share a node, with at most
+    /// the maximum degree plus one colours, or exactly the maximum degree if it is bipartite
+    #[command(after_help = EXIT_CODES)]
+    EdgeColouring(GraphFileArgs),
     /// Decide whether a graph is chordal, and find a perfect elimination order and a
     /// maximum clique if it is
     #[command(after_help = EXIT_CODES)]
@@ -172,6 +176,7 @@ pub(crate) fn run(command: Command) -> ExitCode {
         Command::Triangles(args) => solve(&EdgeIterator, &args.instance, args.json),
         Command::KTruss(args) => solve(&WangCheng, &args.instance, args.json),
         Command::MaximalCliques(args) => solve(&BronKerbosch, &args.instance, args.json),
+        Command::EdgeColouring(args) => solve(&MisraGries, &args.instance, args.json),
         Command::Chordal(args) => solve(&MaximumCardinalitySearch, &args.instance, args.json),
         Command::TreeDecomposition(args) => {
             let heuristic = match args.algorithm {

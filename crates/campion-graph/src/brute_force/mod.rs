@@ -71,6 +71,10 @@ pub const MAX_CORE_NODES: u32 = 20;
 /// The most nodes that [`chromatic_number`] agrees to enumerate the subsets of.
 pub const MAX_CHROMATIC_NODES: u32 = 16;
 
+/// The most edges other than self-loops that [`chromatic_index`] agrees to enumerate the
+/// subsets of, as the nodes of a line graph.
+pub const MAX_CHROMATIC_INDEX_EDGES: u32 = MAX_CHROMATIC_NODES;
+
 /// The most nodes that [`is_chordal`], [`clique_number`], [`maximal_cliques`] and
 /// [`independence_number`] agree to enumerate the subsets of.
 pub const MAX_INDUCED_NODES: u32 = 16;
@@ -151,6 +155,8 @@ pub enum BruteForceError {
     TooManyCoreNodes { nodes: u32 },
     /// A graph has more than [`MAX_CHROMATIC_NODES`] nodes.
     TooManyChromaticNodes { nodes: u32 },
+    /// A graph has more than [`MAX_CHROMATIC_INDEX_EDGES`] edges other than self-loops.
+    TooManyChromaticIndexEdges { edges: u32 },
     /// A graph has more than [`MAX_INDUCED_NODES`] nodes.
     TooManyInducedNodes { nodes: u32 },
     /// A graph has more than [`MAX_TREEWIDTH_NODES`] nodes.
@@ -208,6 +214,12 @@ impl Display for BruteForceError {
             Self::TooManyChromaticNodes { nodes } => {
                 write!(formatter, "{nodes} nodes exceed the limit of {MAX_CHROMATIC_NODES}")
             }
+            Self::TooManyChromaticIndexEdges { edges } => {
+                write!(
+                    formatter,
+                    "{edges} edges exceed the limit of {MAX_CHROMATIC_INDEX_EDGES}"
+                )
+            }
             Self::TooManyInducedNodes { nodes } => {
                 write!(formatter, "{nodes} nodes exceed the limit of {MAX_INDUCED_NODES}")
             }
@@ -242,6 +254,7 @@ impl Error for BruteForceError {
             | Self::TooManyArborescenceChoices { .. }
             | Self::TooManyCoreNodes { .. }
             | Self::TooManyChromaticNodes { .. }
+            | Self::TooManyChromaticIndexEdges { .. }
             | Self::TooManyInducedNodes { .. }
             | Self::TooManyTreewidthNodes { .. }
             | Self::TooManyVariables { .. }

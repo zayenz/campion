@@ -444,6 +444,13 @@ maturity = "preview"
 source = "Bron and Kerbosch's search with the pivot of Tomita, Tanaka and Takahashi, 2006, in a degeneracy order as in Eppstein, Löffler and Strash, Listing all maximal cliques in sparse graphs in near-optimal time, 2010"
 
 [[algorithm]]
+id = "graph.edge_colouring"
+family = "graph"
+module = "campion_graph::edge_colouring"
+maturity = "experimental"
+source = "Misra and Gries, A constructive proof of Vizing's theorem, 1992; alternating paths on bipartite graphs from Kőnig, Über Graphen und ihre Anwendung auf Determinantentheorie und Mengenlehre, 1916"
+
+[[algorithm]]
 id = "graph.brute_force"
 family = "graph"
 module = "campion_graph::brute_force"

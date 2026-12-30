@@ -1,6 +1,9 @@
 //! The oracles of graph parameters found over node subsets.
 
-use super::{BruteForceError, MAX_CHROMATIC_NODES, MAX_CORE_NODES, MAX_INDUCED_NODES, MAX_TREEWIDTH_NODES};
+use super::{
+    BruteForceError, MAX_CHROMATIC_INDEX_EDGES, MAX_CHROMATIC_NODES, MAX_CORE_NODES, MAX_INDUCED_NODES,
+    MAX_TREEWIDTH_NODES,
+};
 use crate::{Graph, NodeId};
 
 /// Finds the core number of each node of `graph`, with the meaning of
@@ -94,6 +97,46 @@ pub fn chromatic_number(graph: &Graph) -> Result<u32, BruteForceError> {
         fewest[set] = best;
     }
     Ok(fewest[sets - 1])
+}
+
+/// Finds the chromatic index of `graph`, the fewest colours in which no two edges of one
+/// colour share a node, with the meaning of
+/// [`edge_colouring`](crate::edge_colouring#self-loops): a self-loop has no colour. It is
+/// the [`chromatic_number`] of the line graph, whose nodes are the edges of `graph`, joined
+/// when they share a node.
+///
+/// ```
+/// use campion_graph::{Graph, brute_force};
+///
+/// // A complete graph of five nodes has degree 4 and needs five colours.
+/// let complete = Graph::from_edges(5, &[0, 0, 0, 0, 1, 1, 1, 2, 2, 3], &[1, 2, 3, 4, 2, 3, 4, 3, 4, 4])?;
+///
+/// assert_eq!(brute_force::chromatic_index(&complete), Ok(5));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// Returns [`BruteForceError::TooManyChromaticIndexEdges`] without searching if there are
+/// more than [`MAX_CHROMATIC_INDEX_EDGES`] edges other than self-loops.
+pub fn chromatic_index(graph: &Graph) -> Result<u32, BruteForceError> {
+    let ends: Vec<[NodeId; 2]> = graph
+        .edges()
+        .iter()
+        .copied()
+        .filter(|[first, second]| first != second)
+        .collect();
+    let edges = ends.len() as u32;
+    if edges > MAX_CHROMATIC_INDEX_EDGES {
+        return Err(BruteForceError::TooManyChromaticIndexEdges { edges });
+    }
+    let mut adjacent_edges = Vec::new();
+    for (second, second_ends) in ends.iter().enumerate() {
+        for (first, first_ends) in ends[..second].iter().enumerate() {
+            if first_ends.iter().any(|end| second_ends.contains(end)) {
+                adjacent_edges.push([NodeId::new(first as u32), NodeId::new(second as u32)]);
+            }
+        }
+    }
+    chromatic_number(&Graph::from_ends(edges, adjacent_edges))
 }
 
 /// Decides whether `graph` is chordal, with the meaning of
