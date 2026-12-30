@@ -112,15 +112,17 @@ struct Cli {
 
     /// Cost type of a pbqp solver's runs: `i64` (default); `i128`, which
     /// holds instances whose summed costs exceed i64, exactly but more slowly,
-    /// with no certificate yet; or `lex`, for `.pbqp` files with a
-    /// `cost lex W` line, compared lexicographically, for W up to 8. Other
-    /// solvers refuse `i128` and `lex`; `network.louvain` and `network.leiden`
-    /// always record their exact quality as `i128`
+    /// with no certificate yet; `lex`, for `.pbqp` files with a
+    /// `cost lex W` line, compared lexicographically, for W up to 8; or
+    /// `f64`, whose results are not exact and match a known value within a
+    /// relative tolerance. Other solvers refuse all but `i64`;
+    /// `network.louvain` and `network.leiden` always record their exact
+    /// quality as `i128`
     #[arg(long, value_enum, default_value_t = CostType::I64)]
     cost_type: CostType,
 }
 
-/// The exact cost type of a pbqp solver's runs.
+/// The cost type of a pbqp solver's runs.
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum CostType {
     #[value(name = "i64")]
@@ -131,6 +133,8 @@ enum CostType {
     // width, as `lex_sizes` chooses it.
     #[value(name = "lex")]
     Lex,
+    #[value(name = "f64")]
+    F64,
 }
 
 fn main() -> ExitCode {
@@ -154,7 +158,7 @@ fn main() -> ExitCode {
 /// To add a solver, add an arm to the `match` below, or for a PBQP solver to
 /// the one in [`run_pbqp`], that maps its id to a run of its adapter, whose
 /// [`Adapter::solver`] reports the same id. `--cost-type` picks the cost type
-/// of a PBQP run, and other solvers refuse `i128` and `lex`. A solver without settings
+/// of a PBQP run, and other solvers refuse all but `i64`. A solver without settings
 /// passes its adapter to [`run_fixed`]. A solver with settings
 /// passes [`run_entries`] a builder that reads an entry's [`Options`] with
 /// [`Options::parse`] into a struct with `#[serde(deny_unknown_fields)]`, which
@@ -190,6 +194,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
     let pbqp = match cli.cost_type {
         CostType::I64 => run_pbqp::<i64>(solver, &manifest, &mut Running { cache: &cache, out }),
         CostType::I128 => run_pbqp::<i128>(solver, &manifest, &mut Running { cache: &cache, out }),
+        CostType::F64 => run_pbqp::<f64>(solver, &manifest, &mut Running { cache: &cache, out }),
         CostType::Lex => None,
     };
     if let Some(result) = pbqp {

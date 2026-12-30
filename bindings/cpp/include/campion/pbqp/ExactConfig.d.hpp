@@ -19,6 +19,7 @@ namespace capi {
       ExactConfig_DfsBabWdegEdac = 1,
       ExactConfig_DfsBabWdegEdacAlt = 2,
       ExactConfig_DfsBabWdegEdacLs = 3,
+      ExactConfig_DfsBabWdegEdacLap = 4,
     };
 
     typedef struct ExactConfig_option {union { ExactConfig ok; }; bool is_ok; } ExactConfig_option;
@@ -57,6 +58,11 @@ public:
          * instead to choose the number of moves.
          */
         DfsBabWdegEdacLs = 3,
+        /**
+         * `DfsBabWdegEdac` with the LAP clique bound,
+         * `pbqp.dfs_bab_wdeg_edac_lap`.
+         */
+        DfsBabWdegEdacLap = 4,
     };
 
     ExactConfig(): value(Value::DfsBab) {}

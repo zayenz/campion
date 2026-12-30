@@ -213,7 +213,7 @@ fn named_instances_search_the_same_nodes_under_both_types() {
 }
 
 /// Costs around 10²⁵, far beyond i64, solve to brute force's optimum under
-/// the default configuration, VAC, PHBFS and the portfolio.
+/// the default configuration with and without its LAP clique bound, VAC, PHBFS and the portfolio.
 #[test]
 fn i128_solves_costs_beyond_i64() {
     const SCALE: i128 = 10_i128.pow(24);
@@ -232,7 +232,11 @@ fn i128_solves_costs_beyond_i64() {
             optimum.is_some_and(|cost| cost.abs() > i128::from(i64::MAX)),
             "{optimum:?}"
         );
-        for config in [Config::DFS_BAB_WDEG_EDAC, Config::DFS_BAB_WDEG_VAC] {
+        for config in [
+            Config::DFS_BAB_WDEG_EDAC_LAP,
+            Config::DFS_BAB_WDEG_EDAC,
+            Config::DFS_BAB_WDEG_VAC,
+        ] {
             let solved = exact::solve(&instance, config, &Inputs::default()).unwrap();
             assert_eq!(solved.report.outcome.status(), Status::Optimal);
             assert_claims_hold(&instance, &solved.report.outcome, optimum);

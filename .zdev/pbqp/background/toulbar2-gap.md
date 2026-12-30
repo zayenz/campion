@@ -3329,7 +3329,7 @@ graph06 VAC lowers the root gap from 0.29% to 0.02%. On the CELAR entries every 
 - **The choice is `pbqp.dfs_bab_wdeg_edac_lap` as the new global default** for
   i64 and i128 costs. LAP also runs on f64, where results carry no
   certificate, but this study measured no f64 run, so the f64 default stays
-  until pbqp-090 compares the two there. Nothing here argues for only a compiler-specific
+  until pbqp-090 compares the two there (§14). Nothing here argues for only a compiler-specific
   preview: where no clique gains, LAP searches almost the default's tree, with
   27.4 against 27.8 CPU seconds on the pairwise track, and it proves every
   layout entry.
@@ -3365,3 +3365,86 @@ just pbqp-study summarize target/s5b \
 
 `run --hard` and `stress` do the same for the hard track. The scripts name the
 worktree and evidence paths at their top; edit them to run elsewhere.
+
+## 14. The LAP clique bound against the old default on f64 costs (pbqp-090)
+
+**Question.** §13 measured no f64 run. Should `pbqp.dfs_bab_wdeg_edac_lap` be
+the default on f64 costs too?
+
+**Answer.** No. The two tie under D17's rule, and a tie goes to the
+configuration with fewer features, `pbqp.dfs_bab_wdeg_edac`.
+
+### Method
+
+As in §13, with `campion-bench --cost-type f64`, which this task added: one
+process per solve, one solve at a time under the shared measurement lock, a
+limit of 60 s of wall time, both ids back to back on each entry, the first
+alternating, one round. The tracks are the pairwise and the compiler one,
+with equal weight. The layout track is left out, because its folded costs
+stand for exact integers. An f64 result counts as proved if it agrees with the
+known value within campion-bench's relative tolerance of 1e-9; none
+disagreed. The rule was written down before the first timed run and did not
+change.
+
+Measured on 30 December 2026, 01:53–02:22 local time (UTC+1), on the machine
+of §13, rustc 1.98.1, default release profile. Every record names commit
+`d21c4639` with `dirty: false`, and the binary was built from the same clean
+clone. The figures are **measured under load**: the one-minute load averages
+before the runs were 124–173.
+
+### Results
+
+| Track | Configuration | Proved | PAR2 (s) | Root gap | Nodes | CPU (s) |
+|---|---|---:|---:|---:|---:|---:|
+| Pairwise, 43 | `pbqp.dfs_bab_wdeg_edac` | 42 | 3.77 | 25.34% | 1,049,548 | 24.0 |
+| Pairwise, 43 | `pbqp.dfs_bab_wdeg_edac_lap` | 42 | 3.91 | 24.94% | 1,037,203 | 22.7 |
+| Compiler, 30 | `pbqp.dfs_bab_wdeg_edac` | 19 | 45.10 | 8.88% | 17,880,308 | 130.2 |
+| Compiler, 30 | `pbqp.dfs_bab_wdeg_edac_lap` | 19 | 45.02 | 0.01% | 16,252,542 | 136.0 |
+
+| Rank | Configuration | Proved score | PAR2 score (s) |
+|---:|---|---:|---:|
+| 1 | `pbqp.dfs_bab_wdeg_edac` | 0.8050 | 24.44 |
+| 1, tied | `pbqp.dfs_bab_wdeg_edac_lap` | 0.8050 | 24.47 |
+
+The margin is 0.13%. With CPU seconds in place of wall seconds it is 0.01% the
+other way, still a tie. Both prove the same 61 entries and miss the same 12:
+CELAR6-SUB1 and 11 compiler instances.
+
+**The misses.** Each miss ran once more with 62 CPU seconds and a wall limit of
+900 s, which does not enter the ranking. Both ids then proved the same two,
+CELAR6-SUB1 in 22 CPU seconds and utf8_width_print in 58–60. The other ten
+missed again for both, so they do not come from the load, and the two stay
+level at 63 of 73. These reruns, 02:22–03:18, ran four at a time from the
+seventh on, to hold the shared lock for less time.
+
+### Findings
+
+- **f64 loses the compiler track for both.** Under i64 (§13) the old default
+  proves 25 of its 30 entries and LAP all 30; under f64 both prove 19. Six of
+  the 11 misses are entries that i64 proves without the bound.
+- **LAP raises the root on f64 as well**, but the search does not turn it into
+  proofs. On 8 of its 11 compiler misses the bound that the record reports
+  equals the cost of the incumbent, as with 78.00062 on mpi_miller_rabin, and
+  the search still went on until the limit. The old default does the same on 6
+  of its 11. The cause is the f64 tolerance (D2,
+  [question 8](settled-questions.md#question-8-f64-bound-tolerance)): a bound
+  prunes only from UB + ε·max(1, |UB|), with ε = 1e-9, so one equal to the
+  incumbent never does. In a scratch build with ε = 0, LAP proved all six of
+  the 11 misses that were tried: four of those 8, mpi_core_uint_le_mpi,
+  ecjpake_zkp_write, pragmaVtabConnect and load_mats, in 1 node each, and two
+  whose bound was still below the incumbent, convertToWithoutRowidTable in 59
+  nodes and BZ2_compressBlock.2 in 408.
+- **The default on f64 depends on ε.** The tie is measured at ε = 1e-9, which
+  keeps the rounding of cost moves from pruning an optimum. A smaller ε, or
+  closing ties when every cost is a whole number, would favour LAP, and is a
+  decision about D2. Integer costs are the better choice where the costs allow
+  them.
+
+### Reproducing
+
+The rule, scripts, records and logs are in `campion/pbqp-090/` of the evidence
+archive. Any track manifest runs on f64 with
+
+```sh
+just bench benchmarks/pbqp-compiler.toml --solver pbqp.dfs_bab_wdeg_edac_lap --cost-type f64
+```

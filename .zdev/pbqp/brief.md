@@ -501,17 +501,16 @@ order, and keep their meaning in earlier records.
 
 **Order now.** S0, S0b, S0c, S1, S2, S5a, S6, S3 and S4 are built. Every
 S5b bound and search task has landed or closed, the optional
-register-symmetry experiment (pbqp-134) last; what remains, in order:
+register-symmetry experiment (pbqp-134) last. The S5b study (pbqp-089) is
+done, and pbqp-090 has promoted its winner, `pbqp.dfs_bab_wdeg_edac_lap`, to
+preview as the default on i64 and i128 costs. `pbqp.dfs_bab_wdeg_edac` stays
+the default for lexicographic costs, which LAP refuses, and for f64 costs,
+where the two tie (D17). What remains, in order:
 
-1. The S5b study (pbqp-089) is done. `pbqp.dfs_bab_wdeg_edac_lap` wins the
-   ranking (D17) and is the choice for the new global default.
-2. pbqp-090 promotes it as the default on i64 and i128 costs.
-   `pbqp.dfs_bab_wdeg_edac` stays the default for lexicographic costs,
-   which LAP refuses, and for f64 costs unless pbqp-090 measures LAP ahead
-   there too (D17). The hard-track report covers 10 of 20 entries, because the
-   host of the rest was down; the ten ProteinFolding, ProteinDesign and grid
+1. The rest of the hard-track report. It covers 10 of 20 entries, because the
+   host of the others was down; the ten ProteinFolding, ProteinDesign and grid
    entries, on which root VAC was to be judged, have not run.
-3. S7. The hard-track diagnosis (pbqp-095) is done. DFS work stealing
+2. S7. The hard-track diagnosis (pbqp-095) is done. DFS work stealing
    (pbqp-091), merging parallel proofs (pbqp-092), reuse across edits
    (pbqp-094) and structured matrices (pbqp-096) are parked behind it and
    behind S5b; pbqp-095's result gives no reason to unpark them. Reading
@@ -541,8 +540,10 @@ Named configurations that are not algorithms are benchmark ids
 (`runner::CONFIGURATION_IDS`) and share their algorithm's maturity.
 
 **Stages.** Built from `algorithms.toml`, the task index and the code on
-2026-12-25. "Default" is what the CLI and Python run when no algorithm is
-named: `pbqp.dfs_bab_wdeg_edac`.
+2026-12-25, with the defaults of pbqp-090. "Default" is what the CLI and
+Python run when no algorithm is named: `pbqp.dfs_bab_wdeg_edac_lap` on i64 and
+i128 costs, `pbqp.dfs_bab_wdeg_edac` on lexicographic and f64 costs
+(`ExactCost::DEFAULT_CONFIG`).
 
 | Stage | Built | Measured | Maturity and default |
 | --- | --- | --- | --- |
@@ -551,11 +552,11 @@ named: `pbqp.dfs_bab_wdeg_edac`.
 | S0c: compiler corpus | LLVM dump pipeline, the corpus data repository and its 30-graph compiler manifest (pbqp-042 to pbqp-044) | — | — |
 | S1: working state, reductions, heuristic | Working state and trail (D4, D15), EPT kernel, R0, RE, RI, RII, RM, backpropagation; RN with three selection rules; Python and C++ heuristic bindings | RN rules against LLVM's (pbqp-021) | `pbqp.rn_llvm`, `pbqp.rn_early_llvm`, `pbqp.rn_early_ratio` preview |
 | S2: exact core | Propagation engine with hard propagation, NC and AC* (D16); decisions, `SearchState` and replay (D17); DFS branch and bound; Δ-certificates and `root_bound` (pbqp-122); assumptions, warm start, observers; toulbar2 cross-check; exact solver in Python and C++ (pbqp-030) | First gap to toulbar2 ([toulbar2-gap.md](background/toulbar2-gap.md) §1–4) | `pbqp.dfs_bab` preview |
-| S5a: ordering and soft arc consistency | dom/wdeg and last-conflict; FDAC; EDAC with a budget; alternating root DAC (pbqp-110); per-node speed-ups (pbqp-047 to pbqp-049, pbqp-108, pbqp-113, pbqp-114, pbqp-117 to pbqp-119) | Default chosen by pbqp-045; alternating root kept out by pbqp-115 (toulbar2-gap.md §5–6) | `pbqp.dfs_bab_wdeg_edac` preview and default; `pbqp.dfs_bab_wdeg_edac_alt` preview |
+| S5a: ordering and soft arc consistency | dom/wdeg and last-conflict; FDAC; EDAC with a budget; alternating root DAC (pbqp-110); per-node speed-ups (pbqp-047 to pbqp-049, pbqp-108, pbqp-113, pbqp-114, pbqp-117 to pbqp-119) | Default chosen by pbqp-045; alternating root kept out by pbqp-115 (toulbar2-gap.md §5–6) | `pbqp.dfs_bab_wdeg_edac` preview, the default on lexicographic and f64 costs; `pbqp.dfs_bab_wdeg_edac_alt` preview |
 | S6: proof logging | OPB encoding with pure-constraint pairs as clauses (pbqp-105); VeriPB steps for Δ-certificates, UB pruning, backtracking, RI, RII and RM; then HBFS, DEE, VAC, the LAP slot, LNS, fusion, i128 and `Lex<K>` as each landed; Python and C++ proof logging (pbqp-057) | Overhead and check cost ([primal-and-proofs.md](background/primal-and-proofs.md): pbqp-054, pbqp-060, pbqp-080, pbqp-083, pbqp-109, pbqp-138); `just proof-check` accepted all 156 proofs of `benchmarks/pbqp-proof.toml` at 4241eb36 (pbqp-138); root-only RII has since joined its solvers | Proof mode refuses f64, more than one thread, parallel HBFS, improving substitutions and bucket elimination, and some combinations of DEE, VAC and LAP with restarts, HBFS, RII or RM (`ProofError`) |
-| S3: HBFS and parallelism | Sequential HBFS; Luby restarts; portfolio with the shared incumbent and shared root regions (pbqp-120); parallel HBFS; deterministic parallel HBFS | Restoration rerun (pbqp-058); HBFS and restarts across orderings (pbqp-062); speedup curves (pbqp-067) and sharing (pbqp-120), under load ([parallel-speedup.md](background/parallel-speedup.md)) | `pbqp.phbfs_wdeg_edac` preview; `pbqp.dhbfs_wdeg_edac` experimental; `pbqp.portfolio` and `pbqp.hbfs_wdeg_edac` benchmark ids; sequential default unchanged |
+| S3: HBFS and parallelism | Sequential HBFS; Luby restarts; portfolio with the shared incumbent and shared root regions (pbqp-120); parallel HBFS; deterministic parallel HBFS | Restoration rerun (pbqp-058); HBFS and restarts across orderings (pbqp-062); speedup curves (pbqp-067) and sharing (pbqp-120), under load ([parallel-speedup.md](background/parallel-speedup.md)) | `pbqp.phbfs_wdeg_edac` preview; `pbqp.dhbfs_wdeg_edac` experimental; `pbqp.portfolio` and `pbqp.hbfs_wdeg_edac` benchmark ids; sequential default unchanged by S3 |
 | S4: primal side | Anytime traces and primal integrals; min-fill decomposition; descent; tabu; discrepancy limit; LNS; beam RN; primal workers in portfolios; fusion (pbqp-098); interruptible setup (pbqp-136) | Primal side on two tracks, under load (pbqp-077, primal-and-proofs.md) | `pbqp.fusion`, `pbqp.dfs_bab_wdeg_edac_ls` preview; `pbqp.ls_descent`, `pbqp.ls_tabu`, `pbqp.lns`, `pbqp.rn_beam`, `pbqp.portfolio_primal` experimental |
-| S5b: further bounds and search | Restricted DEE with proofs; VACε at the root and to a depth with proofs; the LAP clique slot with proofs (pbqp-100, pbqp-137); improving substitutions; bucket elimination; root component split in every DFS solve (pbqp-131); decomposition during search (pbqp-132); RII at the root only (pbqp-133). Evaluated and not built: VAC branching and RASPS (pbqp-084), QPBO (pbqp-099), CABS/DP (pbqp-087) | toulbar2-gap.md §8–12, [persistency-measure.md](background/persistency-measure.md), [decomposition-during-search.md](background/decomposition-during-search.md) §6–7, primal-and-proofs.md (bucket elimination); the study pbqp-089 chose LAP (toulbar2-gap.md §13) | `pbqp.dfs_bab_wdeg_vac_root`, `pbqp.dfs_bab_wdeg_vac`, `pbqp.dfs_bab_wdeg_edac_lap`, `_subst`, `_be`, `_dds`, `_sym` experimental; `_dee`, `_dee_sns`, `_rii_root` benchmark ids; default unchanged until pbqp-090 |
+| S5b: further bounds and search | Restricted DEE with proofs; VACε at the root and to a depth with proofs; the LAP clique slot with proofs (pbqp-100, pbqp-137); improving substitutions; bucket elimination; root component split in DFS solves (pbqp-131), but not yet under LAP (pbqp-143); decomposition during search (pbqp-132); RII at the root only (pbqp-133). Evaluated and not built: VAC branching and RASPS (pbqp-084), QPBO (pbqp-099), CABS/DP (pbqp-087) | toulbar2-gap.md §8–12, [persistency-measure.md](background/persistency-measure.md), [decomposition-during-search.md](background/decomposition-during-search.md) §6–7, primal-and-proofs.md (bucket elimination); the study pbqp-089 chose LAP (toulbar2-gap.md §13), and pbqp-090 compared it with the old default on f64 (§14) | `pbqp.dfs_bab_wdeg_edac_lap` preview, the default on i64 and i128 costs; `pbqp.dfs_bab_wdeg_vac_root`, `pbqp.dfs_bab_wdeg_vac`, `pbqp.dfs_bab_wdeg_edac_subst`, `_be`, `_dds`, `_sym` experimental; `_dee`, `_dee_sns`, `_rii_root` benchmark ids |
 | S7: later | Hard-track diagnosis (pbqp-095): no root TRW-S step. Parked: pbqp-091, pbqp-092, pbqp-094, pbqp-096; OpenGM HDF5 (pbqp-093) follows S5b | [hard-track.md](background/hard-track.md) §7 | — |
 
 ### D15. Views: adapt at compile time, materialise the rest
@@ -719,8 +720,11 @@ Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
     (see Beam and best-first search below).
 - **Independent components.** A DFS solve whose stable root splits into
   components solves them as one AND node under shared budgets (pbqp-131);
-  `Config::dds` splits stable nodes below the root as well (pbqp-132). The
-  rules are in the Components section of `exact.rs`'s module documentation.
+  `Config::dds` splits stable nodes below the root as well (pbqp-132). LAP,
+  the default on i64 and i128 costs, searches the instance whole until
+  pbqp-143 splits it: on two copies of `regalloc-20-2` it takes 45,035 nodes
+  against 360 for `pbqp.dfs_bab_wdeg_edac`. The rules are in the Components
+  section of `exact.rs`'s module documentation.
 - **BAB integration.**
   - The RN heuristic, a local-search seed or a warm start seeds UB before
     search.
@@ -759,7 +763,7 @@ Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
     - *RII at the root (pbqp-133):* the default ranks first; root-only RII
       ties ([question 13](background/settled-questions.md#question-13-rii-during-search)).
     - *S5b (pbqp-089, 2026-12-29):* `pbqp.dfs_bab_wdeg_edac_lap` becomes the
-      new global default, promoted by pbqp-090. It proves 30 of 30 compiler
+      new default on i64 and i128 costs, promoted by pbqp-090. It proves 30 of 30 compiler
       instances where every other contender and toulbar2 prove 25, and all
       of the pairwise and layout tracks. It wins with refusals left out and
       with refusals counted as unproved. Measured under load, but the 25
@@ -768,13 +772,18 @@ Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
       about 15 CPU seconds, and reruns under load missed it, which leaves 29
       against 25. Two limits: the win rests on the compiler track alone, on
       the five graphs the bound was designed for, and without that track the
-      old default wins. And LAP refuses `Lex<K>` and `HeapLex`, so a solve on those
-      costs that names no algorithm needs `pbqp.dfs_bab_wdeg_edac`; without
-      that fallback it would fail. LAP runs on i64, i128 and f64, but the
-      study measured no f64 run, and f64 results carry no certificate. The
-      f64 default therefore stays `pbqp.dfs_bab_wdeg_edac` until pbqp-090
-      compares the two on f64 costs. The pairwise gap to toulbar2
-      stays open ([toulbar2-gap.md](background/toulbar2-gap.md) §13).
+      old default wins. And LAP refuses `Lex<K>` and `HeapLex`, so
+      `pbqp.dfs_bab_wdeg_edac` stays the default on those costs. The
+      pairwise gap to toulbar2 stays open ([toulbar2-gap.md](background/toulbar2-gap.md) §13).
+    - *f64 costs (pbqp-090, 2026-12-30):* `pbqp.dfs_bab_wdeg_edac` stays the
+      default. On the pairwise and compiler tracks read as f64, it and LAP
+      prove the same 61 of 73 entries and their PAR2 scores differ by 0.1%, a
+      tie that goes to fewer features. Measured under load (toulbar2-gap.md
+      §14).
+    - *Where the default lives (pbqp-090):* one constant per cost type,
+      `ExactCost::DEFAULT_CONFIG`, which the CLI and Python read. The run
+      record names the id that ran. In C++, `solve_exact` without a config still
+      runs `pbqp.dfs_bab`; every other solve names one.
   - **Ranking rule.** The comparison ranks configurations by instances
     proved, then PAR2 at the 60 s limit, each computed per track and
     averaged with the pairwise and compiler tracks weighted equally. From
@@ -1120,7 +1129,7 @@ Read only the file whose question you are working on.
 - [toulbar2-gap.md](background/toulbar2-gap.md): the gap to toulbar2, the
   default's selection, per-node cost, the alternating root, HBFS and
   restarts, VAC branching, interchangeable registers, colouring-core bounds,
-  the LAP slot, RII at the root and the S5b ranking (§§1–13). Read it for
+  the LAP slot, RII at the root and the S5b ranking and its f64 comparison (§§1–14). Read it for
   ordering, bounds and default choices.
 - [parallel-speedup.md](background/parallel-speedup.md): speedup curves of
   the portfolio and both HBFS modes at 1–8 threads, under load, and the

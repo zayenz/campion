@@ -30,6 +30,7 @@ inline campion::pbqp::ExactConfig campion::pbqp::ExactConfig::FromFFI(campion::p
         case campion::pbqp::capi::ExactConfig_DfsBabWdegEdac:
         case campion::pbqp::capi::ExactConfig_DfsBabWdegEdacAlt:
         case campion::pbqp::capi::ExactConfig_DfsBabWdegEdacLs:
+        case campion::pbqp::capi::ExactConfig_DfsBabWdegEdacLap:
             return static_cast<campion::pbqp::ExactConfig::Value>(c_enum);
         default:
             std::abort();

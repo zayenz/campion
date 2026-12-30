@@ -1,4 +1,4 @@
-# The root bound of the default, pbqp.dfs_bab_wdeg_edac, on the five compiler
+# The root bound of pbqp.dfs_bab_wdeg_edac on the five compiler
 # instances that neither pbqp.dfs_bab nor toulbar2 proved when pbqp-compiler.toml
 # was added: ecjpake_zkp_write, mpi_miller_rabin, convertToWithoutRowidTable,
 # sqlite3GenerateConstraintChecks and BZ2_compressBlock.2 (pbqp-100).

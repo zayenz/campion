@@ -2,11 +2,10 @@
 
 Maturity: preview. The module is `campion_pbqp::exact`, reached through the
 facade as `campion::pbqp::exact`, and its id in run records is
-`pbqp.phbfs_wdeg_edac`, the configuration `exact::Config::PHBFS_WDEG_EDAC`
-run with `Inputs::threads` set to the thread count, which run records keep
-as `threads`. The default algorithm of `campion pbqp solve` and of Python's
-`campion.pbqp.solve` stays the sequential
-[`pbqp.dfs_bab_wdeg_edac`](pbqp-dfs-bab-wdeg-edac.md).
+`pbqp.phbfs_wdeg_edac`, the configuration `exact::Config::PHBFS_WDEG_EDAC` run
+with `Inputs::threads` set to the thread count, which run records keep as
+`threads`. It is not a default algorithm; the [page of the LAP clique
+bound](pbqp-dfs-bab-wdeg-edac-lap.md) lists those, which are sequential.
 
 ## What it does
 
@@ -51,15 +50,17 @@ states the master's rules.
 
 ## When to use it
 
-Use it in place of the default when several cores are free and the search
-has work to do. On four or eight threads it proved the benchmark instances
-faster than the default and proved one compiler instance that the default
-leaves open. On one or two threads it was slower than the default, and on
-instances that RN and the root bound settle at once, as most compiler
-instances are, the threads only add setup cost. Use the default when
-results must repeat run for run, or when a proof is needed. Deterministic
-parallel HBFS, `pbqp.dhbfs_wdeg_edac`, repeats its results at every thread
-count but is still experimental.
+Use it in place of `pbqp.dfs_bab_wdeg_edac` when several cores are free and
+the search has work to do. On four or eight threads it proved the benchmark
+instances faster than that configuration and proved one compiler instance that
+it leaves open. On one or two threads it was slower, and on instances that RN
+and the root bound settle at once, as most compiler instances are, the threads
+only add setup cost. It has not been measured against
+[`pbqp.dfs_bab_wdeg_edac_lap`](pbqp-dfs-bab-wdeg-edac-lap.md), which proves
+all 30 compiler instances. Use a sequential configuration when results must
+repeat run for run, or when a proof is needed. Deterministic parallel HBFS,
+`pbqp.dhbfs_wdeg_edac`, repeats its results at every thread count but is still
+experimental.
 
 ## Command line
 
@@ -144,9 +145,10 @@ configurations rank:
 | `pbqp.dhbfs_wdeg_edac@4` | 0.9333 | 8.59 | 2.4% |
 | `pbqp.portfolio@8` | 0.9333 | 9.05 | 7.9% |
 
-The sequential default scores 0.9167 and 10.32 s. Parallel HBFS ranks first
-at eight threads and ties at four, and the thread count is a setting of
-the id, so `pbqp.phbfs_wdeg_edac` is the promoted parallel configuration.
+`pbqp.dfs_bab_wdeg_edac`, the sequential default of that time, scores 0.9167
+and 10.32 s. Parallel HBFS ranks first at eight threads and ties at four, and
+the thread count is a setting of the id, so `pbqp.phbfs_wdeg_edac` is the
+promoted parallel configuration.
 
 **The choice rests on margins that load could flip.** Deterministic HBFS is
 1.5% and 2.4% behind, within the noise, and faster on the pairwise track at

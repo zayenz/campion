@@ -1,4 +1,4 @@
-# QAPLIB quadratic assignment instances for the default exact configuration,
+# QAPLIB quadratic assignment instances for
 # pbqp.dfs_bab_wdeg_edac, read as dense PBQP (campion_pbqp::formats::qaplib).
 #
 # campion-bench fetches each file into target/bench-cache, which is ignored, and
@@ -15,8 +15,8 @@
 #   variables, so they are not pairwise and are left out, as are the .opb and
 #   .lp encodings. Each .wcsp gives the QAPLIB .sln permutation its .sln cost.
 #
-# The set keeps to the smallest QAPLIB instances that have a .sln file, so the
-# default exact configuration can attempt each within the limit: the five of
+# The set keeps to the smallest QAPLIB instances that have a .sln file, so that
+# configuration can attempt each within the limit: the five of
 # size 12, and esc16a. On 12 November 2026 it proved chr12a and scr12 optimal
 # in under a second and found solutions for the rest within 30 s. tai12a
 # has no .sln at COR@L and is left out.

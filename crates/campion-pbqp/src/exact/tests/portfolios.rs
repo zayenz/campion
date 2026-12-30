@@ -1,5 +1,5 @@
 //! Tests of portfolios: their results against brute force at several thread
-//! counts, one thread against the default solver, shared limits, observer
+//! counts, one thread against its first worker, shared limits, observer
 //! merging and the text form.
 
 use std::num::{NonZeroU32, NonZeroUsize};

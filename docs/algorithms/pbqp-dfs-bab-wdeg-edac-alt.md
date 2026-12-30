@@ -4,10 +4,9 @@ Maturity: preview. The module is `campion_pbqp::exact`, reached through the
 facade as `campion::pbqp::exact`, and its id in run records is
 `pbqp.dfs_bab_wdeg_edac_alt`, the configuration
 `exact::Config::DFS_BAB_WDEG_EDAC_ALT`. It was measured as a replacement for
-[`pbqp.dfs_bab_wdeg_edac`](pbqp-dfs-bab-wdeg-edac.md) as the default
-algorithm of `campion pbqp solve` and of Python's `campion.pbqp.solve`. It
-proves the same instances but is about 1% slower on the pairwise track, so
-it is not the default.
+[`pbqp.dfs_bab_wdeg_edac`](pbqp-dfs-bab-wdeg-edac.md) as the
+default algorithm of that time. It proves the same instances but is about 1%
+slower on the pairwise track, so it did not become the default.
 
 ## What it does
 
@@ -36,7 +35,7 @@ observers, proofs and determinism without a time limit.
 
 Use it when the optimum is needed and the root bound matters, as on grids,
 where it searches far fewer nodes. On the benchmark tracks it proves the
-same instances as `pbqp.dfs_bab_wdeg_edac`, the default, which is about 1%
+same instances as `pbqp.dfs_bab_wdeg_edac`, which is about 1%
 faster on the pairwise track because the rounds cost more than they save on
 `CELAR6-SUB1`. Use the brute-force solver as an oracle on tiny instances,
 and the RN heuristic when a good solution is enough.
@@ -54,8 +53,8 @@ cost: 1.750000
 assignment: 1 1
 ```
 
-With no `--algorithm` the command runs `pbqp.dfs_bab_wdeg_edac` instead.
-The command sets no time limit.
+With no `--algorithm` the command runs the [default of the cost
+type](pbqp-dfs-bab-wdeg-edac-lap.md) instead. The command sets no time limit.
 
 ## Bindings
 
@@ -87,7 +86,7 @@ gives the median over the three rounds.
 
 Both prove the same instances in every round. On the pairwise track this
 configuration's PAR2 is 1.07% higher, more than the 1% that the choice of
-default counts as a tie, so `pbqp.dfs_bab_wdeg_edac` stays the default.
+default counts as a tie, so `pbqp.dfs_bab_wdeg_edac` stayed the default.
 Instruction and node counts, which do not depend on load, show the same.
 Instructions retired, from `/usr/bin/time -l` on a separate command-line run
 of each pairwise instance, rise 1.04% in total (267.76 G to 270.53 G),

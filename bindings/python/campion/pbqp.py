@@ -13,8 +13,9 @@ An infinite cost forbids a choice. In an `int64` array it is `INF`, and in a
 `float64` array it is `math.inf`. `INF` inside a `float64` array is an ordinary
 large number.
 
-`solve` runs exact branch and bound, `"dfs_bab_wdeg_edac"`, unless another
-config is named. The brute-force solver, the RN heuristic configurations,
+`solve` runs exact branch and bound unless another config is named:
+`"dfs_bab_wdeg_edac_lap"` for an `int64` graph and `"dfs_bab_wdeg_edac"` for a
+`float64` one. The brute-force solver, the RN heuristic configurations,
 fusion and the exact solver configurations, among them parallel hybrid
 best-first search on several threads, are preview algorithms, so their API
 may still change.
@@ -66,6 +67,7 @@ Config: TypeAlias = Literal[
     "dfs_bab_wdeg_edac",
     "dfs_bab_wdeg_edac_alt",
     "dfs_bab_wdeg_edac_ls",
+    "dfs_bab_wdeg_edac_lap",
     "phbfs_wdeg_edac",
 ]
 Assumption: TypeAlias = Assign | Remove
@@ -76,7 +78,14 @@ Result: TypeAlias = Int64Result | Float64Result
 
 _NativeBuilder: TypeAlias = _native.Int64GraphBuilder | _native.Float64GraphBuilder
 
-_EXACT_CONFIGS = ("dfs_bab", "dfs_bab_wdeg_edac", "dfs_bab_wdeg_edac_alt", "dfs_bab_wdeg_edac_ls", "phbfs_wdeg_edac")
+_EXACT_CONFIGS = (
+    "dfs_bab",
+    "dfs_bab_wdeg_edac",
+    "dfs_bab_wdeg_edac_alt",
+    "dfs_bab_wdeg_edac_ls",
+    "dfs_bab_wdeg_edac_lap",
+    "phbfs_wdeg_edac",
+)
 
 __all__ = [
     "INF",
@@ -193,7 +202,7 @@ class GraphBuilder:
 def solve(
     graph: Int64Graph,
     *,
-    config: Config = "dfs_bab_wdeg_edac",
+    config: Config | None = None,
     time_limit: float | None = None,
     node_limit: int | None = None,
     seed: int | None = None,
@@ -210,7 +219,7 @@ def solve(
 def solve(
     graph: Float64Graph,
     *,
-    config: Config = "dfs_bab_wdeg_edac",
+    config: Config | None = None,
     time_limit: float | None = None,
     node_limit: int | None = None,
     seed: int | None = None,
@@ -226,7 +235,7 @@ def solve(
 def solve(
     graph: Graph,
     *,
-    config: Config = "dfs_bab_wdeg_edac",
+    config: Config | None = None,
     time_limit: float | None = None,
     node_limit: int | None = None,
     seed: int | None = None,
@@ -241,22 +250,26 @@ def solve(
 ) -> Result:
     """Solves `graph` with the preview solver that `config` names.
 
-    The default, `"dfs_bab_wdeg_edac"`, runs exact depth-first branch and
-    bound with dom/wdeg ordering and EDAC, `pbqp.dfs_bab_wdeg_edac`.
-    `"dfs_bab_wdeg_edac_alt"` also propagates the root in the reverse DAC
-    order, `pbqp.dfs_bab_wdeg_edac_alt`, and `"dfs_bab"` runs the same search
-    with LLVM's ordering and AC*, `pbqp.dfs_bab`. `"dfs_bab_wdeg_edac_ls"`,
-    `pbqp.dfs_bab_wdeg_edac_ls`, improves the default's RN seed by 10,000
-    moves of descent before the search, and only it takes
-    `local_search_moves`, a positive number of moves to use instead.
-    `"phbfs_wdeg_edac"`, `pbqp.phbfs_wdeg_edac`, runs the default's
-    propagation and ordering as hybrid best-first search on `threads` worker
+    Without a `config`, an `int64` graph runs `"dfs_bab_wdeg_edac_lap"` and a
+    `float64` graph `"dfs_bab_wdeg_edac"`. These defaults follow measurements
+    and can change; a named config keeps its meaning. `"dfs_bab_wdeg_edac"` is
+    exact depth-first branch and bound with dom/wdeg ordering and EDAC,
+    `pbqp.dfs_bab_wdeg_edac`, and `"dfs_bab_wdeg_edac_lap"` adds the LAP
+    clique bound, `pbqp.dfs_bab_wdeg_edac_lap`. `"dfs_bab_wdeg_edac_alt"` also
+    propagates the root in the reverse DAC order,
+    `pbqp.dfs_bab_wdeg_edac_alt`, and `"dfs_bab"` runs the same search with
+    LLVM's ordering and AC*, `pbqp.dfs_bab`. `"dfs_bab_wdeg_edac_ls"`,
+    `pbqp.dfs_bab_wdeg_edac_ls`, improves the RN seed by 10,000 moves of
+    descent before the search, and only it takes `local_search_moves`, a
+    positive number of moves to use instead. `"phbfs_wdeg_edac"`,
+    `pbqp.phbfs_wdeg_edac`, runs the propagation and ordering of
+    `"dfs_bab_wdeg_edac"` as hybrid best-first search on `threads` worker
     threads that share its open nodes, and only it takes `threads`, which it
-    needs: a positive count. Above one thread its search nodes, solutions
-    and bounds vary from run to run, but a proved optimum's cost does not. A
+    needs: a positive count. Above one thread its search nodes, solutions and
+    bounds vary from run to run, but a proved optimum's cost does not. A
     `time_limit` that interrupts any of these searches gives a `Feasible` or
     `Unknown` result, with the best lower bound it proved; a search that
-    finished keeps its proof. Only these five configs take the incremental
+    finished keeps its proof. Only these six configs take the incremental
     arguments:
 
     - `assumptions`: `Assign` and `Remove` constraints that hold for the
@@ -328,15 +341,16 @@ def solve(
     also raises it without a positive `threads`. The other configs raise it if
     they get an incremental argument, such as a cancellation, or a proof. Writing a proof raises `OSError` if a file cannot be written.
     """
+    name = "the default config" if config is None else f"config {config!r}"
     if config != "fusion" and (seed is not None or node_limit is not None):
-        raise ValueError(f"config {config!r} takes no seed or node limit")
+        raise ValueError(f"{name} takes no seed or node limit")
     if config != "dfs_bab_wdeg_edac_ls" and local_search_moves is not None:
-        raise ValueError(f"config {config!r} takes no local-search moves")
+        raise ValueError(f"{name} takes no local-search moves")
     if config != "phbfs_wdeg_edac" and threads is not None:
-        raise ValueError(f"config {config!r} takes no thread count")
+        raise ValueError(f"{name} takes no thread count")
     if config == "phbfs_wdeg_edac" and threads is None:
-        raise ValueError(f"config {config!r} needs a thread count")
-    if config in _EXACT_CONFIGS:
+        raise ValueError(f"{name} needs a thread count")
+    if config is None or config in _EXACT_CONFIGS:
         files = None if proof is None else (proof.opb, proof.proof)
         return graph.solve_exact(
             config,
@@ -358,7 +372,7 @@ def solve(
         or proof is not None
         or cancellation is not None
     ):
-        raise ValueError(f"config {config!r} takes no assumptions, warm start, callbacks, proof or cancellation")
+        raise ValueError(f"{name} takes no assumptions, warm start, callbacks, proof or cancellation")
     if config == "fusion":
         return graph.solve_fusion(0 if seed is None else seed, time_limit, node_limit)
     if config == "brute_force":

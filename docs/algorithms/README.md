@@ -5,7 +5,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 
 | Family | Crate | Pages | CLI subcommand | Python & C++ |
 |---|---|---:|---|---|
-| [PBQP](#pbqp) | `campion-pbqp` | 8 | `campion pbqp` | yes |
+| [PBQP](#pbqp) | `campion-pbqp` | 9 | `campion pbqp` | yes |
 | [Graphs](#graphs) | `campion-graph` | 29 | `campion graph` | yes |
 | [Path search](#path-search) | `campion-path-search` | 11 | `campion path-search` | yes |
 | [Clique, independent set and vertex cover](#clique-independent-set-and-vertex-cover) | `campion-clique` | 3 | `campion clique` | yes |
@@ -19,7 +19,8 @@ One page per algorithm, grouped by family. Each page states its maturity;
 
 ## PBQP
 
-- [PBQP branch and bound with dom/wdeg and EDAC](pbqp-dfs-bab-wdeg-edac.md) (default exact solver)
+- [PBQP branch and bound with dom/wdeg, EDAC and the LAP clique bound](pbqp-dfs-bab-wdeg-edac-lap.md) (default exact solver for integer costs)
+- [PBQP branch and bound with dom/wdeg and EDAC](pbqp-dfs-bab-wdeg-edac.md) (default for lexicographic and `f64` costs)
 - [PBQP branch and bound with dom/wdeg, EDAC and an alternating root](pbqp-dfs-bab-wdeg-edac-alt.md)
 - [PBQP branch and bound with dom/wdeg, EDAC and a local-search seed](pbqp-dfs-bab-wdeg-edac-ls.md)
 - [PBQP brute-force solver](pbqp-brute-force.md)

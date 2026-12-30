@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 143
-- Ready: 3
-- Blocked: 6
-- Done: 134
+- Ready: 8
+- Blocked: 0
+- Done: 135
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -98,13 +98,13 @@
 | [pbqp-087](tasks/087-add-experimental-cabs-dp-search-with-boundary-state-keys.md) | Add experimental CABS/DP search with boundary state keys | search | done | pbqp-053, pbqp-070 |
 | [pbqp-088](tasks/088-measure-whether-reductions-fragment-the-graph-during-search.md) | Measure how search fragments the graph for DDS | search | done | pbqp-053, pbqp-123 |
 | [pbqp-089](tasks/089-measure-the-s5b-bounds-against-toulbar2.md) | Measure the S5b contenders against the default and toulbar2 | search | done | pbqp-080, pbqp-083, pbqp-084, pbqp-085, pbqp-086, pbqp-088, pbqp-099, pbqp-100, pbqp-101, pbqp-102, pbqp-106, pbqp-133, pbqp-137 |
-| [pbqp-090](tasks/090-promote-the-s5b-configuration.md) | Promote the S5b configuration | search | ready | pbqp-089 |
-| [pbqp-091](tasks/091-add-dfs-work-stealing-by-path-replay.md) | Add DFS work stealing by path replay | later | blocked | pbqp-065, pbqp-090, pbqp-095 |
-| [pbqp-092](tasks/092-research-merging-parallel-veripb-proofs.md) | Research merging parallel VeriPB proofs | later | blocked | pbqp-060, pbqp-065, pbqp-090, pbqp-095, pbqp-138 |
-| [pbqp-093](tasks/093-read-opengm-order-2-hdf5-instances-in-rust.md) | Read OpenGM order-2 HDF5 instances in Rust | later | blocked | pbqp-049, pbqp-090 |
-| [pbqp-094](tasks/094-decide-whether-listener-based-reuse-across-edits-is-needed.md) | Decide whether listener-based reuse across edits is needed | later | blocked | pbqp-090, pbqp-095 |
+| [pbqp-090](tasks/090-promote-the-s5b-configuration.md) | Promote the S5b configuration | search | done | pbqp-089 |
+| [pbqp-091](tasks/091-add-dfs-work-stealing-by-path-replay.md) | Add DFS work stealing by path replay | later | ready | pbqp-065, pbqp-090, pbqp-095 |
+| [pbqp-092](tasks/092-research-merging-parallel-veripb-proofs.md) | Research merging parallel VeriPB proofs | later | ready | pbqp-060, pbqp-065, pbqp-090, pbqp-095, pbqp-138 |
+| [pbqp-093](tasks/093-read-opengm-order-2-hdf5-instances-in-rust.md) | Read OpenGM order-2 HDF5 instances in Rust | later | ready | pbqp-049, pbqp-090 |
+| [pbqp-094](tasks/094-decide-whether-listener-based-reuse-across-edits-is-needed.md) | Decide whether listener-based reuse across edits is needed | later | ready | pbqp-090, pbqp-095 |
 | [pbqp-095](tasks/095-measure-trw-s-or-lp-bounds-at-the-root.md) | Classify the hard-track misses, then try a root-only TRW-S bound if root gaps dominate | later | done | pbqp-081 |
-| [pbqp-096](tasks/096-measure-whether-sparse-or-structured-matrices-pay.md) | Measure whether sparse or structured matrices pay | later | blocked | pbqp-049, pbqp-090, pbqp-095 |
+| [pbqp-096](tasks/096-measure-whether-sparse-or-structured-matrices-pay.md) | Measure whether sparse or structured matrices pay | later | ready | pbqp-049, pbqp-090, pbqp-095 |
 | [pbqp-097](tasks/097-measure-partial-optimality-potential-before-restricted-dee.md) | Measure partial-optimality potential before restricted DEE | — | done | — |
 | [pbqp-098](tasks/098-add-a-fusion-worker-as-lns-over-a-solution-pool.md) | Add a fusion worker as LNS over a solution pool | primal | done | pbqp-074, pbqp-072, pbqp-075 |
 | [pbqp-099](tasks/099-add-a-qpbo-root-step-for-two-option-nodes.md) | Add a QPBO root step for two-option nodes | search | done | pbqp-097 |
@@ -151,4 +151,4 @@
 | [pbqp-140](tasks/140-rerun-pbqp-promotion-comparisons-on-a-quiet-machine.md) | Rerun the close PBQP promotion calls on a quiet machine | — | ready | — |
 | [pbqp-141](tasks/141-refuse-lex-solves-whose-trailing-components-leave-i64-instea.md) | Refuse `Lex` solves whose trailing components leave i64 instead of clamping them | — | done | — |
 | [pbqp-142](tasks/142-revisit-parked-pbqp-tasks.md) | Revisit parked pbqp tasks | — | done | — |
-| [pbqp-143](tasks/143-split-lap-solves-into-the-root-s-independent-components.md) | Split LAP solves into the root's independent components | search | blocked | pbqp-090 |
+| [pbqp-143](tasks/143-split-lap-solves-into-the-root-s-independent-components.md) | Split LAP solves into the root's independent components | search | ready | pbqp-090 |

@@ -60,7 +60,7 @@ impl From<exact::SolveError> for ffi::SolveError {
                 unreachable!("the C++ bridge offers no configuration with VAC")
             }
             exact::SolveError::UnsupportedCliqueBound(_) => {
-                unreachable!("the C++ bridge offers no configuration with the clique bound")
+                unreachable!("the C++ bridge offers the clique bound with depth-first search only")
             }
             exact::SolveError::UnsupportedSubstitution(_) => {
                 unreachable!("the C++ bridge offers no configuration with improving substitutions")
@@ -103,7 +103,7 @@ impl From<ProofError> for ffi::SolveError {
                 unreachable!("the C++ bridge offers no configuration with VAC")
             }
             ProofError::CliqueBound => {
-                unreachable!("the C++ bridge offers no configuration with the clique bound")
+                unreachable!("the C++ bridge offers the clique bound only in a configuration that writes proofs")
             }
             ProofError::Substitution => {
                 unreachable!("the C++ bridge offers no configuration with improving substitutions")
@@ -134,6 +134,7 @@ impl From<ffi::ExactConfig> for exact::Config {
             ffi::ExactConfig::DfsBabWdegEdac => Self::DFS_BAB_WDEG_EDAC,
             ffi::ExactConfig::DfsBabWdegEdacAlt => Self::DFS_BAB_WDEG_EDAC_ALT,
             ffi::ExactConfig::DfsBabWdegEdacLs => Self::DFS_BAB_WDEG_EDAC_LS,
+            ffi::ExactConfig::DfsBabWdegEdacLap => Self::DFS_BAB_WDEG_EDAC_LAP,
         }
     }
 }
@@ -212,6 +213,7 @@ fn run_solver<C: ExactCost>(
         ffi::Config::DfsBabWdegEdac => run_exact_with_limits(instance, exact::Config::DFS_BAB_WDEG_EDAC, limits),
         ffi::Config::DfsBabWdegEdacAlt => run_exact_with_limits(instance, exact::Config::DFS_BAB_WDEG_EDAC_ALT, limits),
         ffi::Config::DfsBabWdegEdacLs => run_exact_with_limits(instance, exact::Config::DFS_BAB_WDEG_EDAC_LS, limits),
+        ffi::Config::DfsBabWdegEdacLap => run_exact_with_limits(instance, exact::Config::DFS_BAB_WDEG_EDAC_LAP, limits),
         ffi::Config::Fusion => Ok(fusion::solve(instance, fusion::Config::default(), limits).report),
     }
 }
@@ -462,11 +464,11 @@ pub mod ffi {
     /// reductions showed every assignment pays before the first decision. The
     /// statistics count those decisions as nodes.
     ///
-    /// `DfsBab`, `DfsBabWdegEdac`, `DfsBabWdegEdacAlt` and `DfsBabWdegEdacLs`
-    /// run without assumptions, warm start or callbacks; use `solve_exact` for
-    /// those. `Fusion` runs with seed 0 and no node limit; use `solve_fusion`
-    /// to choose them. Parallel hybrid best-first search needs a thread
-    /// count, so only `solve_exact` with a `ParallelHbfs` runs it.
+    /// `DfsBab` and the configurations whose names start with it run without
+    /// assumptions, warm start or callbacks; use `solve_exact` for those.
+    /// `Fusion` runs with seed 0 and no node limit; use `solve_fusion` to
+    /// choose them. Parallel hybrid best-first search needs a thread count, so
+    /// only `solve_exact` with a `ParallelHbfs` runs it.
     ///
     /// Every solver is a preview algorithm whose API may change.
     pub enum Config {
@@ -493,6 +495,9 @@ pub mod ffi {
         /// `DfsBabWdegEdac` whose RN seed is first improved by 10,000 moves
         /// of descent, `pbqp.dfs_bab_wdeg_edac_ls`.
         DfsBabWdegEdacLs,
+        /// `DfsBabWdegEdac` with the LAP clique bound,
+        /// `pbqp.dfs_bab_wdeg_edac_lap`.
+        DfsBabWdegEdacLap,
         /// Fusion moves over a pool of solutions, `pbqp.fusion`. It proves
         /// nothing: its result is `Feasible` without a lower bound, or
         /// `Unknown`.
@@ -518,6 +523,9 @@ pub mod ffi {
         /// of descent, `pbqp.dfs_bab_wdeg_edac_ls`. Pass a `LocalSearchSeed`
         /// instead to choose the number of moves.
         DfsBabWdegEdacLs,
+        /// `DfsBabWdegEdac` with the LAP clique bound,
+        /// `pbqp.dfs_bab_wdeg_edac_lap`.
+        DfsBabWdegEdacLap,
     }
 
     /// The local search of `pbqp.dfs_bab_wdeg_edac_ls`: descent that

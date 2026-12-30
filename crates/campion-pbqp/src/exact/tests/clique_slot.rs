@@ -305,6 +305,23 @@ proptest! {
     }
 
     #[test]
+    fn the_slot_keeps_the_optimum_with_f64_costs_that_round(
+        instance in instances(|draw| if draw > 5 { draw as f64 * 1e6 + 0.1 } else { draw as f64 * 0.1 }),
+    ) {
+        let expected = optimum(&instance);
+        for config in &LAPS[..4] {
+            let solved = solve_default(&instance, *config);
+            match (proven_optimum(&instance, &solved.report.outcome), expected) {
+                (Some(cost), Some(optimum)) => {
+                    // Two assignments differ by at least 0.1 or by rounding alone.
+                    prop_assert!((cost - optimum).abs() < 0.05, "{} against {}", cost, optimum);
+                }
+                (cost, optimum) => prop_assert_eq!(cost, optimum),
+            }
+        }
+    }
+
+    #[test]
     fn forced_pair_removals_have_no_completion_below_the_top(
         instance in prop_oneof![flat(), instances(|draw| draw)],
         picks in proptest::collection::vec(any::<(Index, Index)>(), 1..=4),

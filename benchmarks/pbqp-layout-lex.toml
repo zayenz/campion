@@ -1,5 +1,5 @@
 # Generated compiler-layout PBQP instances with lexicographic costs, which
-# run with `campion-bench --cost-type lex`, for the default configuration,
+# run with `campion-bench --cost-type lex`, for
 # pbqp.dfs_bab_wdeg_edac.
 #
 # The instances are those of pbqp-layout.toml, from the same generator,

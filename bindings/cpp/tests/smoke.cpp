@@ -242,6 +242,22 @@ void exact_solve_takes_a_configuration() {
                ->status() == Status::Optimal);
 }
 
+template <typename Cost> void exact_solve_takes_the_clique_bound(Cost expected_cost) {
+    const auto graph = read_graph<Cost>(CAMPION_TINY_FIXTURE);
+    std::vector<Cost> bounds;
+    const auto ignore_solution = [](Cost, campion::diplomat::span<const uint64_t>) {};
+    const auto record_bound = [&](Cost bound) { bounds.push_back(bound); };
+    const std::array assumptions{pbqp::Assumption{.kind = pbqp::AssumptionKind::Remove, .node = 1, .option = 0}};
+    const std::array<size_t, 2> optimum{1, 1};
+
+    expect(value_of(pbqp::solve(*graph, Config::DfsBabWdegEdacLap, std::nullopt))->cost() == expected_cost);
+    const auto solved = value_of(pbqp::solve_exact(*graph, pbqp::ExactConfig::DfsBabWdegEdacLap, 60.0, assumptions,
+                                                   optimum, ignore_solution, record_bound));
+    expect(solved->status() == Status::Optimal);
+    expect(solved->cost() == expected_cost);
+    expect(!bounds.empty());
+}
+
 void exact_solve_takes_a_local_search_budget() {
     const auto graph = read_graph<double>(CAMPION_TINY_FIXTURE);
     std::vector<double> bounds;
@@ -517,6 +533,12 @@ void exact_solve_writes_a_proof_for_int64_costs() {
     expect(first_line(opb).starts_with("* #variable="));
     expect(first_line(proof).starts_with("pseudo-Boolean proof version"));
 
+    const auto bounded = value_of(pbqp::solve_exact_with_proof(*read_graph<int64_t>(CAMPION_TINY_FIXTURE),
+                                                               pbqp::ExactConfig::DfsBabWdegEdacLap, std::nullopt,
+                                                               assumptions, std::nullopt, opb, proof));
+    expect(bounded->status() == Status::Optimal);
+    expect(first_line(proof).starts_with("pseudo-Boolean proof version"));
+
     const auto seeded = value_of(pbqp::solve_exact_with_proof(*read_graph<int64_t>(CAMPION_TINY_FIXTURE),
                                                               pbqp::LocalSearchSeed{.moves = 100}, std::nullopt,
                                                               assumptions, std::nullopt, opb, proof));
@@ -560,6 +582,8 @@ int main() try {
     exact_solve_reports_progress_and_the_bound<double>(1.75);
     exact_solve_takes_assumptions_and_a_warm_start();
     exact_solve_takes_a_configuration();
+    exact_solve_takes_the_clique_bound<int64_t>(1'750'000);
+    exact_solve_takes_the_clique_bound<double>(1.75);
     exact_solve_takes_a_local_search_budget();
     exact_solve_runs_parallel_hbfs_on_threads();
     exact_solve_stops_when_another_thread_cancels();

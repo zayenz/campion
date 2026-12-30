@@ -82,7 +82,8 @@ Each manifest holds one set of instances, one budget and a default solver:
   not copy the manifest.
 - **Limits**: one time limit and an optional node limit applied to every entry.
 - **`--cost-type`**: selects `i128` or `lex` for PBQP manifests that need wider
-  or lexicographic costs; non-PBQP solvers refuse both flags. `network.louvain`
+  or lexicographic costs, or `f64` to measure floating-point costs; non-PBQP
+  solvers refuse all three. `network.louvain`
   and `network.leiden` always record their exact scaled quality as `i128`, with
   its scale in the certificate.
 

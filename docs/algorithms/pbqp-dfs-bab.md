@@ -58,12 +58,13 @@ changed.
 
 ## When to use it
 
-For new work, use [`pbqp.dfs_bab_wdeg_edac`](pbqp-dfs-bab-wdeg-edac.md), the
-default exact solver, which proves more instances. This configuration keeps
-its id and behaviour so that earlier run records stay valid. Use the RN
-heuristic when a good solution is enough, or when the search would take too
-long. The search time grows quickly on instances whose AC* bound is weak;
-see the instances excluded below.
+For new work, use the default exact solver of the cost type,
+[`pbqp.dfs_bab_wdeg_edac_lap`](pbqp-dfs-bab-wdeg-edac-lap.md) or
+[`pbqp.dfs_bab_wdeg_edac`](pbqp-dfs-bab-wdeg-edac.md), which prove more
+instances. This configuration keeps its id and behaviour so that earlier run
+records stay valid. Use the RN heuristic when a good solution is enough, or
+when the search would take too long. The search time grows quickly on
+instances whose AC* bound is weak; see the instances excluded below.
 
 ## Command line
 
@@ -217,8 +218,8 @@ approximate.
 
 Stronger bounds (FDAC, EDAC, VAC, LAP clique bound), weighted-degree and
 last-conflict ordering, hybrid best-first search, restarts, root passes and
-portfolio features are documented in
-[PBQP exact solver techniques](pbqp-exact-techniques.md). The default exact
-solver is [`pbqp.dfs_bab_wdeg_edac`](pbqp-dfs-bab-wdeg-edac.md); its page
-records the gap to toulbar2 that remains, and `just pbqp-study` compares the
-benchmark configurations.
+portfolio features are documented in [PBQP exact solver
+techniques](pbqp-exact-techniques.md). The [page of
+`pbqp.dfs_bab_wdeg_edac`](pbqp-dfs-bab-wdeg-edac.md) records the gap to
+toulbar2 that remains, and `just pbqp-study` compares the benchmark
+configurations.

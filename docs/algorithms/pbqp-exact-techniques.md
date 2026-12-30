@@ -5,7 +5,8 @@ a node ordering, a soft arc consistency level, optional root passes and
 optional portfolio workers. The preview configurations each have their own
 page:
 
-- [`pbqp.dfs_bab_wdeg_edac`](pbqp-dfs-bab-wdeg-edac.md) — default exact solver
+- [`pbqp.dfs_bab_wdeg_edac_lap`](pbqp-dfs-bab-wdeg-edac-lap.md) — LAP clique bound, the default exact solver for integer costs
+- [`pbqp.dfs_bab_wdeg_edac`](pbqp-dfs-bab-wdeg-edac.md) — dom/wdeg and EDAC, the default for lexicographic and `f64` costs
 - [`pbqp.dfs_bab`](pbqp-dfs-bab.md) — baseline AC* depth-first branch and bound
 - [`pbqp.dfs_bab_wdeg_edac_alt`](pbqp-dfs-bab-wdeg-edac-alt.md) — alternating DAC root
 - [`pbqp.dfs_bab_wdeg_edac_ls`](pbqp-dfs-bab-wdeg-edac-ls.md) — local-search seed
@@ -278,13 +279,13 @@ root equals or passes toulbar2's on six and is at most 1.6% below it on the
 rest; the rest of the difference comes from the order of cost moves within
 one propagation.
 
-Proof mode logs the extra propagation like any other, so the proof needs
-no new rules. `pbqp.dfs_bab_wdeg_edac_alt` is registered at preview. It
-was measured against the default and not promoted: it proves the same
-instances, but its median pairwise PAR2 is 1.07% higher.
-[Its page](pbqp-dfs-bab-wdeg-edac-alt.md) has its measured results.
-`pbqp.dfs_bab_wdeg_fdac_alt` is a benchmark id, not a registered algorithm.
-To measure both on the gap track:
+Proof mode logs the extra propagation like any other, so the proof needs no
+new rules. `pbqp.dfs_bab_wdeg_edac_alt` is registered at preview. It was
+measured against `pbqp.dfs_bab_wdeg_edac` and did not replace it as the
+default: it proves the same instances, but its median pairwise PAR2 is 1.07%
+higher. [Its page](pbqp-dfs-bab-wdeg-edac-alt.md) has its measured results.
+`pbqp.dfs_bab_wdeg_fdac_alt` is a benchmark id, not a registered algorithm. To
+measure both on the gap track:
 
 ```sh
 just bench benchmarks/pbqp-gap.toml --solver pbqp.dfs_bab_wdeg_edac_alt > target/pbqp-gap-edac-alt.jsonl
@@ -298,13 +299,13 @@ just crosscheck-toulbar2 --solver pbqp.dfs_bab_wdeg_fdac_alt benchmarks/pbqp-gap
 `exact::Config::DFS_BAB_WDEG_EDAC_RII_ROOT`, with the id
 `pbqp.dfs_bab_wdeg_edac_rii_root` in run records, is `pbqp.dfs_bab_wdeg_edac`
 with RII, the degree-two reduction, in the root's first propagation to its
-fixpoint, after the assumptions (`exact::Rii::Root`). The nodes RII
-eliminates there stay eliminated, and backpropagation chooses their options
-at each leaf. No later propagation runs RII: not the root's later passes and
-no search node. `pbqp.dfs_bab_wdeg_edac_rii` (`exact::Rii::Search`) runs it
-at every search node as well. Chains of degree-two nodes, as in the generated
-layout instances, shrink at the root, while search nodes keep the default's
-per-node cost. The command line runs it with
+fixpoint, after the assumptions (`exact::Rii::Root`). The nodes RII eliminates
+there stay eliminated, and backpropagation chooses their options at each leaf.
+No later propagation runs RII: not the root's later passes and no search node.
+`pbqp.dfs_bab_wdeg_edac_rii` (`exact::Rii::Search`) runs it at every search
+node as well. Chains of degree-two nodes, as in the generated layout
+instances, shrink at the root, while search nodes keep
+`pbqp.dfs_bab_wdeg_edac`'s per-node cost. The command line runs it with
 `--algorithm dfs-bab-wdeg-edac-rii-root`, and the configuration text sets it
 on any configuration with `rii=root`. The bindings do not offer it.
 
@@ -315,10 +316,10 @@ RII during search, and refuses RII together with dead-end elimination or
 VAC.
 
 On the pairwise, compiler and generated layout tracks at 60 s, measured under
-load, it proves the same instances as the default. Its PAR2 score is 0.5%
-higher, which the ranking rule counts as a tie, so the default stays
-`pbqp.dfs_bab_wdeg_edac`. Section 12 of
-`.zdev/pbqp/background/toulbar2-gap.md` has the numbers.
+load, it proves the same instances as `pbqp.dfs_bab_wdeg_edac`. Its PAR2 score
+is 0.5% higher, which the ranking rule counts as a tie, and a tie goes to the
+simpler configuration. Section 12 of `.zdev/pbqp/background/toulbar2-gap.md`
+has the numbers.
 
 ## Dead-end elimination
 
@@ -504,14 +505,15 @@ just crosscheck-toulbar2 --solver pbqp.dfs_bab_wdeg_vac benchmarks/pbqp-gap.toml
 ## LAP clique bound
 
 `exact::Config::DFS_BAB_WDEG_EDAC_LAP`, with the id
-`pbqp.dfs_bab_wdeg_edac_lap` in run records, is `pbqp.dfs_bab_wdeg_edac`
-with the LAP clique bound (`Config::lap`, `lap=on` in configuration text). Soft
-arc consistencies cannot raise the bound on a register-allocation colouring
-core: k nodes that interfere pairwise and share fewer than k registers must
-spill, but every pair of them alone can be coloured. The bound counts that
-spill by solving, per clique, a minimum-cost assignment of its nodes to its
-registers or to spill. The command line runs it with `--algorithm
-dfs-bab-wdeg-edac-lap`; the bindings do not offer it.
+`pbqp.dfs_bab_wdeg_edac_lap` in run records, is `pbqp.dfs_bab_wdeg_edac` with
+the LAP clique bound (`Config::lap`, `lap=on` in configuration text). Soft arc
+consistencies cannot raise the bound on a register-allocation colouring core:
+k nodes that interfere pairwise and share fewer than k registers must spill,
+but every pair of them alone can be coloured. The bound counts that spill by
+solving, per clique, a minimum-cost assignment of its nodes to its registers
+or to spill. It is registered at preview, and [its
+page](pbqp-dfs-bab-wdeg-edac-lap.md) says how to run it, for which cost types
+it is the default, and what was measured.
 
 **Resources.** The bound reads cliques and registers from the instance's ∞
 entries, summed over the edges of each node pair, not from register names.
@@ -704,19 +706,19 @@ every live reparametrised cost is non-negative, so a saturating sum never
 turns ∞ finite. The reported cost is the checker's price of the recovered
 solution. On `f64` sums and minima round, and the result is not certified.
 
-**What the search does.** A narrow root ends the search at once: an optimum
-of R below the incumbent becomes a leaf, otherwise the root fails, and the
-search counts one node. A root above the threshold, or one where no node
-branches, searches as `pbqp.dfs_bab_wdeg_edac` does, with the same events,
-nodes and results. The pass checks the time limit and any observer stop
-before each bucket and every 2¹⁶ tuples; if one fires, it drops its tables and
-the search goes on as the default would, so the limit then stops it at its
-next check. The pass counts no search nodes of its own. The root is the
-first, so a node limit of one is reached before the pass starts: it stops at
-its first check and the solve matches the default. A limit of two or more
-lets it finish, so it can prove an optimum that the default would not reach
-within the limit. Restarts begin at the stable root again without rerunning
-the pass.
+**What the search does.** A narrow root ends the search at once: an optimum of
+R below the incumbent becomes a leaf, otherwise the root fails, and the search
+counts one node. A root above the threshold, or one where no node branches,
+searches as `pbqp.dfs_bab_wdeg_edac` does, with the same events, nodes and
+results. The pass checks the time limit and any observer stop before each
+bucket and every 2¹⁶ tuples; if one fires, it drops its tables and the search
+goes on as `pbqp.dfs_bab_wdeg_edac` would, so the limit then stops it at its
+next check. The pass counts no search nodes of its own. The root is the first,
+so a node limit of one is reached before the pass starts: it stops at its
+first check and the solve matches `pbqp.dfs_bab_wdeg_edac`. A limit of two or
+more lets it finish, so it can prove an optimum that `pbqp.dfs_bab_wdeg_edac`
+would not reach within the limit. Restarts begin at the stable root again
+without rerunning the pass.
 
 **The certificate.** On `i64` the certificate stays the root's Δ-certificate
 of c₀. It bounds every assignment within the root's domains, but it does not
@@ -733,16 +735,16 @@ separator's literals, and that derivation was not completed.
 `pbqp.dfs_bab_wdeg_edac` on the same manifests at 60 s, the pass ran on 2 of
 the 8 gap instances (`warehouse`, `example`), 8 of the 16 mid instances and
 none of the 30 compiler instances. On the rest the root does not branch (2, 2
-and 25 instances) or R is too wide (4, 6 and 5). The default proves each of
-the ten narrow instances too, in at most 2,366 nodes and 0.037 s
-(`regalloc-20-1`); the pass proves them at the root, in 0.031 s against
-0.020 s on the gap track and 0.163 s against 0.055 s on the mid track, and
-its elimination takes at most 51 ms. Both prove the same 49 instances with
-the same optima, which toulbar2 confirms; neither proves the other five
-compiler instances. μ ranges from 3.6 to 317.6 bits, median 23.8;
-`CELAR6-SUB1`, the slowest gap instance, has 49.1. The gate takes at most
-75 ms (`sqlite3GenerateConstraintChecks.0`), 11 ms on `BZ2_compressBlock.2`
-and under 3 ms elsewhere.
+and 25 instances) or R is too wide (4, 6 and 5). `pbqp.dfs_bab_wdeg_edac`
+proves each of the ten narrow instances too, in at most 2,366 nodes and 0.037
+s (`regalloc-20-1`); the pass proves them at the root, in 0.031 s against
+0.020 s on the gap track and 0.163 s against 0.055 s on the mid track, and its
+elimination takes at most 51 ms. Both prove the same 49 instances with the
+same optima, which toulbar2 confirms; neither proves the other five compiler
+instances. μ ranges from 3.6 to 317.6 bits, median 23.8; `CELAR6-SUB1`, the
+slowest gap instance, has 49.1. The gate takes at most 75 ms
+(`sqlite3GenerateConstraintChecks.0`), 11 ms on `BZ2_compressBlock.2` and
+under 3 ms elsewhere.
 
 ```sh
 just bench benchmarks/pbqp-gap.toml --solver pbqp.dfs_bab_wdeg_edac_be > target/pbqp-gap-be.jsonl
@@ -818,20 +820,19 @@ root's. A solve that never splits below the root reports `None`. The fixing
 propagations count as search nodes; the checks do not.
 
 **Measured.** On 24 December 2026 (measured under load, two rounds), against
-`pbqp.dfs_bab_wdeg_edac` on the 8 gap, 30 compiler and 5 layout entries at
-60 s, both prove the same 38 entries with the same optima, and neither
-proves the five open compiler entries that `pbqp.dfs_bab_wdeg_edac_lap`
-proves. The split never costs nodes: it saves 5–8% on the three entries
-that split below the root (CELAR6-SUB0 110 against 116, CELAR6-SUB1 158,412
-against 171,171, layout-3153-full 147 against 160), and the other 35 take
-the same count. CPU time matches the default, median ratio 1.000, except on
-CELAR6-SUB1, 16.9 s against 17.9 s. On the open entries AND nodes make up
-2.3–6.4% of the search nodes, and RII during search leaves 2.9–7.8% on four
-of the five. There the bounds at 2,000,000 nodes do not move, and on
-`BZ2_compressBlock.2` the incumbent is worse at 60 s and at 2,000,000
-nodes, 27,000,000 against the optimum 26,000,000 that the default finds,
-since a component below the root offers no solution of its own. The figures
-and the split counts are in
+`pbqp.dfs_bab_wdeg_edac` on the 8 gap, 30 compiler and 5 layout entries at 60
+s, both prove the same 38 entries with the same optima, and neither proves the
+five open compiler entries that `pbqp.dfs_bab_wdeg_edac_lap` proves. The split
+never costs nodes: it saves 5–8% on the three entries that split below the
+root (CELAR6-SUB0 110 against 116, CELAR6-SUB1 158,412 against 171,171,
+layout-3153-full 147 against 160), and the other 35 take the same count. CPU
+time matches too, median ratio 1.000, except on CELAR6-SUB1, 16.9 s against
+17.9 s. On the open entries AND nodes make up 2.3–6.4% of the search nodes,
+and RII during search leaves 2.9–7.8% on four of the five. There the bounds at
+2,000,000 nodes do not move, and on `BZ2_compressBlock.2` the incumbent is
+worse at 60 s and at 2,000,000 nodes, 27,000,000 against the optimum
+26,000,000 that `pbqp.dfs_bab_wdeg_edac` finds, since a component below the
+root offers no solution of its own. The figures and the split counts are in
 `.zdev/pbqp/background/decomposition-during-search.md`, §7.
 
 ```sh

@@ -421,6 +421,20 @@ fn the_i128_cost_type_runs_costs_beyond_i64() {
 }
 
 #[test]
+fn the_f64_cost_type_compares_with_a_known_value_by_tolerance() {
+    let directory = scratch("cost-type-f64");
+
+    let output = bench_beyond_i64(&directory, "f64");
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let records = lines(&output);
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0]["contradiction"], Value::Null);
+    assert_eq!(records[0]["run"]["status"], "optimal");
+    assert_eq!(records[0]["run"]["costs"], json!({ "type": "f64", "digits": 0 }));
+}
+
+#[test]
 fn an_i64_run_of_costs_beyond_i64_names_the_cost_type_option() {
     let directory = scratch("cost-type-i64");
 

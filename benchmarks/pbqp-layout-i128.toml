@@ -1,5 +1,5 @@
 # Generated compiler-layout PBQP instances in the full encoding, which run
-# with `campion-bench --cost-type i128`, for the default configuration,
+# with `campion-bench --cost-type i128`, for
 # pbqp.dfs_bab_wdeg_edac.
 #
 # The instances are those of pbqp-layout.toml, from the same generator,

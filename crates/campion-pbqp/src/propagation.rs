@@ -96,6 +96,10 @@ pub(crate) trait PruningTop: Cost {
     /// The LAP clique slot that a search state of this cost type holds.
     type Slot: Slot<Self>;
 
+    /// Whether moving costs between tables rounds, which can leave a residual
+    /// that is 0 in exact arithmetic slightly below 0.
+    const ROUNDS: bool;
+
     /// Returns the `top` for the incumbent cost `upper_bound`, both in the
     /// normalised scale. On i64, i128, [`Lex`] and [`HeapLex`] it is the upper bound itself. On f64 it is
     /// UB + ε·max(1, |UB|), so that the rounding of cost moves cannot prune an
@@ -105,6 +109,7 @@ pub(crate) trait PruningTop: Cost {
 
 impl PruningTop for i64 {
     type Slot = CliqueSlot<Self>;
+    const ROUNDS: bool = false;
 
     fn pruning_top(upper_bound: Self, _epsilon: f64) -> Self {
         upper_bound
@@ -113,6 +118,7 @@ impl PruningTop for i64 {
 
 impl PruningTop for i128 {
     type Slot = CliqueSlot<Self>;
+    const ROUNDS: bool = false;
 
     fn pruning_top(upper_bound: Self, _epsilon: f64) -> Self {
         upper_bound
@@ -121,6 +127,7 @@ impl PruningTop for i128 {
 
 impl<const K: usize> PruningTop for Lex<K> {
     type Slot = CliqueSlot<Self>;
+    const ROUNDS: bool = false;
 
     fn pruning_top(upper_bound: Self, _epsilon: f64) -> Self {
         upper_bound
@@ -130,6 +137,7 @@ impl<const K: usize> PruningTop for Lex<K> {
 /// The LAP clique bound needs scalar costs, so a heap cost has no slot.
 impl PruningTop for HeapLex {
     type Slot = NoSlot;
+    const ROUNDS: bool = false;
 
     fn pruning_top(upper_bound: Self, _epsilon: f64) -> Self {
         upper_bound
@@ -138,6 +146,7 @@ impl PruningTop for HeapLex {
 
 impl PruningTop for f64 {
     type Slot = CliqueSlot<Self>;
+    const ROUNDS: bool = true;
 
     fn pruning_top(upper_bound: Self, epsilon: f64) -> Self {
         if upper_bound.is_infinite() {

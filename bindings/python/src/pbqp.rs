@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use campion_core::{Cost, Limits, Report, SolutionChecker};
 use campion_pbqp::brute_force::{self, TooManyAssignments};
-use campion_pbqp::exact::{self, Decision, Inputs, LocalSearchSeed};
+use campion_pbqp::exact::{self, Decision, ExactCost, Inputs, LocalSearchSeed};
 use campion_pbqp::fusion;
 use campion_pbqp::heuristic::{self, Config};
 use campion_pbqp::proof::{self, ProofError};
@@ -130,23 +130,26 @@ fn exact_config(config: &str) -> PyResult<exact::Config> {
         "dfs_bab_wdeg_edac" => Ok(exact::Config::DFS_BAB_WDEG_EDAC),
         "dfs_bab_wdeg_edac_alt" => Ok(exact::Config::DFS_BAB_WDEG_EDAC_ALT),
         "dfs_bab_wdeg_edac_ls" => Ok(exact::Config::DFS_BAB_WDEG_EDAC_LS),
+        "dfs_bab_wdeg_edac_lap" => Ok(exact::Config::DFS_BAB_WDEG_EDAC_LAP),
         "phbfs_wdeg_edac" => Ok(exact::Config::PHBFS_WDEG_EDAC),
         _ => Err(PyValueError::new_err(format!("unknown config: {config:?}"))),
     }
 }
 
-/// Returns the exact configuration `config` names, with its local-search
-/// seed limited to `local_search_moves` moves if they are given. Only a
-/// configuration with a local-search seed takes them.
-fn exact_config_with_moves(config: &str, local_search_moves: Option<u64>) -> PyResult<exact::Config> {
-    let named = exact_config(config)?;
+/// Returns the exact configuration `config` names, or the default for costs of
+/// type `C` if it is `None`, with its local-search seed limited to
+/// `local_search_moves` moves if they are given. Only a configuration with a
+/// local-search seed takes them.
+fn exact_config_with_moves<C: ExactCost>(
+    config: Option<&str>,
+    local_search_moves: Option<u64>,
+) -> PyResult<exact::Config> {
+    let named = config.map_or(Ok(C::DEFAULT_CONFIG), exact_config)?;
     let Some(moves) = local_search_moves else {
         return Ok(named);
     };
     let Some(seed) = named.local_search else {
-        return Err(PyValueError::new_err(format!(
-            "config {config:?} has no local-search seed"
-        )));
+        return Err(PyValueError::new_err("the config has no local-search seed"));
     };
     let moves =
         NonZeroU64::new(moves).ok_or_else(|| PyValueError::new_err("the local search needs at least one move"))?;
@@ -455,22 +458,23 @@ macro_rules! bind_cost_type {
                 Ok($result::new(self.0.direction(), solved.report))
             }
 
-            /// Runs the exact configuration `config` names without the GIL,
-            /// which each callback takes back for its call. An exception in
-            /// a callback stops the solve and is raised here. With `proof`,
-            /// the paths of the OPB model and the proof, the solve writes both
-            /// and takes no callbacks. `local_search_moves` replaces the
-            /// move budget of a configuration with a local-search seed, and
-            /// `threads` is the most threads the solve may use, one if it is
-            /// not given; only a parallel configuration uses more. The
-            /// callbacks run on the calling thread even then. Another thread
-            /// may cancel `cancellation` to stop the solve.
+            /// Runs the exact configuration `config` names, or the cost type's
+            /// default if it is `None`, without the GIL, which each callback
+            /// takes back for its call. An exception in a callback stops the
+            /// solve and is raised here. With `proof`, the paths of the OPB
+            /// model and the proof, the solve writes both and takes no
+            /// callbacks. `local_search_moves` replaces the move budget of a
+            /// configuration with a local-search seed, and `threads` is the
+            /// most threads the solve may use, one if it is not given; only a
+            /// parallel configuration uses more. The callbacks run on the
+            /// calling thread even then. Another thread may cancel
+            /// `cancellation` to stop the solve.
             #[pyo3(signature = (config, time_limit=None, assumptions=Vec::new(), warm_start=None, on_solution=None, on_bound=None, proof=None, local_search_moves=None, threads=None, cancellation=None))]
             #[expect(clippy::too_many_arguments, reason = "the arguments are the keyword arguments of `solve`")]
             fn solve_exact(
                 &self,
                 py: Python<'_>,
-                config: &str,
+                config: Option<&str>,
                 time_limit: Option<f64>,
                 assumptions: Vec<Assumption>,
                 warm_start: Option<Assignment>,
@@ -481,7 +485,7 @@ macro_rules! bind_cost_type {
                 threads: Option<usize>,
                 cancellation: Option<PyRef<'_, Cancellation>>,
             ) -> PyResult<$result> {
-                let config = exact_config_with_moves(config, local_search_moves)?;
+                let config = exact_config_with_moves::<$cost>(config, local_search_moves)?;
                 let inputs = Inputs {
                     assumptions: assumptions.into_iter().map(Decision::from).collect(),
                     warm_start,

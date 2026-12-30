@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-090"
 key = "s5b-promote"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -28,10 +28,20 @@ pbqp-089 chose `pbqp.dfs_bab_wdeg_edac_lap` (D17 in `brief.md`, [toulbar2-gap.md
 
 ## Done when
 
-- [ ] `algorithms.toml` registers the chosen id at preview, the registry test covers it, and its documentation page states measured results per track, commit, proof-mode support per cost type, and whether it is the global default or the compiler-track choice.
-- [ ] The CLI and Python default changes only if the study chose a new global default, and Python and C++ can select the promoted id with full inputs, with binding tests covering the selection.
-- [ ] The f64 default follows a recorded comparison of the two ids on f64 costs, and solves that name no algorithm on f64 and lexicographic costs are tested.
+- [x] `algorithms.toml` registers the chosen id at preview, the registry test covers it, and its documentation page states measured results per track, commit, proof-mode support per cost type, and whether it is the global default or the compiler-track choice.
+- [x] The CLI and Python default changes only if the study chose a new global default, and Python and C++ can select the promoted id with full inputs, with binding tests covering the selection.
+- [x] The f64 default follows a recorded comparison of the two ids on f64 costs, and solves that name no algorithm on f64 and lexicographic costs are tested.
 
 ## Validation
 
 - Run `just ffi-generate`, then `just check`, and confirm the regenerated headers are committed.
+
+## Result
+
+pbqp.dfs_bab_wdeg_edac_lap is preview and the default for i64 and i128 costs in the CLI and Python; C++ can select it for solves and proofs. Lexicographic and f64 costs keep pbqp.dfs_bab_wdeg_edac: LAP refuses the first, and on f64 the two tie, both proving 61 of 73 instances, measured under load. LAP does not yet split a root that falls apart, which pbqp-143 adds. The slot's check for negative residuals no longer fails on f64 costs that round.
+
+Validation:
+
+- Independent review: REWORK on three statements and one assertion, all fixed; the focused re-review found one wrong sentence, since corrected
+- just rust 4,715 passed, just python 952 passed, just cpp 21 of 21, before the last documentation-only edit
+- Two copies of regalloc-20-2 reproduced at 45,035 nodes for LAP and 360 for the old default

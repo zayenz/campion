@@ -6,9 +6,13 @@ from . import Cancellation
 
 INF: Final[int]
 
-# `campion.pbqp.solve` runs "dfs_bab_wdeg_edac" when no config is named.
 _ExactConfig: TypeAlias = Literal[
-    "dfs_bab", "dfs_bab_wdeg_edac", "dfs_bab_wdeg_edac_alt", "dfs_bab_wdeg_edac_ls", "phbfs_wdeg_edac"
+    "dfs_bab",
+    "dfs_bab_wdeg_edac",
+    "dfs_bab_wdeg_edac_alt",
+    "dfs_bab_wdeg_edac_ls",
+    "dfs_bab_wdeg_edac_lap",
+    "phbfs_wdeg_edac",
 ]
 # The OPB model and proof paths of a solve that writes a proof.
 _ProofPaths: TypeAlias = tuple[str | PathLike[str], str | PathLike[str]]
@@ -84,7 +88,7 @@ class Int64Graph:
     ) -> Int64Result: ...
     def solve_exact(
         self,
-        config: _ExactConfig,
+        config: _ExactConfig | None,  # `None` runs the default of the graph's cost type.
         time_limit: float | None = None,
         assumptions: Sequence[Assign | Remove] = ...,
         warm_start: Sequence[int] | None = None,
@@ -135,7 +139,7 @@ class Float64Graph:
     ) -> Float64Result: ...
     def solve_exact(
         self,
-        config: _ExactConfig,
+        config: _ExactConfig | None,  # `None` runs the default of the graph's cost type.
         time_limit: float | None = None,
         assumptions: Sequence[Assign | Remove] = ...,
         warm_start: Sequence[int] | None = None,

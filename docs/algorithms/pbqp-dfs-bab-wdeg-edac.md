@@ -3,8 +3,11 @@
 Maturity: preview. The module is `campion_pbqp::exact`, reached through the
 facade as `campion::pbqp::exact`, and its id in run records is
 `pbqp.dfs_bab_wdeg_edac`, the configuration
-`exact::Config::DFS_BAB_WDEG_EDAC`. It is the default algorithm of
-`campion pbqp solve` and of Python's `campion.pbqp.solve`.
+`exact::Config::DFS_BAB_WDEG_EDAC`. It was the default algorithm of `campion
+pbqp solve` and of Python's `campion.pbqp.solve` for every cost type until
+December 2026. It is still the default for lexicographic and `f64` costs; on
+`i64` and `i128` costs the default is
+[`pbqp.dfs_bab_wdeg_edac_lap`](pbqp-dfs-bab-wdeg-edac-lap.md).
 
 ## What it does
 
@@ -29,23 +32,27 @@ results, assumptions, observers and determinism without a time limit.
 
 ## When to use it
 
-Use it when the optimum is needed; it proves more instances than
-`pbqp.dfs_bab` on the benchmark tracks.
-[`pbqp.dfs_bab_wdeg_edac_alt`](pbqp-dfs-bab-wdeg-edac-alt.md) adds a
-stronger root and proves the same instances, but on the pairwise track it is
-about 1% slower, so this configuration stays the default. With several
-free cores, [`pbqp.phbfs_wdeg_edac`](pbqp-phbfs-wdeg-edac.md) runs the same
-propagation and ordering as parallel hybrid best-first search, which was
-faster on four and eight threads but repeats neither its search nor its
-solutions from run to run. Use
-`pbqp.dfs_bab` to reproduce earlier run records. Use the brute-force solver
-as an oracle on tiny instances, and the RN heuristic when a good solution is
-enough.
+Use it when the optimum is needed on `f64` costs, or on lexicographic costs,
+which [`pbqp.dfs_bab_wdeg_edac_lap`](pbqp-dfs-bab-wdeg-edac-lap.md) refuses,
+or to repeat an earlier run record. On integer costs that one adds a bound
+that also proves the register-allocation instances that this one leaves open.
+This one proves more instances than `pbqp.dfs_bab` on the
+benchmark tracks.
+[`pbqp.dfs_bab_wdeg_edac_alt`](pbqp-dfs-bab-wdeg-edac-alt.md) adds a stronger
+root and proves the same instances, but on the pairwise track it is about 1%
+slower. With several free cores,
+[`pbqp.phbfs_wdeg_edac`](pbqp-phbfs-wdeg-edac.md) runs the same propagation
+and ordering as parallel hybrid best-first search, which was faster on four
+and eight threads but repeats neither its search nor its solutions from run to
+run. Use `pbqp.dfs_bab` to reproduce earlier run records. Use the brute-force
+solver as an oracle on tiny instances, and the RN heuristic when a good
+solution is enough.
 
 ## Command line
 
 ```sh
-cargo run --release -p campion-cli -- pbqp solve crates/campion-pbqp/tests/fixtures/tiny.pbqp
+cargo run --release -p campion-cli -- pbqp solve --algorithm dfs-bab-wdeg-edac \
+  crates/campion-pbqp/tests/fixtures/tiny.pbqp
 ```
 
 ```text
@@ -54,15 +61,14 @@ cost: 1.750000
 assignment: 1 1
 ```
 
-With no `--algorithm` the command runs this configuration; `--algorithm
-dfs-bab-wdeg-edac` names it. `--algorithm brute-force` and `--algorithm
-dfs-bab` select the other solvers. The command sets no time limit.
+With `--cost-type lex` and no `--algorithm` the command runs this
+configuration too. The command sets no time limit.
 
 ## Bindings
 
-Python runs it by default: `campion.pbqp.solve(graph, ...)`, or with
-`config="dfs_bab_wdeg_edac"`. It takes the same `time_limit`, `assumptions`,
-`warm_start`, `on_solution` and `on_bound` as `"dfs_bab"`.
+Python runs it with `campion.pbqp.solve(graph, config="dfs_bab_wdeg_edac",
+...)`, and by default for a `float64` graph. It takes the same `time_limit`,
+`assumptions`, `warm_start`, `on_solution` and `on_bound` as `"dfs_bab"`.
 
 C++ runs it with `pbqp::solve(graph, Config::DfsBabWdegEdac, time_limit)`,
 or with `pbqp::solve_exact(graph, ExactConfig::DfsBabWdegEdac, time_limit,
@@ -104,8 +110,8 @@ the five it leaves, the lower bound stays at the root bound.
 A later comparison of search strategies — DFS, DFS with Luby restarts and
 HBFS under LLVM's rule, max degree and dom/wdeg, all with EDAC — measured at
 snapshot commit `388f73b` (campion `0f6b7d5` plus benchmark ids and driver)
-with one-minute load at most 10 on the 10 cores, kept this configuration as
-the sequential default: it proved 43/43 pairwise and 25/30 compiler
+with one-minute load at most 10 on the 10 cores, kept this configuration as the
+sequential default of that time: it proved 43/43 pairwise and 25/30 compiler
 instances with a PAR2 of 0.52 s and 20.06 s (mean 10.29 s), against
 10.38 s for `pbqp.hbfs_wdeg_edac` (within the 1% tie margin, where ties go
 to DFS). A further comparison against alternating root DAC at commit

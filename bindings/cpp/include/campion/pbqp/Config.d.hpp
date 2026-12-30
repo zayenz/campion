@@ -23,7 +23,8 @@ namespace capi {
       Config_DfsBabWdegEdac = 5,
       Config_DfsBabWdegEdacAlt = 6,
       Config_DfsBabWdegEdacLs = 7,
-      Config_Fusion = 8,
+      Config_DfsBabWdegEdacLap = 8,
+      Config_Fusion = 9,
     };
 
     typedef struct Config_option {union { Config ok; }; bool is_ok; } Config_option;
@@ -46,11 +47,11 @@ namespace campion::pbqp {
  * reductions showed every assignment pays before the first decision. The
  * statistics count those decisions as nodes.
  *
- * `DfsBab`, `DfsBabWdegEdac`, `DfsBabWdegEdacAlt` and `DfsBabWdegEdacLs`
- * run without assumptions, warm start or callbacks; use `solve_exact` for
- * those. `Fusion` runs with seed 0 and no node limit; use `solve_fusion`
- * to choose them. Parallel hybrid best-first search needs a thread
- * count, so only `solve_exact` with a `ParallelHbfs` runs it.
+ * `DfsBab` and the configurations whose names start with it run without
+ * assumptions, warm start or callbacks; use `solve_exact` for those.
+ * `Fusion` runs with seed 0 and no node limit; use `solve_fusion` to
+ * choose them. Parallel hybrid best-first search needs a thread count, so
+ * only `solve_exact` with a `ParallelHbfs` runs it.
  *
  * Every solver is a preview algorithm whose API may change.
  */
@@ -97,11 +98,16 @@ public:
          */
         DfsBabWdegEdacLs = 7,
         /**
+         * `DfsBabWdegEdac` with the LAP clique bound,
+         * `pbqp.dfs_bab_wdeg_edac_lap`.
+         */
+        DfsBabWdegEdacLap = 8,
+        /**
          * Fusion moves over a pool of solutions, `pbqp.fusion`. It proves
          * nothing: its result is `Feasible` without a lower bound, or
          * `Unknown`.
          */
-        Fusion = 8,
+        Fusion = 9,
     };
 
     Config(): value(Value::BruteForce) {}

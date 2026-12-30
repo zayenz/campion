@@ -3,9 +3,8 @@
 Maturity: preview. The module is `campion_pbqp::exact`, reached through the
 facade as `campion::pbqp::exact`, and its id in run records is
 `pbqp.dfs_bab_wdeg_edac_ls`, the configuration
-`exact::Config::DFS_BAB_WDEG_EDAC_LS`. The default algorithm of
-`campion pbqp solve` and of Python's `campion.pbqp.solve` stays
-[`pbqp.dfs_bab_wdeg_edac`](pbqp-dfs-bab-wdeg-edac.md).
+`exact::Config::DFS_BAB_WDEG_EDAC_LS`. It is not a default algorithm; the
+[page of the LAP clique bound](pbqp-dfs-bab-wdeg-edac-lap.md) lists those.
 
 ## What it does
 
@@ -35,12 +34,12 @@ observers and proofs.
 
 ## When to use it
 
-Use it in place of the default when the search has work to do: on the
-pairwise instances that need more than a few nodes, the better first bound
-saves nodes, and it finds good solutions sooner. On instances that RN and
-the root bound settle at once, as most compiler instances are, the descent
-is pure cost, about 0.6 s on `sqlite3VdbeExec.1`. Use
-[fusion](pbqp-fusion.md) when a good solution is enough.
+Use it in place of `pbqp.dfs_bab_wdeg_edac` when the search has work to do: on
+the pairwise instances that need more than a few nodes, the better first bound
+saves nodes, and it finds good solutions sooner. On instances that RN and the
+root bound settle at once, as most compiler instances are, the descent is pure
+cost, about 0.6 s on `sqlite3VdbeExec.1`. Use [fusion](pbqp-fusion.md) when a
+good solution is enough.
 
 ## Command line
 
@@ -108,7 +107,7 @@ within that noise.
 Ranking by instances proved and then mean PAR2 across both tracks — with a
 margin under 1% treated as a tie in favour of fewer features — this
 configuration ranks first. The primal portfolio, on four threads, is 1.1%
-behind and the default 1.6%.
+behind and `pbqp.dfs_bab_wdeg_edac`, the default of that time, 1.6%.
 
 **The choice rests on margins that load could flip.** Both margins are past
 the 1% tie margin but within the 7% run-to-run wall-time noise observed on

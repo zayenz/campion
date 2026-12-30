@@ -1,8 +1,8 @@
-# The hard pairwise track: public pairwise instances that the default exact
-# configuration, pbqp.dfs_bab_wdeg_edac, mostly does not solve within the standard
-# 60 s limit, so that the track can rank the next bound and search changes.
-# benchmarks/pbqp-gap.toml and benchmarks/pbqp-mid.toml are solved, so they no longer
-# do (pbqp-107).
+# The hard pairwise track: public pairwise instances that pbqp.dfs_bab_wdeg_edac,
+# the default exact configuration when the track was chosen, mostly does not solve
+# within the standard 60 s limit, so that the track can rank the next bound and
+# search changes. benchmarks/pbqp-gap.toml and benchmarks/pbqp-mid.toml are solved,
+# so they no longer do (pbqp-107).
 #
 # campion-bench fetches each file into target/bench-cache, which is ignored, and checks
 # its sha256 there; the files are never committed (D11 in the brief of .zdev/pbqp).

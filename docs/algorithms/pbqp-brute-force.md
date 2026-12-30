@@ -54,8 +54,9 @@ smallest fixed width of 2, 4 or 8 that holds `W`, or on the heap at width `W`
 if `W` is above 8. `--json`
 prints the run record instead of the summary, and `--help` lists the exit
 codes. The command sets no time limit, so it runs until the search finishes.
-Without `--algorithm` it runs the default exact solver,
-[`pbqp.dfs_bab_wdeg_edac`](pbqp-dfs-bab-wdeg-edac.md).
+Without `--algorithm` it runs the default exact solver of the cost type,
+[`pbqp.dfs_bab_wdeg_edac_lap`](pbqp-dfs-bab-wdeg-edac-lap.md) for `i64` and
+`i128` and [`pbqp.dfs_bab_wdeg_edac`](pbqp-dfs-bab-wdeg-edac.md) for `lex`.
 
 ## Python
 

@@ -14,7 +14,7 @@
 /// builder.add_node(vec![1, 2])?;
 /// let instance = builder.build()?;
 ///
-/// let solved = exact::solve(&instance, Config::DFS_BAB_WDEG_EDAC, &Inputs::default())?;
+/// let solved = exact::solve(&instance, Config::DFS_BAB_WDEG_EDAC_LAP, &Inputs::default())?;
 /// let solution = solved.report.outcome.solution().unwrap();
 /// assert_eq!(solution.assignment(), &[0]);
 /// assert_eq!(solution.cost(), 1);

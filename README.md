@@ -52,7 +52,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   participants rank partners. For quotas and supplies, use minimum-cost flow.
   When a network changes, `SspWorkspace::reoptimise` can reuse the previous flow.
 - **Discrete choices.** For costs on individual choices and pairs of choices,
-  start with PBQP's exact `DFS_BAB_WDEG_EDAC` preset. For maximum clique, use
+  start with PBQP's exact `DFS_BAB_WDEG_EDAC_LAP` preset, or
+  `DFS_BAB_WDEG_EDAC` for lexicographic or `f64` costs. For maximum clique, use
   branch and bound. Reserve exhaustive search for checking small examples.
 - **Clustering.** Use the exact one-dimensional algorithm for scalar k-means.
   For vectors, Lloyd and Hamerly give local solutions. DBSCAN finds dense

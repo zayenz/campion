@@ -395,13 +395,36 @@ pub use text::ParseConfigError;
 /// more than f64 precision; see the [module documentation](self).
 ///
 /// The trait is sealed; other crates cannot implement it.
-pub trait ExactCost: Cost + Send + Sync + sealed::Sealed {}
+pub trait ExactCost: Cost + Send + Sync + sealed::Sealed {
+    /// The configuration that the command line and Python run on costs of
+    /// this type when a solve names none, chosen by measurement. It can
+    /// change between versions; a named configuration keeps its meaning.
+    const DEFAULT_CONFIG: Config;
+}
 
-impl ExactCost for i64 {}
-impl ExactCost for i128 {}
-impl<const K: usize> ExactCost for Lex<K> {}
-impl ExactCost for HeapLex {}
-impl ExactCost for f64 {}
+impl ExactCost for i64 {
+    const DEFAULT_CONFIG: Config = Config::DFS_BAB_WDEG_EDAC_LAP;
+}
+
+impl ExactCost for i128 {
+    const DEFAULT_CONFIG: Config = Config::DFS_BAB_WDEG_EDAC_LAP;
+}
+
+/// The default has no LAP clique bound, which refuses lexicographic costs.
+impl<const K: usize> ExactCost for Lex<K> {
+    const DEFAULT_CONFIG: Config = Config::DFS_BAB_WDEG_EDAC;
+}
+
+/// The default has no LAP clique bound, which refuses lexicographic costs.
+impl ExactCost for HeapLex {
+    const DEFAULT_CONFIG: Config = Config::DFS_BAB_WDEG_EDAC;
+}
+
+/// The LAP clique bound proved no more instances on f64 costs, so the default
+/// goes without it.
+impl ExactCost for f64 {
+    const DEFAULT_CONFIG: Config = Config::DFS_BAB_WDEG_EDAC;
+}
 
 #[expect(
     private_bounds,
@@ -1621,9 +1644,9 @@ impl Config {
     };
 
     /// [`DFS_BAB_EDAC`](Self::DFS_BAB_EDAC) ordered by dom/wdeg with
-    /// last-conflict: `pbqp.dfs_bab_wdeg_edac`. The default-configuration
-    /// study chose it, and it is registered at preview as the default exact
-    /// solver of the command line and the bindings.
+    /// last-conflict: `pbqp.dfs_bab_wdeg_edac`. It is registered at preview
+    /// and is the default of the cost types whose
+    /// [`ExactCost::DEFAULT_CONFIG`] names it.
     pub const DFS_BAB_WDEG_EDAC: Self = Self {
         order: Order::WeightedDegree,
         ..Self::DFS_BAB_EDAC
@@ -1708,7 +1731,7 @@ impl Config {
     /// root passes ([`RootDac::Alternating`]): `pbqp.dfs_bab_wdeg_edac_alt`.
     /// It is registered at preview. It proves the same benchmark instances as
     /// `pbqp.dfs_bab_wdeg_edac` but is about 1% slower on the pairwise
-    /// track, so `pbqp.dfs_bab_wdeg_edac` stays the default.
+    /// track.
     pub const DFS_BAB_WDEG_EDAC_ALT: Self = Self {
         consistency: Consistency::Edac {
             budget: 10_000,
@@ -1810,7 +1833,8 @@ impl Config {
 
     /// [`DFS_BAB_WDEG_EDAC`](Self::DFS_BAB_WDEG_EDAC) with the LAP clique
     /// bound ([`lap`](Self::lap)): `pbqp.dfs_bab_wdeg_edac_lap`. It is
-    /// registered at experimental.
+    /// registered at preview and is the default of the cost types whose
+    /// [`ExactCost::DEFAULT_CONFIG`] names it.
     pub const DFS_BAB_WDEG_EDAC_LAP: Self = Self {
         lap: true,
         ..Self::DFS_BAB_WDEG_EDAC

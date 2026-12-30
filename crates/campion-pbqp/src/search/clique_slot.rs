@@ -452,7 +452,8 @@ impl<C: PruningTop + Copy> Clique<C> {
         let Ok(instance) = DenseInstance::new(rows, columns, &self.costs) else {
             self.is_warm = false;
             self.is_out_of_range = true;
-            // Zero duals prove 0, since the residuals are non-negative.
+            // Zero duals prove 0, since the residuals are non-negative but
+            // for f64 rounding, which the pruning tolerance allows for.
             self.duals.forget();
             return SlotValue::Bound(C::ZERO);
         };
@@ -492,7 +493,7 @@ impl<C: PruningTop + Copy> Clique<C> {
             for option in graph.domain(node).iter() {
                 let cost = graph.unary_cost(node, option);
                 debug_assert!(
-                    cost >= C::ZERO,
+                    C::ROUNDS || cost >= C::ZERO,
                     "a stable state's residual unary costs are non-negative"
                 );
                 let entry = &mut entries[self.columns[row][option] as usize];

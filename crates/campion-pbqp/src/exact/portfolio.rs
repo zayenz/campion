@@ -198,7 +198,7 @@ impl Portfolio {
     /// The workers of `pbqp.portfolio_primal`, a benchmark-only list, each
     /// at one thread:
     ///
-    /// 1. `pbqp.dfs_bab_wdeg_edac`, the default solver;
+    /// 1. `pbqp.dfs_bab_wdeg_edac`;
     /// 2. `pbqp.lns`;
     /// 3. `pbqp.ls_descent`;
     /// 4. `pbqp.fusion`.
@@ -252,8 +252,7 @@ impl Default for Portfolio {
     /// The workers of `pbqp.portfolio`, each at one thread, so a thread count
     /// selects a prefix:
     ///
-    /// 1. `pbqp.dfs_bab_wdeg_edac`, the default solver, so one thread repeats
-    ///    it;
+    /// 1. `pbqp.dfs_bab_wdeg_edac`, so one thread repeats it;
     /// 2. `pbqp.hbfs_wdeg_edac`, seeded by `pbqp.rn_early_llvm`;
     /// 3. `pbqp.dfs_bab_wdeg_edac_luby`, seeded by `pbqp.rn_early_ratio`;
     /// 4. `pbqp.dfs_bab_wdeg_fdac`, `pbqp.dfs_bab_wdeg_edac_rii` and

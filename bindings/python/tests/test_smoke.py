@@ -15,7 +15,13 @@ TINY_FIXTURE = Path(__file__).parents[3] / "crates/campion-pbqp/tests/fixtures/t
 
 FORBIDDEN_COSTS = [(pbqp.INF, np.int64), (math.inf, np.float64)]
 
-EXACT_CONFIGS: list[pbqp.Config] = ["dfs_bab", "dfs_bab_wdeg_edac", "dfs_bab_wdeg_edac_alt", "dfs_bab_wdeg_edac_ls"]
+EXACT_CONFIGS: list[pbqp.Config] = [
+    "dfs_bab",
+    "dfs_bab_wdeg_edac",
+    "dfs_bab_wdeg_edac_alt",
+    "dfs_bab_wdeg_edac_ls",
+    "dfs_bab_wdeg_edac_lap",
+]
 
 
 def read_graph(path: Path, cost_of: Callable[[str], Any], dtype: Any) -> pbqp.Graph:
@@ -47,6 +53,19 @@ def all_different_graph() -> pbqp.Graph:
     for first in range(4):
         for second in range(first + 1, 4):
             builder.add_edge(first, second, np.array([[5, 0], [0, 5]], dtype=np.int64))
+    return builder.build()
+
+
+def spilling_clique(forbidden: Any, dtype: Any) -> pbqp.Graph:
+    """Returns five values that interfere pairwise, with two registers and spill costs 3 to 7, whose optimum is 12."""
+    builder = pbqp.GraphBuilder()
+    for spill in range(3, 8):
+        builder.add_node(np.array([spill, 0, 0], dtype=dtype))
+    interference = np.zeros((3, 3), dtype=dtype)
+    interference[1, 1] = interference[2, 2] = forbidden
+    for first in range(5):
+        for second in range(first + 1, 5):
+            builder.add_edge(first, second, interference)
     return builder.build()
 
 
@@ -144,8 +163,38 @@ def test_exact_solve_takes_assumptions_and_a_warm_start(config: pbqp.Config):
     assert solutions == []
 
 
-def test_the_default_config_is_exact_and_takes_incremental_arguments():
-    graph = read_graph(TINY_FIXTURE, float, np.float64)
+@pytest.mark.parametrize(
+    ("forbidden", "dtype", "expected"),
+    [(pbqp.INF, np.int64, "dfs_bab_wdeg_edac_lap"), (math.inf, np.float64, "dfs_bab_wdeg_edac")],
+)
+def test_the_default_config_depends_on_the_cost_type(forbidden: Any, dtype: Any, expected: Any):
+    graph = spilling_clique(forbidden, dtype)
+
+    default = pbqp.solve(graph)
+    nodes = {
+        config: pbqp.solve(graph, config=config).statistics.nodes
+        for config in ("dfs_bab_wdeg_edac", "dfs_bab_wdeg_edac_lap")
+    }
+
+    assert default.status == pbqp.Status.Optimal
+    assert default.cost == 12
+    # The clique bound saves search nodes here, so the node count tells which config ran.
+    assert nodes["dfs_bab_wdeg_edac_lap"] < nodes["dfs_bab_wdeg_edac"]
+    assert default.statistics.nodes == nodes[expected]
+
+
+def test_the_default_config_writes_a_proof_for_int64_costs(tmp_path: Path):
+    files = pbqp.ProofFiles(tmp_path / "model.opb", tmp_path / "solve.pbp")
+
+    result = pbqp.solve(spilling_clique(pbqp.INF, np.int64), proof=files)
+
+    assert result.status == pbqp.Status.Optimal
+    assert Path(files.proof).read_text().startswith("pseudo-Boolean proof version")
+
+
+@pytest.mark.parametrize(("cost_of", "dtype"), [(scaled_cost, np.int64), (float, np.float64)])
+def test_the_default_config_is_exact_and_takes_incremental_arguments(cost_of: Any, dtype: Any):
+    graph = read_graph(TINY_FIXTURE, cost_of, dtype)
     bounds = []
 
     result = pbqp.solve(graph, assumptions=[pbqp.Remove(1, 0)], warm_start=[1, 1], on_bound=bounds.append)

@@ -62,38 +62,35 @@ pub(crate) struct SolveArgs {
     /// `.cfn`, `.uai` or QAPLIB `.dat`), which may be compressed as `.gz`, `.xz` or `.zst`
     instance: PathBuf,
 
-    /// The algorithm to run, by default `dfs-bab-wdeg-edac`: depth-first
-    /// branch and bound with dom/wdeg ordering and EDAC. The branch-and-bound
-    /// solvers, of which `dfs-bab-wdeg-edac-alt` also propagates the root in
-    /// the reverse DAC order, the `-rii` ones also run RII during search,
+    /// The algorithm to run. The default depends on `--cost-type`:
+    /// `dfs-bab-wdeg-edac-lap` for `i64` and `i128`, and `dfs-bab-wdeg-edac`
+    /// for `lex`. `dfs-bab-wdeg-edac` is depth-first branch and bound with
+    /// dom/wdeg ordering and EDAC. The branch-and-bound solvers, of which
+    /// `dfs-bab-wdeg-edac-alt` also propagates the root in the reverse DAC
+    /// order, the `-rii` ones also run RII during search,
     /// `dfs-bab-wdeg-edac-rii-root` runs it in the root's first propagation
-    /// only,
-    /// `dfs-bab-wdeg-edac-dee` adds restricted dead-end elimination and
-    /// `dfs-bab-wdeg-edac-dee-sns` soft neighbourhood substitutability at
-    /// the root, `dfs-bab-wdeg-vac-root` VACε at the root and
-    /// `dfs-bab-wdeg-vac` VACε at the root and down to depth 2, both on costs
-    /// scaled by 1000,
-    /// `hbfs-wdeg-edac` searches hybrid best-first,
-    /// `phbfs-wdeg-edac` does so on `--threads` threads that share its open
-    /// nodes, and
+    /// only, `dfs-bab-wdeg-edac-dee` adds restricted dead-end elimination and
+    /// `dfs-bab-wdeg-edac-dee-sns` soft neighbourhood substitutability at the
+    /// root, `dfs-bab-wdeg-vac-root` VACε at the root and `dfs-bab-wdeg-vac`
+    /// VACε at the root and down to depth 2, both on costs scaled by 1000,
+    /// `hbfs-wdeg-edac` searches hybrid best-first, `phbfs-wdeg-edac` does so
+    /// on `--threads` threads that share its open nodes, and
     /// `dfs-bab-wdeg-edac-luby` restarts on the Luby schedule,
     /// `dfs-bab-wdeg-edac-ls` improves its RN seed by local search first,
-    /// `dfs-bab-wdeg-edac-lap` adds the LAP clique bound,
-    /// `dfs-bab-wdeg-edac-subst` prunes options by improving
-    /// substitutions at the root, which writes no proof,
-    /// `dfs-bab-wdeg-edac-be` solves a narrow residual problem at the root
-    /// by bucket elimination, which writes no proof either,
-    /// `dfs-bab-wdeg-edac-dds` also splits independent components at search
-    /// nodes below the root,
+    /// `dfs-bab-wdeg-edac-lap` adds the LAP clique bound, which refuses
+    /// `--cost-type lex`, `dfs-bab-wdeg-edac-subst` prunes options by improving
+    /// substitutions at the root, which writes no proof, `dfs-bab-wdeg-edac-be`
+    /// solves a narrow residual problem at the root by bucket elimination,
+    /// which writes no proof either, `dfs-bab-wdeg-edac-dds` also splits
+    /// independent components at search nodes below the root,
     /// `dfs-bab-wdeg-edac-sym` tries only one of several interchangeable
-    /// registers, which writes no proof, and
-    /// brute force
+    /// registers, which writes no proof, and brute force
     /// prove optimality, and the RN heuristics find a solution fast without
-    /// proving it optimal, as do `ls-descent`, which improves RN's solution
-    /// by descent with seeded restarts, and `fusion`, which improves on them
-    /// by fusing pairs of solutions from a pool
-    #[arg(long, value_enum, default_value_t = PbqpAlgorithm::DfsBabWdegEdac)]
-    algorithm: PbqpAlgorithm,
+    /// proving it optimal, as do `ls-descent`, which improves RN's solution by
+    /// descent with seeded restarts, and `fusion`, which improves on them by
+    /// fusing pairs of solutions from a pool
+    #[arg(long, value_enum)]
+    algorithm: Option<PbqpAlgorithm>,
 
     /// The seed of the random draws of `fusion` and `ls-descent`, by default
     /// 0. The record names it. The other algorithms are deterministic and
@@ -237,7 +234,7 @@ enum PbqpAlgorithm {
 }
 
 fn solve_pbqp(args: &SolveArgs) -> ExitCode {
-    let is_seeded = matches!(args.algorithm, PbqpAlgorithm::Fusion | PbqpAlgorithm::LsDescent);
+    let is_seeded = matches!(args.algorithm, Some(PbqpAlgorithm::Fusion | PbqpAlgorithm::LsDescent));
     if args.seed.is_some() && !is_seeded {
         Cli::command()
             .error(
@@ -246,13 +243,15 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
             )
             .exit();
     }
-    let is_parallel = matches!(args.algorithm, PbqpAlgorithm::PhbfsWdegEdac);
+    let is_parallel = matches!(args.algorithm, Some(PbqpAlgorithm::PhbfsWdegEdac));
     if args.threads.is_some() && !is_parallel {
         Cli::command()
             .error(ErrorKind::ArgumentConflict, "--threads applies only to phbfs-wdeg-edac")
             .exit();
     }
-    let is_sequential = sequential_exact(args.algorithm).is_some();
+    let is_sequential = args
+        .algorithm
+        .is_none_or(|algorithm| sequential_exact(algorithm).is_some());
     if args.record_certificate && !is_sequential && !is_parallel {
         Cli::command()
             .error(
@@ -266,7 +265,7 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
             eprintln!("error: the model and proof must differ from the input file");
             return ExitCode::from(crate::ERROR_EXIT);
         }
-        if sequential_exact(args.algorithm).is_none() {
+        if !is_sequential {
             Cli::command()
                 .error(
                     ErrorKind::ArgumentConflict,
@@ -341,10 +340,17 @@ fn error_exit(error: &str) -> ExitCode {
     ExitCode::from(ERROR_EXIT)
 }
 
+/// Returns the configuration of a sequential branch-and-bound solve, which is
+/// the default for costs of type `C` if no algorithm is named, or `None` for
+/// the other algorithms.
+fn exact_config<C: ExactCost>(args: &SolveArgs) -> Option<Config> {
+    args.algorithm.map_or(Some(C::DEFAULT_CONFIG), sequential_exact)
+}
+
 /// Solves with a proof, with costs of type `C`, once the arguments are
 /// checked.
 fn solve_proved<C: FileCost + RecordedCost + ProofCost>(args: &SolveArgs, opb: &Path, proof: &Path) -> ExitCode {
-    let config = sequential_exact(args.algorithm).expect("solve_pbqp checked that the algorithm writes proofs");
+    let config = exact_config::<C>(args).expect("solve_pbqp checked that the algorithm writes proofs");
     let exact = Exact::<C>::new(config).record_certificate(args.record_certificate);
     let adapter = ProvedExact::new(exact, opb, proof);
     solve_or_record_refusal(&adapter, &args.instance, limits(args), args.json)
@@ -353,7 +359,7 @@ fn solve_proved<C: FileCost + RecordedCost + ProofCost>(args: &SolveArgs, opb: &
 /// Refuses to solve with a proof an instance whose costs need [`HeapLex`],
 /// which has no proofs, before either file is created.
 fn refuse_heap_proof(args: &SolveArgs) -> ExitCode {
-    let config = sequential_exact(args.algorithm).expect("solve_pbqp checked that the algorithm writes proofs");
+    let config = exact_config::<HeapLex>(args).expect("solve_pbqp checked that the algorithm writes proofs");
     let exact = Exact::<HeapLex>::new(config).record_certificate(args.record_certificate);
     let refusal = RunError::UnsupportedOption {
         path: args.instance.clone(),
@@ -373,11 +379,14 @@ fn limits(args: &SolveArgs) -> Limits {
 /// checked.
 fn solve_typed<C: FileCost + RecordedCost + ExactCost>(args: &SolveArgs) -> ExitCode {
     let (instance, limits, json) = (&args.instance, limits(args), args.json);
-    if let Some(config) = sequential_exact(args.algorithm) {
+    if let Some(config) = exact_config::<C>(args) {
         let exact = Exact::<C>::new(config).record_certificate(args.record_certificate);
         return solve_or_record_refusal(&exact, instance, limits, json);
     }
-    match args.algorithm {
+    let algorithm = args
+        .algorithm
+        .expect("a solve that names no algorithm runs the default configuration");
+    match algorithm {
         PbqpAlgorithm::BruteForce => solve_or_record_refusal(&BruteForce::<C>::default(), instance, limits, json),
         PbqpAlgorithm::RnLlvm => solve_or_record_refusal(&Heuristic::<C>::RN_LLVM, instance, limits, json),
         PbqpAlgorithm::RnEarlyLlvm => solve_or_record_refusal(&Heuristic::<C>::RN_EARLY_LLVM, instance, limits, json),

@@ -47,7 +47,7 @@ fn json_option_prints_the_run_record() {
     assert_eq!(output.status.code(), Some(0));
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(record["schema_version"], 5);
-    assert_eq!(record["solver"]["id"], "pbqp.dfs_bab_wdeg_edac");
+    assert_eq!(record["solver"]["id"], "pbqp.dfs_bab_wdeg_edac_lap");
     assert_eq!(record["status"], "optimal");
     assert_eq!(record["costs"], json!({ "type": "i64", "digits": 6 }));
     assert_eq!(record["solution"], json!({ "cost": 1_750_000, "certificate": [1, 1] }));
@@ -162,6 +162,7 @@ fn cost_type_i128_solves_costs_beyond_i64() {
 
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     let text = text(&output.stdout);
+    assert!(text.contains(r#""id":"pbqp.dfs_bab_wdeg_edac_lap""#), "{text}");
     assert!(text.contains(r#""costs":{"type":"i128","digits":0}"#), "{text}");
     assert!(
         text.contains(r#""solution":{"cost":20000000000000000000,"certificate":[0,0]}"#),
@@ -230,6 +231,7 @@ fn cost_type_lex_solves_lexicographic_costs_at_the_next_shipped_width() {
 
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "pbqp.dfs_bab_wdeg_edac");
     assert_eq!(record["costs"], json!({ "type": "lex", "digits": 0 }));
     assert_eq!(record["status"], "optimal");
     // A width of 3 is solved as `Lex<4>`, so the record has four components.
@@ -257,6 +259,7 @@ fn cost_type_lex_solves_more_priorities_than_the_widest_shipped_size() {
 
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     let record = record_of(&output);
+    assert_eq!(record["solver"]["id"], "pbqp.dfs_bab_wdeg_edac");
     assert_eq!(record["costs"], json!({ "type": "lex", "digits": 0 }));
     assert_eq!(record["status"], "optimal");
     let optimum = json!([0, 0, 0, 0, 0, 0, 0, 0, 6]);
@@ -440,7 +443,7 @@ fn proof_options_write_the_model_and_a_proof_of_the_bounds() {
 
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(record["solver"]["id"], "pbqp.dfs_bab_wdeg_edac");
+    assert_eq!(record["solver"]["id"], "pbqp.dfs_bab_wdeg_edac_lap");
     assert_eq!(record["solution"]["cost"], 1_750_000);
     assert!(std::fs::read_to_string(&opb).unwrap().starts_with("* #variable="));
     let proof = std::fs::read_to_string(&proof).unwrap();
