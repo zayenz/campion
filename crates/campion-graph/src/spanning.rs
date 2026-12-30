@@ -127,6 +127,7 @@ mod wilson;
 pub use check::Violation;
 pub use filter_kruskal::filter_kruskal;
 pub use k_best::k_best_spanning_trees;
+pub(crate) use k_best::keep_least;
 pub use one_tree::{OneTree, OneTreeError, minimum_one_tree};
 pub use prim::{DenseForestError, ParentForest, dense_prim, prim};
 pub use wilson::{DisconnectedGraph, random_spanning_tree};

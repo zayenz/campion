@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-085"
 key = "k-best-arborescences"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "low"
@@ -23,10 +23,20 @@ Stage G12 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11). 
 
 ## Done when
 
-- [ ] Returned arborescences span from the root, are distinct and in non-decreasing cost order, checked independently.
-- [ ] On small generated digraphs the k costs equal the k smallest found by brute-force enumeration.
-- [ ] Asking for more arborescences than exist returns all of them.
+- [x] Returned arborescences span from the root, are distinct and in non-decreasing cost order, checked independently.
+- [x] On small generated digraphs the k costs equal the k smallest found by brute-force enumeration.
+- [x] Asking for more arborescences than exist returns all of them.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+campion_graph::arborescence::k_best_arborescences lists the k cheapest arborescences from a root by weight and then edge ids. It decides arcs in ascending id order over the Tarjan solve and skips solves by a dual bound, because the plain partition named in the task's Context gives the wrong tie order.
+
+Validation:
+
+- Independent review PASS with no required corrections: 239,708 lists on 28,000 digraphs compared with an outside enumerator, 0 mismatches
+- just rust exit 0 on the reviewed head, 4,639 tests
+- After the rebase: clippy with all features and both k-best test files

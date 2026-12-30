@@ -41,11 +41,14 @@
 //!
 //! The result is a function of the input, so a repeated call returns the same result.
 //! Permuting the edges can change which of several tied arborescences wins, because the
-//! (cost, edge id) guarantee of [`spanning`](crate::spanning) does not hold here. With
-//! `i64` the weight stays the same. With `f64` it can differ by rounding, as
-//! [its section](self#f64) says.
+//! (cost, edge id) guarantee of [`spanning`](crate::spanning) does not hold for
+//! [`minimum_arborescence`]. With `i64` the weight stays the same. With `f64` it can differ
+//! by rounding, as [its section](self#f64) says.
 //!
-//! This solve runs to completion, so it takes no limits.
+//! [`k_best_arborescences`] lists the k cheapest arborescences, and orders ties by edge ids,
+//! as [its section](self#k-best-arborescences) says.
+//!
+//! Both solves run to completion, so they take no limits.
 //!
 //! # The algorithm
 //!
@@ -134,8 +137,9 @@
 //!
 //! # Checking
 //!
-//! [`Instance`] reads the raw input and shares nothing with the search but the rule for a
-//! usable arc. Its [`SolutionChecker`](campion_core::SolutionChecker) implementation
+//! [`Instance`] reads the raw input and shares nothing with [`minimum_arborescence`] but the
+//! rule for a usable arc. [`k_best_arborescences`] also shares the paid amount below, which
+//! gives its bounds. The [`SolutionChecker`](campion_core::SolutionChecker) implementation
 //! confirms that a claim is an arborescence and recomputes its weight.
 //! [`Instance::check_optimal`] also takes the [`Duals`] and proves it minimum on `i64`,
 //! and on `f64` as [its section](self#f64) says.
@@ -173,6 +177,61 @@
 //!
 //! - D. R. Fulkerson, Packing rooted directed cuts in a weighted directed graph,
 //!   Mathematical Programming 6, 1974.
+//!
+//! # K-best arborescences
+//!
+//! [`k_best_arborescences`] lists the k cheapest distinct arborescences of an [`Instance`].
+//! Only usable arcs exist, as above. Two arborescences are distinct when their sets of edges
+//! differ, so those that differ only in which of several parallel arcs they use are listed
+//! apart. If fewer than k exist, the list holds them all. If the root cannot reach a node,
+//! the outcome is [`ArborescenceOutcome::Infeasible`], even for a k of zero.
+//!
+//! Arborescences are in ascending order of weight, and those of equal weight in
+//! lexicographic order of their edge ids, each one's in ascending order. The first is
+//! therefore not always the one that [`minimum_arborescence`] returns. With root 0 and the
+//! arcs 0 = 2→1 of weight 0, 1 = 0→1 of weight 1, 2 = 0→2 of weight 1 and 3 = 1→2 of weight
+//! 0, both {0, 2} and {1, 3} weigh 1. The list starts with {0, 2}, and
+//! [`minimum_arborescence`] returns {1, 3}.
+//!
+//! The search partitions the arborescences, as Camerini, Fratta and Maffioli do. They branch
+//! only on the arcs of a part's minimum arborescence. That finds the right weights, but not
+//! this order of ties, because the solve does not find the first of several minimum ones. So
+//! this search decides every arc in ascending id order: a part holds the arborescences that
+//! agree on which arcs they use up to the last one decided. Two parts in the queue decide
+//! some arc differently. The first such arc settles how the edge ids of their arborescences
+//! compare, whichever is taken from each. So ordering the parts by the weight and edge ids of
+//! their minimum arborescences puts the part with the first arborescence first, even if its
+//! minimum arborescence is another one of the same weight.
+//!
+//! To list the first arborescence of the first part, the search decides its open arcs one by
+//! one. Each decision splits the part in two, the half that comes first goes on, and the
+//! other joins the queue. The minimum of the part serves one half, and a new solve finds that
+//! of the other: an arc is forbidden by an infinite weight, and forced by forbidding every
+//! other arc into its head. When the arcs run out, one arborescence is left.
+//!
+//! The duals show that some of these solves are not needed. By the argument
+//! [above](self#checking), an arborescence of the part that uses arc a weighs at least the
+//! part's minimum plus w(a) − paid(a). A half is skipped if this bound shows that it does not
+//! come first and that the queue already holds enough parts of lower weight. The bound adds
+//! at most 2W to a weight of at most nW, so it stays inside [the range](self#range).
+//!
+//! For n nodes and m edges each listed arborescence takes at most one solve per usable arc,
+//! so at most O(m(n + m log² m)) time, and as many insertions into the queue of
+//! O(n log k + k) time each. The bound saves little when most weights are equal. The queue
+//! holds at most as many parts as there are arborescences still to list, each of O(n) size.
+//!
+//! The order is exact on integer and lexicographic costs. An `f64` total is rounded, so
+//! arborescences of equal or nearly equal weight can be listed out of order, and one near
+//! the k-th weight can be missing from the list. None is listed twice, and a k above their
+//! number still lists them all. Integer weights within the bound of [`f64`](self#f64) give
+//! the list of `i64`.
+//!
+//! No certificate comes with the list. Tests compare the whole list, edges and weights, with
+//! [`brute_force::k_best_arborescences`](crate::brute_force::k_best_arborescences) on small
+//! graphs.
+//!
+//! - P. M. Camerini, L. Fratta and F. Maffioli, The k best spanning arborescences of a
+//!   network, Networks 10, 1980.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -185,9 +244,11 @@ use crate::spanning::checked_total;
 use crate::{Digraph, EdgeId, NodeId};
 
 mod check;
+mod k_best;
 mod tarjan;
 
 pub use check::Violation;
+pub use k_best::k_best_arborescences;
 
 /// A digraph with validated weights and a root, which is what a solve takes and what a
 /// claimed arborescence is checked against.
@@ -258,6 +319,17 @@ impl<'a, C: Cost + Copy> Instance<'a, C> {
         self.root
     }
 
+    /// Returns this instance with `weights` in place of its own, without the checks of
+    /// [`new`](Self::new). Each weight must be the instance's own or infinite, as in a
+    /// subproblem that forbids arcs, so those checks still hold.
+    fn with_weights<'b>(&self, weights: &'b [C]) -> Instance<'b, C>
+    where
+        'a: 'b,
+    {
+        debug_assert_eq!(weights.len(), self.weights.len());
+        Instance { weights, ..*self }
+    }
+
     /// Returns whether `edge` is an arc of the model: finite, no self-loop, and not
     /// entering the root.
     pub(crate) fn is_usable(&self, edge: EdgeId) -> bool {
@@ -298,7 +370,7 @@ impl<'a, C: Cost + Copy> Instance<'a, C> {
 
 /// Finds a minimum arborescence of `instance`, up to rounding on `f64` as the
 /// [module documentation](self#f64) says, or every node the root cannot reach.
-pub fn minimum_arborescence<C: Cost + Copy>(instance: &Instance<'_, C>) -> ArborescenceOutcome<C> {
+pub fn minimum_arborescence<C: Cost + Copy>(instance: &Instance<'_, C>) -> ArborescenceOutcome<Arborescence<C>> {
     let unreachable = instance.unreachable_nodes();
     if !unreachable.is_empty() {
         return ArborescenceOutcome::Infeasible { unreachable };
@@ -311,9 +383,10 @@ pub fn minimum_arborescence<C: Cost + Copy>(instance: &Instance<'_, C>) -> Arbor
 
 /// The result of a solve.
 #[derive(Debug, Clone, PartialEq)]
-pub enum ArborescenceOutcome<C> {
-    /// A minimum arborescence, up to rounding on `f64`.
-    Optimal(Arborescence<C>),
+pub enum ArborescenceOutcome<A> {
+    /// What the solve was asked for: a minimum arborescence or the k cheapest, up to
+    /// rounding on `f64`.
+    Optimal(A),
     /// The root cannot reach `unreachable`, which holds every such node in ascending
     /// order and is never empty.
     Infeasible { unreachable: Vec<NodeId> },
@@ -332,6 +405,15 @@ pub struct Arborescence<C> {
     pub duals: Duals<C>,
 }
 
+/// An arborescence with its weight and no certificate, as in a list of the k cheapest.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WeightedArborescence<C> {
+    /// The arborescence's edges, in ascending id order.
+    pub edges: Vec<EdgeId>,
+    /// The total weight of `edges`, summed in that order.
+    pub weight: C,
+}
+
 /// A laminar family of sets of nodes with a value each, offered as a certificate of a
 /// minimum arborescence. The [module documentation](self#checking) says what it can prove.
 ///
@@ -342,6 +424,30 @@ pub struct Arborescence<C> {
 pub struct Duals<C> {
     /// The sets, each after its members.
     pub sets: Vec<DualSet<C>>,
+}
+
+impl<C: Cost + Copy> Duals<C> {
+    /// Returns what the sets pay an arc from `tail` to `head`: the total value of those that
+    /// hold `head` and not `tail`. Every parent must have a higher id than its children.
+    ///
+    /// Two walks start at the two nodes. The one at the lower id cannot be at an ancestor of
+    /// the other, so it moves up, and a walk leaving a top set goes past the end. They meet at
+    /// the lowest set holding both, or past the end if there is none, and everything the
+    /// walk from `head` left on the way holds `head` and not `tail`.
+    fn paid(&self, tail: NodeId, head: NodeId) -> C {
+        let parent = |set: usize| self.sets[set].parent.unwrap_or(self.sets.len());
+        let (mut from, mut to) = (tail.index(), head.index());
+        let mut total = C::ZERO;
+        while from != to {
+            if from < to {
+                from = parent(from);
+            } else {
+                total = total.plus(self.sets[to].value);
+                to = parent(to);
+            }
+        }
+        total
+    }
 }
 
 /// One set of [`Duals`].

@@ -88,7 +88,7 @@ pub const MAX_TREEWIDTH_NODES: u32 = 16;
 pub const MAX_MINOR_NODES: u32 = 10;
 
 /// The most ways to choose an entering arc for every node that
-/// [`minimum_arborescence_weight`] agrees to try.
+/// [`minimum_arborescence_weight`] and [`k_best_arborescences`] agree to try.
 pub const MAX_ARBORESCENCE_CHOICES: u64 = 1 << 22;
 
 /// The ends of the candidate edges, with the nodes they touch numbered from zero.

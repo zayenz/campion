@@ -4,7 +4,7 @@ use std::mem;
 
 use campion_core::{Cost, Direction, SolutionChecker};
 
-use super::{DualSet, Duals, Instance};
+use super::{Duals, Instance};
 use crate::assignment::magnitude;
 use crate::spanning::checked_total;
 use crate::{EdgeId, NodeId, UnionFind};
@@ -156,35 +156,13 @@ impl<C: Cost + Copy> Instance<'_, C> {
     fn confirm_none_overpaid(&self, duals: &Duals<C>) -> Result<(), Violation> {
         let is_overpaid = |edge: &EdgeId| {
             let [tail, head] = self.graph.ends(*edge);
-            paid(&duals.sets, tail, head) > self.weights[edge.index()]
+            duals.paid(tail, head) > self.weights[edge.index()]
         };
         match self.usable_edges().find(is_overpaid) {
             Some(edge) => Err(Violation::Overpaid { edge }),
             None => Ok(()),
         }
     }
-}
-
-/// Returns the total value of the sets that hold `head` and not `tail`, in a forest whose
-/// parents have higher ids than their children.
-///
-/// Two walks start at the two nodes. The one at the lower id cannot be at an ancestor of
-/// the other, so it moves up, and a walk leaving a top set goes past the end. They meet at
-/// the lowest set holding both, or past the end if there is none, and everything the
-/// walk from `head` left on the way holds `head` and not `tail`.
-fn paid<C: Cost + Copy>(sets: &[DualSet<C>], tail: NodeId, head: NodeId) -> C {
-    let parent = |set: usize| sets[set].parent.unwrap_or(sets.len());
-    let (mut from, mut to) = (tail.index(), head.index());
-    let mut total = C::ZERO;
-    while from != to {
-        if from < to {
-            from = parent(from);
-        } else {
-            total = total.plus(sets[to].value);
-            to = parent(to);
-        }
-    }
-    total
 }
 
 /// The reason a claimed result does not hold for an [`Instance`].

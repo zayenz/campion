@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 104
-- Ready: 2
+- Ready: 1
 - Blocked: 2
-- Done: 100
+- Done: 101
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -93,7 +93,7 @@
 | [graph-082](tasks/082-enumerate-simple-cycles-by-johnson-s-algorithm.md) | Enumerate simple cycles by Johnson's algorithm | done | — |
 | [graph-083](tasks/083-add-a-greedy-feedback-arc-set.md) | Add a greedy feedback arc set | done | — |
 | [graph-084](tasks/084-add-k-best-spanning-trees.md) | Add k-best spanning trees | done | — |
-| [graph-085](tasks/085-add-k-best-arborescences.md) | Add k-best arborescences | ready | — |
+| [graph-085](tasks/085-add-k-best-arborescences.md) | Add k-best arborescences | done | — |
 | [graph-086](tasks/086-add-the-1-tree-and-wilson-s-random-spanning-tree.md) | Add the 1-tree and Wilson's random spanning tree | done | — |
 | [graph-087](tasks/087-add-lowest-common-ancestors-and-tree-isomorphism.md) | Add lowest common ancestors and tree isomorphism | done | — |
 | [graph-088](tasks/088-add-treewidth-lower-bounds.md) | Add the minor-min-width treewidth lower bound | done | graph-041, graph-044 |

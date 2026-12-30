@@ -332,6 +332,9 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`arborescence::k_best_arborescences`] lists the k cheapest arborescences in order of
+//! weight.
+//!
 //! [`dominators::dominator_tree`] finds the immediate dominator of every node that a root
 //! of a [`Digraph`] reaches, by Lengauer and Tarjan's algorithm, with a low-high order that
 //! [`dominators::Instance::check_low_high`] confirms in linear time without computing

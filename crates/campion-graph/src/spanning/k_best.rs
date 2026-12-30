@@ -182,7 +182,7 @@ fn cheapest_replacements(
 ///
 /// Dropping the rest is safe only when every entry is sure to yield a result that comes
 /// before those of all later entries, and `room` results are wanted.
-fn keep_least<T: PartialOrd>(queue: &mut VecDeque<T>, item: T, room: usize) {
+pub(crate) fn keep_least<T: PartialOrd>(queue: &mut VecDeque<T>, item: T, room: usize) {
     let position = queue.partition_point(|held| *held < item);
     if position < room {
         queue.insert(position, item);
