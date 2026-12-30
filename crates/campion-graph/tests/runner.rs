@@ -59,13 +59,14 @@ use campion_graph::formats::edge;
 use campion_graph::runner::{
     AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, BronKerbosch, BruteForce, Circulation, Dinic,
     EdgeIterator, Edmonds, FilterKruskal, GlobalCutFile, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin,
-    Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, MisraGries,
-    Murty, Prim, PushRelabel, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
+    Hierholzer, HopcroftKarp, KURATOWSKI_SUBDIVISION, Kruskal, LeftRight, LengauerTarjan, MaximumCardinalitySearch,
+    MinimumArborescence, MisraGries, Murty, Prim, PushRelabel, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng,
+    WeightedBlossom,
 };
 use campion_graph::spanning::Instance;
 use campion_graph::{
     ArcId, EdgeId, NodeId, SimpleGraph, arborescence, assignment, chordal, colouring, cut, cut_tree, degeneracy,
-    dominators, flow, generators, matching, scc, truss,
+    dominators, flow, generators, matching, planarity, scc, truss,
 };
 use campion_runner::{Adapter, CostValue, RecordedSolution, RunError, RunRecord, run};
 
@@ -1169,6 +1170,48 @@ fn maximum_cardinality_search_refuses_another_form_of_file() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-sp.dimacs");
 
     let error = run(&MaximumCardinalitySearch, &fixture, Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Read { .. }), "{error}");
+}
+
+/// The triangle of nodes 0, 1 and 3, whose edges 0 and 1 are parallel, lies beside node 2 with
+/// its self-loop, edge 2. The inside of the triangle, the loop and the parallel pair are a
+/// face each, and all share the outer face.
+#[test]
+fn left_right_records_the_rotation_and_the_faces_of_a_planar_graph() {
+    let record = run(&LeftRight, &fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.planarity");
+    assert_eq!(record.status, Status::Feasible);
+    assert_eq!(record.statistics.nodes, 0);
+    assert_eq!(record.evidence, None);
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(4));
+    // Node 0 has edges 0, 1 and 4, node 1 the parallel two the other way round and edge 3,
+    // node 2 its loop and node 3 edges 4 and 3.
+    assert_eq!(solution.certificate, [0, 3, 8, 2, 1, 7, 4, 5, 9, 6]);
+
+    let graph = LeftRight.read("dimacs", BYTES).unwrap();
+    let embedding = planarity::Embedding {
+        rotation: solution.certificate.iter().copied().map(ArcId::new).collect(),
+        face_count: 4,
+    };
+    assert_eq!(planarity::Instance::new(&graph).check_embedding(&embedding), Ok(()));
+}
+
+/// The command's test asserts the evidence's payload.
+#[test]
+fn left_right_records_a_graph_that_is_not_planar_as_infeasible_with_evidence() {
+    let record = run(&LeftRight, &named_fixture("kuratowski-edge.dimacs"), Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Infeasible);
+    assert_eq!(record.solution, None);
+    assert_eq!(record.evidence.unwrap().kind, KURATOWSKI_SUBDIVISION);
+}
+
+#[test]
+fn left_right_refuses_another_form_of_file() {
+    let error = run(&LeftRight, &named_fixture("tiny-sp.dimacs"), Limits::default()).unwrap_err();
 
     assert!(matches!(error, RunError::Read { .. }), "{error}");
 }

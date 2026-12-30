@@ -121,11 +121,12 @@ family evidence, and statistics
 ([ADR 0002](adr/0002-concrete-apis-and-a-uniform-runner.md)). Family evidence
 has an explicit kind and holds what `Status` and `Outcome` have no place for,
 such as the cut of an infeasible flow network or the flow and cycle that make
-one unbounded; its payload is kept only on request. The
-cost role is `objective` by default, and `summary` for an adapter whose cost
-condenses a result without an objective, such as a count; a summary record is
-never `optimal` and has no bound. Each family implements its adapter behind its
-`runner` feature. The runner opens and
+one unbounded. A family documents whether it always keeps the payload, as
+`graph.planarity` does with its Kuratowski subdivision, or only on request, as
+the flow adapters do. The cost role is `objective` by default, and `summary`
+for an adapter whose cost condenses a result without an objective, such as a
+count; a summary record is never `optimal` and has no bound. Each family
+implements its adapter behind its `runner` feature. The runner opens and
 decompresses input files (`.gz`, `.xz`, `.zst`) before handing the text to the
 family reader.
 

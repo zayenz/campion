@@ -7,8 +7,9 @@ use campion_graph::formats::min::{self, CostNetwork};
 use campion_graph::formats::{asn, cnf, sp};
 use campion_graph::generators::{
     GeneratorError, PlantedCirculation, PlantedTwoSat, RandomBipartite, directed_gnm, directed_random_walk,
-    fill_weights, gnm, grid_network, k_tree, partial_k_tree, planted_circulation, planted_two_sat, point_distances,
-    product_costs, random_bipartite, random_chordal, random_walk, ring_of_cliques, series_parallel,
+    fill_weights, gnm, grid_network, k_tree, partial_k_tree, planar_triangulation, planted_circulation,
+    planted_two_sat, point_distances, product_costs, random_bipartite, random_chordal, random_walk, ring_of_cliques,
+    series_parallel,
 };
 use campion_graph::{Digraph, Graph, NodeId};
 use serde::Deserialize;
@@ -501,6 +502,25 @@ impl GeneratedSeriesParallel {
     }
 }
 
+/// The seed and parameters of a [`planar_triangulation`] graph.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedPlanarTriangulation {
+    seed: u64,
+    nodes: u32,
+}
+
+impl GeneratedPlanarTriangulation {
+    /// Generates the graph and returns its file, as [`GeneratedKTree::generate`] does.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        unweighted_edge_file(self.graph())
+    }
+
+    pub(super) fn graph(&self) -> Result<Graph, GeneratorError> {
+        planar_triangulation(self.nodes, self.seed)
+    }
+}
+
 fn unweighted_edge_file(graph: Result<Graph, GeneratorError>) -> Result<Vec<u8>, String> {
     let graph = graph.map_err(|error| error.to_string())?;
     let mut file = Vec::new();
@@ -525,16 +545,17 @@ mod tests {
     use campion_graph::flow::{self, FlowOutcome, Selection};
     use campion_graph::formats::edge::WeightedGraph;
     use campion_graph::matching::{self, GeneralMatchingWorkspace, MatchingWorkspace, WeightedMatchingWorkspace};
+    use campion_graph::planarity::Embedding;
     use campion_graph::runner::{
         AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, BronKerbosch, Circulation, Dinic, EdgeIterator,
         Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp,
-        Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, MisraGries, Murty, Prim, PushRelabel,
-        ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
+        Kruskal, LeftRight, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, MisraGries, Murty, Prim,
+        PushRelabel, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
     };
     use campion_graph::spanning::Instance;
     use campion_graph::{
         ArcId, EdgeId, Graph, NodeId, SimpleGraph, UnionFind, chordal, colouring, degeneracy, dominators,
-        edge_colouring, scc, tree_decomposition, triangles, truss, two_colour,
+        edge_colouring, planarity, scc, tree_decomposition, triangles, truss, two_colour,
     };
     use campion_runner::{Adapter, CostValue, run};
 
@@ -544,7 +565,7 @@ mod tests {
     use crate::manifest::{Manifest, Source};
 
     #[test]
-    fn treewidth_generators_are_sources() {
+    fn treewidth_and_planar_generators_are_sources() {
         let manifest = r#"
             solver = "s"
             time_limit_seconds = 1
@@ -564,6 +585,10 @@ mod tests {
             name = "series-parallel.dimacs"
             sha256 = "DIGEST"
             source.series_parallel = { seed = 1, nodes = 8 }
+            [[instance]]
+            name = "triangulation.dimacs"
+            sha256 = "DIGEST"
+            source.planar_triangulation = { seed = 1, nodes = 8 }
         "#
         .replace("DIGEST", DIGEST);
         let file_of = |graph: Graph| {
@@ -576,6 +601,7 @@ mod tests {
             file_of(partial_k_tree(8, 2, 5, 1).unwrap()),
             file_of(random_chordal(8, 3, 1).unwrap()),
             file_of(series_parallel(8, 1).unwrap()),
+            file_of(planar_triangulation(8, 1).unwrap()),
         ];
 
         let manifest: Manifest = toml::from_str(&manifest).unwrap();
@@ -587,6 +613,7 @@ mod tests {
                 Source::PartialKTree(generator) => generator.generate(),
                 Source::RandomChordal(generator) => generator.generate(),
                 Source::SeriesParallel(generator) => generator.generate(),
+                Source::PlanarTriangulation(generator) => generator.generate(),
                 other => panic!("unexpected source {other:?}"),
             })
             .collect::<Result<_, _>>()
@@ -1476,6 +1503,62 @@ mod tests {
                     oracle_checks += 1;
                 }
                 Err(BruteForceError::TooManyEulerEdges { .. }) => {}
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_planarity_manifest_holds_checked_results() {
+        let name = "graph-planarity";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, LeftRight.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&LeftRight, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.disagreement(&record), None, "{}", entry.name);
+
+            // The checksum ties this graph to the file, and it saves reading a large
+            // file a second time.
+            let graph = match &entry.source {
+                Source::PlanarTriangulation(generator) => generator.graph().unwrap(),
+                Source::SeriesParallel(generator) => generator.graph().unwrap(),
+                _ => panic!("{} is not generated", entry.name),
+            };
+            let solution = record.solution.unwrap();
+            // Euler's formula for a connected planar graph.
+            let face_count = graph.edge_count() + 2 - graph.node_count();
+            assert_eq!(
+                solution.cost,
+                CostValue::Integer(i128::from(face_count)),
+                "{}",
+                entry.name
+            );
+            let embedding = Embedding {
+                rotation: solution.certificate.iter().copied().map(ArcId::new).collect(),
+                face_count,
+            };
+            assert_eq!(
+                planarity::Instance::new(&graph).check_embedding(&embedding),
+                Ok(()),
+                "{}",
+                entry.name
+            );
+
+            match brute_force::is_planar(&graph) {
+                Ok(is_planar) => {
+                    assert!(is_planar, "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyMinorNodes { .. }) => {}
                 Err(error) => panic!("{}: {error}", entry.name),
             }
         }

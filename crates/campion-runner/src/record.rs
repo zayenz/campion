@@ -121,12 +121,14 @@ pub enum CostRole {
 ///   `{ "kind": "unbounded_cycle", "payload": null }`. The `kind`, a string
 ///   that the family names and documents, says what the evidence shows. The
 ///   `payload` is the evidence itself, in the form the family documents for
-///   that kind, or `null` when the run was not asked to keep it, so that a
-///   default record stays small and still says what the run proved. The flow
-///   adapters of `campion-flow` have the kinds `infeasible_cut`, beside the
-///   status `infeasible`, and `unbounded_cycle`, beside the status `unknown`,
+///   that kind, or `null` when the adapter keeps it only on request and the
+///   run did not ask, so that a default record stays small and still says
+///   what the run proved. The flow adapters of `campion-flow` keep it on
+///   request. They have the kinds `infeasible_cut`, beside the status
+///   `infeasible`, and `unbounded_cycle`, beside the status `unknown`,
 ///   because an unbounded network has no optimum and the status has no case
-///   for it.
+///   for it. The planarity adapter of `campion-graph` always keeps it, with
+///   the kind `kuratowski_subdivision` beside the status `infeasible`.
 /// - `statistics` has the search `nodes` visited and `elapsed_seconds`, the
 ///   wall-clock time of the solve alone.
 /// - `trace` is the anytime progress of the solve, or `null` when the adapter

@@ -9,7 +9,7 @@ use campion_graph::formats::pace_td::{self, GraphDecomposition};
 use campion_graph::runner::{
     AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, BronKerbosch, Circulation, Dinic, EdgeIterator,
     Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp, Kruskal,
-    LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, MisraGries, Murty, Prim, PushRelabel,
+    LeftRight, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, MisraGries, Murty, Prim, PushRelabel,
     ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_graph::{NodeId, Ratio, SimpleGraph, triangles};
@@ -100,6 +100,10 @@ pub(crate) enum Command {
     /// maximum clique if it is
     #[command(after_help = EXIT_CODES)]
     Chordal(UnweightedArgs),
+    /// Decide whether a graph is planar, and find the order of the edges around each node of
+    /// a drawing without crossings, or a subdivision of K5 or K3,3
+    #[command(after_help = EXIT_CODES)]
+    Planarity(UnweightedArgs),
     /// Build a tree decomposition from a greedy elimination order, with the larger of the
     /// degeneracy and the minor-min-width bound as a lower bound on the treewidth
     #[command(after_help = EXIT_CODES)]
@@ -178,6 +182,7 @@ pub(crate) fn run(command: Command) -> ExitCode {
         Command::MaximalCliques(args) => solve(&BronKerbosch, &args.instance, args.json),
         Command::EdgeColouring(args) => solve(&MisraGries, &args.instance, args.json),
         Command::Chordal(args) => solve(&MaximumCardinalitySearch, &args.instance, args.json),
+        Command::Planarity(args) => solve(&LeftRight, &args.instance, args.json),
         Command::TreeDecomposition(args) => {
             let heuristic = match args.algorithm {
                 TreeDecompositionAlgorithm::MinFill => GreedyElimination::MinFill,

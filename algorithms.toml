@@ -409,6 +409,13 @@ maturity = "preview"
 source = "Tarjan and Yannakakis, Simple linear-time algorithms to test chordality of graphs, test acyclicity of hypergraphs, and selectively reduce acyclic hypergraphs, 1984"
 
 [[algorithm]]
+id = "graph.planarity"
+family = "graph"
+module = "campion_graph::planarity"
+maturity = "experimental"
+source = "Brandes, The left-right planarity test, 2009, after de Fraysseix and Rosenstiehl"
+
+[[algorithm]]
 id = "graph.min_fill"
 family = "graph"
 module = "campion_graph::tree_decomposition"

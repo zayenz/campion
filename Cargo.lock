@@ -297,6 +297,7 @@ dependencies = [
  "campion-testkit",
  "gecode-iris",
  "proptest",
+ "serde_json",
 ]
 
 [[package]]

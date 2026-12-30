@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use campion_graph::generators::{
     GeneratorError, RandomBipartite, barabasi_albert, complete, cube, cycle, directed_gnm, dodecahedron, fill_weights,
     gnm, grid, grid_digraph, grid_network, havel_hakimi, heawood, icosahedron, k_tree, octahedron, partial_k_tree,
-    path, petersen, point_distances, product_costs, random_bipartite, random_chordal, random_dag, random_regular,
-    random_tree, ring_of_cliques, rooted_gnm, series_parallel, star, tetrahedron,
+    path, petersen, planar_triangulation, point_distances, product_costs, random_bipartite, random_chordal, random_dag,
+    random_regular, random_tree, ring_of_cliques, rooted_gnm, series_parallel, star, tetrahedron,
 };
 use campion_graph::{Digraph, Graph, NodeId, bfs, components, directed_bfs, two_colour};
 use campion_testkit::property_config;
@@ -815,6 +815,60 @@ fn treewidth_families_follow_their_seed() {
     assert_ne!(series_parallel(30, 1).unwrap(), series_parallel(30, 2).unwrap());
 }
 
+#[test]
+fn a_planar_triangulation_places_each_node_in_a_face() {
+    assert_eq!(pairs_of(&planar_triangulation(3, 1).unwrap()), [(0, 1), (0, 2), (1, 2)]);
+    // Node 3 takes one of the faces 0 1 2, node 4 the face 1 2 3 that this makes, and
+    // node 5 the other face 0 1 2.
+    assert_eq!(
+        pairs_of(&planar_triangulation(6, 1).unwrap()),
+        [
+            (0, 1),
+            (0, 2),
+            (1, 2),
+            (0, 3),
+            (1, 3),
+            (2, 3),
+            (1, 4),
+            (2, 4),
+            (3, 4),
+            (0, 5),
+            (1, 5),
+            (2, 5)
+        ]
+    );
+}
+
+#[test]
+fn a_planar_triangulation_follows_its_seed() {
+    assert_eq!(
+        planar_triangulation(30, 1).unwrap(),
+        planar_triangulation(30, 1).unwrap()
+    );
+    assert_ne!(
+        planar_triangulation(30, 1).unwrap(),
+        planar_triangulation(30, 2).unwrap()
+    );
+}
+
+#[test]
+fn a_planar_triangulation_refuses_sizes_it_cannot_have() {
+    assert_eq!(
+        planar_triangulation(2, 1).unwrap_err(),
+        GeneratorError::TooFewNodes {
+            requested: 2,
+            minimum: 3
+        }
+    );
+    assert_eq!(
+        planar_triangulation(u32::MAX, 1).unwrap_err(),
+        GeneratorError::TooManyEdges {
+            requested: 3 * u64::from(u32::MAX) - 6,
+            limit: EDGE_LIMIT
+        }
+    );
+}
+
 fn nodes_and_width() -> impl Strategy<Value = (u32, u32)> {
     (0..6_u32).prop_flat_map(|width| (width + 1..width + 30, Just(width)))
 }
@@ -878,6 +932,24 @@ proptest! {
 
         prop_assert!(is_simple(&graph));
         prop_assert_eq!(reduce_series_parallel(&graph), BTreeSet::from([(0, 1)]));
+    }
+
+    /// Taking out the latest node must leave the triangulation without it, so each node
+    /// has exactly three earlier neighbours, and they must be joined to each other.
+    #[test]
+    fn a_planar_triangulation_deletes_down_to_its_first_triangle(nodes in 3..60_u32, seed: u64) {
+        let graph = planar_triangulation(nodes, seed).unwrap();
+        let mut adjacency = adjacency(&graph);
+
+        prop_assert!(is_simple(&graph));
+        prop_assert_eq!(graph.edge_count(), 3 * nodes - 6);
+        for node in (3..nodes).rev() {
+            prop_assert_eq!(adjacency[&node].len(), 3);
+            prop_assert!(is_simplicial(&adjacency, node));
+            for neighbour in adjacency.remove(&node).unwrap() {
+                adjacency.get_mut(&neighbour).unwrap().remove(&node);
+            }
+        }
     }
 }
 

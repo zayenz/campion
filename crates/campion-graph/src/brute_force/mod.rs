@@ -32,6 +32,7 @@ mod forests;
 mod matchings;
 mod measures;
 mod parameters;
+mod planarity;
 mod satisfiability;
 mod trails;
 
@@ -43,6 +44,7 @@ pub use forests::*;
 pub use matchings::*;
 pub use measures::*;
 pub use parameters::*;
+pub use planarity::*;
 pub use satisfiability::*;
 pub use trails::*;
 
@@ -81,6 +83,9 @@ pub const MAX_INDUCED_NODES: u32 = 16;
 
 /// The most nodes that [`treewidth`] agrees to enumerate the subsets of.
 pub const MAX_TREEWIDTH_NODES: u32 = 16;
+
+/// The most nodes that [`is_planar`] agrees to try the contractions of.
+pub const MAX_MINOR_NODES: u32 = 10;
 
 /// The most ways to choose an entering arc for every node that
 /// [`minimum_arborescence_weight`] agrees to try.
@@ -161,6 +166,8 @@ pub enum BruteForceError {
     TooManyInducedNodes { nodes: u32 },
     /// A graph has more than [`MAX_TREEWIDTH_NODES`] nodes.
     TooManyTreewidthNodes { nodes: u32 },
+    /// A graph has more than [`MAX_MINOR_NODES`] nodes.
+    TooManyMinorNodes { nodes: u32 },
     /// A formula has more than [`MAX_SATISFIABILITY_VARIABLES`] variables.
     TooManyVariables { variables: u32 },
     /// A graph has more than [`MAX_EULER_EDGES`] edges.
@@ -226,6 +233,9 @@ impl Display for BruteForceError {
             Self::TooManyTreewidthNodes { nodes } => {
                 write!(formatter, "{nodes} nodes exceed the limit of {MAX_TREEWIDTH_NODES}")
             }
+            Self::TooManyMinorNodes { nodes } => {
+                write!(formatter, "{nodes} nodes exceed the limit of {MAX_MINOR_NODES}")
+            }
             Self::TooManyVariables { variables } => {
                 write!(
                     formatter,
@@ -257,6 +267,7 @@ impl Error for BruteForceError {
             | Self::TooManyChromaticIndexEdges { .. }
             | Self::TooManyInducedNodes { .. }
             | Self::TooManyTreewidthNodes { .. }
+            | Self::TooManyMinorNodes { .. }
             | Self::TooManyVariables { .. }
             | Self::TooManyEulerEdges { .. }
             | Self::TooManyFlows { .. } => None,

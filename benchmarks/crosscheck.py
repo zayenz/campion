@@ -130,6 +130,12 @@ the whole graph to be connected, so nodes without edges are dropped first. It al
 Campion's trail, which must take each edge once, forward on a digraph, each arc starting
 where the one before ends.
 
+For `graph.planarity` it runs `campion graph planarity` and compares the verdict with
+NetworkX's `check_planarity` on the simple graph, and the recorded cost, the face count, with
+Euler's formula, edges - nodes + components + 1, which counts parallel edges and self-loops.
+It also reads the certificate, the arcs around each node, as a NetworkX `PlanarEmbedding` of
+the simple graph, whose `check_structure` must accept it.
+
 For `graph.circulation` it runs `campion graph circulation`, reads the `p min` file with
 Iris and campion-graph's own reader spec, and compares whether a flow exists with whether
 NetworkX's `network_simplex` finds one at zero cost once the lower bounds are moved into
@@ -943,6 +949,40 @@ def walked_nodes(path: Path, arcs: list[int]) -> list[int] | None:
     return [steps[0][0], *(head for _, head in steps)] if steps else []
 
 
+def euler_face_count(path: Path) -> int:
+    """Returns the number of faces of a planar drawing of the file's multigraph in which the
+    components share the outer face, by Euler's formula."""
+    _, nodes, ends = multigraph_ends(path)
+    return len(ends) - nodes + nx.number_connected_components(unweighted_simple_graph(path)) + 1
+
+
+def is_planar_embedding(path: Path, rotation: list[int]) -> bool:
+    """Returns whether `rotation` holds each arc of the file once, those that leave node 1
+    first, then node 2 and so on, and NetworkX accepts the order of each node's neighbours as
+    a planar embedding of the simple graph, which keeps the first of parallel edges. Arc 2e
+    runs along edge e and arc 2e + 1 back."""
+    _, nodes, ends = multigraph_ends(path)
+    if sorted(rotation) != list(range(2 * len(ends))):
+        return False
+    arcs = [(ends[arc // 2] if arc % 2 == 0 else ends[arc // 2][::-1]) for arc in rotation]
+    if any(tail > next_tail for (tail, _), (next_tail, _) in pairwise(arcs)):
+        return False
+    first_edges: dict[frozenset[int], int] = {}
+    for edge, pair in enumerate(ends):
+        first_edges.setdefault(frozenset(pair), edge)
+    neighbours: dict[int, list[int]] = {node: [] for node in range(1, nodes + 1)}
+    for arc, (tail, head) in zip(rotation, arcs, strict=True):
+        if tail != head and first_edges[frozenset((tail, head))] == arc // 2:
+            neighbours[tail].append(head)
+    embedding = nx.PlanarEmbedding()
+    embedding.set_data(neighbours)
+    try:
+        embedding.check_structure()
+    except nx.NetworkXException:
+        return False
+    return True
+
+
 @dataclass(frozen=True)
 class PageRankRun:
     """One way to run `campion network pagerank`: alpha, whether dangling nodes send
@@ -1518,6 +1558,12 @@ def checks(binary: str, solver: str, path: Path, options: dict[str, Any]) -> Ite
             is_chordal, clique_number = chordal(path)
             yield "chordal", record["status"] == "optimal", is_chordal
             yield "clique number", cost(record), clique_number
+        case "graph.planarity":
+            record = campion(binary, "planarity", path)
+            yield "planar", record["solution"] is not None, nx.check_planarity(unweighted_simple_graph(path))[0]
+            if record["solution"]:
+                yield "faces", cost(record), euler_face_count(path)
+                yield "valid embedding", is_planar_embedding(path, certificate(record)), True
         case "graph.min_fill" | "graph.min_degree":
             heuristic = solver.removeprefix("graph.").replace("_", "-")
             record = campion(binary, "tree-decomposition", path, "--algorithm", heuristic)

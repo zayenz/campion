@@ -74,6 +74,7 @@ impl Cache {
                 Source::PartialKTree(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::RandomChordal(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::SeriesParallel(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::PlanarTriangulation(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::Netgen(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::Gridgen(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::Goto(generator) => materialise(generator.generate(), &entry.name, part),

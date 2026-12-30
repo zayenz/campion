@@ -1,0 +1,50 @@
+# Generated planar graphs for the left-right planarity test, `campion graph planarity`.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format. Each instance is planar by
+# construction and connected: a random planar triangulation, which places each node inside a
+# face, or a random series-parallel graph.
+#
+# The recorded cost is the number of faces of the drawing. It is a summary, so every known
+# value is a regression value. By Euler's formula a connected planar graph with n nodes and
+# m edges has m - n + 2 faces however it is drawn, which is 2n - 4 for a triangulation. The
+# solver counts the faces by walking round them, so a wrong embedding changes the cost. The
+# first graph is small enough for the oracle over contractions,
+# campion_graph::brute_force::is_planar, to confirm that it is planar. The manifest test
+# checks every embedding with campion_graph::planarity::Instance::check_embedding.
+#
+# A graph that is not planar records infeasible, which a regression value treats as a change,
+# so the manifest holds planar graphs only. Every weight is zero, because the solver ignores
+# weights. Each sha256 pins its generator and the output of the `p edge` writer. A change to
+# either must update this file in the same commit, and earlier results are then not
+# comparable. The recorded run belongs to the task that promotes planarity.
+
+solver = "graph.planarity"
+time_limit_seconds = 60
+
+[[instance]]
+name = "triangulation-10-1.dimacs"
+sha256 = "a6ab61e7cf38ee0ffc16bcbbc10d856a108aa162b7f6fe318e85bd77935a84da"
+known = { regression = "16" }
+
+[instance.source.planar_triangulation]
+seed = 1
+nodes = 10
+
+[[instance]]
+name = "series-parallel-2000-1.dimacs"
+sha256 = "a0c48156350bf0d653a9b3c4873fd7708d9d2322d19e0bbaae7ba9fc5b0cab00"
+known = { regression = "989" }
+
+[instance.source.series_parallel]
+seed = 1
+nodes = 2000
+
+[[instance]]
+name = "triangulation-20000-1.dimacs"
+sha256 = "78bd05fda2facf9b6a09cefc1094c54de9370e12ea6cd8ef39fc8f517264c34b"
+known = { regression = "39996" }
+
+[instance.source.planar_triangulation]
+seed = 1
+nodes = 20000

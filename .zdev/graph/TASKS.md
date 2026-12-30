@@ -4,8 +4,8 @@
 
 - Total: 104
 - Ready: 2
-- Blocked: 3
-- Done: 99
+- Blocked: 2
+- Done: 100
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -80,7 +80,7 @@
 | [graph-069](tasks/069-promote-bottleneck-and-k-best-assignment-to-preview.md) | Promote bottleneck and k-best assignment to preview | done | graph-066, graph-067, graph-068 |
 | [graph-070](tasks/070-reach-the-assignment-extensions-from-python.md) | Reach the assignment extensions from Python | done | graph-069 |
 | [graph-071](tasks/071-reach-the-assignment-extensions-from-c.md) | Reach the assignment extensions from C++ | done | graph-069 |
-| [graph-072](tasks/072-test-planarity-with-an-embedding-or-a-kuratowski-witness.md) | Test planarity with an embedding or a Kuratowski witness | ready | graph-037 |
+| [graph-072](tasks/072-test-planarity-with-an-embedding-or-a-kuratowski-witness.md) | Test planarity with an embedding or a Kuratowski witness | done | graph-037 |
 | [graph-073](tasks/073-enumerate-maximal-cliques.md) | Enumerate maximal cliques | done | graph-041 |
 | [graph-074](tasks/074-add-colour-refinement.md) | Add colour refinement | done | — |
 | [graph-075](tasks/075-add-edge-colouring.md) | Add edge colouring | done | — |
@@ -110,6 +110,6 @@
 | [graph-099](tasks/099-measure-graph-preparation-against-the-work-of-degeneracy-tri.md) | Measure graph preparation against the work of degeneracy, triangles and k-truss | done | — |
 | [graph-100](tasks/100-record-in-adr-0014-that-assignment-and-matching-stay-in-camp.md) | Record in ADR 0014 that assignment and matching stay in campion-graph | done | — |
 | [graph-101](tasks/101-revisit-parked-graph-tasks.md) | Revisit parked graph tasks | done | — |
-| [graph-102](tasks/102-promote-planarity-and-edge-colouring-to-preview.md) | Promote planarity and edge colouring to preview | blocked | graph-072, graph-075 |
+| [graph-102](tasks/102-promote-planarity-and-edge-colouring-to-preview.md) | Promote planarity and edge colouring to preview | ready | graph-072, graph-075 |
 | [graph-103](tasks/103-reach-planarity-and-edge-colouring-from-python.md) | Reach planarity and edge colouring from Python | blocked | graph-102 |
 | [graph-104](tasks/104-reach-planarity-and-edge-colouring-from-c.md) | Reach planarity and edge colouring from C++ | blocked | graph-102 |

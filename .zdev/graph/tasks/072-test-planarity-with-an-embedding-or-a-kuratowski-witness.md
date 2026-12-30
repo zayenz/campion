@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-072"
 key = "planarity"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "low"
@@ -23,14 +23,25 @@ Stage G12 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11). 
 
 ## Done when
 
-- [ ] An independent checker confirms an embedding by Euler's formula and a Kuratowski subdivision by its structure, and refuses deliberately wrong ones.
-- [ ] The verdict agrees with a brute-force oracle on small generated graphs, and grids, trees and K5 or K3,3 subdivisions get the expected verdicts.
-- [ ] A path of a million nodes runs without overflowing the stack.
-- [ ] A property test shows that permuting the input edges leaves the verdict unchanged.
-- [ ] `campion graph planarity` works on a `p edge` file. An adapter, a command, a manifest of its own, a documentation page and a `benchmarks/crosscheck.py` case exist.
+- [x] An independent checker confirms an embedding by Euler's formula and a Kuratowski subdivision by its structure, and refuses deliberately wrong ones.
+- [x] The verdict agrees with a brute-force oracle on small generated graphs, and grids, trees and K5 or K3,3 subdivisions get the expected verdicts.
+- [x] A path of a million nodes runs without overflowing the stack.
+- [x] A property test shows that permuting the input edges leaves the verdict unchanged.
+- [x] `campion graph planarity` works on a `p edge` file. An adapter, a command, a manifest of its own, a documentation page and a `benchmarks/crosscheck.py` case exist.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/graph-planarity.toml`; a dirty-checkout warning is expected here.
 - Run `just crosscheck`.
+
+## Result
+
+graph.planarity tests planarity by the left-right algorithm without recursion. A planar graph gets an embedding with its face count and any other a K5 or K3,3 subdivision, kept in the run record's evidence; separate checkers verify both.
+
+Validation:
+
+- Independent review: 18,000 random graphs agreed with NetworkX and 89,652 claims with a separate checker; its one required correction, the documented contract for evidence payloads, was made as the reviewer specified
+- just rust exit 0 on the reviewed head, 4,680 tests
+- After the rebase and the documentation correction: workspace clippy, docs with -D warnings, campion-graph and campion-runner tests
+- just bench benchmarks/graph-planarity.toml exit 0; planarity crosscheck 0 mismatches

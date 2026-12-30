@@ -285,8 +285,9 @@ comes first, then finishing what is built, then the rest of the toolbox.
   because `Cost::plus` saturates. `Optimal` means the best value for the
   problem's direction.
 - **Witnesses.** Library results carry witnesses, such as a negative cycle or a
-  Gallai-Edmonds set. The run record's schema does not change, so an adapter
-  reports only `Infeasible`.
+  Gallai-Edmonds set. An adapter reports `Infeasible` without its witness, except
+  `graph.planarity`, which keeps the Kuratowski subdivision under the run record's
+  `evidence` (graph-072).
 - **Command line.** `campion graph <problem> <file>`, with `--algorithm` where a
   problem has several, and `--json` as in `campion pbqp solve`. Integer costs. A
   root or source defaults to the first node, and `--root` or `--source` sets it,

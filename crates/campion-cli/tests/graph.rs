@@ -7,7 +7,8 @@
 //! `campion graph euler`, `campion graph circulation`, `campion graph statistics`,
 //! `campion graph degeneracy`,
 //! `campion graph colouring`, `campion graph triangles`, `campion graph k-truss`,
-//! `campion graph maximal-cliques`, `campion graph edge-colouring`, `campion graph chordal` and `campion graph tree-decomposition` on instance files.
+//! `campion graph maximal-cliques`, `campion graph edge-colouring`, `campion graph chordal`,
+//! `campion graph planarity` and `campion graph tree-decomposition` on instance files.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -132,6 +133,14 @@ fn edge_colouring(instance: &Path, options: &[&str]) -> Output {
 
 fn chordal(instance: &Path, options: &[&str]) -> Output {
     graph_command("chordal", instance, options)
+}
+
+fn planarity(instance: &str, options: &[&str]) -> Output {
+    graph_command(
+        "planarity",
+        &fixture(&format!("../campion-graph/tests/fixtures/{instance}")),
+        options,
+    )
 }
 
 fn tree_decomposition(instance: &Path, options: &[&str]) -> Output {
@@ -1087,6 +1096,58 @@ fn a_chordal_json_option_prints_the_run_record() {
 #[test]
 fn chordal_refuses_a_file_of_another_form() {
     let output = chordal(&fixture("../campion-graph/tests/fixtures/tiny-sp.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot read"), "{error}");
+}
+
+/// `tiny-edge.dimacs` is a triangle of nodes 0, 1 and 3, through a parallel edge, and node 2
+/// with a self-loop. The assignment holds the arcs around each node, three around node 0.
+#[test]
+fn planarity_prints_the_faces_and_the_arcs_around_each_node() {
+    let output = planarity("tiny-edge.dimacs", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Feasible\nsummary: 4\nassignment: 0 3 8 2 1 7 4 5 9 6\n"
+    );
+}
+
+#[test]
+fn a_graph_that_is_not_planar_exits_as_infeasible() {
+    let output = planarity("kuratowski-edge.dimacs", &[]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Infeasible\nevidence: kuratowski_subdivision\n"
+    );
+}
+
+/// The last two edges of the file are a parallel one and one to a node of degree one, and
+/// every other edge is on a path between two of nodes 1 to 6.
+#[test]
+fn a_planarity_json_option_prints_the_record_with_the_subdivision() {
+    let output = planarity("kuratowski-edge.dimacs", &["--json"]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.planarity");
+    assert_eq!(record["status"], "infeasible");
+    assert_eq!(
+        record["evidence"],
+        json!({
+            "kind": "kuratowski_subdivision",
+            "payload": { "graph": "K3,3", "edges": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] }
+        })
+    );
+}
+
+#[test]
+fn planarity_refuses_a_file_of_another_form() {
+    let output = planarity("tiny-sp.dimacs", &[]);
 
     assert_eq!(output.status.code(), Some(ERROR_EXIT));
     let error = text(&output.stderr);

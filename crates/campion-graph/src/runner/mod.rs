@@ -13,7 +13,7 @@
 //!
 //! The adapters read DIMACS files, whatever the file's extension: `p edge` for the
 //! forests, the matchings, [`StoerWagner`], [`Gusfield`], [`BatageljZaversnik`] and
-//! [`GreedyColouring`], [`EdgeIterator`] and [`MaximumCardinalitySearch`], `p asn` for
+//! [`GreedyColouring`], [`EdgeIterator`], [`MaximumCardinalitySearch`] and [`LeftRight`], `p asn` for
 //! [`ShortestAugmentingPath`], [`BottleneckThreshold`] and [`Murty`], `p max` for [`Dinic`] and [`PushRelabel`] and `p sp` for [`Tarjan`],
 //! [`MinimumArborescence`] and [`LengauerTarjan`], [`Hierholzer`] reads `p edge` files as
 //! graphs and `p sp` files as digraphs, ignoring their weights, [`HaoOrlin`] reads `p sp`
@@ -51,7 +51,9 @@
 //! traversing edge `e` from its first end to its second and arc `2e + 1` back, counting
 //! edges from zero, [`Circulation`], whose certificate is the flow on each edge,
 //! [`MaximumCardinalitySearch`], whose certificate holds a perfect elimination
-//! order and then the nodes of a maximum clique, counting nodes from zero, and
+//! order and then the nodes of a maximum clique, counting nodes from zero, [`LeftRight`],
+//! whose certificate holds the arcs that leave each node in clockwise order, node after
+//! node, as [`Embedding::rotation`](crate::planarity::Embedding::rotation) does, and
 //! [`GreedyElimination`], whose certificate is the elimination order, counting nodes from
 //! zero, and [`Murty`], whose certificate lists each assignment in order of cost, as its
 //! number of edges and then its edge ids, so the assignments 0 2 and 1 2 give 2 0 2 2 1 2.
@@ -97,7 +99,8 @@
 //! is not bipartite is an error, which the runner reports as a failed solve.
 //! [`MaximumCardinalitySearch`] reports the
 //! size of the largest clique of a chordal graph, which the problem maximises, and
-//! ignores weights too. [`GreedyElimination`] reports the width of its tree
+//! ignores weights too. [`LeftRight`] reports the number of faces of a planar graph's
+//! drawing, as a summary, and ignores weights too. [`GreedyElimination`] reports the width of its tree
 //! decomposition, which the problem minimises, and ignores weights too.
 //! [`MinimumArborescence`] reports the arborescence's weight, and an arc with an infinite
 //! cost is absent. Weights out of [range](crate::arborescence#range) and a root the file
@@ -134,18 +137,21 @@
 //! exists, [`Dinic`] and [`PushRelabel`] when a path of infinite arcs joins the terminals, and [`StoerWagner`]
 //! when infinite edges connect all the nodes, [`HaoOrlin`] when infinite arcs lead from
 //! every node to every other, [`MinimumArborescence`] when the root
-//! cannot reach a node, [`MaximumCardinalitySearch`] when the graph is not chordal, and
+//! cannot reach a node, [`MaximumCardinalitySearch`] when the graph is not chordal,
+//! [`LeftRight`] when the graph is not planar, and
 //! [`AspvallPlassTarjan`] when the formula is unsatisfiable, [`Hierholzer`] when no
 //! Euler trail exists, and [`Circulation`] when no flow meets the bounds and supplies.
-//! The run record has no place for the Hall violator, the barrier, the path, the infinite
+//! [`LeftRight`] keeps its proof, a subdivision of K5 or K3,3, in the record's `evidence`,
+//! with the kind [`KURATOWSKI_SUBDIVISION`]. The other adapters leave out the Hall violator, the barrier, the path, the infinite
 //! edges, the unreachable nodes, the duals, the chordless cycle, the cycle of
-//! implications, the Euler obstruction or the circulation's barrier, which the library
+//! implications, the Euler obstruction and the circulation's barrier, which the library
 //! returns. None counts search nodes, so `statistics.nodes` is zero.
 //!
 //! The adapters whose cost is a summary or the constant 0 declare the
 //! [`CostRole::Summary`](campion_runner::CostRole::Summary) role: [`Murty`], [`Gusfield`],
 //! [`Tarjan`], [`LengauerTarjan`], [`BatageljZaversnik`], [`EdgeIterator`], [`WangCheng`],
-//! [`BronKerbosch`], [`AspvallPlassTarjan`], [`Hierholzer`] and [`Circulation`]. Their
+//! [`BronKerbosch`], [`AspvallPlassTarjan`], [`Hierholzer`], [`Circulation`] and
+//! [`LeftRight`]. Their
 //! records show an optimal outcome as feasible, without a bound, and an infeasible one as
 //! infeasible.
 
@@ -165,6 +171,7 @@ mod forests;
 mod matchings;
 mod measures;
 mod parameters;
+mod planarity;
 mod satisfiability;
 mod trails;
 
@@ -175,6 +182,7 @@ pub use forests::*;
 pub use matchings::*;
 pub use measures::*;
 pub use parameters::*;
+pub use planarity::*;
 pub use satisfiability::*;
 pub use trails::*;
 
@@ -204,6 +212,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "graph.maximal_cliques",
     "graph.edge_colouring",
     "graph.chordal",
+    "graph.planarity",
     "graph.min_fill",
     "graph.min_degree",
     "graph.arborescence",

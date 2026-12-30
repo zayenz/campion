@@ -326,7 +326,7 @@ fn is_connected(adjacent: &[u32], set: u32) -> bool {
 /// Returns per node a mask in which bit `b` says that the node and node `b` are joined,
 /// for a graph of at most 32 nodes. A self-loop sets no bit, and a parallel edge sets one
 /// bit twice.
-fn adjacency_masks(graph: &Graph) -> Vec<u32> {
+pub(super) fn adjacency_masks(graph: &Graph) -> Vec<u32> {
     let mut adjacent = vec![0_u32; graph.node_count() as usize];
     for &[first, second] in graph.edges() {
         if first != second {

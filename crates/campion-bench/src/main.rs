@@ -37,7 +37,7 @@ use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
 use campion_graph::runner::{
     AspvallPlassTarjan, BatageljZaversnik, BottleneckThreshold, BronKerbosch, Circulation, Dinic, EdgeIterator,
     Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp, Kruskal,
-    LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, MisraGries, Murty, Prim, PushRelabel,
+    LeftRight, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, MisraGries, Murty, Prim, PushRelabel,
     ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_machine_scheduling::runner::{
@@ -229,6 +229,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "graph.maximal_cliques" => run_fixed(BronKerbosch, &manifest, &cache, out),
         "graph.edge_colouring" => run_fixed(MisraGries, &manifest, &cache, out),
         "graph.chordal" => run_fixed(MaximumCardinalitySearch, &manifest, &cache, out),
+        "graph.planarity" => run_fixed(LeftRight, &manifest, &cache, out),
         "graph.min_fill" => run_fixed(GreedyElimination::MinFill, &manifest, &cache, out),
         "graph.min_degree" => run_fixed(GreedyElimination::MinDegree, &manifest, &cache, out),
         "path-search.dijkstra" => run_fixed(Dijkstra::default(), &manifest, &cache, out),

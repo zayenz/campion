@@ -12,12 +12,14 @@
 //! two nodes, but no parallel ones. A
 //! request that no graph can satisfy is a
 //! [`GeneratorError`]. Zero nodes give an empty graph, except for [`k_tree`],
-//! [`partial_k_tree`], [`series_parallel`] and [`barabasi_albert`], which need more.
+//! [`partial_k_tree`], [`series_parallel`], [`barabasi_albert`] and
+//! [`planar_triangulation`], which need more.
 //!
 //! [`k_tree`], [`partial_k_tree`], [`random_chordal`] and [`series_parallel`] give
 //! graphs of known treewidth, as oracles for elimination orders and tree
-//! decompositions. [`random_walk`] and [`directed_random_walk`] give graphs with a known
-//! Euler trail. [`planted_two_sat`] gives satisfiable 2-SAT formulas with an
+//! decompositions. [`planar_triangulation`] gives planar graphs with as many edges as a
+//! simple planar graph can have. [`random_walk`] and [`directed_random_walk`] give graphs
+//! with a known Euler trail. [`planted_two_sat`] gives satisfiable 2-SAT formulas with an
 //! assignment that satisfies them, and [`planted_circulation`] feasible circulation
 //! instances with a flow that meets them. [`petersen`], [`heawood`] and the five Platonic
 //! graphs from [`tetrahedron`] to [`icosahedron`] are fixed, as small cases with known
@@ -477,6 +479,33 @@ pub fn series_parallel(nodes: u32, seed: u64) -> Result<Graph, GeneratorError> {
             ends.push([first, NodeId::new(node)]);
         }
         ends.push([NodeId::new(node), second]);
+    }
+    Ok(Graph::from_ends(nodes, ends))
+}
+
+/// Generates a random planar triangulation, an Apollonian network: a planar graph to
+/// which no edge can be added without losing planarity or making it a multigraph. It has
+/// `3 * nodes - 6` edges, and any drawing of it has `2 * nodes - 4` faces, all triangles.
+///
+/// It starts from the triangle of nodes 0, 1 and 2, which has an inner and an outer
+/// face. Each later node is placed in a uniformly chosen face and joined to that face's
+/// three corners, which splits the face in three. The edges are those of the first
+/// triangle, in the order of [`complete`], then those of each later node in id order,
+/// each to its three corners in id order.
+///
+/// Returns [`GeneratorError::TooFewNodes`] if `nodes` is below 3.
+pub fn planar_triangulation(nodes: u32, seed: u64) -> Result<Graph, GeneratorError> {
+    check_node_count(nodes, 3)?;
+    check_edge_count(3 * u64::from(nodes) - 6, EDGE_LIMIT)?;
+    let mut random = SplitMix64::new(seed);
+    let mut ends = clique_ends(3);
+    let mut faces = vec![[0, 1, 2]; 2];
+    for node in 3..nodes {
+        let index = random.below(faces.len() as u64) as usize;
+        let [first, second, third] = faces[index];
+        ends.extend([first, second, third].map(|corner| edge(corner, node)));
+        faces[index] = [first, second, node];
+        faces.extend([[first, third, node], [second, third, node]]);
     }
     Ok(Graph::from_ends(nodes, ends))
 }

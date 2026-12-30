@@ -78,6 +78,7 @@ checked_modules!(
     campion_graph::flow,
     campion_graph::matching,
     campion_graph::maximal_cliques,
+    campion_graph::planarity,
     campion_graph::scc,
     campion_graph::spanning,
     campion_graph::tree_decomposition,

@@ -6,7 +6,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 | Family | Crate | Pages | CLI subcommand | Python & C++ |
 |---|---|---:|---|---|
 | [PBQP](#pbqp) | `campion-pbqp` | 8 | `campion pbqp` | yes |
-| [Graphs](#graphs) | `campion-graph` | 28 | `campion graph` | yes |
+| [Graphs](#graphs) | `campion-graph` | 29 | `campion graph` | yes |
 | [Path search](#path-search) | `campion-path-search` | 11 | `campion path-search` | yes |
 | [Clique, independent set and vertex cover](#clique-independent-set-and-vertex-cover) | `campion-clique` | 3 | `campion clique` | yes |
 | [Minimum-cost flow](#minimum-cost-flow) | `campion-flow` | 3 | `campion flow` | yes |
@@ -53,6 +53,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [Min-fill and min-degree tree decompositions](graph-tree-decomposition.md)
 - [Minimum arborescence](graph-arborescence.md)
 - [Minimum-cost assignment](graph-assignment.md)
+- [Planarity (experimental)](graph-planarity.md)
 - [Prim's minimum spanning forest](graph-prim.md)
 - [Push-relabel maximum flow](graph-push-relabel.md)
 - [Stoer-Wagner global minimum cut](graph-stoer-wagner.md)

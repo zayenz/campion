@@ -379,6 +379,8 @@ pub enum Source {
     RandomChordal(graph::GeneratedRandomChordal),
     /// The output of [`series_parallel`](campion_graph::generators::series_parallel), with no weights.
     SeriesParallel(graph::GeneratedSeriesParallel),
+    /// The output of [`planar_triangulation`](campion_graph::generators::planar_triangulation), with no weights.
+    PlanarTriangulation(graph::GeneratedPlanarTriangulation),
     /// The output of [`Netgen::generate`](campion_flow::generators::Netgen::generate).
     Netgen(flow::GeneratedNetgen),
     /// The output of [`Gridgen::generate`](campion_flow::generators::Gridgen::generate).

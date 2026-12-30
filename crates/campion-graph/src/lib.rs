@@ -469,6 +469,25 @@
 //! # Ok::<(), campion_graph::GraphError>(())
 //! ```
 //!
+//! [`planarity::solve`] decides whether a [`Graph`] is planar by the left-right test, and
+//! returns the order of the edges around each node of a drawing without crossings, or a
+//! subdivision of K5 or K3,3. [`planarity::Instance`] checks either:
+//!
+//! ```
+//! use campion_graph::Graph;
+//! use campion_graph::planarity::{Instance, PlanarityOutcome, solve};
+//!
+//! // Two triangles that share the edge between nodes 1 and 2.
+//! let graph = Graph::from_edges(4, &[0, 1, 2, 1, 2], &[1, 2, 0, 3, 3])?;
+//!
+//! let PlanarityOutcome::Planar(embedding) = solve(&graph) else {
+//!     panic!("the triangles lie side by side");
+//! };
+//! assert_eq!(embedding.face_count, 3);
+//! assert_eq!(Instance::new(&graph).check_embedding(&embedding), Ok(()));
+//! # Ok::<(), campion_graph::GraphError>(())
+//! ```
+//!
 //! [`tree_decomposition::min_fill`] and [`tree_decomposition::min_degree`] build a tree
 //! decomposition from a greedy elimination order, [`tree_decomposition::mcs_m`] from a
 //! minimal one, and its width bounds the treewidth from above:
@@ -533,6 +552,7 @@ mod layout;
 mod mask;
 pub mod matching;
 pub mod maximal_cliques;
+pub mod planarity;
 mod ratio;
 mod rollback_union_find;
 #[cfg(feature = "runner")]

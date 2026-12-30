@@ -1,0 +1,16 @@
+c Nodes 1 to 3 each joined to nodes 4 to 6, the edge 1 4 by way of node 7, then an edge
+c parallel to the third and one to node 8, so the first ten edges subdivide K3,3.
+
+p edge 8 12
+e 1 7
+e 7 4
+e 1 5
+e 1 6
+e 2 4
+e 2 5
+e 2 6
+e 3 4
+e 3 5
+e 3 6
+e 5 1
+e 6 8
