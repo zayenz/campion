@@ -1,7 +1,8 @@
 # Planarity
 
-Maturity: experimental. The module is `campion_graph::planarity`, reached through the
+Maturity: preview. The module is `campion_graph::planarity`, reached through the
 facade as `campion::graph::planarity`, and its id in run records is `graph.planarity`.
+It has no Python or C++ binding yet.
 
 ## What it does
 
@@ -130,7 +131,7 @@ assert_eq!(witness.graph, KuratowskiGraph::K33);
 assert_eq!(Instance::new(&graph).check_subdivision(&witness), Ok(()));
 ```
 
-## Benchmark instances
+## Benchmarks
 
 `benchmarks/graph-planarity.toml` holds three planar graphs: random triangulations of 10 and
 20,000 nodes from `campion_graph::generators::planar_triangulation`, and a series-parallel
@@ -141,6 +142,28 @@ there is none.
 
 `just crosscheck` compares the verdict on each instance with NetworkX's `check_planarity`,
 and has NetworkX check the rotation.
+
+The figures below come from that manifest, which has a 60-second time limit. They were
+measured at commit `7b122014`, with rustc 1.98.1, on an Apple M1 Max with 10 logical cores
+and 64 GiB of memory, running macOS. They were measured under load: other work kept the load
+average between 140 and 146, so an idle machine may give shorter and less scattered
+times. Each time is that of the solve alone, as the median and the range of three runs. To
+reproduce them, run this from a clean checkout. The output is evidence, so it is not
+committed.
+
+```sh
+just bench benchmarks/graph-planarity.toml > target/graph-planarity.jsonl
+```
+
+| Instance | Nodes | Edges | Faces | Median microseconds | Range |
+|---|---:|---:|---:|---:|---:|
+| `triangulation-10-1.dimacs` | 10 | 24 | 16 | 149 | 137 to 155 |
+| `series-parallel-2000-1.dimacs` | 2,000 | 2,987 | 989 | 783 | 779 to 790 |
+| `triangulation-20000-1.dimacs` | 20,000 | 59,994 | 39,996 | 43,467 | 26,609 to 73,113 |
+
+All nine runs found the graph planar with the recorded number of faces, and none reported a
+contradiction or a changed regression value. No instance times the search for a Kuratowski
+subdivision, because the manifest holds planar graphs only.
 
 ## References
 

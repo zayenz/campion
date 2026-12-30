@@ -53,7 +53,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [Min-fill and min-degree tree decompositions](graph-tree-decomposition.md)
 - [Minimum arborescence](graph-arborescence.md)
 - [Minimum-cost assignment](graph-assignment.md)
-- [Planarity (experimental)](graph-planarity.md)
+- [Planarity](graph-planarity.md)
 - [Prim's minimum spanning forest](graph-prim.md)
 - [Push-relabel maximum flow](graph-push-relabel.md)
 - [Stoer-Wagner global minimum cut](graph-stoer-wagner.md)

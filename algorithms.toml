@@ -419,7 +419,7 @@ source = "Tarjan and Yannakakis, Simple linear-time algorithms to test chordalit
 id = "graph.planarity"
 family = "graph"
 module = "campion_graph::planarity"
-maturity = "experimental"
+maturity = "preview"
 source = "Brandes, The left-right planarity test, 2009, after de Fraysseix and Rosenstiehl"
 
 [[algorithm]]
@@ -461,7 +461,7 @@ source = "Bron and Kerbosch's search with the pivot of Tomita, Tanaka and Takaha
 id = "graph.edge_colouring"
 family = "graph"
 module = "campion_graph::edge_colouring"
-maturity = "experimental"
+maturity = "preview"
 source = "Misra and Gries, A constructive proof of Vizing's theorem, 1992; alternating paths on bipartite graphs from Kőnig, Über Graphen und ihre Anwendung auf Determinantentheorie und Mengenlehre, 1916"
 
 [[algorithm]]

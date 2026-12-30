@@ -1,6 +1,6 @@
 # Edge colouring
 
-Maturity: experimental. The function is `campion_graph::edge_colouring::colour_edges`,
+Maturity: preview. The function is `campion_graph::edge_colouring::colour_edges`,
 reached through the facade as `campion::graph::edge_colouring::colour_edges`, and its id in
 run records is `graph.edge_colouring`. It has no Python or C++ binding yet.
 
@@ -129,8 +129,34 @@ graphs of up to 150,000 edges, and two random graphs that are not bipartite, of 
 edges on 200 and on 1,000 nodes. The optima of the first two come from the oracle, and those of the bipartite
 graphs are their maximum degrees. The last two have regression values, the solver's own
 results. The manifest's test checks every certificate and optimum, and `just crosscheck`
-confirms with NetworkX's degrees that each colouring is proper and within its bound. The
-task that promotes the solver records the measured figures here.
+confirms with NetworkX's degrees that each colouring is proper and within its bound.
+
+The figures below come from that manifest, which has a 60-second time limit. They were
+measured at commit `7b122014`, with rustc 1.98.1, on an Apple M1 Max with 10 logical cores
+and 64 GiB of memory, running macOS. They were measured under load: other work kept the load
+average between 140 and 146, so an idle machine may give shorter and less scattered
+times. Each time is that of the solve alone, as the median and the range of three runs. To
+reproduce them, run this from a clean checkout. The output is evidence, so it is not
+committed.
+
+```sh
+just bench benchmarks/graph-edge-colouring.toml > target/graph-edge-colouring.jsonl
+```
+
+| Instance | Nodes | Edges | Δ | Colours | Median microseconds | Range |
+|---|---:|---:|---:|---:|---:|---:|
+| `complete-5.dimacs` | 5 | 10 | 4 | 5 | 111 | 89 to 113 |
+| `gnm-10-1.dimacs` | 10 | 16 | 6 | 6 | 17 | 16 to 18 |
+| `bipartite-8-1.dimacs` | 16 | 20 | 4 | 4 | 18 | 17 to 20 |
+| `bipartite-1000-1.dimacs` | 2,000 | 4,000 | 14 | 14 | 2,814 | 2,739 to 12,947 |
+| `bipartite-200-1.dimacs` | 400 | 20,000 | 123 | 123 | 199,694 | 83,951 to 243,845 |
+| `bipartite-50000-1.dimacs` | 100,000 | 150,000 | 13 | 13 | 837,418 | 646,862 to 861,362 |
+| `gnm-200-1.dimacs` | 200 | 8,000 | 98 | 99 | 39,830 | 21,570 to 97,916 |
+| `gnm-1000-1.dimacs` | 1,000 | 8,000 | 33 | 34 | 17,202 | 10,572 to 179,113 |
+
+All 24 runs gave the recorded number of colours, and none reported a contradiction or a
+changed regression value. The five instances coloured with Δ colours are optimal. The other
+three took Δ + 1 colours and are recorded as feasible.
 
 ## References
 
