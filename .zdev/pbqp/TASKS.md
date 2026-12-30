@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 143
-- Ready: 4
+- Ready: 3
 - Blocked: 0
-- Done: 139
+- Done: 140
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -104,7 +104,7 @@
 | [pbqp-093](tasks/093-read-opengm-order-2-hdf5-instances-in-rust.md) | Read OpenGM order-2 HDF5 instances in Rust | later | done | pbqp-049, pbqp-090 |
 | [pbqp-094](tasks/094-decide-whether-listener-based-reuse-across-edits-is-needed.md) | Decide whether listener-based reuse across edits is needed | later | done | pbqp-090, pbqp-095 |
 | [pbqp-095](tasks/095-measure-trw-s-or-lp-bounds-at-the-root.md) | Classify the hard-track misses, then try a root-only TRW-S bound if root gaps dominate | later | done | pbqp-081 |
-| [pbqp-096](tasks/096-measure-whether-sparse-or-structured-matrices-pay.md) | Measure whether sparse or structured matrices pay | later | ready | pbqp-049, pbqp-090, pbqp-095 |
+| [pbqp-096](tasks/096-measure-whether-sparse-or-structured-matrices-pay.md) | Measure whether sparse or structured matrices pay | later | done | pbqp-049, pbqp-090, pbqp-095 |
 | [pbqp-097](tasks/097-measure-partial-optimality-potential-before-restricted-dee.md) | Measure partial-optimality potential before restricted DEE | — | done | — |
 | [pbqp-098](tasks/098-add-a-fusion-worker-as-lns-over-a-solution-pool.md) | Add a fusion worker as LNS over a solution pool | primal | done | pbqp-074, pbqp-072, pbqp-075 |
 | [pbqp-099](tasks/099-add-a-qpbo-root-step-for-two-option-nodes.md) | Add a QPBO root step for two-option nodes | search | done | pbqp-097 |
