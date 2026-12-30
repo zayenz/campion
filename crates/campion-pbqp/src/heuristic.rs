@@ -52,7 +52,7 @@ use campion_core::{Bound, Cost, Outcome, Report, Solution, Statistics};
 use crate::model::{Assignment, Instance, NodeId};
 use crate::propagation::{Classes, Engine, Stop, Wipeout};
 use crate::reduction::{fold_into_neighbour, lowest, remove_infinite_unary};
-use crate::search::Control;
+use crate::search::{Control, Decision, restricted_graph};
 use crate::working::{Adjacent, DecisionId, Elimination, EliminationRule, Reason, WorkingGraph};
 
 pub mod beam;
@@ -159,7 +159,7 @@ impl Config {
 /// The statistics count each RN step as one search node.
 pub fn solve<C: Cost>(instance: &Instance<C>, config: Config) -> Report<C, Assignment> {
     let start = Instant::now();
-    let run = run(instance, config);
+    let run = run(instance, &[], config);
     let outcome = run.outcome(instance);
     let statistics = Statistics {
         nodes: run.rn_steps,
@@ -172,6 +172,11 @@ pub fn solve<C: Cost>(instance: &Instance<C>, config: Config) -> Report<C, Assig
 /// its cost, or the wipeout that ended it, the root bound and the RN steps it
 /// took. For beam RN, the assignment is the cheapest one that an entry
 /// reached.
+///
+/// After a run under assumptions, the assignment satisfies them, and the
+/// bound, a wipeout and the [outcome](Self::outcome) hold only for the
+/// assignments that do: `Optimal` and `Infeasible` say nothing about the
+/// whole instance.
 pub(crate) struct Run<C> {
     pub(crate) assignment: Result<Assignment, Wipeout>,
     /// c₀ when the first RN step began, in the instance's normalised scale,
@@ -202,30 +207,53 @@ impl<C: Cost> Run<C> {
     }
 }
 
-/// Runs the RN heuristic on `instance` under `config`, as [`solve`] does.
-pub(crate) fn run<C: Cost>(instance: &Instance<C>, config: Config) -> Run<C> {
-    run_until(instance, config, None).expect("RN without a stop runs to its end")
+/// Runs the RN heuristic under `config`, as [`solve`] does, on the options of
+/// `instance` that `assumptions` leave. Assumptions that leave a node without
+/// options end it in a wipeout before any step.
+pub(crate) fn run<C: Cost>(instance: &Instance<C>, assumptions: &[Decision], config: Config) -> Run<C> {
+    run_restricted(instance, assumptions, config, None).expect("RN without a stop runs to its end")
 }
 
-/// [`run`] that asks `stop`, if any, before each reduction to a fixpoint, and
-/// so before each RN step, whether to go on, and returns `None` once it must
-/// stop. Between two looks the run does one fixpoint and one RN step.
+/// [`run`] without assumptions that asks `stop`, if any, before each
+/// reduction to a fixpoint, and so before each RN step, whether to go on, and
+/// returns `None` once it must stop. Between two looks the run does one
+/// fixpoint and one RN step.
 pub(crate) fn run_until<C: Cost>(instance: &Instance<C>, config: Config, stop: Option<&Control>) -> Option<Run<C>> {
+    run_restricted(instance, &[], config, stop)
+}
+
+/// [`run`] that `stop`, if any, can end, as [`run_until`] describes.
+fn run_restricted<C: Cost>(
+    instance: &Instance<C>,
+    assumptions: &[Decision],
+    config: Config,
+    stop: Option<&Control>,
+) -> Option<Run<C>> {
+    let graph = match restricted_graph(instance, assumptions) {
+        Ok(graph) => graph,
+        Err(wipeout) => {
+            return Some(Run {
+                assignment: Err(wipeout),
+                root_bound: None,
+                rn_steps: 0,
+            });
+        }
+    };
     match config.selection {
-        Selection::Llvm => run_with(instance, config.timing, &LlvmRule, stop),
-        Selection::Ratio => run_with(instance, config.timing, &RatioRule, stop),
-        Selection::MaxDegree => run_with(instance, config.timing, &MaxDegreeRule, stop),
+        Selection::Llvm => run_with(graph, config.timing, &LlvmRule, stop),
+        Selection::Ratio => run_with(graph, config.timing, &RatioRule, stop),
+        Selection::MaxDegree => run_with(graph, config.timing, &MaxDegreeRule, stop),
     }
 }
 
-/// [`run_until`] with the selection rule `rule`.
+/// [`run_restricted`] on `graph`, which holds what the assumptions leave, with
+/// the selection rule `rule`.
 fn run_with<C: Cost>(
-    instance: &Instance<C>,
+    mut graph: WorkingGraph<'_, C>,
     timing: Timing,
     rule: &impl NodeSelection,
     stop: Option<&Control>,
 ) -> Option<Run<C>> {
-    let mut graph = WorkingGraph::new(instance);
     let mut steps = RnSteps {
         count: 0,
         root_bound: None,

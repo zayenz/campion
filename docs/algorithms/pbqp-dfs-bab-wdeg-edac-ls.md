@@ -12,14 +12,14 @@ It is [`pbqp.dfs_bab_wdeg_edac`](pbqp-dfs-bab-wdeg-edac.md) with a better
 starting upper bound, as toulbar2 runs INCOP's IDWalk before branch and bound
 with its `-i` option. Before the search starts, descent improves the
 solution of the RN seed `pbqp.rn_llvm` within 10,000 moves
-(`exact::LocalSearchSeed`), and each improving solution that satisfies the
-assumptions goes to the incumbent, so the search prunes against the best of
-them from the root on.
+(`exact::LocalSearchSeed`), and each improving solution goes to the
+incumbent, so the search prunes against the best of them from the root on.
+Under assumptions, RN and descent keep to the options that these leave.
 
 - The descent starts from RN's assignment, even when its cost is infinite,
   or from a random assignment of finite unary costs if RN wipes out. It does
-  not run when RN solves the graph or proves it infeasible, nor with a warm
-  start, which replaces both.
+  not run when RN solves the graph under the assumptions or proves it
+  infeasible under them, nor with a warm start, which replaces both.
 - It makes at most 10,000 moves and stops early at a limit. Moves are not
   search nodes, so the node limit does not count them. Its random draws come
   from a generator seeded with 0, so the configuration stays deterministic

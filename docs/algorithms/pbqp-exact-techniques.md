@@ -957,9 +957,9 @@ just crosscheck-toulbar2 --solver pbqp.dfs_bab_wdeg_edac_sym benchmarks/pbqp-gap
 `pbqp.dfs_bab_wdeg_edac_ls` in run records, is `pbqp.dfs_bab_wdeg_edac`
 with a local-search seed (`exact::LocalSearchSeed`). Before the root, RN's
 solution is improved by descent (`pbqp.ls_descent`) within 10,000 moves,
-with its generator seeded with 0. Each improving solution that satisfies
-the assumptions goes to the incumbent, so branch and bound starts with the
-cheapest as its cutoff. The seed stops early if the solve must stop, and it
+with its generator seeded with 0. RN and descent run on the options that the
+assumptions leave. Each improving solution goes to the incumbent, so branch
+and bound starts with the cheapest as its cutoff. The seed stops early if the solve must stop, and it
 does not run when RN settles the instance or a warm start is given. In
 configuration text the setting is `ls=descent:MOVES`, `ls=tabu:MOVES` or
 `ls=none`. Proof mode logs each seed solution with `soli`, like RN's, and
@@ -971,7 +971,8 @@ A portfolio can also list primal workers: `pbqp.ls_descent`,
 `threads=T`. They run until the solve stops and share the incumbent. They
 offer each solution they find, and they adopt the incumbent's solution when
 it is new: descent at each restart, LNS before each repair, and fusion into
-its pool before each fusion. They never prove anything, so a list that would
+its pool before each fusion. They ignore assumptions, and the solve drops
+their solutions that break one. They never prove anything, so a list that would
 select a primal worker first is refused, and the solve ends when its last
 exact worker finishes. Every stage of a primal worker asks the portfolio's
 control whether to go on, so a primal worker ends soon after an exact worker

@@ -369,7 +369,7 @@ use crate::search::components::Composition;
 use crate::search::dfs::{self, IncumbentView, Setup, SharedRemoval};
 use crate::search::events::SearchObserver;
 use crate::search::ordering::{NodeOrder, WeightedDegree};
-use crate::search::{Control, Incumbent, Settings};
+use crate::search::{Control, Incumbent, Settings, restricted_graph};
 use crate::search::{dhbfs, hbfs, phbfs};
 use crate::working::{self, WorkerId};
 
@@ -1302,12 +1302,14 @@ impl Strategy {
 ///   `pbqp.rn_llvm` if the configuration has no RN seed, also when that
 ///   solution has an infinite cost; if RN wipes out, from an assignment that
 ///   takes at every node an option drawn uniformly among those of finite
-///   unary cost. It does not run when RN solves the instance or proves it
-///   infeasible, nor, as RN does not, with a warm start.
-/// - **Offers.** Each improving solution it finds that satisfies the
-///   assumptions goes to the incumbent before the search starts, as RN's
-///   does, so the search prunes against the best of them. The search ignores
-///   the assumptions while it moves.
+///   unary cost that the assumptions leave. It does not run when RN solves the
+///   instance under the assumptions or proves it infeasible under them, nor,
+///   as RN does not, with a warm start.
+/// - **Offers.** Each improving solution it finds goes to the incumbent
+///   before the search starts, as RN's does, so the search prunes against the
+///   best of them.
+/// - **Assumptions.** An option that they exclude counts as one of infinite
+///   unary cost, so no solution it finds takes one.
 /// - **Budget.** It makes at most [`moves`](Self::moves) moves, counted as
 ///   [`local_search`] counts them, which are not search
 ///   nodes. It stops early once the solve must stop: at a limit, or when it
@@ -1335,8 +1337,8 @@ pub struct Config {
     pub branching: Branching,
     /// How the search picks the node to branch on, the variable ordering.
     pub order: Order,
-    /// The RN configuration that seeds the upper bound, if any. A warm start
-    /// replaces it.
+    /// The RN configuration that seeds the upper bound, if any. RN runs on the
+    /// options that the assumptions leave. A warm start replaces it.
     pub seed: Option<heuristic::Config>,
     /// The local search that improves on the RN seed before the search
     /// starts, if any. A warm start replaces it too.
@@ -1976,7 +1978,8 @@ impl Config {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inputs {
     /// Decisions that hold for the whole solve. The result is the optimum
-    /// among the assignments that satisfy them.
+    /// among the assignments that satisfy them. The seeds of the upper bound,
+    /// [`Config::seed`] and [`Config::local_search`], keep to them too.
     pub assumptions: Vec<Decision>,
     /// A solution that seeds the upper bound in place of the heuristic. It
     /// must satisfy the assumptions, and is never reported as an improving
@@ -2875,8 +2878,12 @@ pub(crate) fn offer_warm_start<C: ExactCost>(instance: &Instance<C>, inputs: &In
 
 /// Offers the solution of the configured RN seed, then each improvement of
 /// the configured local search, which stops early when `control` says so
-/// ([`LocalSearchSeed`]), as solutions of `worker` that satisfy the
-/// assumptions.
+/// ([`LocalSearchSeed`]), as solutions of `worker`. Both run on the options
+/// that the assumptions leave.
+///
+/// RN's outcome holds only under the assumptions, and it goes no further than
+/// this function: `Optimal` and `Infeasible` end the seed, because local
+/// search cannot improve on them, and the exact search proves its own result.
 fn seed_upper_bound<C: ExactCost>(
     instance: &Instance<C>,
     config: Config,
@@ -2891,7 +2898,7 @@ fn seed_upper_bound<C: ExactCost>(
         (None, Some(_)) => heuristic::Config::RN_LLVM,
         (None, None) => return,
     };
-    let run = heuristic::run(instance, rn);
+    let run = heuristic::run(instance, assumptions, rn);
     let outcome = run.outcome(instance);
     let mut offer = Offer {
         view,
@@ -2908,8 +2915,9 @@ fn seed_upper_bound<C: ExactCost>(
     if matches!(outcome, Outcome::Optimal { .. } | Outcome::Infeasible) {
         return;
     }
+    let graph = restricted_graph(instance, assumptions).expect("RN ran on the options that the assumptions leave");
     local_search::improve(
-        instance,
+        &graph,
         run.assignment.ok(),
         seed.method,
         seed.moves,

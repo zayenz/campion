@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 146
-- Ready: 6
+- Ready: 5
 - Blocked: 0
-- Done: 140
+- Done: 141
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -154,4 +154,4 @@
 | [pbqp-143](tasks/143-split-lap-solves-into-the-root-s-independent-components.md) | Split LAP solves into the root's independent components | search | done | pbqp-090 |
 | [pbqp-144](tasks/144-look-up-an-edge-s-matrix-once-per-scan-not-once-per-entry.md) | Look up an edge's matrix once per scan, not once per entry | perf | ready | — |
 | [pbqp-145](tasks/145-cut-the-peak-memory-of-reading-a-pbqpgraph-file.md) | Cut the peak memory of reading a .pbqpgraph file | — | ready | — |
-| [pbqp-146](tasks/146-make-the-rn-seed-respect-the-solve-s-assumptions.md) | Make the RN seed respect the solve's assumptions | — | ready | — |
+| [pbqp-146](tasks/146-make-the-rn-seed-respect-the-solve-s-assumptions.md) | Make the RN seed respect the solve's assumptions | — | done | — |

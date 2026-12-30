@@ -305,6 +305,7 @@ def solve(
 
     - `assumptions`: `Assign` and `Remove` constraints that hold for the
       whole solve. The result is the best assignment that satisfies them.
+      The heuristics that seed the search keep to them too.
     - `warm_start`: an assignment that satisfies the assumptions and seeds
       the search's upper bound. It is never passed to `on_solution`.
     - `on_solution(cost, assignment)`: called for each solution cheaper than

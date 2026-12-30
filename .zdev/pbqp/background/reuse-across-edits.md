@@ -95,6 +95,9 @@ node limit. Brackets give the least and greatest value.
   The RN seed ignores assumptions, and the solve drops its solution if it
   breaks one, so the search starts without an upper bound: 12 search nodes in
   the median against 1.
+  Since pbqp-146 the seed keeps to the assumptions: the solve takes as many
+  search nodes as the rebuild on all 46 edits, none hits the limit, and it
+  takes 0.96 [0.80, 1.04] times the rebuild's time, measured under load.
 
 The bounds assume that repairing kept state costs nothing. They also count
 all search as lost: keeping the results of root components that an edit does

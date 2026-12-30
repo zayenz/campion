@@ -2,8 +2,9 @@
 
 use campion_core::Cost;
 
-use crate::model::NodeId;
-use crate::working::{Observer, Reason, WorkingGraph};
+use crate::model::{Instance, NodeId};
+use crate::propagation::Wipeout;
+use crate::working::{DecisionId, Observer, Reason, WorkingGraph};
 
 /// A constraint on one node's option, which search applies as a branching
 /// decision or an assumption.
@@ -59,4 +60,27 @@ impl Decision {
         }
         graph.domain(node).count() == 0
     }
+}
+
+/// Returns the working graph of `instance` with the options that
+/// `assumptions` exclude removed and no other change, or the first node that
+/// they leave without options.
+///
+/// # Panics
+///
+/// Panics if an assumption names a node or option that the instance lacks.
+pub(crate) fn restricted_graph<'a, C: Cost>(
+    instance: &'a Instance<C>,
+    assumptions: &[Decision],
+) -> Result<WorkingGraph<'a, C>, Wipeout> {
+    let mut graph = WorkingGraph::new(instance);
+    for (id, &assumption) in (0..).zip(assumptions) {
+        let id = DecisionId::new(id);
+        if assumption.impose(&mut graph, Reason::Assumption { id }) {
+            return Err(Wipeout {
+                node: assumption.node(),
+            });
+        }
+    }
+    Ok(graph)
 }

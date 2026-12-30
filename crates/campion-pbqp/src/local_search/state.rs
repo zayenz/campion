@@ -280,9 +280,12 @@ impl<S> Score<S> {
 /// what i's choice does not touch. The score is the sum over every node and
 /// every edge of the assignment's costs.
 ///
-/// The graph must be a fresh [`WorkingGraph::new`], which the state reads and
-/// never changes: it supplies the merged edges, and its unary costs are then
-/// the instance's normalised ones.
+/// The graph must be a fresh [`WorkingGraph::new`] or a
+/// [`restricted_graph`](crate::search::restricted_graph), which the state
+/// reads and never changes: it supplies the merged edges, and its unary costs
+/// are then the instance's normalised ones, with ∞ for an option that the
+/// graph has removed ([`live_unary_cost`]). An assignment that takes a removed
+/// option thus has an infinite score.
 pub(crate) struct State<'g, C: GainCost> {
     graph: &'g WorkingGraph<'g, C>,
     assignment: Assignment,
@@ -314,9 +317,9 @@ impl<'g, C: GainCost> State<'g, C> {
         for node in (0..graph.node_count()).map(NodeId::new) {
             let own = &mut gains[starts[node.index()]..starts[node.index() + 1]];
             for (option, gain) in own.iter_mut().enumerate() {
-                gain.add(graph.unary_cost(node, option));
+                gain.add(live_unary_cost(graph, node, option));
             }
-            score.add(graph.unary_cost(node, assignment[node.index()]));
+            score.add(live_unary_cost(graph, node, assignment[node.index()]));
             for &entry in graph.adjacent(node) {
                 let other = assignment[entry.neighbour.index()];
                 for (option, gain) in own.iter_mut().enumerate() {
@@ -384,6 +387,16 @@ impl<'g, C: GainCost> State<'g, C> {
             gain.subtract(matrix.cost(option, from));
             gain.add(matrix.cost(option, to));
         }
+    }
+}
+
+/// Returns the normalised unary cost of `option` at `node`, or ∞ if `graph`
+/// has removed the option.
+pub(super) fn live_unary_cost<C: Cost>(graph: &WorkingGraph<'_, C>, node: NodeId, option: usize) -> C {
+    if graph.domain(node).contains(option) {
+        graph.unary_cost(node, option)
+    } else {
+        C::INFINITY
     }
 }
 

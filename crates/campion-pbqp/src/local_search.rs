@@ -142,7 +142,7 @@ mod state;
 mod tabu;
 
 pub(crate) use state::GainCost;
-use state::{Score, State};
+use state::{Score, State, live_unary_cost};
 
 /// A local-search method.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -304,9 +304,11 @@ fn stopped_in_rn<C>(start: Instant) -> Report<C, Assignment> {
 /// it if there is none, by `method` with a generator seeded with 0, within
 /// `moves` moves and until `stop` stops it, and reports each improving
 /// solution to `observer`: the local-search seed of an exact search
-/// ([`LocalSearchSeed`](crate::exact::LocalSearchSeed)).
+/// ([`LocalSearchSeed`](crate::exact::LocalSearchSeed)). `graph` is the
+/// [`restricted_graph`](crate::search::restricted_graph) of the search's
+/// assumptions, and every reported solution keeps to its live options.
 pub(crate) fn improve<C: ExactCost, O: Observer<C> + ?Sized>(
-    instance: &Instance<C>,
+    graph: &WorkingGraph<'_, C>,
     start: Option<Assignment>,
     method: Method,
     moves: NonZeroU64,
@@ -314,15 +316,14 @@ pub(crate) fn improve<C: ExactCost, O: Observer<C> + ?Sized>(
     observer: &mut O,
 ) {
     let started = Instant::now();
-    let graph = WorkingGraph::new(instance);
     let mut random = SplitMix64::new(0);
-    let initial = start.unwrap_or_else(|| random_assignment(&graph, &mut random));
+    let initial = start.unwrap_or_else(|| random_assignment(graph, &mut random));
     let limits = Limits {
         nodes: Some(moves.get()),
         ..Limits::default()
     };
     let budget = Budget::new(limits, Some(stop), started);
-    search_from(&graph, initial, random, method, budget, None, observer);
+    search_from(graph, initial, random, method, budget, None, observer);
 }
 
 /// [`solve_until`] from a random start in place of RN's assignment: at every
@@ -824,7 +825,7 @@ impl Worklist {
 
 /// The restart rule: which nodes a restart may change, and how many.
 struct Restarts {
-    /// The nodes with at least two options of finite unary cost, by id.
+    /// The nodes with at least two live options of finite unary cost, by id.
     movable: Box<[NodeId]>,
     is_movable: Box<[bool]>,
     /// The size of the next ball, the strength k.
@@ -840,7 +841,7 @@ impl Restarts {
 
     fn new<C: ExactCost>(graph: &WorkingGraph<'_, C>) -> Self {
         let is_movable: Box<[bool]> = (0..graph.node_count())
-            .map(|node| is_movable(graph.instance(), NodeId::new(node)))
+            .map(|node| finite_options(graph, NodeId::new(node)).nth(1).is_some())
             .collect();
         let movable = (0..graph.node_count())
             .filter(|&node| is_movable[node])
@@ -928,7 +929,8 @@ fn least_gain<S: PartialOrd>(gains: &[S]) -> usize {
 }
 
 /// Returns an assignment that chooses, at every node, an option drawn
-/// uniformly among those of finite unary cost, or option 0 if there is none.
+/// uniformly among the live ones of finite unary cost, or option 0 if there is
+/// none.
 fn random_assignment<C: ExactCost>(graph: &WorkingGraph<'_, C>, random: &mut SplitMix64) -> Assignment {
     (0..graph.node_count())
         .map(|node| draw_finite_option(graph, NodeId::new(node), None, random).unwrap_or(0))
@@ -936,22 +938,24 @@ fn random_assignment<C: ExactCost>(graph: &WorkingGraph<'_, C>, random: &mut Spl
 }
 
 /// Returns an option of `node` other than `except`, drawn uniformly among
-/// those of finite unary cost, or `None` if there is none.
+/// the live ones of finite unary cost, or `None` if there is none.
 fn draw_finite_option<C: ExactCost>(
     graph: &WorkingGraph<'_, C>,
     node: NodeId,
     except: Option<usize>,
     random: &mut SplitMix64,
 ) -> Option<usize> {
-    let options = || {
-        (0..graph.instance().domain_size(node))
-            .filter(|&option| Some(option) != except && !graph.unary_cost(node, option).is_infinite())
-    };
+    let options = || finite_options(graph, node).filter(|&option| Some(option) != except);
     let count = options().count();
     if count == 0 {
         return None;
     }
     options().nth(random.below(count as u64) as usize)
+}
+
+/// Returns the live options of `node` whose unary cost is finite.
+fn finite_options<C: ExactCost>(graph: &WorkingGraph<'_, C>, node: NodeId) -> impl Iterator<Item = usize> {
+    (0..graph.instance().domain_size(node)).filter(move |&option| !live_unary_cost(graph, node, option).is_infinite())
 }
 
 /// Returns whether `assignment` chooses only unary and edge entries of

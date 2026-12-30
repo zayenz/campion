@@ -809,7 +809,7 @@ proptest! {
             .collect();
         let expected = best_accepted_cost(&instance, &allowed);
         let inputs = Inputs { assumptions: assumptions.clone(), ..Inputs::default() };
-        // The named configuration seeds with RN, which ignores assumptions.
+        // Only the named configuration seeds with RN.
         for config in [Config::DFS_BAB, CONFIGS[4], CONFIGS[24]] {
             let outcome = solve(&instance, config, &inputs).unwrap().report.outcome;
             prop_assert_eq!(proven_optimum(&instance, &outcome), expected);
@@ -1546,6 +1546,7 @@ fn the_local_search_seed_tightens_the_first_cutoff() {
     assert_eq!(cutoff(&events[first_path]), Some(descent_cost - instance.offset()));
 }
 
+mod assumed_seeds;
 mod bucket_elimination;
 mod cancellation;
 mod clique_slot;

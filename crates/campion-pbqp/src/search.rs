@@ -163,6 +163,7 @@ use bucket_elimination::{BucketLimits, Buckets};
 use clique_slot::{Slot, SlotValue};
 pub(crate) use control::Control;
 pub use decision::Decision;
+pub(crate) use decision::restricted_graph;
 pub(crate) use incumbent::{Incumbent, SharedCost, Solution};
 use substitution::Substitution;
 

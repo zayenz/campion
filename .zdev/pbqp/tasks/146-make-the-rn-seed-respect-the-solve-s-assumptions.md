@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-146"
 key = "seed-under-assumptions"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 blocked_by = []
@@ -26,12 +26,24 @@ A solve with assumptions starts from an RN solution that satisfies them whenever
 
 ## Done when
 
-- [ ] The RN seed, and the local search that starts from it, run on the domains that the assumptions leave, and a focused test shows that the seed is offered where it was dropped before.
-- [ ] Property tests with random fixed and forbidden options, infeasible ones and contradictory ones included, agree with brute force for each exact configuration that seeds with RN, on one thread and on more.
-- [ ] The pbqp-094 edits that forbid the optimum's option are solved again, and the task result gives assumed against rebuilt time and node counts before and after.
-- [ ] The documentation of the seed and of assumptions says what the seed does with them.
+- [x] The RN seed, and the local search that starts from it, run on the domains that the assumptions leave, and a focused test shows that the seed is offered where it was dropped before.
+- [x] Property tests with random fixed and forbidden options, infeasible ones and contradictory ones included, agree with brute force for each exact configuration that seeds with RN, on one thread and on more.
+- [x] The pbqp-094 edits that forbid the optimum's option are solved again, and the task result gives assumed against rebuilt time and node counts before and after.
+- [x] The documentation of the seed and of assumptions says what the seed does with them.
 
 ## Validation
 
 - Run `just check`.
 - Keep each measuring script to about a minute.
+
+## Result
+
+RN and the local-search seed run on the options that the assumptions leave. On the 46 pbqp-094 edits that forbid the optimum's option, the assumed solve takes as many search nodes as the rebuilt instance on every edit, none hits the 1,000-node limit (7 did), and the median time against a rebuild fell from 1.77 to 0.94 on the 39 edits solved before (CPU time, measured under load). Results without assumptions are unchanged.
+
+Validation:
+
+- Property tests against brute force over every seeding configuration and the portfolio, on 1 and 3 threads: passed
+- Status, bound, solution and node counts without assumptions equal the base on 30 pbqp-094 graphs
+- just check: passed; focused tests, Clippy and docs passed again after a rename
+- just veripb: 30 passed
+- Independent review: PASS, no required corrections; two of three optional suggestions applied

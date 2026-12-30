@@ -119,12 +119,11 @@ pub(crate) fn run<C: ExactCost, O: SearchObserver<C>>(
     }
 }
 
-/// Offers each solution that RN or a primal search reports to the
-/// incumbent, as a solution of `worker`, if it satisfies `assumptions`, which
-/// those searches ignore. The incumbent prices it with the checker, and an
-/// accepted improvement reaches `observer` as a search event. Bounds are
-/// dropped: they hold for searches that ignore the assumptions, and only
-/// complete search proves.
+/// Offers each solution that a seed or a primal search reports to the
+/// incumbent, as a solution of `worker`, if it satisfies `assumptions`. Seeds
+/// keep to the assumptions, and primal searches ignore them. The incumbent
+/// prices it with the checker, and an accepted improvement reaches `observer`
+/// as a search event. Bounds are dropped, since only complete search proves.
 pub(crate) struct Offer<'v, 'a, C: ExactCost, O> {
     pub(crate) view: &'v mut IncumbentView<'a, C>,
     pub(crate) worker: WorkerId,
