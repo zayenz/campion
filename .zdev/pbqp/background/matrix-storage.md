@@ -115,6 +115,9 @@ adds to the instance; *reading* is the peak heap while the file is read.
 | dense, d ≤ 293 | 113 | 102 | 204 | 299–300 |
 
 The peak on compiler graphs is the text and its parsed form, not matrices.
+Since pbqp-145 the reader gives Iris a dump in pieces, and *reading* is 162 on
+VdbeExec and 186 on GenerateConstraintChecks, of which the file itself is 157
+and 182.
 RII and RM create few matrices: over a whole solve, 10 MB on layout and at
 most 2.7 MB elsewhere, counted without the release on undo.
 

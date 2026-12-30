@@ -188,6 +188,108 @@ fn llvm_layout_errors_name_their_line() {
     }
 }
 
+/// The options of each node in [`large_dump`].
+const LARGE_DOMAIN: usize = 256;
+
+/// Returns the lines of a dump of four nodes on a path. The reader takes a file
+/// in pieces of whole records, and each edge here fills a piece of its own.
+fn large_dump() -> Vec<String> {
+    let costs = |cost: &str| format!("[ {} ]", vec![cost; LARGE_DOMAIN].join(", "));
+    let mut lines: Vec<String> = (0..4).map(|id| format!("{id} (R:%{id}): {}", costs("0.0"))).collect();
+    lines.push(String::new());
+    for source in 0..3 {
+        let target = source + 1;
+        lines.push(format!(
+            "{source} (R:%{source}) {LARGE_DOMAIN} rows / {target} (R:%{target}) {LARGE_DOMAIN} cols:"
+        ));
+        lines.extend((0..LARGE_DOMAIN).map(|row| costs(&format!("{row}.0"))));
+        lines.push(String::new());
+    }
+    lines
+}
+
+/// Returns where the header of `edge` is in [`large_dump`], counted from zero.
+/// Its rows follow it.
+fn large_dump_header(edge: usize) -> usize {
+    5 + edge * (LARGE_DOMAIN + 2)
+}
+
+#[test]
+fn llvm_large_dump_keeps_every_edge() {
+    let instance = pbqpgraph::read_with_digits::<i64>(large_dump().join("\n").as_bytes(), 0).unwrap();
+
+    let ends: Vec<_> = (instance.edges().iter())
+        .map(|edge| (edge.first().index(), edge.second().index()))
+        .collect();
+    assert_eq!(ends, [(0, 1), (1, 2), (2, 3)]);
+    let expected: Vec<i64> = (0..LARGE_DOMAIN as i64).flat_map(|row| [row; LARGE_DOMAIN]).collect();
+    for edge in 0..3 {
+        assert_eq!(edge_costs(&instance, edge), expected);
+    }
+}
+
+#[test]
+fn llvm_errors_in_a_large_dump_name_their_line() {
+    let [first, second, third] = [0, 1, 2].map(large_dump_header);
+    let error = |edit: &dyn Fn(&mut Vec<String>)| {
+        let mut lines = large_dump();
+        edit(&mut lines);
+        pbqpgraph::read::<i64>(lines.join("\n").as_bytes()).unwrap_err()
+    };
+    let at_index = |index: usize, kind| ReadError {
+        line: Some(index + 1),
+        kind,
+    };
+    let layout = |message: &str| ReadErrorKind::Layout {
+        message: message.into(),
+    };
+    let no_row = "expected a line matching \"[ {edge_row:rest}\"";
+    let invalid_cost = |lines: &mut Vec<String>, index: usize| lines[index] = lines[index].replacen("0.0", "nan", 1);
+
+    let short_edge = error(&|lines| drop(lines.remove(second - 2)));
+    assert_eq!(short_edge, at_index(second - 1, layout(no_row)));
+
+    let short_file = error(&|lines| lines.truncate(third + LARGE_DOMAIN));
+    let end_of_file = layout(&format!("{no_row}, found end of input"));
+    assert_eq!(short_file.kind, end_of_file);
+
+    let long_edge = error(&|lines| lines.insert(second - 1, "[ 0.0 ]".into()));
+    assert!(matches!(long_edge.kind, ReadErrorKind::Layout { .. }), "{long_edge}");
+    assert_eq!(long_edge.line, Some(second));
+
+    let nan = ReadErrorKind::InvalidCost { token: "nan".into() };
+    let two_costs = error(&|lines| {
+        invalid_cost(lines, second + 1);
+        invalid_cost(lines, third + 1);
+    });
+    assert_eq!(two_costs, at_index(second + 1, nan));
+
+    let layout_after_cost = error(&|lines| {
+        invalid_cost(lines, first + 1);
+        lines[third] = "not a record".into();
+    });
+    assert!(
+        matches!(layout_after_cost.kind, ReadErrorKind::Layout { .. }),
+        "{layout_after_cost}"
+    );
+    assert_eq!(layout_after_cost.line, Some(third + 1));
+
+    let unknown_node = error(&|lines| lines[third] = lines[third].replace("3 (R", "7 (R"));
+    assert_eq!(unknown_node, at_index(third, ReadErrorKind::UnknownNode { id: 7 }));
+}
+
+#[test]
+fn llvm_file_that_is_not_utf8_names_its_line_before_other_errors() {
+    let mut file = large_dump().join("\n").into_bytes();
+    file.splice(0..0, *b"not a record\n");
+    let last_line = file.iter().filter(|&&byte| byte == b'\n').count() + 1;
+    file.push(0xff);
+
+    let error = pbqpgraph::read::<i64>(&file).unwrap_err();
+    assert!(matches!(error.kind, ReadErrorKind::Layout { .. }), "{error}");
+    assert_eq!(error.line, Some(last_line));
+}
+
 /// The best choice is option 2, 1, 0 at 0 + 2 + 0 + 1 + 0 = 3. Option 1 of the
 /// first node is forbidden, and the edge to the last node forces it to differ
 /// from the middle node. The other three choices cost 8, 8 and 9.

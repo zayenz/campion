@@ -4,8 +4,6 @@
 //! from [`data_lines`]. Every record and matrix row is one line, in file order.
 
 use std::collections::HashMap;
-use std::iter::Skip;
-use std::vec;
 
 use gecode_iris::{Data, Params, iris};
 
@@ -80,9 +78,10 @@ fn read_at_scale<C: FileCost>(input: &[u8], requested_digits: Option<u32>) -> Re
     check_target::<C>(format)?;
     let digits = C::target_digits(format, requested_digits);
     let builder = C::builder(digits).map_err(whole_file_error)?;
+    let text = str::from_utf8(input).expect("Iris accepted the input, so it is UTF-8");
     let mut records = Records {
         data: &data,
-        lines: data_lines(input, Some(COMMENT)).into_iter().skip(HEADER_LINES),
+        lines: Box::new(data_lines(text, Some(COMMENT)).skip(HEADER_LINES)),
         format,
         digits,
         builder,
@@ -111,7 +110,7 @@ struct Records<'a, C> {
     data: &'a Data,
     /// The line numbers of the records still to read. Iris has checked that
     /// each record has its line, so this runs out only in step with the data.
-    lines: Skip<vec::IntoIter<usize>>,
+    lines: Box<dyn Iterator<Item = usize> + 'a>,
     format: CostFormat,
     digits: u32,
     builder: InstanceBuilder<C>,

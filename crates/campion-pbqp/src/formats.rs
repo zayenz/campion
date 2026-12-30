@@ -225,20 +225,17 @@ fn at(line: Option<usize>) -> impl Fn(ReadErrorKind) -> ReadError {
 }
 
 /// Returns the line number, counted from one, of each line that Iris reads
-/// rather than skips, given the spec's `comment` prefix. Iris has checked that
-/// the input is UTF-8.
-fn data_lines(input: &[u8], comment: Option<char>) -> Vec<usize> {
-    let text = str::from_utf8(input).expect("Iris accepted the input, so it is UTF-8");
-    let is_data = |line: &str| {
+/// rather than skips, given the spec's `comment` prefix.
+fn data_lines(text: &str, comment: Option<char>) -> impl Iterator<Item = usize> {
+    let is_data = move |line: &str| {
         let is_blank = line.chars().all(|character| SEPARATORS.contains(&character));
         let is_comment = comment.is_some_and(|prefix| line.trim_start_matches(LINE_BLANKS).starts_with(prefix));
         !is_blank && !is_comment
     };
     text.split('\n')
         .enumerate()
-        .filter(|(_, line)| is_data(line))
+        .filter(move |(_, line)| is_data(line))
         .map(|(index, _)| index + 1)
-        .collect()
 }
 
 /// Returns the line number, counted from one, of each token of the input, for a
